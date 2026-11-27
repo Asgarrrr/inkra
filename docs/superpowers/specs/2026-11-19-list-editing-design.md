@@ -413,8 +413,9 @@ pub enum ItemEdit {
 }
 ```
 
-**The candidate.** The whole selection is one candidate: its plan moves every run's items, the
-siblings they adopt, and the lines whose holder changes. When it does not hold, the key writes
+**The candidate.** The whole selection is one candidate (Open question 11): its plan changes every
+run's items and the siblings they adopt, and gives each outdented run's last item the lines it
+takes from the old parent (D10). When it does not hold, the key writes
 nothing, and no run moves alone. A selection where no item can move builds no candidate and parses
 nothing.
 
@@ -542,8 +543,9 @@ below it (D6).
 editor does not bind it a second time. `InputHost` gains one method beside `snap`:
 
 ```rust
-/// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed.
-fn backspace_markup(&self, cx: &App) -> Markup {
+/// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed. A host that
+/// returns `Edit` has seeded its parse (D10).
+fn backspace_markup(&mut self, cx: &mut App) -> Markup {
     Markup::Plain
 }
 
@@ -558,7 +560,8 @@ pub(crate) enum Markup {
 ```
 
 The shared handler applies the hunks as a `Diff` at the returned version through `apply_diff`,
-seeds the parse (D10), then places the `ListEdit`'s caret as D9 does, with `no_snap`. With `Plain`
+then places the `ListEdit`'s caret as D9 does, with `no_snap`. It never touches `Parses`: the host
+fills the seed in `backspace_markup` and clears it in `after_edit` (D10). With `Plain`
 it calls `EditorState::backspace` as today. With `Stale` it returns before it takes a lease, so the
 key edits nothing, as `newline` does. `EditorView`'s returns `parsed_at` and `remove_markup`'s
 `ListEdit`, or `Plain` when `remove_markup` returns `None`. `NameField` takes the default. The
@@ -739,16 +742,33 @@ struct Candidate {
 /// does not name keeps its place.
 #[derive(Default)]
 struct Plan {
-    /// Old items the edit removes, as indices in `Structure::items`, sorted.
-    removed: Vec<usize>,
-    /// Old items whose parent or previous sibling changes, sorted by index.
-    moved: Vec<(usize, Place)>,
+    /// Old items the edit removes, sorted by index.
+    removed: Vec<Removed>,
+    /// Old items the edit keeps but changes, sorted by index.
+    changed: Vec<Changed>,
     /// Items the hunks write, in document order.
     added: Vec<Added>,
-    /// Old lines whose holder changes: the lines that start in the range, in the old text.
-    held: Vec<(Range<ByteOffset>, Option<Who>)>,
-    /// Empty items that may read as no item until text arrives (D8, the exemption).
+    /// Planned items that may read as no item until text arrives (D8, the exemption).
     transient: Vec<Who>,
+}
+
+struct Removed {
+    /// An index in the old `Structure::items`.
+    item: usize,
+    /// The item that receives the lines it held; `None` when they leave every item.
+    heir: Option<Who>,
+}
+
+/// An old item the edit keeps: its marker, its place or its lines change.
+struct Changed {
+    /// An index in the old `Structure::items`.
+    item: usize,
+    /// Its marker's first byte in the result, when a hunk rewrites the marker; else it maps.
+    marker: Option<ByteOffset>,
+    /// Its new place; `None` keeps the old one.
+    place: Option<Place>,
+    /// An item whose held lines below this item's marker this item now holds.
+    takes: Option<Who>,
 }
 
 /// Where an item sits in the parse of the result.
@@ -772,6 +792,8 @@ struct Added {
     /// Its marker's first byte, in the result.
     marker: ByteOffset,
     place: Place,
+    /// An item whose held lines below this item's marker this item now holds.
+    takes: Option<Who>,
 }
 
 /// Parses of a copy per key at most (decision 4).
@@ -785,9 +807,16 @@ fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown>;
 fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) -> Option<ListEdit>;
 ```
 
-- An unnamed old item keeps its old parent and previous sibling, as `Who::Old`. An unnamed line
-  keeps its old holder. So a plan names every item and every line whose place a removed item held.
-  A `Who::Old` that names a removed item is a plan bug, which debug builds assert.
+- An unnamed old item keeps its old parent and previous sibling, as `Who::Old`. A plan names every
+  item whose parent or previous sibling a removed item was. A `Who::Old` that names a removed item
+  is a plan bug, which debug builds assert.
+- **A line's intended holder is derived**, never listed. Start from its old holder. While that
+  holder is removed, take its `heir`. Then, when an added or changed item `takes` that holder and
+  its marker lies above the line, the line goes to the lowest such item. So `↩` rule 6's new item
+  takes the caret item's lines below it, `⇧⇥`'s last outdented item takes its old parent's, and
+  `⌫` names its removed item's `heir`.
+- Every item whose marker a hunk rewrites has `Changed::marker`, as an added item has `marker`: a
+  renumbering, a kind change, a width-shifted marker.
 - The plan states the command's meaning, as P0a states it for the tests (Tests). It also carries the
   small predictions a candidate must make to be written at all, such as which list an adopted run
   joins. A wrong prediction can only make the judge refuse, never commit a wrong edit. P0b
@@ -828,35 +857,44 @@ pub enum LeafKind {
   `Paragraph`, as the frozen L3 branch merged it, the judge would pass that edit.
 - **Tightness is not checked.** Inkra's parse records none, and the layout paints a tight and a
   loose list alike. A tight item's paragraph is a `Paragraph`, as a loose one's is.
-- A line's **leaf kind** is the kind of the leaf that holds its text start; a blank line and an
-  empty marker line have none. A setext heading is a `Heading` from its first line.
+- pulldown-cmark keeps only the first definition of a label, so a repeated `[a]: /v` line has no
+  leaf.
+- A line's **leaf kind** is `Option<LeafKind>`: the kind of the leaf that holds its text start, or
+  `None`. A blank line, an empty marker line and a repeated definition have `None`. `None` compares
+  as a value, never as a wildcard: a line that goes from `None` to `Paragraph` changes its kind. A
+  setext heading is a `Heading` from its first line.
 
 ### What the judge compares
 
-- **The map.** An old offset maps into the result past an insertion at it, as `cycle.rs`'s `moved`
-  maps it: `Diff::map(offset, Bias::Right)`. An item maps by its marker, a line by its text start.
+- **The map**, the one offset mapping the judge uses. An old offset `o` maps to `o` plus the
+  growth of every hunk whose range ends at or before `o`, as `cycle.rs`'s `moved` maps it. It is
+  not `Diff::map(_, Bias::Right)`, which sends an offset at or inside a replaced range past the
+  inserted text (`anchor.rs:29-33`). The judge maps only offsets that no replaced range holds: a
+  line's text start, a quote's opener, and an item's marker that no hunk rewrites. A rewritten
+  marker's result offset comes from the plan (`Changed::marker`), so no rule decides where it lands.
 - **A kept line** is an old non-blank line where no hunk writes past its text start. A hunk may cut
-  or insert blanks before the text start, or rewrite the marker; the line is still kept.
-- **The edited span** runs from the start of the top-level block that holds the line above the
-  first hunk, else that hunk's own line, to the end of the top-level block that holds the last
-  hunk. A top-level block is a top-level item's list, a top-level quote, or a leaf outside both.
-  The line above is in the span because an edit can turn it into a setext heading.
+  or insert blanks before the text start, or rewrite the marker; the line is still kept. It maps
+  by its text start.
 
-A candidate holds when all four conditions hold.
+A candidate holds when all four conditions hold. Conditions 1–3 read the whole note.
 
-1. **The items.** Inside the span, the result's items are exactly the expected ones: each old item
-   the plan does not remove, at its mapped marker, and each added item, at its marker. Each has
-   its intended parent and its intended previous sibling. So no other item opens, and none moves
-   to another list.
-2. **The quotes.** Inside the span, the result's quote openers are the old ones mapped, less those
-   whose opener a hunk replaces. Each is nested as deep as before (`Structure::quotes`).
-3. **The lines.** Every kept line inside the span keeps its leaf kind and its quote depth
-   (`Gutter::depth`). Its holder in the result is its intended holder: its old holder, or the one
-   `Plan::held` gives. This is P5 as a runtime check.
-4. **Outside the span, nothing moved.** Before the span, the entries of `items` (marker and end),
-   `quotes`, `leaves`, `code_blocks` and `skipped` equal the old ones. Past it, they equal the old
-   ones shifted by the edit's growth. So a fence or an HTML block that swallows the rest fails
-   here, as does a boundary that moves.
+1. **The items.** The result's items are exactly the expected ones: each old item the plan does not
+   remove, at its mapped or planned marker, and each added item, at its marker. Each has its
+   intended parent and its intended previous sibling. So no other item opens, and none moves to
+   another list.
+2. **The quotes.** The result's quote openers are the old ones mapped, less those whose opener a
+   hunk replaces. Each is nested as deep as before (`Structure::quotes`).
+3. **The lines.** Every kept line keeps its leaf kind and its quote depth (`Gutter::depth`). Its
+   holder in the result is its intended holder, derived from the plan. This is P5 as a runtime
+   check.
+4. **The boundaries.** Past the last hunk's line, the entries of `items` (marker and end),
+   `quotes`, `leaves`, `code_blocks` and `skipped` that start there equal the old ones, shifted by
+   the edit's growth. So two blocks that merge, or a boundary that moves, fail here, where every
+   line could keep its kind.
+
+**Narrowing.** J1 runs conditions 1–3 over the whole note. When the `list_edit` bench shows the
+check above its budget (Performance), the judge narrows them to the lines a hunk can reach, and
+the narrowing gets its own amendment then. Until that trigger, the spec defines no span.
 
 - **Blank lines are not checked.** A blank line's container is decided by the text that follows
   it, which the next key's judge reads. P5 tests the prefix the commands write on them.
@@ -865,12 +903,18 @@ A candidate holds when all four conditions hold.
 
 ### The exemption
 
-The D8 transient reading is the judge's one built-in exemption. An item the plan marks transient is
-an empty marker line under a paragraph. Only the D8 commands mark one: `⇥` on an empty item, and
-`⇧⇥` or `↩` on a fallback item (D4, D8). When the result has no item at its marker, the judge
-requires instead that the fallback reads an empty marker on its line (`Line::empty_fallback`). It
-then leaves out of condition 1 that item, and out of condition 3 its line and the paragraph right
-above it, which may read as a setext heading. When the item opens, it is checked as any other.
+The D8 transient reading is the judge's one built-in exemption. It reads both parses, since the
+reading can be in either. pulldown-cmark reads `- p\n  - ` with `p` as a level-2 heading, and
+`- p\n- ` as two items with `p` a paragraph. So `↩` (D3 nested) or `⇧⇥` on `- p\n  - |` leaves
+the transient reading, and `⇥` on `- p\n- |` enters it.
+
+- **Condition 3.** A line where the old parse or the result reads a fallback item, an empty marker
+  that opens no item (`Line::empty_fallback`), is left out. So is the leaf that ends on the line
+  right above it, a paragraph or the setext heading it became.
+- **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
+  requires that the result reads a fallback item on its line. When the item opens, it is checked
+  as any other. Only the D8 commands mark one: `⇥` on an empty item, and `⇧⇥` or `↩` on a
+  fallback item (D4, D8).
 
 ### Candidates and refusals, per key
 
@@ -892,26 +936,43 @@ decision, as `⇥` on a first item or `⇧⇥` in `- - b`, builds no candidate a
 - **`ListEdit::parsed`** is the judge's parse of the result. The handler applies the hunks with
   `apply_diff` at `parsed_at`, as before (D9).
 - **The seed.** `Parses` (`crates/app/src/editor/parses.rs`) gains a one-shot slot per buffer:
-  `parses::seed(buffer, base, parsed, cx)`. The handler fills it before `edit_buffer`, and clears it
-  after. Inside, `refresh` calls `parsed`, which misses at the new version. It then takes the slot
-  when the slot's base is the version its entry holds, and stores the slot's parse for the new
-  version. So `refresh` parses nothing, and every view of the buffer reads that parse.
+  `parses::seed(buffer, base, parsed, cx)`. `EditorView`, the host, fills it before `edit_buffer`:
+  in `newline` and `move_items`, and in `backspace_markup` when it returns `Markup::Edit`.
+- **The slot is taken inside `parses::parsed`**, not in `refresh`: the first caller after the edit
+  takes it, whoever that is. `refresh` calls `decorations::sync` first (`mod.rs:136`), and the
+  highlighting listener calls `parsed` from there, synchronously (`highlighting/mod.rs:70`). On a
+  miss at the new version, `parsed` takes the slot when the slot's base is the version its entry
+  holds. It then stores the slot's parse for the new version, so no caller parses.
+- **Who clears it.** `EditorView::after_edit` drops an untaken slot when it ends, whether the edit
+  landed or not. So the shared `⌫` handler in `text_input` needs no access to `editor::parses`,
+  which would reverse the layering: the host fills the slot and the host clears it.
 - **The invariant: the buffer's text equals the spliced copy.** The command read the buffer's text
   at `parsed_at`. The diff's base is `parsed_at`, and `apply_diff` applies every hunk or none. No
-  other edit runs inside the lease. A diff that does not land leaves the slot untaken, and the
-  handler clears it, so no later edit can take it. Two tests assert the invariant: P0a compares
-  `edit.parsed` with `parse` of the applied text, and the app's seed test compares the seeded parse
-  with a fresh one after each key.
-- A refusal that takes the plain key seeds nothing: `refresh` parses as for any keystroke.
+  other edit runs inside the lease. The slot also stores the result's length, and when `parsed`
+  takes it, a debug assert checks that the buffer's length equals it. Two tests assert the
+  invariant itself: P0a compares `edit.parsed` with `parse` of the applied text, and the app's seed
+  test compares the seeded parse with a fresh one after each key.
+- A refusal that takes the plain key seeds nothing: `parsed` parses as for any keystroke.
 
 ### The judge and the oracle stay independent
 
 The judge reads `Markdown`, built by `parse`'s collector, and compares it with a plan the command
 builds. The oracle (`oracle.rs`, test-only) walks pulldown-cmark's events in a pass of its own, and
 writes each command's meaning from the spec's rules (`indented`, `outdented`, and their peers), not
-from a `Plan`. The oracle imports nothing from `check.rs`, `parse` or `Structure`. `check.rs`
-imports nothing from the oracle. So a plan with the wrong meaning, or a judge that passes too much,
-fails P0a: the two only share pulldown-cmark, the ground truth.
+from a `Plan`.
+
+- **The oracle reads every condition the judge checks.** Today it reads items and quotes only
+  (`oracle.rs:26`). It gains, in the same pass, each non-blank line's leaf kind and holder. It reads
+  the definitions from `Parser::reference_definitions` itself, and a tight paragraph from the
+  inline events with its own walk. So a `leaves` kind that `parse` misreads, as in
+  `para\n- |[a]: /u`, fails P0a even when the judge passes it.
+- **What they share.** Both take their options from `cmark::options`: that is the dialect, which
+  must be the same, not a reading. The oracle drops its use of `spans`
+  and finds its own line starts. It imports nothing from `check.rs`, `parse`,
+  `Structure`, `items` or `spans`. `check.rs` imports nothing from the oracle.
+
+So a plan with the wrong meaning, or a judge that passes too much, fails P0a: the two share
+pulldown-cmark and its options, the ground truth, and no code that reads it.
 
 ## Performance
 
@@ -926,9 +987,10 @@ fails P0a: the two only share pulldown-cmark, the ground truth.
   earlier rule that no command parses a copy.
 - **The success path**, where the first candidate holds: one copy of the text, one parse of it, and
   a check. The parse is the one `refresh` would run anyway, since the seed hands it over. So the
-  key adds the copy, about 0.5 MB written at 500 KB, and the check. The check reads parse entries
-  inside the edited span, and compares the entries outside it; it reads no text. It is unmeasured;
-  its budget is a tenth of the parse, 0.5 ms at 500 KB.
+  key adds the copy, about 0.5 MB written at 500 KB, and the check. The copy ends with a `\n`, so
+  `parse` does not copy it a second time (`parse.rs:68-73`). The check reads both parses' entries,
+  `items`, `quotes`, `gutters` and `leaves`, over the whole note, and no text. It is unmeasured; its
+  budget is a tenth of the parse, 0.5 ms at 500 KB. Above that budget the judge narrows (D10).
 - **The failure path**, a stated exception (decision 4): when a candidate does not hold, the key
   parses again. `PARSES` bounds it at 3 parses per key, and no key builds more than two candidates
   today. At 500 KB a parse costs 4.9 ms, so a refused key costs 15–20 ms at worst, plus the plain
@@ -938,12 +1000,14 @@ fails P0a: the two only share pulldown-cmark, the ground truth.
   pass. Measure `cargo bench -p inkra-markdown --bench parse -- --quick 'markdown_parse/500000$'`
   before and after L1 and J1; it should stay within noise.
 - **A new bench**, `crates/markdown/benches/list_edit.rs`, measures one key on the bench's 500 KB
-  note: `list_edit/continue/500000`, `↩` at an item's end whose first candidate holds, and
-  `list_edit/refused/500000`, `↩` in the held heading of J1's regression, which judges one candidate
-  and refuses. Run `cargo bench -p inkra-markdown --bench list_edit -- --quick` and compare each
-  with `markdown_parse/500000`: the first should cost the parse plus the copy and the check.
-- If the parse becomes incremental, the judge moves with it: it parses the edited span's top-level
-  blocks only, since pulldown-cmark's block boundaries depend on local text (Deferred).
+  note: `list_edit/continue/500000`, `↩` at an item's end whose first candidate holds;
+  `list_edit/one_list/500000`, the same key in a note that is one 500 KB list, where every line is
+  an item's; and `list_edit/refused/500000`, `↩` in the held heading of J1's regression, which
+  judges one candidate and refuses. Run `cargo bench -p inkra-markdown --bench list_edit -- --quick`
+  and compare each with `markdown_parse/500000`: the first two should cost the parse plus the copy
+  and the check.
+- If the parse becomes incremental, the judge moves with it: it parses the edited top-level blocks
+  only, since pulldown-cmark's block boundaries depend on local text (Deferred).
 
 ## Tests
 
@@ -974,9 +1038,14 @@ fails P0a: the two only share pulldown-cmark, the ground truth.
 - D10, the judge, on hand-built candidates: per condition, one candidate that fails it alone. The
   L1 regression `"10. a\n\t# h\n\t9. a"` with `↩` at 8 fails condition 1. A lost quote fails 2.
   `para\n- |[a]: /u` under `⌫` fails 3 by its leaf kind alone. A fence opened in an item, which
-  swallows the rest, fails 4. The exemption passes `- a\n  - ` from `⇥` on `- a\n- |`, and a plan
-  without the transient mark fails it. Each condition's mutant must die.
-- The judge's leaves: a tight and a loose paragraph, a definition, a setext heading, front matter.
+  swallows the rest, fails 4. Each condition's mutant must die.
+- The map: `- a\n  * x\n- |b` with `⇥` inserts two blanks and rewrites `-` as `*`; it holds, since
+  its plan gives the rewritten marker's offset. A plan that leaves it out fails condition 1. So
+  does a renumbering whose marker grows a digit.
+- The exemption, both ways: `⇥` on `- p\n- |` holds, and a plan without the transient mark fails
+  it. `↩` and `⇧⇥` on `- p\n  - |`, where the old parse reads `p` as a heading, hold.
+- The judge's leaves: a tight and a loose paragraph, a definition, a repeated definition with no
+  leaf, a setext heading, front matter.
 - Every Known limit that became a refusal has a test that the key refuses on it.
 - At most `PARSES` parses per key, and one when the first candidate holds: a thread-local counter
   in `check.rs`, as `cycle.rs`'s `PARSES`. `FALLBACKS`, the counter `Fallback::read` keeps for
@@ -984,8 +1053,9 @@ fails P0a: the two only share pulldown-cmark, the ground truth.
 
 Proptests over generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in
 the indent, held lines, lazy lines and code blocks in items, nesting up to four. The **block forms**
-add texts that open a block of their own: `# h`, `> q`, a fence, `***` and `<div>` (`BLOCKS`, from
-the frozen L3 branch's `notes.rs`).
+add texts that open a block of their own, or change the block above: `# h`, `> q`, a fence, `***`,
+`<div>`, `[a]: /u`, `===`, `---`, a table (`| a |` over `| - |`) and `<span>x` (`BLOCKS`, from the
+frozen L3 branch's `notes.rs`, extended).
 
 - **P0a, committed edits match the oracle.** On the generator with the block forms, every edit a
   command commits gives the structure the command meant, as the oracle reads it (D10, the
@@ -995,16 +1065,33 @@ the frozen L3 branch's `notes.rs`).
   when it has one; `⇧⇥` makes the run siblings of the parent and the following siblings children of
   the run's last item; `⌫` removes one item, whose children become those of the item its text
   joins; `↩` on an empty item removes it or moves it up one level, and rule 2 or 8 adds no item.
-  Every other item keeps its depth, its list and its order, and every quote still opens. P0a also
+  Every other item keeps its depth, its list and its order, and every quote still opens. Every
+  kept line keeps its leaf kind as the oracle reads it, the D8 exemption's lines aside. P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
-- **P0b, no dead keys.** On the generator without the block forms, no command refuses: every key
-  that builds a candidate commits one. A refusal there fails the test with its note and caret. It
-  measures how often a too strict judge or a wrong prediction makes a key dead.
-- **P1.** At a marker line's end with text, children and blank lines below included, where
-  `continue_list` commits rule 6 and `remove_markup` then commits rule 1's first candidate, the text
-  comes back up to the laziness of the lines `↩` moved. `↩` writes the container prefix before a
+- **P0b, no dead keys.** On the generator without the block forms, every key that builds a
+  candidate commits one, except on the Known limits that are refusals. Each has a named predicate,
+  and P0b allows a refusal only where one of them holds:
+  - `empty_above_blank`: `⇧⇥` or D3's nested `↩` on an empty item above a blank line;
+  - `empty_sibling_above_blank`: `⌫` on an item whose previous sibling is an empty item above a
+    blank line, as `- \n\n- |\n  c`;
+  - `blank_under_empty_marker`: rule 7's second candidate, or rule 2 at a text start, writes a
+    blank line right under an empty marker line;
+  - `splits_opener`: `↩` splits a line before text that opens a block, or inside its code indent;
+  - `uninterruptible_below`: D5's rule 3 leaves text that an empty item, or a list past `1`,
+    right below cannot interrupt;
+  - `lazy_under_deeper`: D5's rule 1 gives a held line to an item whose paragraph it would
+    continue lazily;
+  - until L4 only, `starts_past_one`: after the removal, the removed item's next sibling starts
+    past `1` under text.
+
+  Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge or
+  a wrong prediction makes a key dead.
+- **P1.** At a marker line's end with text, children and blank lines below included, `continue_list`
+  commits rule 6, then `remove_markup` commits rule 1's first candidate. P1 asserts that both
+  commit, so it cannot pass on a refusal. The text then comes back up to the laziness of the lines
+  `↩` moved. `↩` writes the container prefix before a
   moved lazy line, by design (D2, rule 6), and `⌫` keeps it: `- a|\nb` gives `- a\n  b` back. For
   lazy lines P1 compares the text with each moved lazy line's prefix stripped, and P0a still checks
   the structure. P1 restores the caret too, except when rule 6 wrote the marker line after blank
@@ -1029,9 +1116,10 @@ the frozen L3 branch's `notes.rs`).
 - `cmd-z` after each restores the text in one step, and puts the caret where D9's table says: one
   test per row, rule 7, D3 nested and rule 2 at the text start included.
 - A command on a stale parse, made by a write that skips `refresh`, edits nothing.
-- The seed: after `enter`, `tab`, `shift-tab` and `backspace` each commit, `refresh` runs no parse,
-  and the seeded parse equals `inkra_markdown::parse` of the buffer's text. A diff that does not
-  land leaves no seed behind.
+- The seed: after `enter`, `tab`, `shift-tab` and `backspace` each commit, with highlighting on, no
+  caller of `parses::parsed` parses: the count covers `refresh`, `decorations::sync` and the
+  highlighting listener. The seeded parse equals `inkra_markdown::parse` of the buffer's text. A
+  diff that does not land leaves no slot behind after `after_edit`.
 - Each refusal: `enter` in `"10. a\n\t# h\n\t9. a"` at 8 inserts `\n`; `tab` on a refused batch
   writes nothing; `backspace` on a refused `⌫` deletes one grapheme.
 - Keys pressed in a row each read the previous edit's parse: `- a` then `enter enter` leaves the
@@ -1060,40 +1148,47 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
    Accepted when:
    - the L1 regression `"10. a\n\t# h\n\t9. a"` with `↩` at 8 refuses, in a markdown test and in an
      app test that gets the plain `\n`;
-   - the judge's per-condition tests and the leaves tests pass, and each condition's mutant dies;
+   - the judge's per-condition tests, the map test, the exemption tests both ways and the leaves
+     tests pass, and each condition's mutant dies;
+   - the oracle reads each non-blank line's leaf kind and holder in its own pass, with no import
+     from `parse`, `Structure`, `items` or `spans`, and `BLOCKS` holds the extended forms;
    - P0a, P0b, P1's continue half and P5 pass for `↩`, with the generator's block forms in P0a;
-   - `blank_under_empty_marker` and `splits_opener` leave `newline/properties/skips.rs`: their cases
-     now commit a checked edit or refuse. `unheld_quoted_code` stays, for its Known limit;
-   - the app's seed test passes, and the parse counter shows one parse per committed `↩`;
-   - `markdown_parse/500000` stays within noise, and the new `list_edit` bench's two figures are in
-     the PR.
-2. **J2, `⇥` and `⇧⇥` through the judge** (~1.5 d). Their plans: the moved runs, the adopted
-   siblings, the lines whose holder changes, the transient mark of D4 and D8. `ItemEdit`, and
-   nothing on a refusal. Accepted when:
-   - L2's property skips for an empty item above a blank line (`empty_above_blank` in the `⇧⇥` and
-     D3 cases, and the empty-item skips) go, and P0a passes without them;
+   - `blank_under_empty_marker` and `splits_opener` leave the P0a skips in
+     `newline/properties/skips.rs` and become P0b's predicates. `unheld_quoted_code` stays a P5
+     skip, for its Known limit;
+   - the app's seed test passes with highlighting on, and the parse counter shows one parse per
+     committed `↩`;
+   - `markdown_parse/500000` stays within noise, and the new `list_edit` bench's three figures are
+     in the PR. A check above its budget triggers the narrowing before J2 (D10).
+2. **J2, `⇥` and `⇧⇥` through the judge** (~1.5 d). Their plans: the changed runs with their
+   rewritten markers, the adopted siblings, `takes` for the last outdented item, the transient mark
+   of D4 and D8. `ItemEdit`, and nothing on a refusal. Accepted when:
+   - L2's property skips for an empty item above a blank line, and the empty-item skips, leave P0a,
+     which passes without them; `empty_above_blank` becomes P0b's predicate;
    - `⇧⇥` on an empty item above a blank line writes nothing, by a test;
    - P0b, P2 on bullet lists and P3 pass for both keys, with one parse per committed key;
-   - `⇥` on `- a\n- |` gives `- a\n  - |` through the exemption.
+   - `⇥` on `- a\n- |` gives `- a\n  - |`, and `⇧⇥` on `- p\n  - |` gives `- p\n- |`, through the
+     exemption.
 3. **L3', `⌫` on the judge** (~1.5 d). D5 as written here. From the frozen L3 branch it reuses the
    `backspace_markup` seam and the shared handler (`text_input/actions.rs`), the move of
    `impl InputHost` to `editor/host.rs`, `held_column`, the shape of `hand_over` and `adopt`'s use,
    the tests table with its expectations rewritten, the properties and the scene. It deletes
    `continues`, `loose`, `Item::opens_paragraph`, `Structure::paragraphs` and the merge of
    definitions into it, all replaced by D10. `Markup` replaces the edit with no hunks for a stale
-   parse. Accepted when:
+   parse. `EditorView::backspace_markup` fills the seed; `text_input` gains no `Parses` access.
+   Accepted when:
    - rule 3 writes spaces in a tight and a loose list, by the D5 tests;
    - every L3 Known limit refuses, by a test each, and `- a\n- |\nz` takes rule 1's second
      candidate;
    - `1. |a\n2. b` refuses, pinned by a test that L4 flips;
-   - P0a, P0b, P1 whole and P5 pass for `⌫`. Until L4, P0b allows a `⌫` refusal when the removed
-     item's next sibling is ordered: only renumbering lets that sibling open. L4 removes the
-     allowance.
+   - P0a, P0b, P1 whole and P5 pass for `⌫`, with `empty_sibling_above_blank`,
+     `uninterruptible_below`, `lazy_under_deeper` and, until L4, `starts_past_one` as P0b's
+     predicates: after the removal, only renumbering lets a sibling that starts past `1` open.
 4. **L4, renumbering on the judge** (~1 d). D6 in every command as marker hunks in its candidates,
    D7 for renumbered widths. Accepted when:
    - P0a's generator includes hand-numbered lists and checks numbers, and P2 passes on ordered
      lists;
-   - `1. |a\n2. b` gives `a\n1. b`, and P0b passes with L3''s allowance removed;
+   - `1. |a\n2. b` gives `a\n1. b`, and P0b passes without `starts_past_one`;
    - a sibling renumbered to `1000000000.` refuses, by a test.
 
 ## History
@@ -1211,6 +1306,28 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     Amendment 5 is generalised by decision 3. Its five Known limits become refusals.
   - Every other owner decision stands: adopted siblings keep their kind, `- - b`, the `⇥` empty item
     above a blank line, CodeMirror's renumbering rule, the width shift, and the transient heading.
+- 2026-11-27: the owner decided Open questions 10–12 as recommended. A red-team review of D10
+  (`c1e045b4`), probed against pulldown-cmark 0.13.6, said "revise first". It found:
+  - B1, the exemption read only the result, so `↩` or `⇧⇥` on `- p\n  - |` left the transient
+    reading and failed condition 3, against D8 and L1. The exemption now reads both parses.
+  - B2, the map was called `Diff::map(_, Bias::Right)`, which places a rewritten marker past its
+    new text, so every kind change and renumbering failed condition 1. The map is now defined once,
+    as `cycle.rs`'s `moved`, and a rewritten marker's offset comes from the plan
+    (`Changed::marker`).
+  - B3, P0b could not pass: the generator without the block forms still reaches refusals. P0b now
+    allows exactly the Known limits that are refusals, each by a named predicate. L3''s allowance
+    narrowed to `starts_past_one`.
+  - B4, nothing independent checked condition 3: the oracle read items and quotes only. It now
+    reads each line's leaf kind and holder in its own pass, P0a checks kept lines' kinds, and
+    `BLOCKS` gained definitions, setext underlines, a table and inline HTML.
+  - The seed slot is taken inside `parses::parsed`, since highlighting parses before `refresh`; the
+    host fills and clears it, so `text_input` never reaches `Parses`; a repeated definition has no
+    leaf, and `None` compares as a value; the bench gains a one-list note; a debug assert checks
+    the seed's length; P1 asserts both commands commit.
+  - Two simplifications: conditions 1–3 read the whole note, so the edited span is gone until the
+    bench calls for it, and a line's holder is derived from the plan. Deriving it from `removed`
+    alone missed `↩` rule 6 and `⇧⇥`, which move lines with nothing removed, so added and changed
+    items carry `takes`.
 
 ## Deviations
 
@@ -1249,26 +1366,32 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
 ## Known limits
 
 With the judge (D10), a case that breaks the structure no longer commits. So most limits the
-reviews accepted are now **refusals**: the key takes its refusal there, and a test pins it.
+reviews accepted are now **refusals**: the key takes its refusal there, and a test pins it. The
+ones the generator without the block forms reaches name P0b's predicate (Tests).
 
 **Now refusals.**
 
 - From L1: a blank line written right under an empty marker line, by rule 7's blank-line candidate
   or rule 2 at a text start, would end that item before the lines it held: `> - \n>   1. |a`. Rule
-  7 tries an empty sibling above first, which may hold.
+  7 tries an empty sibling above first, which may hold (`blank_under_empty_marker`).
+- From L1's property skips: `↩` that splits a line before text that opens a block, or inside its
+  code indent, opens a block the plan does not name, so it takes the plain `\n` (`splits_opener`).
 - From L1: a sibling of `999999999.` would be numbered `1000000000.`, which `CommonMark` (9 digits
   at most) reads as text (D6).
 - From L1's held-heading split: `"10. a\n\t# h\n\t9. a"` with `↩` at 8 (D2).
 - From L2: an empty item above a blank line holds nothing past it, since the parse ends it there.
-  So `⇧⇥` that would make it adopt siblings, and D3's nested `↩` on it, refuse. `⇥` under it writes
-  nothing by the owner's rule (D4).
+  So `⇧⇥` that would make it adopt siblings, and D3's nested `↩` on it, refuse
+  (`empty_above_blank`). `⇥` under it writes nothing by the owner's rule (D4).
 - From L3: the lines below a deleted empty marker line would continue the paragraph above lazily,
   as `- a\n- |\nz` does. Rule 1's second candidate keeps the line blank instead (D5).
 - From L3: an empty sibling above a blank line neither gives nor takes held lines, so
-  `- \n\n- |\n  c` would leave `c` a paragraph.
+  `- \n\n- |\n  c` would leave `c` a paragraph (`empty_sibling_above_blank`).
 - From L3: D5's rule 3 would leave text that an empty item or a list past `1` below cannot
-  interrupt, as `- |b\n  - \n  - c`, where `b` reads as a heading.
-- From L3: a held line D5's rule 1 moves under a deeper paragraph would continue it lazily.
+  interrupt, as `- |b\n  - \n  - c`, where `b` reads as a heading (`uninterruptible_below`).
+- From L3: a held line D5's rule 1 moves under a deeper paragraph would continue it lazily
+  (`lazy_under_deeper`).
+- From L3, until L4: a removal that leaves the next sibling starting past `1` under text, as
+  `1. |a\n2. b` (`starts_past_one`). L4 renumbers it, and the limit goes.
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
 
@@ -1298,7 +1421,8 @@ reviews accepted are now **refusals**: the key takes its refusal there, and a te
 | `↩` keeps a code line's own indent past its leaf text start | Code editing gets auto-indent. |
 | `⇥` and `⇧⇥` in the name field | A file name with a tab is reported. |
 | Moving an item up or down with its children | The owner asks. |
-| The judge parses the edited span's top-level blocks alone, not the whole copy | The parse becomes incremental. |
+| The judge's conditions 1–3 read only the lines a hunk can reach, not the whole note | The `list_edit` bench shows the check above 0.5 ms at 500 KB. |
+| The judge parses the edited top-level blocks alone, not the whole copy | The parse becomes incremental. |
 | `⇥` and `⇧⇥` drop a refused run from a selection and move the rest, as `⌘L` drops a line | P0b shows dead selections. |
 
 ## Risks
@@ -1318,9 +1442,9 @@ reviews accepted are now **refusals**: the key takes its refusal there, and a te
   forms, and fails on any refusal there.
 - **A refused `⌫` deletes a grapheme**, so `- b` becomes `-b`: the defect this spec set out to
   remove (Why). Decision 2 accepts it in the rare refused case.
-- **The check's cost** is unmeasured. A long top-level list makes the edited span the whole list.
-  If the `list_edit` bench shows the check above its budget, J1 profiles it before it narrows the
-  span.
+- **The check's cost** is unmeasured: conditions 1–3 read the whole note's entries. If the
+  `list_edit` bench shows the check above its budget, J1 profiles it before the narrowing
+  (Deferred).
 
 ## Open questions
 
@@ -1347,15 +1471,12 @@ reviews accepted are now **refusals**: the key takes its refusal there, and a te
 9. **A marker that changes width.** Decided by the owner on 2026-11-19: the same batch shifts the
    item's other lines by the width difference (D7).
 
-Open since D10, 2026-11-27. Each has a recommendation, which the slices build until the owner
-decides otherwise.
-
 10. **`↩` at a first item's text start where an empty sibling parses.** At a note's start, after a
-    blank line or after a heading, `- |abc` now gives `- \n- |abc`, an empty sibling above. Before
-    D10 it gave a blank line above. Recommended: accept. It is what rule 7 means elsewhere, and Zed
-    does the same.
-11. **A selection over several runs under `⇥` or `⇧⇥`.** The batch is one candidate, so one run that
-    cannot hold stops them all. Recommended: keep it all-or-nothing; a partial indent is harder to
-    read than none. `⌘L` drops a failing line instead; Deferred holds the trigger.
+    blank line or after a heading, `- |abc` gives `- \n- |abc`, an empty sibling above; before D10
+    it gave a blank line. Decided by the owner on 2026-11-27, as recommended: the empty sibling
+    above (D2, rule 7), as Zed does.
+11. **A selection over several runs under `⇥` or `⇧⇥`.** Decided by the owner on 2026-11-27, as
+    recommended: all-or-nothing, one candidate for the batch (D4). `⌘L`'s per-line drop is Deferred.
 12. **`⌫` rule 3 on a first item.** Decision 3 names the previous sibling's column, which a first
-    item lacks. Recommended: delete the marker, as L3 did and as CodeMirror does on a first item.
+    item lacks. Decided by the owner on 2026-11-27, as recommended: the marker is deleted, as
+    CodeMirror does (D5).
