@@ -1,5 +1,6 @@
 //! Generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in the
-//! indent, held lines, lazy lines and code blocks in items, nesting up to four.
+//! indent, held lines, lazy lines and code blocks in items, nesting up to four; and, with the block
+//! forms, texts that open a block of their own or change the block above, and multi-byte text.
 
 use proptest::prelude::*;
 
@@ -18,22 +19,50 @@ enum Row {
     Blank,
     /// A fenced code block held at a nesting level.
     Code(usize),
+    /// A table held at a nesting level, `0` for none.
+    Table(usize),
+    /// A line in the quotes alone, at no indent.
+    Top(&'static str),
 }
 
 /// Every marker the notes use.
 const MARKERS: [&str; 8] = ["-", "*", "1.", "9.", "10.", "99.", "1)", "123)"];
 
-fn row(markers: &[&'static str]) -> impl Strategy<Value = Row> {
-    let text = prop::sample::select(vec!["a", "b c", ""]);
+/// An item text that opens a fenced code block, closed at the item's content column.
+const FENCE: &str = "```";
+
+/// The item texts that open a block other than a paragraph, written with no box.
+const BLOCKS: [&str; 7] = ["# h", "> q", FENCE, "***", "<div>", "[a]: /u", "<span>x"];
+
+/// The held and top lines that open a block, or under a text line change it: `===` and `---` are
+/// setext underlines there.
+const LINES: [&str; 8] = [
+    "# h", "---", "===", "***", "<div>", "[a]: /u", "<span>x", "> q",
+];
+
+fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
+    let mut texts = vec!["a", "b c", ""];
+    let mut lines = vec!["a", "b c", ""];
+    if blocks {
+        texts.extend(BLOCKS.iter().chain(&["ça é"]));
+        lines.extend(LINES.iter().chain(&["ça é"]));
+    }
+    let text = prop::sample::select(texts);
     let marker = prop::sample::select(markers.to_vec());
     let task = prop::sample::select(vec!["", "", "[ ] ", "[x] "]);
+    let weight = u32::from(blocks);
     prop_oneof![
-        4 => (0..4usize, marker, task, text.clone())
-            .prop_map(|(level, marker, task, text)| Row::Item(level, marker, task, text)),
-        2 => (1..4usize, text.clone()).prop_map(|(level, text)| Row::Held(level, text)),
+        4 => (0..4usize, marker, task, text).prop_map(|(level, marker, task, text)| {
+            let task = if BLOCKS.contains(&text) { "" } else { task };
+            Row::Item(level, marker, task, text)
+        }),
+        2 => (1..4usize, prop::sample::select(lines.clone()))
+            .prop_map(|(level, text)| Row::Held(level, text)),
         1 => prop::sample::select(vec!["z", "y x"]).prop_map(Row::Lazy),
         1 => Just(Row::Blank),
         1 => (1..4usize).prop_map(Row::Code),
+        weight => (0..4usize).prop_map(Row::Table),
+        weight => prop::sample::select(lines).prop_map(Row::Top),
     ]
 }
 
@@ -66,6 +95,10 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
                 depths.push(columns.len());
                 lines.push(format!("{quote}{}{marker} {task}{text}", indent(at)));
                 columns.push(at + marker.len() + 1);
+                if text == FENCE {
+                    let inner = indent(at + marker.len() + 1);
+                    lines.extend([format!("{quote}{inner}x"), format!("{quote}{inner}{FENCE}")]);
+                }
             }
             Row::Held(level, text) if !columns.is_empty() && !text.is_empty() => {
                 columns.truncate(level.min(columns.len()));
@@ -73,6 +106,15 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
                 lines.push(format!("{quote}{}{text}", indent(at)));
             }
             Row::Lazy(text) => lines.push(text.to_owned()),
+            Row::Table(level) => {
+                columns.truncate(level.min(columns.len()));
+                let at = indent(columns.last().copied().unwrap_or(0));
+                lines.extend([format!("{quote}{at}| a |"), format!("{quote}{at}| - |")]);
+            }
+            Row::Top(text) if !text.is_empty() => {
+                columns.clear();
+                lines.push(format!("{quote}{text}"));
+            }
             Row::Code(level) if !columns.is_empty() => {
                 columns.truncate(level.min(columns.len()));
                 let at = indent(columns[columns.len() - 1]);
@@ -92,17 +134,23 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS)
+    case_of(&MARKERS, false)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS[..2])
+    case_of(&MARKERS[..2], false)
 }
 
-fn case_of(markers: &[&'static str]) -> impl Strategy<Value = (String, usize)> {
+/// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
+/// and tables.
+pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
+    case_of(&MARKERS, true)
+}
+
+fn case_of(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = (String, usize)> {
     (
-        prop::collection::vec(row(markers), 1..8),
+        prop::collection::vec(row(markers, blocks), 1..8),
         0..3usize,
         any::<bool>(),
         any::<prop::sample::Index>(),
@@ -122,11 +170,14 @@ fn case_of(markers: &[&'static str]) -> impl Strategy<Value = (String, usize)> {
                     .collect();
                 let start = starts[line.index(starts.len())];
                 let end = line_end(&text, start);
-                let caret = if at_end {
+                let mut caret = if at_end {
                     end
                 } else {
                     start + byte.index(end - start + 1)
                 };
+                while !text.is_char_boundary(caret) {
+                    caret -= 1;
+                }
                 Some((text, caret))
             },
         )

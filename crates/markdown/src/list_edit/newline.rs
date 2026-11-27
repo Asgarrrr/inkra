@@ -58,10 +58,7 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
             // An empty quote line leaves its innermost quote; a lazy line is never empty.
             Some(&last) if gutter.quotes.len() == gutter.depth && line.is_blank() => {
                 let hunks = vec![hunk(last.get()..line.range.end, String::new())];
-                let plan = Plan {
-                    opened: plans::reopened(&line, &hunks).into_iter().collect(),
-                    ..Plan::default()
-                };
+                let plan = plans::exited(&line, &hunks);
                 candidate(hunks, line.range.end, plan)
             }
             _ => split(&line, caret, 0),
@@ -180,7 +177,7 @@ fn sibling_above(line: &Line<'_>, item: usize, caret: usize) -> Candidate {
     let sibling = continuation(line, item, 0);
     let plan = plans::before(line.doc, item, start + sibling.marker);
     candidate(
-        vec![hunk(start..start, format!("{}\n", sibling.line))],
+        vec![above(line, &format!("{}\n", sibling.line))],
         caret,
         plan,
     )
@@ -191,10 +188,19 @@ fn blank_above(line: &Line<'_>, caret: usize) -> Candidate {
     let start = line.range.start;
     let quote = &line.doc.text[start..line.trimmed_quote_end()];
     candidate(
-        vec![hunk(start..start, format!("{quote}\n"))],
+        vec![above(line, &format!("{quote}\n"))],
         caret,
         Plan::default(),
     )
+}
+
+/// `written` inserted at `line`'s start, as the hunk that writes it past the bytes of the line's
+/// quote part it begins with: the quote's opener stays, so it maps (D10, J1 amendment 2).
+fn above(line: &Line<'_>, written: &str) -> Hunk {
+    let start = line.range.start;
+    let same = common_prefix(written, &line.doc.text[start..line.quote_end()]);
+    let at = start + same;
+    hunk(at..at, format!("{}{}", &written[same..], &written[..same]))
 }
 
 /// A sibling's marker line: its text, where its marker starts in it, and the column its content

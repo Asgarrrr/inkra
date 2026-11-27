@@ -210,9 +210,36 @@ pub(super) fn outdented_fallback(
     }
 }
 
-/// The quote an exit from the empty quote line `line` ends, where the lines below open it again
-/// (D2, rule 8; J1 amendment 1).
-pub(super) fn reopened(line: &Line<'_>, hunks: &[Hunk]) -> Option<ByteOffset> {
+/// `↩` rule 8's exit from the empty quote line `line`: where the lines below open its quote again,
+/// each list that crosses the line starts again there (D2, rule 8; J1 amendment 1).
+pub(super) fn exited(line: &Line<'_>, hunks: &[Hunk]) -> Plan {
+    let doc = line.doc;
+    let Some(opened) = reopened(line, hunks) else {
+        return Plan::default();
+    };
+    let items = &doc.markdown.structure.items;
+    let below = items.partition_point(|item| item.marker.get() < line.range.end);
+    let restarted = (below..items.len()).filter_map(|at| {
+        let above = doc.previous_sibling(at)?;
+        (items[above].marker.get() < line.range.start).then(|| {
+            Changed::placed(
+                at,
+                Place {
+                    previous: None,
+                    ..place(doc, at)
+                },
+            )
+        })
+    });
+    Plan {
+        changed: restarted.collect(),
+        opened: vec![opened],
+        ..Plan::default()
+    }
+}
+
+/// The quote an exit from the empty quote line `line` ends, where the lines below open it again.
+fn reopened(line: &Line<'_>, hunks: &[Hunk]) -> Option<ByteOffset> {
     let depth = line.gutter?.quotes.len();
     let below = line.below().next()?;
     let quote = *below.gutter?.quotes.get(depth.checked_sub(1)?)?;

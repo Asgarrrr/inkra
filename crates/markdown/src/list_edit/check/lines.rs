@@ -1,5 +1,6 @@
 //! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder, the
-//! D8 exemption's lines aside (list editing spec, D10).
+//! D8 exemption's lines aside (list editing spec, D10). A line a hunk splits past its text start
+//! keeps its head, so the head is checked as a kept line (J1 amendment 4).
 
 use inkra_text::{ByteOffset, Hunk};
 
@@ -27,12 +28,16 @@ impl Check<'_> {
                 .next_if(|hunk| hunk.range.end.get() <= start)
                 .is_some()
             {}
-            if writes_on(hunks.peek().copied(), &line) {
+            if replaces(hunks.peek().copied(), start) {
                 continue;
             }
             let to = map.at(start);
             let moved = new.line_at(to);
-            let kept = old_leaves.kind(start) == new_leaves.kind(to)
+            let head = hunks
+                .peek()
+                .map_or(line.range.end, |hunk| hunk.range.start.get());
+            let head = head.min(line.range.end);
+            let kept = old_leaves.kind(start, head) == new_leaves.kind(to, moved.range.end)
                 && depth(&line) == depth(&moved)
                 && self.holder_kept(&line, &moved, &takers);
             if !kept && !old_exempt.holds(&line, start) && !new_exempt.holds(&moved, to) {
@@ -139,9 +144,9 @@ impl Exempt {
     }
 }
 
-/// Whether `hunk`, the first that ends past `line`'s text start, writes on the line.
-fn writes_on(hunk: Option<&Hunk>, line: &Line<'_>) -> bool {
-    hunk.is_some_and(|hunk| hunk.range.start.get() <= line.range.end)
+/// Whether `hunk`, the first that ends past a line's text start `start`, replaces it.
+fn replaces(hunk: Option<&Hunk>, start: usize) -> bool {
+    hunk.is_some_and(|hunk| hunk.range.start.get() <= start)
 }
 
 /// The first byte of a line's text, past its quote part, its item part and its blanks.
@@ -187,8 +192,9 @@ impl<'a> Leaves<'a> {
         }
     }
 
-    /// The kind of the leaf that holds `at`; `None` outside every leaf.
-    fn kind(&mut self, at: usize) -> Option<LeafKind> {
+    /// The kind of the first leaf that reaches `at..=end`, a line's text from its text start: a
+    /// task box the gutter does not read may come first (J1 amendment 4). `None` past every leaf.
+    fn kind(&mut self, at: usize, end: usize) -> Option<LeafKind> {
         let passed = self
             .leaves
             .iter()
@@ -196,6 +202,6 @@ impl<'a> Leaves<'a> {
             .count();
         self.leaves = &self.leaves[passed..];
         let leaf = self.leaves.first()?;
-        (leaf.range.start.get() <= at).then_some(leaf.kind)
+        (leaf.range.start.get() <= end).then_some(leaf.kind)
     }
 }

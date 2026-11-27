@@ -20,3 +20,8 @@ cc 4a6f588d72825aff612bd6cb0a07acd0ece84f56b37955120ff9352c35d62e3a # shrinks to
 cc 27de06877948f71e68548989e284a5aa2127171166afa5a4d659c7d114d5e58c # shrinks to (text, caret) = ("- \n  - ", 7)
 cc e167ffe9c613e31d33bf1cf59950aec8bcebf45cedec8bd3ddedf8a80132d73d # shrinks to (text, caret) = ("- a\n  - [ ] \n\n  - a", 12)
 cc 429957b22c78f2a2373b05d83b23fb225252469fe6baf059ae2a876cedc19f9a # shrinks to (text, caret) = ("9. \n   1. \n\n   1. a\n- a\n  ```\n  x\n  ```\n- a", 10)
+cc 470da4c3cceba680eb9d9e9407df091b23225cc190e7cdad6bc22c4cf42d0ace # shrinks to (text, caret) = ("> - a\n> <div>", 9)
+cc f65f157ec0568cb5cdc9f087c9fa387f1f34f18e8ca6c8d44e899b1dbf886501 # shrinks to (text, caret) = ("> 10. \nz\n>     b c", 15)
+cc 2c40779172f78bf0def46ee11e940afc838b2a18e1606412a9ad55c55c40cf0c # shrinks to (text, caret) = ("- [ ] ça é\nz\n  ---", 13)
+cc 75d3c6ace35931c94e88e9ab3de97e13e531ae19ed5d2194bb80e86eed194ff8 # shrinks to (text, caret) = ("1. a\n- \n1. a", 7)
+cc c785f1a9a51797acb4807e7ee70d9f6ee19b91f4b2d9c32c9597d5583f84f8a0 # shrinks to (text, caret) = ("- a\n  a\n- a\n- a\n- a\n- a\n  ```\n  x\n  ```", 27)

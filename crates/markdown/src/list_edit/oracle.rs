@@ -1,4 +1,5 @@
-//! The oracle: each item and leading quote as a pulldown-cmark pass of its own reads them.
+//! The oracle: each item, leading quote and leaf block as a pulldown-cmark pass of its own reads
+//! them. It shares no reading with the judge: no parse, no structure, no span helper.
 
 use std::ops::Range;
 
@@ -6,8 +7,21 @@ use pulldown_cmark::{Event, Parser, Tag};
 
 use crate::ListEdit;
 use crate::cmark::options;
-use crate::spans::{line_end, line_start};
 use crate::testing::landing;
+
+mod leaves;
+
+pub(super) use leaves::{blocks, last_byte, line_kind, transient};
+
+/// The start of the line holding `at`.
+fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |newline| newline + 1)
+}
+
+/// The end of the line holding `at`, before its `\n`.
+fn line_end(text: &str, at: usize) -> usize {
+    text[at..].find('\n').map_or(text.len(), |len| at + len)
+}
 
 /// An item as the oracle reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,6 +261,23 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
         .map(|below| &below[..line_end(below, 0)]);
     is_empty_item(text, items, at)
         && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
+}
+
+/// Whether `at` is its list's one item, between two items of one kind at its depth: removing it
+/// would join their lists (J1 amendment 6, owner question).
+pub(super) fn joins_lists(text: &str, items: &[Read], at: usize) -> bool {
+    let depth = items[at].depth;
+    let alone = items
+        .iter()
+        .filter(|item| item.list == items[at].list)
+        .count()
+        == 1;
+    let above = items[..at].iter().rfind(|item| item.depth == depth);
+    let below = items[at + 1..].iter().find(|item| item.depth == depth);
+    alone
+        && above
+            .zip(below)
+            .is_some_and(|(above, below)| kind(text, above.marker) == kind(text, below.marker))
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.

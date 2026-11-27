@@ -169,6 +169,7 @@ fn at_an_items_text_start_a_sibling_or_a_blank_line_goes_above() {
         ("- p\n  - |abc", "- p\n\n  - |abc"),
         ("> para\n> - |abc", "> para\n>\n> - |abc"),
         ("- |a", "- \n- |a"),
+        ("> - |a", "> - \n> - |a"),
         ("-   |a", "-   \n-   |a"),
         ("1. a\n\npara\n\n2. |x", "1. a\n\npara\n\n2. \n2. |x"),
     ]);
@@ -402,4 +403,19 @@ fn before_an_underlines_marker_the_plain_key_goes_in() {
 #[test]
 fn a_split_that_would_turn_an_item_into_text_takes_the_plain_key() {
     assert_eq!(enter("10. a\n\t#| h\n\t9. a"), None);
+}
+
+/// The line's head changes its block: `<` is no HTML and continues `a`; the heading `a\nz\n---`
+/// loses `a` to a paragraph (J1 amendment 4).
+#[test]
+fn a_split_that_changes_the_head_of_its_line_takes_the_plain_key() {
+    for case in ["> - a\n> <|div>", "- [ ] a\n|z\n  ---"] {
+        assert_eq!(enter(case), None, "{case:?}");
+    }
+}
+
+/// The exit ends the quote and the list in it; the lines below open both again (J1 amendment 1).
+#[test]
+fn an_exit_from_a_quote_restarts_the_list_that_crosses_it() {
+    check(&[("> 1. \n>\n>|\n> 1. a", "> 1. \n>\n|\n> 1. a")]);
 }
