@@ -909,8 +909,9 @@ reading can be in either. pulldown-cmark reads `- p\n  - ` with `p` as a level-2
 the transient reading, and `⇥` on `- p\n- |` enters it.
 
 - **Condition 3.** A line where the old parse or the result reads a fallback item, an empty marker
-  that opens no item (`Line::empty_fallback`), is left out. So is the leaf that ends on the line
-  right above it, a paragraph or the setext heading it became.
+  that opens no item (`Line::empty_fallback`), is left out. So is the leaf that holds the line
+  right above it, a paragraph or the setext heading it became: the heading's range takes in the
+  fallback line itself (`- p\n  - ` reads `p` as `2..8`).
 - **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
   requires that the result reads a fallback item on its line. When the item opens, it is checked
   as any other. Only the D8 commands mark one: `⇥` on an empty item, and `⇧⇥` or `↩` on a
@@ -1078,7 +1079,8 @@ frozen L3 branch's `notes.rs`, extended).
     blank line, as `- \n\n- |\n  c`;
   - `blank_under_empty_marker`: rule 7's second candidate, or rule 2 at a text start, writes a
     blank line right under an empty marker line;
-  - `splits_opener`: `↩` splits a line before text that opens a block, or inside its code indent;
+  - `splits_opener`: `↩` splits a line where the rest of the line, read alone, opens an item or a
+    quote, or inside its code indent;
   - `uninterruptible_below`: D5's rule 3 leaves text that an empty item, or a list past `1`,
     right below cannot interrupt;
   - `lazy_under_deeper`: D5's rule 1 gives a held line to an item whose paragraph it would
@@ -1374,8 +1376,10 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 - From L1: a blank line written right under an empty marker line, by rule 7's blank-line candidate
   or rule 2 at a text start, would end that item before the lines it held: `> - \n>   1. |a`. Rule
   7 tries an empty sibling above first, which may hold (`blank_under_empty_marker`).
-- From L1's property skips: `↩` that splits a line before text that opens a block, or inside its
-  code indent, opens a block the plan does not name, so it takes the plain `\n` (`splits_opener`).
+- From L1's property skips: `↩` that splits a line before text that opens an item or a quote, or
+  inside its code indent, opens a block the plan does not name, so it takes the plain `\n`
+  (`splits_opener`). Before any other opener (`#`, `***`, `---`, a fence) the judge commits the
+  block the writer typed: `- a|# h` gives `- a\n- |# h`. Condition 3 checks no new line.
 - From L1: a sibling of `999999999.` would be numbered `1000000000.`, which `CommonMark` (9 digits
   at most) reads as text (D6).
 - From L1's held-heading split: `"10. a\n\t# h\n\t9. a"` with `↩` at 8 (D2).
