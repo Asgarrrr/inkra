@@ -1,6 +1,6 @@
 use inkra_text::ByteOffset;
 
-use crate::parse;
+use crate::{LeafKind, parse};
 
 /// Each item's marker.
 fn items(text: &str) -> Vec<usize> {
@@ -116,5 +116,88 @@ fn a_block_is_skipped_from_its_first_lines_start_without_its_last_newline() {
 fn a_setext_heading_and_a_boxed_task_are_not_skipped() {
     for text in ["a\n===", "a\n- ", "#a\n===", "- [ ] a", "- [ ] # a"] {
         assert_eq!(skipped(text), Vec::<&str>::new(), "{text:?}");
+    }
+}
+
+/// Each leaf's text and kind.
+fn leaves(text: &str) -> Vec<(&str, LeafKind)> {
+    let leaves = parse(text).structure.leaves.into_iter();
+    leaves
+        .map(|leaf| {
+            (
+                &text[leaf.range.start.get()..leaf.range.end.get()],
+                leaf.kind,
+            )
+        })
+        .collect()
+}
+
+/// A tight item's paragraph, which pulldown-cmark opens with no event, is a paragraph as a loose
+/// one is, from its first text byte to its last line's end.
+#[test]
+fn a_tight_and_a_loose_paragraph_are_paragraphs() {
+    use LeafKind::Paragraph;
+    for (text, want) in [
+        ("a\nb\n\nc", vec![("a\nb", Paragraph), ("c", Paragraph)]),
+        (
+            "- a\nz\n- *b* c",
+            vec![("a\nz", Paragraph), ("*b* c", Paragraph)],
+        ),
+        ("- a\n\n- b", vec![("a", Paragraph), ("b", Paragraph)]),
+        ("- a\n  - b", vec![("a", Paragraph), ("b", Paragraph)]),
+        ("- [ ] a", vec![("a", Paragraph)]),
+        ("> q\n- > q", vec![("q", Paragraph), ("q", Paragraph)]),
+        ("- a <span>x", vec![("a <span>x", Paragraph)]),
+        ("- ", vec![]),
+    ] {
+        assert_eq!(leaves(text), want, "{text:?}");
+    }
+}
+
+/// A definition has its own kind; pulldown-cmark keeps the first of a label, so a repeated one
+/// has no leaf.
+#[test]
+fn a_definition_is_its_own_leaf_and_a_repeated_one_has_none() {
+    use LeafKind::{Definition, Paragraph};
+    for (text, want) in [
+        (
+            "[x]: /u\nb",
+            vec![("[x]: /u", Definition), ("b", Paragraph)],
+        ),
+        (
+            "- a\n\n  [x]: /u",
+            vec![("a", Paragraph), ("[x]: /u", Definition)],
+        ),
+        (
+            "[x]: /u\n[x]: /v\nb",
+            vec![("[x]: /u", Definition), ("b", Paragraph)],
+        ),
+    ] {
+        assert_eq!(leaves(text), want, "{text:?}");
+    }
+}
+
+/// A heading of either form, code, HTML, a table, a break and front matter each hold their own
+/// leaf; a setext heading's range takes in its underline.
+#[test]
+fn each_leaf_block_has_its_kind() {
+    use LeafKind::{Code, FrontMatter, Heading, Html, Paragraph, Rule, Table};
+    for (text, want) in [
+        ("# h", vec![("# h", Heading)]),
+        ("a\n---", vec![("a\n---", Heading)]),
+        ("- p\n  - ", vec![("p\n  - ", Heading)]),
+        ("- # h\n  b", vec![("# h", Heading), ("b", Paragraph)]),
+        ("```\nx\n```", vec![("```\nx\n```", Code)]),
+        ("    x\n    y", vec![("x\n    y", Code)]),
+        ("- ```\n  x\n  ```", vec![("```\n  x\n  ```", Code)]),
+        ("<div>\nx\n\ny", vec![("<div>\nx", Html), ("y", Paragraph)]),
+        ("| a |\n| - |\n| b |", vec![("| a |\n| - |\n| b |", Table)]),
+        ("- ***", vec![("***", Rule)]),
+        (
+            "---\nt: 1\n---\nx",
+            vec![("---\nt: 1\n---", FrontMatter), ("x", Paragraph)],
+        ),
+    ] {
+        assert_eq!(leaves(text), want, "{text:?}");
     }
 }
