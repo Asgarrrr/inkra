@@ -8,7 +8,7 @@ use inkra_markdown::touched;
 use inkra_text::{Bias, ByteOffset};
 
 use super::viewport::Reveal;
-use super::EditorView;
+use super::{EditorView, parses};
 use crate::text_input::{InputHost, TextInput};
 
 impl InputHost for EditorView {
@@ -21,9 +21,11 @@ impl InputHost for EditorView {
     }
 
     /// Reshapes with the style stored in the layout: outside a draw, `window.text_style()` is gpui's default.
+    /// Then drops the seed no parse took: a list command's diff that did not land (D10).
     fn after_edit(&mut self, _: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.reshape(window, cx);
         self.reveal_cursor(Reveal::Minimal, cx);
+        parses::unseed(self.input.buffer(), cx);
     }
 
     /// Reshapes when the move reveals or hides an element, so the layout is never stale (spec D7).

@@ -1,4 +1,5 @@
-//! One parse per buffer version, shared by every view of that buffer (splits spec, S2).
+//! One parse per buffer version, shared by every view of that buffer (splits spec, S2), and the
+//! seed a list command hands it (list editing spec, D10).
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
@@ -16,17 +17,41 @@ impl Global for Parses {}
 struct Parse {
     version: Version,
     markdown: Rc<Markdown>,
+    seed: Option<Seed>,
     _released: Subscription,
 }
 
-/// A miss parses once; a parse drops at its buffer's release.
+/// The parse of the text a diff at `base` makes, `len` bytes long, for the first miss after it.
+struct Seed {
+    base: Version,
+    markdown: Rc<Markdown>,
+    len: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A miss parses once, unless a seed for the version left holds its parse; a parse drops at its
+/// buffer's release.
 pub(crate) fn parsed(buffer: &Entity<Buffer>, cx: &mut App) -> Rc<Markdown> {
     let (id, version) = (buffer.entity_id(), buffer.read(cx).version());
-    if let Some(parse) = cx.default_global::<Parses>().0.get(&id)
-        && parse.version == version
-    {
-        return Rc::clone(&parse.markdown);
+    let len = buffer.read(cx).text().len();
+    if let Some(parse) = cx.default_global::<Parses>().0.get_mut(&id) {
+        if parse.version == version {
+            return Rc::clone(&parse.markdown);
+        }
+        if let Some(seed) = parse.seed.take().filter(|seed| seed.base == parse.version) {
+            // The command read the text at `base`, and its diff landed whole (D10, the invariant).
+            debug_assert_eq!(seed.len, len, "a seed for another text");
+            parse.version = version;
+            parse.markdown = seed.markdown;
+            return Rc::clone(&parse.markdown);
+        }
     }
+    #[cfg(test)]
+    PARSED.set(PARSED.get() + 1);
     let markdown = Rc::new(inkra_markdown::parse(buffer.read(cx).text()));
     cx.update_global(|parses: &mut Parses, cx| match parses.0.entry(id) {
         Occupied(mut known) => {
@@ -38,6 +63,7 @@ pub(crate) fn parsed(buffer: &Entity<Buffer>, cx: &mut App) -> Rc<Markdown> {
             new.insert(Parse {
                 version,
                 markdown: Rc::clone(&markdown),
+                seed: None,
                 _released: cx.observe_release(buffer, move |_, cx| {
                     cx.global_mut::<Parses>().0.remove(&id);
                 }),
@@ -47,7 +73,46 @@ pub(crate) fn parsed(buffer: &Entity<Buffer>, cx: &mut App) -> Rc<Markdown> {
     markdown
 }
 
+/// Hands `markdown`, the parse of the text a diff at `base` makes, to the next miss; nothing when
+/// the buffer's parse is not at `base`.
+pub(crate) fn seed(
+    buffer: &Entity<Buffer>,
+    base: Version,
+    (markdown, len): (Markdown, usize),
+    cx: &mut App,
+) {
+    let parse = cx.default_global::<Parses>().0.get_mut(&buffer.entity_id());
+    if let Some(parse) = parse.filter(|parse| parse.version == base) {
+        parse.seed = Some(Seed {
+            base,
+            markdown: Rc::new(markdown),
+            len,
+        });
+    }
+}
+
+/// Drops the seed no miss took: its diff did not land.
+pub(crate) fn unseed(buffer: &Entity<Buffer>, cx: &mut App) {
+    if let Some(parse) = cx.default_global::<Parses>().0.get_mut(&buffer.entity_id()) {
+        parse.seed = None;
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn cached(cx: &App) -> usize {
     cx.try_global::<Parses>().map_or(0, |parses| parses.0.len())
+}
+
+/// The misses that parsed so far on this thread.
+#[cfg(test)]
+pub(crate) fn parse_count() -> usize {
+    PARSED.with(std::cell::Cell::get)
+}
+
+/// Whether a seed waits for `buffer`'s next miss.
+#[cfg(test)]
+pub(crate) fn seeded(buffer: &Entity<Buffer>, cx: &App) -> bool {
+    cx.try_global::<Parses>()
+        .and_then(|parses| parses.0.get(&buffer.entity_id()))
+        .is_some_and(|parse| parse.seed.is_some())
 }

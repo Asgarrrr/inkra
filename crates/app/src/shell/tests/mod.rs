@@ -53,6 +53,7 @@ mod history_hold;
 mod history_menu;
 mod image_files;
 mod images;
+mod list_seed;
 mod modal;
 mod nav;
 mod notices;
