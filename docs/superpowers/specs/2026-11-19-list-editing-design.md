@@ -1,7 +1,8 @@
 # List editing: `↩`, `⇥`, `⇧⇥` and `⌫` in lists and quotes
 
 Date: 2026-11-19. Status: **approved**, revised after a red-team review (History). L1 is built;
-L2 is under review.
+L2 is under review. Revised on 2026-11-27 by D10, checked list edits: J1 is next, and L3 is rebuilt
+on it as L3' (History).
 The owner approved the scope ("chantier A") on 2026-11-19, and decided every Open question the same
 day.
 
@@ -70,6 +71,15 @@ start**, **atom**, **fallback**. It adds:
 - **renumber**: rewrite the digits of the ordered siblings after an edited item (D6).
 - **width shift**: the blanks a batch adds to, or removes from, an item's other lines when its
   content column moves (D7).
+- **candidate**: an edit a command proposes, with its **plan**: the items, quotes and holders the
+  command means the result to have (D10).
+- **judge**: the check that parses a candidate's result and compares it with the plan. A candidate
+  **holds** when the judge accepts it (D10).
+- **refusal**: what a key does when no candidate holds (decision 2 of 2026-11-27): `↩` and `⌫` take
+  the plain key, `⇥` and `⇧⇥` write nothing. That decision calls it the fallback; this spec keeps
+  **fallback** for D8's one-line pass.
+- **leaf kind**: the kind of leaf block that holds a line's text start: paragraph, heading, code,
+  HTML, table, thematic break, link reference definition or front matter (D10).
 
 ## Context
 
@@ -101,9 +111,10 @@ Yes, in every path a user reaches.
 - A write that bypasses `edit_buffer`, such as a reload, reaches `refresh` through
   `on_buffer_changed` (`mod.rs:164-167`).
 
-So a list command reads `EditorView::markdown`, the parse the previous edit already paid for, and
-runs no pass over the note. It stamps its `Diff` with `parsed_at`, not with the buffer's version
-(D9). A parse that lags the text makes the command edit nothing: the handler checks `parsed_at`
+So a list command builds its candidates from `EditorView::markdown`, the parse the previous edit
+already paid for. The judge then parses the result once, and the app hands that parse to `refresh`,
+which parses no more (D10). The command stamps its `Diff` with `parsed_at`, not with the buffer's
+version (D9). A parse that lags the text makes the command edit nothing: the handler checks `parsed_at`
 before it calls `continue_list`.
 
 A test presses `enter enter` and `enter b enter` with no frame between the keys
@@ -220,11 +231,17 @@ The readers of `Structure::items` change with it:
 - `items.rs:18` and `items.rs:41` name `structure.items` in doc comments; they keep their meaning.
 - `innermost_item` reads the last item's `.marker` (`structure.rs:82-90`).
 
+`Structure` also gains `leaves`, each leaf block and its kind, which the judge reads (D10).
+
 ## D2. `↩`
 
-`continue_list(text, markdown, caret) -> Option<ListEdit>`. `None` means no list rule applies, and
-the app inserts the plain `\n` as today. Every list command returns a `ListEdit` (D9): its hunks,
-and the caret's offset in the edited text.
+`continue_list(text, markdown, caret) -> Option<ListEdit>`. `None` means the plain `\n`: no list
+rule applies, or no candidate holds (D10). Every list command returns a `ListEdit` (D9): its hunks,
+its caret, and the parse of its result.
+
+Each rule below builds its candidates, and the judge commits the first that holds (D10). A rule
+that lists one edit builds one candidate. Rules 1, 4, 9 and 10 build none: they take the plain key
+by rule.
 
 ### The container prefix
 
@@ -310,18 +327,19 @@ First match wins.
      the width shift (D7). `9. a|\n   - c` gives `9. a\n10. |\n    - c`.
 
    The caret lands at the new item's text start.
-7. **A caret at a marker line's text start, with text after it.** The continuation would leave an
-   empty item above the text, and an empty item cannot interrupt a paragraph (D8). The edit writes
-   at the marker line's start, so the old line keeps its own prefix after the inserted `\n`:
-   - when the caret item is not its list's first item, an empty sibling above: the continuation and
-     a `\n`. The new item takes the caret item's number, and the caret item and those below
-     renumber (D6). `- a\n- |b` gives `- a\n- \n- |b`.
-   - when it is its list's first item, a blank line above: the trimmed container prefix of the
-     marker line's quote part and a `\n`. `para\n- |abc` gives `para\n\n- |abc`, `- p\n  - |abc`
-     gives `- p\n\n  - |abc`, and `> para\n> - |abc` gives `> para\n>\n> - |abc`. An empty item
-     there would read as `p` with a setext underline, or as paragraph text.
+7. **A caret at a marker line's text start, with text after it.** Two candidates, in order. Each
+   writes at the marker line's start, so the old line keeps its own prefix after the inserted `\n`:
+   1. an empty sibling above: the continuation and a `\n`. The new item takes the caret item's
+      number, and the caret item and those below renumber (D6). `- a\n- |b` gives `- a\n- \n- |b`.
+      Its plan adds the sibling before the caret item.
+   2. a blank line above: the trimmed container prefix of the marker line's quote part and a `\n`.
+      Its plan changes no item. `para\n- |abc` gives `para\n\n- |abc`, `- p\n  - |abc` gives
+      `- p\n\n  - |abc`, and `> para\n> - |abc` gives `> para\n>\n> - |abc`.
 
-   The caret stays on the text.
+   An empty item cannot interrupt a paragraph (D8). Above those three first items, the first
+   candidate would read `para` or `p` as a setext heading, or the marker as paragraph text, so the
+   judge refuses it. The rule no longer asks whether the caret item is its list's first. The caret
+   stays on the text.
 8. **A caret on a quote line with no item part, outside every code block.** The new line takes the
    container prefix: `> a|` gives `> a\n> |`. An empty quote line, blanks only past its quote part,
    loses its innermost `>` and the blank after it instead: `> > |` gives `> |`, and `> |` gives an
@@ -342,11 +360,17 @@ Quote and list combine through the container prefix: `> - a|` gives `> - a\n> - 
 
 An ordered continuation renumbers the siblings below it (D6).
 
-### Why an empty marker line that holds lines continues (P0, P1)
+The plans, per rule: rules 2, 3 and 8 change no item. Rule 8's exit removes a quote, whose opener
+its hunk deletes. Rule 6 adds one sibling after the caret item, and gives it the children and the
+held lines past the caret. When no candidate holds, `↩` inserts the plain `\n`. The L1 regression is
+`"10. a\n\t# h\n\t9. a"` with `↩` at 8, inside the held heading: rule 2's split leaves `h` as a
+paragraph, which `9.` cannot interrupt, so the judge refuses it.
+
+### Why an empty marker line that holds lines continues (P0a, P1)
 
 Decision 6 turns `- a|\n  - c` into `- a\n- |\n  - c`: an empty marker line that holds `c`. D3's
 exit there would delete the marker and orphan `c`, which `CommonMark` then reads as a top-level
-item; P0 forbids it. So such a line is no empty item, and rule 6 continues it: `↩` gives
+item; P0a forbids it. So such a line is no empty item, and rule 6 continues it: `↩` gives
 `- a\n- \n- |\n  - c`, and the line it leaves is a true empty item, which a further `↩` removes.
 `⌫` on it deletes the line and gives the held lines to the item above (D5, rule 1), so `↩` then `⌫`
 restores `- a\n  - c` (P1).
@@ -363,6 +387,10 @@ An empty item holds no other line (Terms); one that holds lines falls under D2's
 - A fallback item is nested when its line has a holder (D8).
 - The caret lands at the line's new text start: the quote part's end at the top level, the
   outdented item's text start when nested.
+- Each case is one candidate. At the top level its plan removes the item. Nested, it moves the item
+  after its parent, under its grandparent, as D4's plan does. When it does not hold, `↩` inserts the
+  plain `\n`. So an empty item above a blank line, which would leave the lines past that blank line
+  outside it, takes the plain key (Known limits).
 
 Zed and CodeMirror agree on both cases. CodeMirror's `nonTightLists` blank line is not followed: a
 note app's lists are tight by habit (Deviations).
@@ -373,9 +401,22 @@ Two editor actions, `editor::IndentItem` on `tab` and `editor::OutdentItem` on `
 editor context. Both go on the palette's hide list: from the palette, they would act on whatever
 line the caret sits on.
 
-`indent_items(text, markdown, selection) -> Option<ListEdit>` and `outdent_items(...)`. `None`
-means the selection touches no item; a `ListEdit` with no hunks means it touches one and nothing can
-move. `⇥` and `⇧⇥` insert no `\n`, so the container prefix's invariant (D2) holds trivially.
+`indent_items(text, markdown, selection) -> Option<ItemEdit>` and `outdent_items(...)`. `None`
+means the selection touches no item. `ItemEdit::Nothing` means it touches one and nothing moves:
+no item can move by the rules below, or the candidate does not hold (D10). `⇥` and `⇧⇥` insert no
+`\n`, so the container prefix's invariant (D2) holds trivially.
+
+```rust
+pub enum ItemEdit {
+    Edit(ListEdit),
+    Nothing,
+}
+```
+
+**The candidate.** The whole selection is one candidate: its plan moves every run's items, the
+siblings they adopt, and the lines whose holder changes. When it does not hold, the key writes
+nothing, and no run moves alone. A selection where no item can move builds no candidate and parses
+nothing.
 
 **The items.** The lines the selection touches, by `⌘L`'s rule: the first, then each later line
 that starts before the selection's end (task boxes spec, D6, (H)). Each line gives its caret item,
@@ -405,6 +446,8 @@ run's parent.
   and `- a\n- [ ] \n\n- c|` with `⇥` write nothing (owner decision, 2026-11-25).
 - `⇥` on an empty fallback item writes nothing: its marker already sits where the parse will read
   a child once text arrives.
+- `⇥` on an empty item under a paragraph makes the transient heading of D8. Its plan marks the item
+  transient, the judge's one exemption (D10).
 
 **`⇧⇥` on a run.** The run's items need a parent; they become its siblings, right after it in the
 source.
@@ -421,9 +464,15 @@ source.
   - an ordered run of them renumbers from `1`, since a list that starts past `1` cannot interrupt
     the new parent's paragraph. `- a\n  1. b\n  2. c` with `⇧⇥` on `b` gives `- a\n- b\n  1. c`.
 - A top-level item does not move, and `⇧⇥` writes nothing. Leaving the list is `⌫`'s job (D5).
-- An empty fallback item outdents to its holder's marker column with the holder's kind (D8).
+- An item on its parent's marker line, as `b` in `- - b`, does not move, and nor does a run that
+  starts on such a line (L2 amendment 1, owner decision 2 of 2026-11-25).
+- An empty fallback item outdents to its holder's marker column with the holder's kind (D8). Its
+  plan adds the item it becomes, marked transient, since it can still read as no item.
+- When the outdented item is an empty item above a blank line, the siblings it would adopt stay
+  past the blank line, outside it. The judge refuses that candidate, so `⇧⇥` writes nothing (Known
+  limits).
 
-**Off a list.** `⇧⇥` never inserts a byte, anywhere. `⇥` falls back as follows:
+**Off a list.** `⇧⇥` never inserts a byte, anywhere. `⇥` acts as follows:
 
 - a caret on a line with no caret item, or inside any code block, an item's included: insert `\t`,
   the plain key, since code wants its tab;
@@ -439,47 +488,82 @@ An ordered item that changes level renumbers the siblings it leaves and the ones
 ## D5. `⌫` at the text start
 
 `remove_markup(text, markdown, caret) -> Option<ListEdit>`, for an empty selection with the caret
-at a marker line's text start, a fallback item's included. Any other `⌫` takes the plain key, the
-D2 atom included: a held line's `⌫` still joins it to the line above (task boxes spec, D2). One step
-per press, first match wins:
+at a marker line's text start, a fallback item's included. `None` means the plain key: no rule
+applies, or no candidate holds (D10). Any other `⌫` takes the plain key, the D2 atom included: a
+held line's `⌫` still joins it to the line above (task boxes spec, D2). One step per press, first
+match wins. Each rule lists its candidates in order.
+
+**The item's lines go where its text goes** (owner-approved on 2026-11-27). Every rule that removes
+an item gives its held lines, children included, to the item its text joins, with the width shift
+to that item's content column (D7). An item's content column is one past its marker when its
+marker line is blank past it (`CommonMark` 5.2). A child list right below the marker line that
+starts past `1` renumbers from `1`, as D4 does for adopted siblings: it cannot interrupt the
+paragraph now above it.
 
 1. **An empty marker line**, whether its item holds other lines or not (`- |`, `1. |`, `- [ ] |`,
-   and the `- |` of `- a\n- |\n  - c`): the edit deletes the line's item part, its trailing blanks,
-   and the `\n` before the line, so the caret lands at the previous line's end. The item's held
-   lines, children included, stay in place and now belong to the item above: its previous sibling,
-   else its parent. They take the width shift to that item's content column (D7), so they stay
-   held. An ordered child list that starts past `1` renumbers from `1`, as D4 does for adopted
-   siblings, since it cannot interrupt the new holder's paragraph: `- a\n- |\n  3. c` gives
-   `- a|\n  1. c`. So `↩` then `⌫` restores the text and the caret, whether `↩` continued a plain item or one
-   with children (P1): `- a\n- |\n  - c` gives `- a|\n  - c`. On a note's first line, only the item
-   part goes, and its held lines take no shift. A quoted empty item keeps its quote part:
-   `> - a\n> - |` gives `> - a|`.
-2. **A task**: the checkbox and the one blank after it go. `- [ ] abc` gives `- abc`, and
-   `1. [x] a` gives `1. a`.
-3. **Any other item**, top level or nested: the marker and the blanks up to the text start go. The
-   bytes before the marker stay, the quote part and the ancestors' indent. So `- a\n- |b` gives
-   `- a\n|b`, a lazy line of `a`'s paragraph, which D11 already paints at `a`'s text. `- a\n  - |b`
-   gives `- a\n  |b`, a held line of `a`. A top-level first item gives a paragraph. A further `⌫`
-   reaches the atom or the plain key and joins the line above (decision 7). The item's own held
-   lines and children stay where they are; they now follow the line as continuation lines.
+   and the `- |` of `- a\n- |\n  - c`). Its held lines go to the item above: its previous sibling,
+   else its parent, else the removed marker's column.
+   1. The line goes: the edit deletes its item part, its trailing blanks, and the `\n` before the
+      line, so the caret lands at the previous line's end. `- a\n- |\n  3. c` gives `- a|\n  1. c`,
+      and `- a\n- |\n  - c` gives `- a|\n  - c`. So `↩` then `⌫` restores the text and the caret,
+      whether `↩` continued a plain item or one with children (P1). On a note's first line, only
+      the item part goes, and its held lines take no shift. A quoted empty item keeps its quote
+      part: `> - a\n> - |` gives `> - a|`.
+   2. The item part goes, and the line stays blank. `- a\n- |\nz` gives `- a\n|\nz`: the first
+      candidate made `z` a lazy line of `a`, a holder the plan does not name.
 
-A removed ordered marker renumbers the siblings below it (D6).
+   An empty item on its parent's marker line loses its marker alone, as `↩` does (L2 amendment 1):
+   `- - |` gives `- |`, and `> 1. - |` gives `> 1. |`. Its held lines go to the parent. One
+   candidate.
+2. **A task**: the checkbox and the one blank after it go. `- [ ] abc` gives `- abc`, and
+   `1. [x] a` gives `1. a`. One candidate.
+3. **Any other item.** The bytes before the marker stay, the quote part and the ancestors' indent.
+   One candidate:
+   - **With a previous sibling**, in a tight or a loose list, the marker and its blanks up to the
+     text start become spaces, up to that sibling's content column (decision 3 of 2026-11-27, as
+     CodeMirror does). The text joins that sibling: `- a\n- |b` gives `- a\n  |b`, a line of `a`'s
+     paragraph, and `1. a\n\n2. |b\n\n3. c` gives `1. a\n\n   |b\n\n3. c`, a paragraph of `a`.
+     `-   a\n- |b` gives `-   a\n    |b`: the column, not CodeMirror's same width. And
+     `10. a\n11. |# h\n    - c` gives `10. a\n    # h\n    - c`: the heading and `c` go to `10.`.
+   - **A first item** has no sibling column. Its marker and blanks go, so the text lands at the
+     marker's column. `- a\n  - |b` gives `- a\n  |b`, a held line of `a`, and a top-level first
+     item gives a paragraph. `10. |b\n    - c` gives `b\n- c`, its child at the marker's column.
+
+   The caret lands at the text. A further `⌫` reaches the atom or the plain key and joins the line
+   above (decision 7). Once L4 renumbers, `1. |a\n2. b` gives `a\n1. b`. Until then the candidate
+   leaves `2. b` as text, since a list that starts past `1` cannot interrupt the paragraph `a`. So
+   the judge refuses it, and `⌫` takes the plain key.
+- **An empty fallback item** (D8): its line goes, as rule 1's first candidate. One candidate.
+
+When no candidate holds, `⌫` takes the plain key. A removed ordered marker renumbers the siblings
+below it (D6).
 
 **The seam.** `backspace` binds once, in `TextInput`, and the field must keep the plain key. So the
 editor does not bind it a second time. `InputHost` gains one method beside `snap`:
 
 ```rust
 /// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed.
-fn backspace_markup(&self, cx: &App) -> Option<(Version, ListEdit)> {
-    None
+fn backspace_markup(&self, cx: &App) -> Markup {
+    Markup::Plain
+}
+
+pub(crate) enum Markup {
+    /// Delete a grapheme.
+    Plain,
+    /// The parse lags the text: edit nothing (D9).
+    Stale,
+    /// The list edit, and the version it was built at.
+    Edit(Version, ListEdit),
 }
 ```
 
-The shared handler applies the hunks as a `Diff` at the returned version through `apply_diff`, then
-places the `ListEdit`'s caret as D9 does, with `no_snap`. With `None` it calls
-`EditorState::backspace` as today. `EditorView`'s returns `parsed_at` and `remove_markup`'s
-`ListEdit` (D9). `NameField` takes the default. The trait already has two implementers, so this
-adds no trait with one.
+The shared handler applies the hunks as a `Diff` at the returned version through `apply_diff`,
+seeds the parse (D10), then places the `ListEdit`'s caret as D9 does, with `no_snap`. With `Plain`
+it calls `EditorState::backspace` as today. With `Stale` it returns before it takes a lease, so the
+key edits nothing, as `newline` does. `EditorView`'s returns `parsed_at` and `remove_markup`'s
+`ListEdit`, or `Plain` when `remove_markup` returns `None`. `NameField` takes the default. The
+trait already has two implementers, so this adds no trait with one. `impl InputHost for EditorView`
+lives in `editor/host.rs`: one more method breaks `editor/mod.rs`'s line ceiling.
 
 **Delete and `⌘⌫`** are out of scope (Deferred). `⌘⌫` has no editor binding (`keymap.rs:72` is the
 sidebar's).
@@ -498,6 +582,9 @@ edit get new digits, CodeMirror's rule (decision 5):
   restarts at `1` (D4).
 - A sibling whose digit count changes takes the width shift (D7).
 - The hunks join the command's own batch, so the whole command stays one undo step.
+- The rewritten markers join the candidate's hunks; the plan is unchanged, since a renumbered item
+  keeps its place. A number past nine digits is no marker in `CommonMark`, so the item does not
+  open, and the judge refuses the candidate (Known limits).
 
 The walk costs the edited list's later siblings and their descendants, never the note.
 
@@ -525,7 +612,8 @@ An empty item cannot interrupt a paragraph (`CommonMark` 5.2). Checked with pull
 - The same holds at the top level after a paragraph: `para\n- ` and `para\n* `.
 
 The parse stays `CommonMark` (decision 3): the screen shows the heading or the text until the first
-letter, which makes the line an item. The commands still read the marker:
+letter, which makes the line an item. The judge accepts this reading, its one exemption (D10). The
+commands still read the marker:
 
 - On a line where no item opens and that holds no code, the commands run the fallback
   (`innermost_item`, `structure.rs:82-90`) on the line's text past its quote part and leading
@@ -552,29 +640,34 @@ Every list command returns a `ListEdit`:
 
 ```rust
 pub struct ListEdit {
-    /// In order and disjoint, as `Diff::new` asserts.
+    /// In order and disjoint, as `Diff::new` asserts; never empty.
     pub hunks: Vec<Hunk>,
-    /// Where the caret lands, in the edited text.
+    /// Where the caret lands, as an offset in the text before the edit: the hunks move it as an
+    /// anchor biased right, `Diff::map(caret, Bias::Right)`.
     pub caret: ByteOffset,
+    /// The parse of the text the hunks make, which the judge read (D10).
+    pub parsed: Markdown,
 }
 ```
 
 The caret is explicit because `apply_diff`'s mapping cannot place it everywhere: D2's rule 6 can
 write the new marker line after blank lines, below the caret. `⇥` and `⇧⇥` with a selection keep
-`apply_diff`'s mapping of the selection, and their `caret` is the mapped head.
+`apply_diff`'s mapping of the selection, and their `caret` is the selection's end.
 
 - `newline`: with an empty selection, no marked text and `parsed_at` equal to the buffer's version,
-  it calls `continue_list` on `EditorView::markdown`. The hunks become a `Diff` at `parsed_at`. Inside one
-  `edit_buffer`, `apply_diff` applies it and, when it lands, `EditorState::move_to` collapses the
-  selection at `caret` (`state.rs:220-229`). It passes `inkra_editor::no_snap`: the snap of the
+  it calls `continue_list` on `EditorView::markdown`. The hunks become a `Diff` at `parsed_at`.
+  Inside one `edit_buffer`, `apply_diff` applies it and, when it lands, `EditorState::move_to`
+  collapses the selection at the mapped `caret` (`state.rs:220-229`). The parse is seeded (D10). It
+  passes `inkra_editor::no_snap`: the snap of the
   parse before the edit would read the new offsets against old atoms, so `- a\n  b |\n  c` with `↩`
   would land at 13. `refresh`'s `snap_selection` snaps the caret against the new parse, as it does
   for marked text (task boxes spec, D2). `None` inserts `\n` through `EditorState::insert`, so a
   plain `↩` still merges with typing.
-- `indent_item` and `outdent_item`: the same shape, with D4's fallbacks.
+- `indent_item` and `outdent_item`: the same shape, with D4's keys off a list. `ItemEdit::Nothing`
+  takes no lease, as `toggle_task`'s empty edit does.
 - **A stale parse.** When `parsed_at` is not the buffer's version, the handler returns before it
   calls `continue_list`, and takes no lease: the old parse's offsets could fall outside the text. The
-  key edits nothing on that press. It never falls back to the plain key, whose edit could be the
+  key edits nothing on that press. It never takes the plain key, whose edit could be the
   wrong one. `refresh` then parses as usual, so the next press works. No user path reaches it: every
   edit refreshes before the next key.
 - The four handlers live in a new `crates/app/src/editor/actions/lists.rs`, declared from
@@ -599,31 +692,258 @@ lands at the end of that hunk's restored text. The owner accepts it (Open questi
 | `↩` rule 7, either form | At the marker line's start, before the item part: the hunk is an insertion there. |
 | D3 top level | Where it was: the restored item part ends at the line's end. |
 | D3 nested | After the restored blanks, or after the restored marker when its kind changed: before the text start, so the item part reveals. |
-| `⌫` rule 1 with no held lines, 2, 3 | Where it was. |
-| `⌫` rule 1 with held lines, or a renumbering | At the end of the lowest hunk. |
+| `⌫` rule 1 or 3 when no line moves, rule 2 | Where it was: the edit is one hunk. |
+| `⌫` rule 1 or 3 with moved lines, or a renumbering | At the end of the lowest hunk, on a line below. |
 | `⇥`, `⇧⇥` | At the end of the lowest hunk: after the restored blanks of the block's last line. |
 
 `inkra-markdown` gains `crates/markdown/src/list_edit.rs`, with one submodule per command
-(`newline.rs`, `indent.rs`, `backspace.rs`), `renumber.rs` and `shift.rs` (D7), their tests in their
-own files. It exports `continue_list`, `indent_items`, `outdent_items` and `remove_markup`. No
+(`newline.rs`, `indent.rs`, `backspace.rs`), `renumber.rs`, `shift.rs` (D7) and `check.rs` (D10),
+their tests in their own files. It exports `continue_list`, `indent_items`, `outdent_items`,
+`remove_markup` and `ItemEdit`. No
 marker grammar is written there: every marker, item and quote comes from the parse or the fallback,
 as in `cycle.rs`. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
 job (`items.rs:285-290`).
 
+## D10. Checked list edits
+
+Decided by the owner on 2026-11-27 (History), from the advisor's report of the same day.
+
+### Why
+
+Each command committed its bytes after it predicted how `CommonMark` would read them, and only the
+test oracle asked the parser. What a byte means depends on blocks the command does not read:
+laziness, paragraph interruption, setext underlines, HTML blocks that run to a blank line. So every
+review found one more case of the same class, and the predictions grew into a second `CommonMark`.
+Now the parser decides: no list edit commits until a parse of its result shows what the command
+meant.
+
+### The candidate, the plan and the judge
+
+A command builds **candidates** in the order its rule gives (D2–D5), lazily, one at a time. The
+**judge** splices a candidate's hunks into a copy of the text, parses the copy with `parse`, and
+compares that parse with the candidate's **plan**. The first candidate that holds commits, with its
+parse. When none holds, the key takes its **refusal** (decision 2). The types live in
+`crates/markdown/src/list_edit/check.rs`, beside `Doc` and `ListEdit` in `list_edit.rs`:
+
+```rust
+/// An edit a command proposes; the judge decides whether it commits.
+struct Candidate {
+    /// In order and disjoint, in the text before the edit, as `ListEdit::hunks`.
+    hunks: Vec<Hunk>,
+    /// Where the caret lands, as `ListEdit::caret`.
+    caret: ByteOffset,
+    plan: Plan,
+}
+
+/// The parse the command means the result to have, as changes to the old parse. What the plan
+/// does not name keeps its place.
+#[derive(Default)]
+struct Plan {
+    /// Old items the edit removes, as indices in `Structure::items`, sorted.
+    removed: Vec<usize>,
+    /// Old items whose parent or previous sibling changes, sorted by index.
+    moved: Vec<(usize, Place)>,
+    /// Items the hunks write, in document order.
+    added: Vec<Added>,
+    /// Old lines whose holder changes: the lines that start in the range, in the old text.
+    held: Vec<(Range<ByteOffset>, Option<Who>)>,
+    /// Empty items that may read as no item until text arrives (D8, the exemption).
+    transient: Vec<Who>,
+}
+
+/// Where an item sits in the parse of the result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    parent: Option<Who>,
+    /// `None` for its list's first item.
+    previous: Option<Who>,
+}
+
+/// An item of the plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Who {
+    /// An index in the old `Structure::items`.
+    Old(usize),
+    /// An index in `Plan::added`.
+    New(usize),
+}
+
+struct Added {
+    /// Its marker's first byte, in the result.
+    marker: ByteOffset,
+    place: Place,
+}
+
+/// Parses of a copy per key at most (decision 4).
+const PARSES: usize = 3;
+
+/// The parse of the result `candidate` makes, when it holds.
+fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown>;
+
+/// The first of `candidates` that holds, as a `ListEdit`; `None` when none of the first `PARSES`
+/// does.
+fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) -> Option<ListEdit>;
+```
+
+- An unnamed old item keeps its old parent and previous sibling, as `Who::Old`. An unnamed line
+  keeps its old holder. So a plan names every item and every line whose place a removed item held.
+  A `Who::Old` that names a removed item is a plan bug, which debug builds assert.
+- The plan states the command's meaning, as P0a states it for the tests (Tests). It also carries the
+  small predictions a candidate must make to be written at all, such as which list an adopted run
+  joins. A wrong prediction can only make the judge refuse, never commit a wrong edit. P0b
+  measures those refusals.
+- `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
+  `Line::holder` on both parses.
+
+### The leaves
+
+`Structure` gains one field, filled in the parse's one pass:
+
+```rust
+/// Each leaf block, in document order, disjoint.
+pub leaves: Vec<Leaf>,
+
+pub struct Leaf {
+    /// From its first text byte to its last line's end, without its line ending.
+    pub range: Range<ByteOffset>,
+    pub kind: LeafKind,
+}
+
+pub enum LeafKind {
+    Paragraph,
+    Heading,
+    Code,
+    Html,
+    Table,
+    Rule,
+    Definition,
+    FrontMatter,
+}
+```
+
+- A tight item's paragraph is a `Paragraph`, though pulldown-cmark opens it with no event. The
+  collector reads it from the inline events, as the frozen L3 branch's `Collector::event` does.
+- **A link reference definition has its own kind**, read from `Parser::reference_definitions`. It
+  cannot interrupt a paragraph, so `para\n- |[a]: /u` under `⌫` turns it into paragraph text. As a
+  `Paragraph`, as the frozen L3 branch merged it, the judge would pass that edit.
+- **Tightness is not checked.** Inkra's parse records none, and the layout paints a tight and a
+  loose list alike. A tight item's paragraph is a `Paragraph`, as a loose one's is.
+- A line's **leaf kind** is the kind of the leaf that holds its text start; a blank line and an
+  empty marker line have none. A setext heading is a `Heading` from its first line.
+
+### What the judge compares
+
+- **The map.** An old offset maps into the result past an insertion at it, as `cycle.rs`'s `moved`
+  maps it: `Diff::map(offset, Bias::Right)`. An item maps by its marker, a line by its text start.
+- **A kept line** is an old non-blank line where no hunk writes past its text start. A hunk may cut
+  or insert blanks before the text start, or rewrite the marker; the line is still kept.
+- **The edited span** runs from the start of the top-level block that holds the line above the
+  first hunk, else that hunk's own line, to the end of the top-level block that holds the last
+  hunk. A top-level block is a top-level item's list, a top-level quote, or a leaf outside both.
+  The line above is in the span because an edit can turn it into a setext heading.
+
+A candidate holds when all four conditions hold.
+
+1. **The items.** Inside the span, the result's items are exactly the expected ones: each old item
+   the plan does not remove, at its mapped marker, and each added item, at its marker. Each has
+   its intended parent and its intended previous sibling. So no other item opens, and none moves
+   to another list.
+2. **The quotes.** Inside the span, the result's quote openers are the old ones mapped, less those
+   whose opener a hunk replaces. Each is nested as deep as before (`Structure::quotes`).
+3. **The lines.** Every kept line inside the span keeps its leaf kind and its quote depth
+   (`Gutter::depth`). Its holder in the result is its intended holder: its old holder, or the one
+   `Plan::held` gives. This is P5 as a runtime check.
+4. **Outside the span, nothing moved.** Before the span, the entries of `items` (marker and end),
+   `quotes`, `leaves`, `code_blocks` and `skipped` equal the old ones. Past it, they equal the old
+   ones shifted by the edit's growth. So a fence or an HTML block that swallows the rest fails
+   here, as does a boundary that moves.
+
+- **Blank lines are not checked.** A blank line's container is decided by the text that follows
+  it, which the next key's judge reads. P5 tests the prefix the commands write on them.
+- **Two paragraphs that merge** under one holder pass condition 3: no command deletes the blank line
+  between two paragraphs of one item, and D5's rule 3 merges one by design.
+
+### The exemption
+
+The D8 transient reading is the judge's one built-in exemption. An item the plan marks transient is
+an empty marker line under a paragraph. Only the D8 commands mark one: `⇥` on an empty item, and
+`⇧⇥` or `↩` on a fallback item (D4, D8). When the result has no item at its marker, the judge
+requires instead that the fallback reads an empty marker on its line (`Line::empty_fallback`). It
+then leaves out of condition 1 that item, and out of condition 3 its line and the paragraph right
+above it, which may read as a setext heading. When the item opens, it is checked as any other.
+
+### Candidates and refusals, per key
+
+| Key and rule | Candidates, in order | Refusal |
+|---|---|---|
+| `↩` rules 1, 4, 9, 10 | none: the plain key by rule | — |
+| `↩` rules 2, 3, 8, D3 | the rule's edit | the plain `\n` |
+| `↩` rule 6 | the continuation | the plain `\n` |
+| `↩` rule 7 | an empty sibling above; a blank line above | the plain `\n` |
+| `⇥`, `⇧⇥` | the whole selection's batch | nothing |
+| `⌫` rule 1 | the line goes; the item part goes, the line stays | the plain key |
+| `⌫` rules 2, 3, a fallback item | the rule's edit | the plain key |
+
+Every key judges two candidates at most, under `PARSES`. A rule that writes nothing by an owner
+decision, as `⇥` on a first item or `⇧⇥` in `- - b`, builds no candidate and parses nothing.
+
+### The app
+
+- **`ListEdit::parsed`** is the judge's parse of the result. The handler applies the hunks with
+  `apply_diff` at `parsed_at`, as before (D9).
+- **The seed.** `Parses` (`crates/app/src/editor/parses.rs`) gains a one-shot slot per buffer:
+  `parses::seed(buffer, base, parsed, cx)`. The handler fills it before `edit_buffer`, and clears it
+  after. Inside, `refresh` calls `parsed`, which misses at the new version. It then takes the slot
+  when the slot's base is the version its entry holds, and stores the slot's parse for the new
+  version. So `refresh` parses nothing, and every view of the buffer reads that parse.
+- **The invariant: the buffer's text equals the spliced copy.** The command read the buffer's text
+  at `parsed_at`. The diff's base is `parsed_at`, and `apply_diff` applies every hunk or none. No
+  other edit runs inside the lease. A diff that does not land leaves the slot untaken, and the
+  handler clears it, so no later edit can take it. Two tests assert the invariant: P0a compares
+  `edit.parsed` with `parse` of the applied text, and the app's seed test compares the seeded parse
+  with a fresh one after each key.
+- A refusal that takes the plain key seeds nothing: `refresh` parses as for any keystroke.
+
+### The judge and the oracle stay independent
+
+The judge reads `Markdown`, built by `parse`'s collector, and compares it with a plan the command
+builds. The oracle (`oracle.rs`, test-only) walks pulldown-cmark's events in a pass of its own, and
+writes each command's meaning from the spec's rules (`indented`, `outdented`, and their peers), not
+from a `Plan`. The oracle imports nothing from `check.rs`, `parse` or `Structure`. `check.rs`
+imports nothing from the oracle. So a plan with the wrong meaning, or a judge that passes too much,
+fails P0a: the two only share pulldown-cmark, the ground truth.
+
 ## Performance
 
-- Each list command reads the parse already cached for the buffer's version. It runs no pass over
-  the note: no command verifies its edit by parsing a copy, unlike `⌘L`. The fallback (D8) is one
-  pass over the caret's line, only where no item opens.
+- Each list command builds its candidates from the parse already cached for the buffer's version.
+  The fallback (D8) is one pass over the caret's line, only where no item opens.
 - Finding the caret item costs two binary searches. A sibling, parent or holder costs the depth.
 - `↩` writes O(line) bytes, plus the lines that move. With no width shift, it reads the lines below
-  the caret item's marker line up to the first non-blank one, not the item's whole block. `⇥` and `⇧⇥` cost the moved blocks' lines.
-  Renumbering and the width shift cost the edited list's later siblings and their lines.
-- The edit then reparses once through `refresh`, as any keystroke does.
+  the caret item's marker line up to the first non-blank one, not the item's whole block. `⇥` and
+  `⇧⇥` cost the moved blocks' lines. Renumbering and the width shift cost the edited list's later
+  siblings and their lines.
+- **Every list command verifies its edit by parsing a copy, as `⌘L` does** (D10). This reverses the
+  earlier rule that no command parses a copy.
+- **The success path**, where the first candidate holds: one copy of the text, one parse of it, and
+  a check. The parse is the one `refresh` would run anyway, since the seed hands it over. So the
+  key adds the copy, about 0.5 MB written at 500 KB, and the check. The check reads parse entries
+  inside the edited span, and compares the entries outside it; it reads no text. It is unmeasured;
+  its budget is a tenth of the parse, 0.5 ms at 500 KB.
+- **The failure path**, a stated exception (decision 4): when a candidate does not hold, the key
+  parses again. `PARSES` bounds it at 3 parses per key, and no key builds more than two candidates
+  today. At 500 KB a parse costs 4.9 ms, so a refused key costs 15–20 ms at worst, plus the plain
+  key's own parse in `refresh`. It is rare: P0b measures how rare.
 - `Item` grows `Structure::items` from 8 to 32 bytes per item, filled in the existing pass. No
-  projected vector is built (D1). Measure
-  `cargo bench -p inkra-markdown --bench parse -- --quick 'markdown_parse/500000$'` before and
-  after L1; it should stay within noise.
+  projected vector is built (D1). `Structure::leaves` adds one entry per leaf block, in the same
+  pass. Measure `cargo bench -p inkra-markdown --bench parse -- --quick 'markdown_parse/500000$'`
+  before and after L1 and J1; it should stay within noise.
+- **A new bench**, `crates/markdown/benches/list_edit.rs`, measures one key on the bench's 500 KB
+  note: `list_edit/continue/500000`, `↩` at an item's end whose first candidate holds, and
+  `list_edit/refused/500000`, `↩` in the held heading of J1's regression, which judges one candidate
+  and refuses. Run `cargo bench -p inkra-markdown --bench list_edit -- --quick` and compare each
+  with `markdown_parse/500000`: the first should cost the parse plus the copy and the check.
+- If the parse becomes incremental, the judge moves with it: it parses the edited span's top-level
+  blocks only, since pulldown-cmark's block boundaries depend on local text (Deferred).
 
 ## Tests
 
@@ -643,38 +963,56 @@ job (`items.rs:285-290`).
 - D4: one item, an item with children, a run, a run with a non-item line, a first item,
   `> - a\n\n- b`, a top-level `⇧⇥`, a tab in the leading blanks, a held code line, a selection
   inside an item's code, each marker-kind case, `- a\n  1. b\n  2. c` with `⇧⇥` on `b`.
-- D5: each rule; a task with no text; the first line of a note; an empty marker line that holds a
-  child, with a previous sibling, with a parent only, and with a wider previous sibling (`10.`).
+- D5: each rule and each candidate; a task with no text; the first line of a note; an empty marker
+  line that holds a child, with a previous sibling, with a parent only, and with a wider previous
+  sibling (`10.`); `- a\n- |\nz`; rule 3 in a tight and a loose list, on a first item, with a wider
+  previous sibling, and `10. a\n11. |# h\n    - c`.
 - D6: an insertion, a removal, a move, a hand-numbered list, a kind change.
 - D7: `9.` to `10.` with a held line and a child list, by renumbering, by `⇧⇥` and by `↩`; `10.` to
   `-` under `⇧⇥`.
 - D8: `- p\n  - |`, `- p\n  * |`, `1. a\n   1. |` and `para\n- |` under `↩`, `⇧⇥`, `⌫` and `⇥`.
-- No list command parses the note: `FALLBACKS`, the thread-local pass counter `Fallback::read`
-  keeps for `⌘L` and the list commands alike (`structure.rs`), allows one fallback pass per command
-  at most.
+- D10, the judge, on hand-built candidates: per condition, one candidate that fails it alone. The
+  L1 regression `"10. a\n\t# h\n\t9. a"` with `↩` at 8 fails condition 1. A lost quote fails 2.
+  `para\n- |[a]: /u` under `⌫` fails 3 by its leaf kind alone. A fence opened in an item, which
+  swallows the rest, fails 4. The exemption passes `- a\n  - ` from `⇥` on `- a\n- |`, and a plan
+  without the transient mark fails it. Each condition's mutant must die.
+- The judge's leaves: a tight and a loose paragraph, a definition, a setext heading, front matter.
+- Every Known limit that became a refusal has a test that the key refuses on it.
+- At most `PARSES` parses per key, and one when the first candidate holds: a thread-local counter
+  in `check.rs`, as `cycle.rs`'s `PARSES`. `FALLBACKS`, the counter `Fallback::read` keeps for
+  `⌘L` and the list commands alike (`structure.rs`), still allows one fallback pass per command.
 
 Proptests over generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in
-the indent, held lines, lazy lines and code blocks in items, nesting up to four:
+the indent, held lines, lazy lines and code blocks in items, nesting up to four. The **block forms**
+add texts that open a block of their own: `# h`, `> q`, a fence, `***` and `<div>` (`BLOCKS`, from
+the frozen L3 branch's `notes.rs`).
 
-- **P0, the intended structure.** After every list command, a parse of the result shows the
-  structure the command meant. Each command states it as a change to the old parse's items, each
-  item given by its depth and its list: `↩` by rule 6 adds one item, a sibling of the caret item in
-  its list, and gives it the old item's children; `⇥` makes the run children of the previous
-  sibling, in its last child's list when it has one; `⇧⇥` makes the run siblings of the parent and
-  the following siblings children of the run's last item; `⌫` removes one item, and an empty
-  marker line's children become the item above's; `↩` on an empty item removes it or moves it up
-  one level, and rule 2 or 8 adds no item. Every other item keeps its depth, its
-  list and its order, and every quote still opens. The test parses; the command does not.
-- **P1.** At a marker line's end with text, children and blank lines below included,
-  `continue_list` then `remove_markup` restores the text up to the laziness of the lines `↩` moved.
-  `↩` writes the container prefix before a moved lazy line, by design (D2, rule 6), and `⌫` keeps
-  it: `- a|\nb` gives `- a\n  b` back. The generator keeps lazy lines; for them P1 compares the
-  text with each moved lazy line's prefix stripped, and P0 still checks the parse's structure. P1
-  restores the caret too, except when rule 6 wrote the marker line after blank lines: the caret then
-  ends on the last blank line.
-- **P5, the container prefix.** Every `\n` a command inserts is followed by the container prefix of
-  its line, and the parse of the result puts that line in the same quotes and items as the command
-  meant.
+- **P0a, committed edits match the oracle.** On the generator with the block forms, every edit a
+  command commits gives the structure the command meant, as the oracle reads it (D10, the
+  independence). Each command states it as a change to the old items, each given by its depth and
+  its list: `↩` by rule 6 adds one item, a sibling of the caret item in its list, and gives it the
+  old item's children; `⇥` makes the run children of the previous sibling, in its last child's list
+  when it has one; `⇧⇥` makes the run siblings of the parent and the following siblings children of
+  the run's last item; `⌫` removes one item, whose children become those of the item its text
+  joins; `↩` on an empty item removes it or moves it up one level, and rule 2 or 8 adds no item.
+  Every other item keeps its depth, its list and its order, and every quote still opens. P0a also
+  asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
+  property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
+  named after it.
+- **P0b, no dead keys.** On the generator without the block forms, no command refuses: every key
+  that builds a candidate commits one. A refusal there fails the test with its note and caret. It
+  measures how often a too strict judge or a wrong prediction makes a key dead.
+- **P1.** At a marker line's end with text, children and blank lines below included, where
+  `continue_list` commits rule 6 and `remove_markup` then commits rule 1's first candidate, the text
+  comes back up to the laziness of the lines `↩` moved. `↩` writes the container prefix before a
+  moved lazy line, by design (D2, rule 6), and `⌫` keeps it: `- a|\nb` gives `- a\n  b` back. For
+  lazy lines P1 compares the text with each moved lazy line's prefix stripped, and P0a still checks
+  the structure. P1 restores the caret too, except when rule 6 wrote the marker line after blank
+  lines: the caret then ends on the last blank line.
+- **P5, the container prefix.** Every `\n` a committed edit inserts is followed by the container
+  prefix of its line. The oracle puts each such line, once text follows it, in the quotes and items
+  the command meant. The judge checks kept lines at runtime (condition 3); P5 covers the new and
+  blank lines it does not check.
 - **P2.** `indent_items` then `outdent_items` on an item with no sibling below restores the text, on
   bullet and on sequential ordered lists.
 - **P3.** `outdent_items` writes no non-blank byte outside the markers it rewrites, and `⇧⇥` with
@@ -691,6 +1029,11 @@ the indent, held lines, lazy lines and code blocks in items, nesting up to four:
 - `cmd-z` after each restores the text in one step, and puts the caret where D9's table says: one
   test per row, rule 7, D3 nested and rule 2 at the text start included.
 - A command on a stale parse, made by a write that skips `refresh`, edits nothing.
+- The seed: after `enter`, `tab`, `shift-tab` and `backspace` each commit, `refresh` runs no parse,
+  and the seeded parse equals `inkra_markdown::parse` of the buffer's text. A diff that does not
+  land leaves no seed behind.
+- Each refusal: `enter` in `"10. a\n\t# h\n\t9. a"` at 8 inserts `\n`; `tab` on a refused batch
+  writes nothing; `backspace` on a refused `⌫` deletes one grapheme.
 - Keys pressed in a row each read the previous edit's parse: `- a` then `enter enter` leaves the
   list, `1. a` then `enter b enter` gives `3. `.
 - The caret of a `ListEdit` snaps against the new parse: `- a\n  b |\n  c` with `enter` lands at
@@ -702,23 +1045,56 @@ After L1 and L2, render the `markdown-lists` scene with a continued and a nested
 ## Slices
 
 Each slice is vertical, shippable alone, and ends green on `./scripts/check.sh`, then runs the
-markdown mutants on the diff (CLAUDE.md, Commands).
+markdown mutants on the diff with zero missed (CLAUDE.md, Commands). A slice that touches `app`
+runs the app mutants on its diff too.
 
-1. **L1, `↩` continues and leaves** (~2 d). D1's `Item` and its readers, the container prefix, D2
-   whole, D3's top-level case, D7 (`shift.rs`) for the lines `↩` moves, D8 for `↩`, `ListEdit`, the
-   `newline` change, the stale-parse rule, their tests, P0, P4 and P5 for `↩`, P1's continue half
-   with the plain fallback. Until L2 a nested empty item leaves the list as at the top level. Until
-   L4 nothing renumbers, so a split of `1. a` gives two `2.`s. P0 checks depth, list and order,
-   which a repeated number does not change, so L1 runs it on every generated list; a sibling's
-   digits stay as written, so no width changes below the edit. L4 adds the number check. The parse
-   bench before and after.
-2. **L2, `⇥` and `⇧⇥`** (~2 d). D4 with the adopted siblings renumbered from `1`, D3's nested case,
-   D7 for marker kinds and adopted siblings, D8 for `⇧⇥` and `⇥`, the two actions and bindings, the
-   hide list, their tests, P0 for both, P2 on bullet lists, P3. The scene.
-3. **L3, `⌫`** (~0.5 d). D5 and `backspace_markup`, D7 for an empty marker line's held lines, D8 for
-   `⌫`, their tests, P0 and P5 for `⌫`, P1 whole.
-4. **L4, renumbering** (~1 d). D6 in every command, D7 for renumbered widths, their tests, P0's
-   generator with hand-numbered lists, P2 on ordered lists.
+**Built.** L1, `↩` continues and leaves, is on `main`. L2, `⇥` and `⇧⇥`, is PR #86, merged before
+J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is frozen on
+`list-editing-l3` and rebuilt as L3'.
+
+1. **J1, the judge and `↩`** (~2.5 d). `Structure::leaves`, with the tight-paragraph collector from
+   the frozen L3 branch and `Definition` read from the reference definitions. `check.rs`:
+   `Candidate`, `Plan`, `judge`, `first_holding`, `PARSES`. `ListEdit::parsed` and the `Parses`
+   seed. `↩` through the judge, every rule as D2 and D3 give it, rule 7 as two candidates. Until J2,
+   `⇥` and `⇧⇥` fill `parsed` by parsing their result unjudged, so every command seeds `Parses`.
+   Accepted when:
+   - the L1 regression `"10. a\n\t# h\n\t9. a"` with `↩` at 8 refuses, in a markdown test and in an
+     app test that gets the plain `\n`;
+   - the judge's per-condition tests and the leaves tests pass, and each condition's mutant dies;
+   - P0a, P0b, P1's continue half and P5 pass for `↩`, with the generator's block forms in P0a;
+   - `blank_under_empty_marker` and `splits_opener` leave `newline/properties/skips.rs`: their cases
+     now commit a checked edit or refuse. `unheld_quoted_code` stays, for its Known limit;
+   - the app's seed test passes, and the parse counter shows one parse per committed `↩`;
+   - `markdown_parse/500000` stays within noise, and the new `list_edit` bench's two figures are in
+     the PR.
+2. **J2, `⇥` and `⇧⇥` through the judge** (~1.5 d). Their plans: the moved runs, the adopted
+   siblings, the lines whose holder changes, the transient mark of D4 and D8. `ItemEdit`, and
+   nothing on a refusal. Accepted when:
+   - L2's property skips for an empty item above a blank line (`empty_above_blank` in the `⇧⇥` and
+     D3 cases, and the empty-item skips) go, and P0a passes without them;
+   - `⇧⇥` on an empty item above a blank line writes nothing, by a test;
+   - P0b, P2 on bullet lists and P3 pass for both keys, with one parse per committed key;
+   - `⇥` on `- a\n- |` gives `- a\n  - |` through the exemption.
+3. **L3', `⌫` on the judge** (~1.5 d). D5 as written here. From the frozen L3 branch it reuses the
+   `backspace_markup` seam and the shared handler (`text_input/actions.rs`), the move of
+   `impl InputHost` to `editor/host.rs`, `held_column`, the shape of `hand_over` and `adopt`'s use,
+   the tests table with its expectations rewritten, the properties and the scene. It deletes
+   `continues`, `loose`, `Item::opens_paragraph`, `Structure::paragraphs` and the merge of
+   definitions into it, all replaced by D10. `Markup` replaces the edit with no hunks for a stale
+   parse. Accepted when:
+   - rule 3 writes spaces in a tight and a loose list, by the D5 tests;
+   - every L3 Known limit refuses, by a test each, and `- a\n- |\nz` takes rule 1's second
+     candidate;
+   - `1. |a\n2. b` refuses, pinned by a test that L4 flips;
+   - P0a, P0b, P1 whole and P5 pass for `⌫`. Until L4, P0b allows a `⌫` refusal when the removed
+     item's next sibling is ordered: only renumbering lets that sibling open. L4 removes the
+     allowance.
+4. **L4, renumbering on the judge** (~1 d). D6 in every command as marker hunks in its candidates,
+   D7 for renumbered widths. Accepted when:
+   - P0a's generator includes hand-numbered lists and checks numbers, and P2 passes on ordered
+     lists;
+   - `1. |a\n2. b` gives `a\n1. b`, and P0b passes with L3''s allowance removed;
+   - a sibling renumbered to `1000000000.` refuses, by a test.
 
 ## History
 
@@ -797,6 +1173,44 @@ markdown mutants on the diff (CLAUDE.md, Commands).
      nothing, and `↩` on such an empty item deletes its marker alone.
   3. **`⇥` under an empty item above a blank line writes nothing**, as on a first item (decision 7,
      D4). It replaces that case's Known limit.
+- 2026-11-26: L3, `⌫`, built on `list-editing-l3` (last commit `78f53a52`), not merged. Its
+  properties found five amendments: (1) an empty item on its parent's marker line loses its marker
+  alone; (2) an item's lines go where its text goes, decided by whether the text continues the
+  paragraph above (`continues`, `Item::opens_paragraph`, `Structure::paragraphs` with the
+  definitions merged in); (3) a stale parse edits nothing under `⌫`; (4) `1. |a\n2. b` leaves
+  `2. b` as text until L4; (5) in a loose list, the marker becomes spaces to the previous sibling's
+  content column. It also accepted five Known limits.
+- 2026-11-27: **the approach changed: checked list edits (D10).** Three reviews of L3 each found
+  edits that broke the structure, and every one was the same class: a command predicted how
+  `CommonMark` reads its bytes, and the prediction missed a block it did not read. Each fix widened
+  `continues`, from paragraphs to headings, its own block, definitions, setext and tables. An
+  advisor's report traced the class to the predictions themselves. The owner decided four points,
+  all binding:
+  1. **Adopt the judge**, as D10. The advisor's other candidate, a tree with a round-trip printer,
+     is rejected: it is the block grammar backwards, and it rewrites bytes nobody edited.
+  2. **The refusal**: when no candidate holds, `↩` and `⌫` take the plain key, and `⇥` and `⇧⇥`
+     write nothing.
+  3. **`⌫` rule 3 writes spaces everywhere**, as CodeMirror does: the marker and its blanks become
+     spaces up to the previous sibling's content column, in tight and loose lists alike. It
+     replaces the deletion in a tight list, and generalises L3 amendment 5.
+  4. **Performance**: a stated exception. On the failure path only, a key parses at most 3
+     candidates, as `⌘L` does. The success path's parse goes to `refresh`, so it costs nothing
+     extra.
+
+  What the revision supersedes, stated plainly:
+  - **L1** (2026-11-21): its fixes stand. Two of its Known limits become refusals: the blank line
+    under an empty marker line, and the `1000000000.` sibling. Rule 7's first-item test, from the
+    first review's B1, is replaced by rule 7's two candidates.
+  - **L2** (2026-11-25): amendments 1, 2, 3, 5, 6 and 7 stand, 1 and 3 as owner decisions. Its
+    property skips for an empty item above a blank line go. That Known limit becomes a refusal for
+    `⇧⇥` and D3's nested `↩`; `⇥` keeps the owner's rule.
+  - **L3** (2026-11-26): amendment 1 stands, in D5 rule 1. Amendment 2's rule stands, owner-approved:
+    the lines go where the text goes. Its test, `continues` with `Item::opens_paragraph` and
+    `Structure::paragraphs`, is superseded by decision 3 and the judge. Amendment 3 stands, as
+    `Markup::Stale`. Amendment 4 is superseded: that case refuses until L4, then renumbers.
+    Amendment 5 is generalised by decision 3. Its five Known limits become refusals.
+  - Every other owner decision stands: adopted siblings keep their kind, `- - b`, the `⇥` empty item
+    above a blank line, CodeMirror's renumbering rule, the width shift, and the transient heading.
 
 ## Deviations
 
@@ -816,9 +1230,17 @@ markdown mutants on the diff (CLAUDE.md, Commands).
   rule 7).
 - **From Zed, `⌫`, renumbering and the width shift.** Zed has none of them. Inkra follows
   CodeMirror's renumbering rule, and adds the width shift.
-- **From CodeMirror, `⌫` after a marker.** CodeMirror replaces the marker with spaces. Inkra deletes
-  it: the text keeps its bytes before the marker, opens no indented code, and D11 already paints a
-  lazy line at its item's text.
+- **From CodeMirror, `⌫` after a marker.** CodeMirror replaces the marker with as many spaces as it
+  is wide. Inkra writes spaces up to the previous sibling's content column (decision 3 of
+  2026-11-27), so the text lands where that sibling's own lines sit, whatever the blanks after its
+  marker. On a first item both delete the marker.
+- **From CodeMirror and Zed, the check.** CodeMirror computes its edits from its Lezer tree and never
+  re-parses; where it has no model, as in fenced code, the command returns false and the default
+  key runs. Zed's autoindent applies its edit, then reads the new syntax snapshot and corrects it
+  (`vendor/zed-reference/crates/language/src/buffer.rs:2097-2160`). Inkra parses a copy of the
+  result before it commits, and refuses when the parse disagrees (D10). It reads the new parse, as
+  Zed does, but before the edit lands, so no wrong edit is ever applied. CodeMirror's way needs a
+  tree whose readings the commands can trust; Inkra's predictions were that tree, and they missed.
 - **From CodeMirror, `nonTightLists`.** Not followed: an empty second item leaves the list as any
   empty item does.
 - **From Obsidian, the indent byte.** Obsidian indents with a tab by default (unsure). Inkra writes
@@ -826,27 +1248,43 @@ markdown mutants on the diff (CLAUDE.md, Commands).
 
 ## Known limits
 
-Accepted as rare by the L1 review (2026-11-21). The `↩` property skips the first two; its
-generator never writes the last two.
+With the judge (D10), a case that breaks the structure no longer commits. So most limits the
+reviews accepted are now **refusals**: the key takes its refusal there, and a test pins it.
 
-- A blank line written right under an empty marker line, by rule 7's blank-line form or rule 2 at a
-  text start, ends that item before the lines it held: `> - \n>   1. |a` turns `1. a` into a
-  sibling list.
+**Now refusals.**
+
+- From L1: a blank line written right under an empty marker line, by rule 7's blank-line candidate
+  or rule 2 at a text start, would end that item before the lines it held: `> - \n>   1. |a`. Rule
+  7 tries an empty sibling above first, which may hold.
+- From L1: a sibling of `999999999.` would be numbered `1000000000.`, which `CommonMark` (9 digits
+  at most) reads as text (D6).
+- From L1's held-heading split: `"10. a\n\t# h\n\t9. a"` with `↩` at 8 (D2).
+- From L2: an empty item above a blank line holds nothing past it, since the parse ends it there.
+  So `⇧⇥` that would make it adopt siblings, and D3's nested `↩` on it, refuse. `⇥` under it writes
+  nothing by the owner's rule (D4).
+- From L3: the lines below a deleted empty marker line would continue the paragraph above lazily,
+  as `- a\n- |\nz` does. Rule 1's second candidate keeps the line blank instead (D5).
+- From L3: an empty sibling above a blank line neither gives nor takes held lines, so
+  `- \n\n- |\n  c` would leave `c` a paragraph.
+- From L3: D5's rule 3 would leave text that an empty item or a list past `1` below cannot
+  interrupt, as `- |b\n  - \n  - c`, where `b` reads as a heading.
+- From L3: a held line D5's rule 1 moves under a deeper paragraph would continue it lazily.
+- From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
+  `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
+
+**Remaining.** The judge passes these, since the structure holds.
+
+- The transient heading (D8): the judge's one exemption, accepted by decision 3 of 2026-11-19
+  (Risks).
 - Quoted indented code that no item holds loses its code indent under rule 2: the parse records a
   leaf text start only while a list is open (task boxes spec, D11), so `>     x|` gives
-  `>     x\n> |`, a paragraph line after the code.
-- Rule 3 fires on an indented code block that opens on a marker line (D2, rule 3).
-- A sibling of `999999999.` is numbered `1000000000.`, which `CommonMark` (9 digits at most) reads
-  as text. Found by the final L1 verification; no note reaches it by hand.
-
-Accepted by L2 (2026-11-25). The `⇧⇥` and `↩` properties skip the first; the generators never
-write the second.
-
-- An empty item above a blank line holds nothing past it: the parse ends it there. So `⇧⇥` that
-  would make it adopt siblings, and D3's nested `↩` on it, leave the lines past the blank line
-  outside it. `⇥` under it writes nothing (D4).
+  `>     x\n> |`, a paragraph line after the code. The new line is blank, which the judge does not
+  check. P5 skips it (`unheld_quoted_code`).
+- D2's rule 3 fires on an indented code block that opens on a marker line. Its new line is blank
+  too.
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
-  only the markers a command rewrites read their blanks anew (amendment 6).
+  only the markers a command rewrites read their blanks anew (L2 amendment 6). Where that changes
+  the structure, the judge refuses the edit; elsewhere the text only moves.
 
 ## Deferred
 
@@ -860,6 +1298,8 @@ write the second.
 | `↩` keeps a code line's own indent past its leaf text start | Code editing gets auto-indent. |
 | `⇥` and `⇧⇥` in the name field | A file name with a tab is reported. |
 | Moving an item up or down with its children | The owner asks. |
+| The judge parses the edited span's top-level blocks alone, not the whole copy | The parse becomes incremental. |
+| `⇥` and `⇧⇥` drop a refused run from a selection and move the rest, as `⌘L` drops a line | P0b shows dead selections. |
 
 ## Risks
 
@@ -871,6 +1311,16 @@ write the second.
   item, so D4 and D7 rewrite such a line's leading blanks as spaces before they cut.
 - **A long batch.** `⇧⇥` on an item high in a long list adopts every sibling below it, so one key
   can rewrite many lines. Each is one hunk of one undo step.
+- **An incomplete judge.** The four conditions are the one place that must be complete: a reading
+  they do not compare commits unchecked. Blank lines and paragraph merges under one holder are left
+  out by design (D10). P0a, against the independent oracle, is the guard.
+- **A too strict judge** makes keys feel dead. P0b measures it on the generator without the block
+  forms, and fails on any refusal there.
+- **A refused `⌫` deletes a grapheme**, so `- b` becomes `-b`: the defect this spec set out to
+  remove (Why). Decision 2 accepts it in the rare refused case.
+- **The check's cost** is unmeasured. A long top-level list makes the edited span the whole list.
+  If the `list_edit` bench shows the check above its budget, J1 profiles it before it narrows the
+  span.
 
 ## Open questions
 
@@ -896,3 +1346,16 @@ write the second.
    `inkra-text`'s history for every edit.
 9. **A marker that changes width.** Decided by the owner on 2026-11-19: the same batch shifts the
    item's other lines by the width difference (D7).
+
+Open since D10, 2026-11-27. Each has a recommendation, which the slices build until the owner
+decides otherwise.
+
+10. **`↩` at a first item's text start where an empty sibling parses.** At a note's start, after a
+    blank line or after a heading, `- |abc` now gives `- \n- |abc`, an empty sibling above. Before
+    D10 it gave a blank line above. Recommended: accept. It is what rule 7 means elsewhere, and Zed
+    does the same.
+11. **A selection over several runs under `⇥` or `⇧⇥`.** The batch is one candidate, so one run that
+    cannot hold stops them all. Recommended: keep it all-or-nothing; a partial indent is harder to
+    read than none. `⌘L` drops a failing line instead; Deferred holds the trigger.
+12. **`⌫` rule 3 on a first item.** Decision 3 names the previous sibling's column, which a first
+    item lacks. Recommended: delete the marker, as L3 did and as CodeMirror does on a first item.

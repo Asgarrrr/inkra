@@ -143,7 +143,8 @@ Read the spec before changing its area:
   `2026-11-16-task-boxes-design.md` — the box, the click, the strike, `⌘L`; list items in the
   gutter: slots, nesting, an item's other lines
 - `docs/superpowers/specs/2026-11-19-list-editing-design.md` — `↩`, `⇥`, `⇧⇥`, `⌫` in lists
-  and quotes: `Item`, `continue_list`, renumbering, `backspace_markup`
+  and quotes: `Item`, `continue_list`, renumbering, `backspace_markup`; checked edits (D10):
+  `Candidate`, `Plan`, `judge`, the refusal, the `Parses` seed
 - `docs/superpowers/specs/2026-11-07-code-blocks-design.md` — fenced and
   indented blocks: fence conceals, `CodeBlock`, `CODE_BLOCK`, the background, the label
 - `docs/superpowers/specs/2026-11-07-code-block-scroll-design.md` — a code block's
