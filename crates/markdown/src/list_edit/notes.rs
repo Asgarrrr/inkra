@@ -31,13 +31,10 @@ const MARKERS: [&str; 8] = ["-", "*", "1.", "9.", "10.", "99.", "1)", "123)"];
 /// An item text that opens a fenced code block, closed at the item's content column.
 const FENCE: &str = "```";
 
-/// The item texts that open a block other than a paragraph, written with no box.
-const BLOCKS: [&str; 7] = ["# h", "> q", FENCE, "***", "<div>", "[a]: /u", "<span>x"];
-
-/// The held and top lines that open a block, or under a text line change it: `===` and `---` are
-/// setext underlines there.
-const LINES: [&str; 8] = [
-    "# h", "---", "===", "***", "<div>", "[a]: /u", "<span>x", "> q",
+/// The texts that open a block of their own, or under a text line change it (`===` and `---` are
+/// setext underlines there), written with no box; with `Row::Table`, the block forms.
+const BLOCKS: [&str; 9] = [
+    "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x",
 ];
 
 fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
@@ -45,7 +42,7 @@ fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
     let mut lines = vec!["a", "b c", ""];
     if blocks {
         texts.extend(BLOCKS.iter().chain(&["ça é"]));
-        lines.extend(LINES.iter().chain(&["ça é"]));
+        lines.extend(BLOCKS.iter().chain(&["ça é"]));
     }
     let text = prop::sample::select(texts);
     let marker = prop::sample::select(markers.to_vec());
@@ -102,8 +99,11 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
             }
             Row::Held(level, text) if !columns.is_empty() && !text.is_empty() => {
                 columns.truncate(level.min(columns.len()));
-                let at = columns[columns.len() - 1];
-                lines.push(format!("{quote}{}{text}", indent(at)));
+                let at = indent(columns[columns.len() - 1]);
+                lines.push(format!("{quote}{at}{text}"));
+                if text == FENCE {
+                    lines.extend([format!("{quote}{at}x"), format!("{quote}{at}{FENCE}")]);
+                }
             }
             Row::Lazy(text) => lines.push(text.to_owned()),
             Row::Table(level) => {
