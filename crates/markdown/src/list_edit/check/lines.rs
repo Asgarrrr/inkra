@@ -1,0 +1,201 @@
+//! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder, the
+//! D8 exemption's lines aside (list editing spec, D10).
+
+use inkra_text::{ByteOffset, Hunk};
+
+use super::{Check, Map, Who};
+use crate::list_edit::{Doc, Line, blanks};
+use crate::spans::{line_ranges, line_start};
+use crate::{Leaf, LeafKind};
+
+impl Check<'_> {
+    pub(super) fn lines(&self) -> bool {
+        let (old, new) = (self.old, self.new);
+        let mut map = Map::new(self.hunks);
+        let mut hunks = self.hunks.iter().peekable();
+        let (mut old_leaves, mut new_leaves) = (Leaves::new(old), Leaves::new(new));
+        let takers = self.takers();
+        let (mut old_exempt, mut new_exempt) = (Exempt::default(), Exempt::default());
+        for range in line_ranges(old.text, 0) {
+            let line = old.line(range);
+            let start = text_start(&line);
+            // A blank line or an empty marker line has no text to keep.
+            if start == line.range.end {
+                continue;
+            }
+            while hunks
+                .next_if(|hunk| hunk.range.end.get() <= start)
+                .is_some()
+            {}
+            if writes_on(hunks.peek().copied(), &line) {
+                continue;
+            }
+            let to = map.at(start);
+            let moved = new.line_at(to);
+            let kept = old_leaves.kind(start) == new_leaves.kind(to)
+                && depth(&line) == depth(&moved)
+                && self.holder_kept(&line, &moved, &takers);
+            if !kept && !old_exempt.holds(&line, start) && !new_exempt.holds(&moved, to) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether `moved`, the result's line, has the holder the plan means for `line`. A line where
+    /// a result item opens is that item's, whose parent condition 1 checks.
+    fn holder_kept(&self, line: &Line<'_>, moved: &Line<'_>, takers: &[Taker]) -> bool {
+        if opener(moved).is_some() {
+            return true;
+        }
+        // The lines of a removed item's marker line go where its other lines go.
+        let old = opener(line).or_else(|| line.holder()).map(Who::Old);
+        let holder = moved.holder().map(|at| self.who[at]);
+        holder == self.intended(old, moved.range.start, takers)
+    }
+
+    /// The holder the plan means for a line starting at `start` in the result, once held by
+    /// `old`: past each removed item to its heir, then to the lowest item that takes it above the
+    /// line.
+    fn intended(&self, old: Option<Who>, start: usize, takers: &[Taker]) -> Option<Who> {
+        let mut holder = old;
+        while let Some(Who::Old(at)) = holder
+            && let Some(removed) = self.plan.removed(at)
+        {
+            holder = removed.heir;
+        }
+        let holder = holder?;
+        let taker = takers
+            .iter()
+            .filter(|taker| taker.takes == holder && taker.marker < start)
+            .max_by_key(|taker| taker.marker);
+        Some(taker.map_or(holder, |taker| taker.who))
+    }
+
+    /// The items that take another's lines, with their markers in the result.
+    fn takers(&self) -> Vec<Taker> {
+        let mut map = Map::new(self.hunks);
+        let items = &self.old.markdown.structure.items;
+        let changed = self.plan.changed.iter().filter_map(|changed| {
+            let marker = changed
+                .marker
+                .map_or_else(|| map.at(items[changed.item].marker.get()), ByteOffset::get);
+            Some(Taker {
+                marker,
+                who: Who::Old(changed.item),
+                takes: changed.takes?,
+            })
+        });
+        let added = self
+            .plan
+            .added
+            .iter()
+            .enumerate()
+            .filter_map(|(at, added)| {
+                Some(Taker {
+                    marker: added.marker.get(),
+                    who: Who::New(at),
+                    takes: added.takes?,
+                })
+            });
+        changed.chain(added).collect()
+    }
+}
+
+/// An item that takes `takes`'s lines below its marker.
+struct Taker {
+    marker: usize,
+    who: Who,
+    takes: Who,
+}
+
+/// Whether a line of one parse is left out of condition 3: it reads a fallback item, or lies in a
+/// leaf that holds one, which `CommonMark` reads as a heading or as text until the item gets text
+/// (D8, the exemption). Asked in ascending order, it reads each leaf's lines once.
+#[derive(Default)]
+struct Exempt {
+    /// The last leaf asked about, by its start, and whether it holds a fallback line.
+    leaf: Option<(usize, bool)>,
+}
+
+impl Exempt {
+    fn holds(&mut self, line: &Line<'_>, start: usize) -> bool {
+        let doc = line.doc;
+        let Some(leaf) = leaf_at(&doc.markdown.structure.leaves, start) else {
+            return reads_fallback(line);
+        };
+        let leaf = leaf.range.start.get()..leaf.range.end.get();
+        if let Some((cached, holds)) = self.leaf
+            && cached == leaf.start
+        {
+            return holds;
+        }
+        let first = line_start(doc.text, leaf.start);
+        let holds = line_ranges(doc.text, first)
+            .take_while(|range| range.start <= leaf.end)
+            .any(|range| reads_fallback(&doc.line(range)));
+        self.leaf = Some((leaf.start, holds));
+        holds
+    }
+}
+
+/// Whether `hunk`, the first that ends past `line`'s text start, writes on the line.
+fn writes_on(hunk: Option<&Hunk>, line: &Line<'_>) -> bool {
+    hunk.is_some_and(|hunk| hunk.range.start.get() <= line.range.end)
+}
+
+/// The first byte of a line's text, past its quote part, its item part and its blanks.
+fn text_start(line: &Line<'_>) -> usize {
+    let start = line.text_start();
+    start + blanks(&line.doc.text[start..line.range.end])
+}
+
+fn depth(line: &Line<'_>) -> usize {
+    line.gutter.map_or(0, |gutter| gutter.depth)
+}
+
+/// The first item whose marker lies on `line`.
+fn opener(line: &Line<'_>) -> Option<usize> {
+    let items = &line.doc.markdown.structure.items;
+    let at = items.partition_point(|item| item.marker.get() < line.range.start);
+    items
+        .get(at)
+        .filter(|item| item.marker.get() <= line.range.end)
+        .map(|_| at)
+}
+
+/// Whether the fallback reads an empty item on `line`, where no item opens.
+fn reads_fallback(line: &Line<'_>) -> bool {
+    !line.is_blank() && opener(line).is_none() && line.empty_fallback().is_some()
+}
+
+/// The leaf that holds `at`.
+pub(super) fn leaf_at(leaves: &[Leaf], at: usize) -> Option<&Leaf> {
+    let next = leaves.partition_point(|leaf| leaf.range.end.get() <= at);
+    leaves.get(next).filter(|leaf| leaf.range.start.get() <= at)
+}
+
+/// A parse's leaves, read at ascending offsets.
+struct Leaves<'a> {
+    leaves: &'a [Leaf],
+}
+
+impl<'a> Leaves<'a> {
+    fn new(doc: Doc<'a>) -> Self {
+        Self {
+            leaves: &doc.markdown.structure.leaves,
+        }
+    }
+
+    /// The kind of the leaf that holds `at`; `None` outside every leaf.
+    fn kind(&mut self, at: usize) -> Option<LeafKind> {
+        let passed = self
+            .leaves
+            .iter()
+            .take_while(|leaf| leaf.range.end.get() <= at)
+            .count();
+        self.leaves = &self.leaves[passed..];
+        let leaf = self.leaves.first()?;
+        (leaf.range.start.get() <= at).then_some(leaf.kind)
+    }
+}

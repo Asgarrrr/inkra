@@ -6,12 +6,13 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
+use super::check::spliced;
 use super::shift::Moves;
 use super::{Doc, Empty, Kind, Line, ListEdit};
-use crate::Markdown;
 use crate::cycle::cycled_lines;
 use crate::items::Content;
 use crate::spans::line_start;
+use crate::{Markdown, parse};
 
 /// The edit `⇥` makes on the items `selection` touches, or `None` when it touches none; with no
 /// hunks, none can move. Its caret is the selection's end: the app maps the selection (D9).
@@ -56,7 +57,18 @@ fn edit<'a>(
     let touched = Touched::read(doc, &selection)?;
     let mut moves = Moves::default();
     command(doc, &touched, &mut moves);
-    Some(ListEdit::new(moves.hunks(doc), selection.end.get()))
+    let hunks = moves.hunks(doc);
+    // Until J2 judges them, `⇥` and `⇧⇥` parse their result unchecked, so the app seeds it.
+    let parsed = if hunks.is_empty() {
+        doc.markdown.clone()
+    } else {
+        parse(&spliced(doc.text, &hunks).0)
+    };
+    Some(ListEdit {
+        hunks,
+        caret: selection.end,
+        parsed,
+    })
 }
 
 /// What the lines a selection touches give, by `⌘L`'s rule: each its caret item, or an empty

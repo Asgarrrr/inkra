@@ -168,9 +168,9 @@ fn at_an_items_text_start_a_sibling_or_a_blank_line_goes_above() {
         ("para\n- |abc", "para\n\n- |abc"),
         ("- p\n  - |abc", "- p\n\n  - |abc"),
         ("> para\n> - |abc", "> para\n>\n> - |abc"),
-        ("- |a", "\n- |a"),
-        ("-   |a", "\n-   |a"),
-        ("1. a\n\npara\n\n2. |x", "1. a\n\npara\n\n\n2. |x"),
+        ("- |a", "- \n- |a"),
+        ("-   |a", "-   \n-   |a"),
+        ("1. a\n\npara\n\n2. |x", "1. a\n\npara\n\n2. \n2. |x"),
     ]);
 }
 
@@ -353,13 +353,21 @@ fn indented_code_on_a_marker_line_opens_a_line_at_the_item_text() {
     check(&[("-     code|", "-     code\n  |")]);
 }
 
-/// No `↩` parses the note; the fallback reads the caret's line once at most.
+/// `↩` reads the caret's line once at most; the judge reads each line of a leaf where a kept line
+/// changes kind once more, here the two lines of `para`'s heading (J1 amendment 3).
 #[test]
 fn enter_runs_one_fallback_pass_at_most() {
-    for case in ["para\n- |", "- a|", "> a|", "a|", "- a\n  b|", "```\nx|"] {
+    let cases = [
+        ("para\n- |", 3),
+        ("- a|", 1),
+        ("> a|", 1),
+        ("a|", 1),
+        ("- a\n  b|", 1),
+    ];
+    for (case, passes) in cases.into_iter().chain([("```\nx|", 1)]) {
         FALLBACKS.set(0);
         enter(case);
-        assert!(FALLBACKS.get() <= 1, "{case:?}");
+        assert!(FALLBACKS.get() <= passes, "{case:?}");
     }
 }
 
@@ -387,4 +395,11 @@ fn a_blank_line_between_items_takes_the_plain_key() {
 #[test]
 fn before_an_underlines_marker_the_plain_key_goes_in() {
     assert_eq!(enter("para\n|-"), None);
+}
+
+/// The split would leave `9. a` under a paragraph it cannot interrupt, so `↩` refuses (D10, the
+/// held-heading regression).
+#[test]
+fn a_split_that_would_turn_an_item_into_text_takes_the_plain_key() {
+    assert_eq!(enter("10. a\n\t#| h\n\t9. a"), None);
 }
