@@ -1,6 +1,7 @@
 pub(crate) mod actions;
 mod block_scroll;
 mod element;
+mod host;
 pub(crate) mod layout;
 mod motion;
 mod mouse;
@@ -14,7 +15,6 @@ mod tests;
 mod view_state;
 mod viewport;
 
-use std::ops::Range;
 use std::rc::Rc;
 
 #[cfg(test)]
@@ -25,12 +25,12 @@ use gpui::{
     Subscription, TextStyle, Window, div,
 };
 use inkra_editor::{ParkedSelection, Selection};
-use inkra_markdown::{Link, Markdown, touched};
-use inkra_text::{Bias, Buffer, ByteOffset, Version};
+use inkra_markdown::{Link, Markdown};
+use inkra_text::{Buffer, ByteOffset, Version};
 
 use crate::decorations;
 use crate::open::Open;
-use crate::text_input::{self, InputHost, Mode, TextInput};
+use crate::text_input::{self, Mode, TextInput};
 use crate::theme;
 use element::TextElement;
 use viewport::{Reveal, Viewport};
@@ -334,37 +334,6 @@ impl Drop for EditorView {
             self.scrolls.is_empty() || std::thread::panicking(),
             "an EditorView dropped with block scrolls leaks their anchors"
         );
-    }
-}
-
-impl InputHost for EditorView {
-    fn input(&self) -> &TextInput {
-        &self.input
-    }
-
-    fn input_mut(&mut self) -> &mut TextInput {
-        &mut self.input
-    }
-
-    /// Reshapes with the style stored in the layout: outside a draw, `window.text_style()` is gpui's default.
-    fn after_edit(&mut self, _: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.reshape(window, cx);
-        self.reveal_cursor(Reveal::Minimal, cx);
-    }
-
-    /// Reshapes when the move reveals or hides an element, so the layout is never stale (spec D7).
-    fn after_move(&mut self, old: Range<ByteOffset>, window: &mut Window, cx: &mut Context<Self>) {
-        let new = self.input.state().selection().range();
-        let conceals = &self.markdown.conceals;
-        if !touched(conceals, &old).eq(touched(conceals, &new)) {
-            self.reshape(window, cx);
-        }
-        self.reveal_cursor(Reveal::Minimal, cx);
-    }
-
-    fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static {
-        let markdown = Rc::clone(&self.markdown);
-        move |offset, bias| markdown.snap(offset, bias)
     }
 }
 
