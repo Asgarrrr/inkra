@@ -355,7 +355,7 @@ fn indented_code_on_a_marker_line_opens_a_line_at_the_item_text() {
 }
 
 /// `↩` reads the caret's line once at most; the judge reads each line of a leaf where a kept line
-/// changes kind once more, here the two lines of `para`'s heading (J1 amendment 3).
+/// changes kind once more, here the two lines of `para`'s heading (J1 amendment 5).
 #[test]
 fn enter_runs_one_fallback_pass_at_most() {
     let cases = [

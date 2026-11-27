@@ -1330,6 +1330,39 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     bench calls for it, and a line's holder is derived from the plan. Deriving it from `removed`
     alone missed `↩` rule 6 and `⇧⇥`, which move lines with nothing removed, so added and changed
     items carry `takes`.
+- 2026-11-28: J1, the judge and `↩`, built on `list-editing-j1`. Its tests and properties found six
+  amendments; code comments cite them as J1 amendments:
+  1. **Rule 8's exit restarts its quote, and the lists across it.** An exit from an empty quote
+     line inside a quote ends the quote, and the lines below open it again. `Plan::opened` names
+     that opener, which no old quote maps to; condition 2 expects it and compares no nesting for
+     it. Each list that crosses the line starts again below it: its first item there has no
+     previous sibling (`plans::exited`). P0a's oracle states both.
+  2. **A candidate does not rewrite the quote part it writes back.** Rule 2's and 8's split at a
+     text start, and both rule 7 candidates, start their hunk past the bytes of the line's quote
+     part that the written text begins with. Written at the line's start, the hunk replaced or
+     moved the quote's opener, so condition 2 lost the quote: `> - [ ] |b` refused.
+  3. **Condition 4 starts past a split leaf.** When an old leaf runs on past the last hunk's
+     line, condition 4 starts at the line after that leaf. A split makes the rest of the leaf a new
+     leaf, which starts past the last hunk's line, so `- a|\n  b` refused. Condition 3 checks the
+     kinds of those lines.
+  4. **Condition 3 reads a line from its text start.** A line with no text past its text start,
+     an empty marker line, is skipped as a blank line is; condition 1 checks its item. A line a
+     hunk writes on past its text start keeps its head, so the head is checked as a kept line,
+     unless a hunk replaces the text start: `> - a\n> <|div>` turned `<` into text the item
+     continues, and now refuses. A line's leaf kind is the kind of the first leaf that reaches the
+     line from its text start: a task box the gutter does not read can lie between, as before a
+     setext heading's text.
+  5. **The exemption reads fallbacks.** `FALLBACKS` still bounds the command at one pass. The
+     judge reads one more per line of a leaf where a kept line changed its kind, each leaf once:
+     `para\n- |` reads three.
+  6. **Two more refusals, each named for P0b.** `unheld_quoted_code`: at the text start of
+     quoted code that no item holds, the split loses the code indent, and the judge refuses it.
+     `joins_lists`: D3 at the top level on the one item of a list between two lists of one kind
+     joins them, which condition 1 refuses, as in `1. a\n- |\n1. a`. Open question 13.
+
+  The `list_edit` bench puts the success path's check at about 2.7 ms at 500 KB, against the
+  0.5 ms budget: condition 3 costs 2.5 ms of it, the other three 0.17 ms. That triggers the
+  narrowing before J2 (Performance).
 
 ## Deviations
 
@@ -1396,6 +1429,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   (`lazy_under_deeper`).
 - From L3, until L4: a removal that leaves the next sibling starting past `1` under text, as
   `1. |a\n2. b` (`starts_past_one`). L4 renumbers it, and the limit goes.
+- From J1: D3 at the top level on the one item of a list between two lists of one kind would join
+  them, as `1. a\n- |\n1. a` does (`joins_lists`, Open question 13).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
 
@@ -1406,7 +1441,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 - Quoted indented code that no item holds loses its code indent under rule 2: the parse records a
   leaf text start only while a list is open (task boxes spec, D11), so `>     x|` gives
   `>     x\n> |`, a paragraph line after the code. The new line is blank, which the judge does not
-  check. P5 skips it (`unheld_quoted_code`).
+  check. P5 skips it (`unheld_quoted_code`). At the code's text start the split moves the text
+  out of the code, and the judge refuses it (J1 amendment 6).
 - D2's rule 3 fires on an indented code block that opens on a marker line. Its new line is blank
   too.
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
@@ -1484,3 +1520,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 12. **`⌫` rule 3 on a first item.** Decision 3 names the previous sibling's column, which a first
     item lacks. Decided by the owner on 2026-11-27, as recommended: the marker is deleted, as
     CodeMirror does (D5).
+13. **`↩` on the one item of a list between two lists of one kind.** At the top level, D3 removes
+    the item, and the two lists around it join, as `1. a\n- |\n1. a` gives `1. a\n\n1. a`. The
+    judge refuses it, since condition 1 expects each list to keep its items, so the key inserts
+    the plain `\n` (J1 amendment 6). Open: commit the join, with a plan that names it, or keep the
+    refusal. Recommended: commit the join, as typing the blank line by hand gives it.

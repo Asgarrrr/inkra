@@ -15,7 +15,7 @@ impl Check<'_> {
         };
         let (old, new) = (self.old.markdown, self.new.markdown);
         let after = line_end(self.old.text, last.range.end.get()) + 1;
-        // A leaf split on the last hunk's line ends below it, in lines condition 3 reads.
+        // A split leaf ends below the last hunk's line; condition 3 reads it (J1 amendment 3).
         let split = lines::leaf_at(&old.structure.leaves, after)
             .filter(|leaf| leaf.range.start.get() < after);
         let from = split.map_or(after, |leaf| {

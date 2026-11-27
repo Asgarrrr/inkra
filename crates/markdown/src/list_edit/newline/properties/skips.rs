@@ -45,7 +45,7 @@ pub(super) fn splits_opener(text: &str, caret: usize) -> bool {
 
 /// Whether the caret is on a code line that no item holds, in a quote: its gutter records no leaf
 /// text start outside a list (task boxes spec, D11), so rule 2 cannot copy its code indent and the
-/// judge refuses the split; P5 skips it (J1 amendment 5).
+/// judge refuses the split; P5 skips it (J1 amendment 6).
 pub(super) fn unheld_quoted_code(text: &str, markdown: &Markdown, caret: usize) -> bool {
     let line = line_start(text, caret);
     let coded = markdown.code_blocks.iter().any(|block| {

@@ -116,7 +116,7 @@ struct Taker {
 
 /// Whether a line of one parse is left out of condition 3: it reads a fallback item, or lies in a
 /// leaf that holds one, which `CommonMark` reads as a heading or as text until the item gets text
-/// (D8, the exemption). Asked in ascending order, it reads each leaf's lines once.
+/// (D8, the exemption). Asked in ascending order, it reads each leaf's lines once (J1 amendment 5).
 #[derive(Default)]
 struct Exempt {
     /// The last leaf asked about, by its start, and whether it holds a fallback line.
