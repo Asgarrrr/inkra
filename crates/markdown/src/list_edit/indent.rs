@@ -60,7 +60,7 @@ fn edit<'a>(
     let hunks = moves.hunks(doc);
     // Until J2 judges them, `⇥` and `⇧⇥` parse their result unchecked, so the app seeds it.
     let parsed = if hunks.is_empty() {
-        doc.markdown.clone()
+        Markdown::default()
     } else {
         parse(&spliced(doc.text, &hunks).0)
     };

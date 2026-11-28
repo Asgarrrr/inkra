@@ -23,7 +23,8 @@ pub struct ListEdit {
     /// Where the caret lands, as an offset in the text before the edit: the hunks move it as an
     /// anchor biased right, `Diff::map(caret, Bias::Right)`.
     pub caret: ByteOffset,
-    /// The parse of the text the hunks make, which the judge read (D10).
+    /// The parse of the text the hunks make, which the judge read (D10); empty when there are no
+    /// hunks, since the text then keeps the parse the caller holds.
     pub parsed: Markdown,
 }
 
