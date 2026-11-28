@@ -1394,9 +1394,18 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      current (`firstpass.rs:2150-2156`). Only `⇥` on an empty item marks one, so `Plan::transient`
      and condition 1's transient branch wait for J2, which has their one producer.
 
-  The `list_edit` bench puts the success path's check at about 2.7 ms at 500 KB, against the
-  0.5 ms budget: condition 3 costs 2.5 ms of it, the other three 0.17 ms. That triggers the
-  narrowing before J2 (Performance).
+  The success path's check costs about 1.8 ms at 500 KB, against the 0.5 ms budget: condition 1
+  38 µs, condition 2 80 µs, condition 3 1.65 ms, condition 4 11 µs, as J1's review measured them.
+  That triggers the narrowing before J2 (Performance).
+- 2026-11-28: J1's review. Its fixes, on `list-editing-j1`:
+  - The exemption covers one leaf's kind, on the lines at or above the fallback line (D10,
+    condition 3), and reads the line's leaf as `Leaves` does. Amendment 7 drops the transient mark.
+  - P0a and P0b run on fallback notes and check every edit's containers. They found the fallback
+    outdent's missing width shift (D7, D8) and a tight paragraph's leaf that ended before its
+    trailing blanks; both are fixed. Their new refusals are named for P0b (Known limits).
+  - The list join commits (D3, Open question 13). `splits_opener` parses the line's rest alone.
+  - One owner each: `Hunk::growth`, and `splice.rs`'s `spliced` and `Map`, which `⌘L` and the
+    judge share; one bench note.
 
 ## Deviations
 
