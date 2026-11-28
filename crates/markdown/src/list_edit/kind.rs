@@ -36,6 +36,13 @@ impl Kind {
         }
     }
 
+    /// The byte its list keeps: a bullet's, or a number's delimiter.
+    pub(super) fn byte(self) -> u8 {
+        match self {
+            Self::Bullet(byte) | Self::Number { delimiter: byte, .. } => byte,
+        }
+    }
+
     /// A number list's first marker, `1` and `delimiter`.
     pub(super) fn first(delimiter: u8) -> Self {
         Self::Number {

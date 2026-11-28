@@ -190,6 +190,26 @@ fn an_empty_top_level_item_leaves_the_list() {
     ]);
 }
 
+/// The one item of a list between two lists of one kind goes, and they join, as a blank line
+/// typed by hand joins them (Open question 13, owner decision of 2026-11-28).
+#[test]
+fn an_empty_item_between_two_lists_of_one_kind_joins_them() {
+    check(&[
+        ("1. a\n- |\n1. a", "1. a\n|\n1. a"),
+        ("- a\n* |\n\n- b", "- a\n|\n\n- b"),
+        (
+            "> 1. a\n> - |\n> 1. b\n> 2. c",
+            "> 1. a\n> |\n> 1. b\n> 2. c",
+        ),
+        ("- a\n  - b\n* |\n- c", "- a\n  - b\n|\n- c"),
+    ]);
+    // Another kind, or a paragraph between, keeps two lists.
+    check(&[
+        ("1. a\n- |\n2) a", "1. a\n|\n2) a"),
+        ("1. a\n\npara\n- |\n1. a", "1. a\n\npara\n|\n1. a"),
+    ]);
+}
+
 /// A nested empty item outdents one level, as `⇧⇥` does; a second `↩` leaves the list (D3).
 #[test]
 fn an_empty_nested_item_outdents_one_level() {
@@ -453,3 +473,4 @@ fn an_exit_from_a_quote_restarts_the_list_that_crosses_it() {
         ("> - a\n> - \n>\n>|\n> - c", "> - a\n> - \n>\n|\n> - c"),
     ]);
 }
+

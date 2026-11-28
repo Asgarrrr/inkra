@@ -263,21 +263,28 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
         && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
 }
 
-/// Whether `at` is its list's one item, between two items of one kind at its depth: removing it
-/// would join their lists (J1 amendment 6, owner question).
-pub(super) fn joins_lists(text: &str, items: &[Read], at: usize) -> bool {
-    let depth = items[at].depth;
+/// The lists that join once `at`, its list's one item, goes: the list above it and the list below
+/// it, of one kind, with only blank lines between them but `at`'s line (Open question 13).
+pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usize, usize)> {
+    let (depth, up) = (items[at].depth, parent(items, at));
     let alone = items
         .iter()
         .filter(|item| item.list == items[at].list)
         .count()
         == 1;
-    let above = items[..at].iter().rfind(|item| item.depth == depth);
-    let below = items[at + 1..].iter().find(|item| item.depth == depth);
-    alone
-        && above
-            .zip(below)
-            .is_some_and(|(above, below)| kind(text, above.marker) == kind(text, below.marker))
+    let level = |&index: &usize| items[index].depth == depth && parent(items, index) == up;
+    let above = (0..at).rev().find(level)?;
+    let below = (at + 1..items.len()).find(level)?;
+    let blank = |range: Range<usize>| {
+        text[range]
+            .trim_matches([' ', '\t', '\n', '>'])
+            .is_empty()
+    };
+    let line = line_start(text, items[at].marker);
+    let between = blank(items[above].end.min(line)..line)
+        && blank(line_end(text, line)..line_start(text, items[below].marker));
+    (alone && between && kind(text, items[above].marker) == kind(text, items[below].marker))
+        .then_some((items[above].list, items[below].list))
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.

@@ -4,7 +4,8 @@
 use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Added, Changed, Place, Plan, Removed, Who, growth, mapped, replaced};
-use super::{Doc, Line};
+use super::{Doc, Kind, Line};
+use crate::spans::line_start;
 
 /// Where the text `hunks[index]` writes starts in the result.
 pub(super) fn written_at(hunks: &[Hunk], index: usize) -> usize {
@@ -96,23 +97,57 @@ pub(super) fn before(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
 }
 
 /// `↩` on an empty item that holds no line, at the top level or on its parent's marker line: it
-/// goes, and its next sibling follows its previous one (D3, amendment 1).
+/// goes, and its next sibling follows its previous one (D3, amendment 1). The one item of a list
+/// between two lists of one kind joins them: the list below follows the list above (Open question
+/// 13).
 pub(super) fn removed(doc: Doc<'_>, item: usize) -> Plan {
     let own = place(doc, item);
-    let next = doc.next_sibling(item).map(|next| {
+    let follows = |next: usize, previous| {
         Changed::placed(
             next,
             Place {
-                previous: own.previous,
+                previous,
                 ..place(doc, next)
             },
         )
-    });
+    };
+    let next = match doc.next_sibling(item) {
+        Some(next) => Some(follows(next, own.previous)),
+        None => joined(doc, item).map(|(above, below)| follows(below, Some(Who::Old(above)))),
+    };
     Plan {
         removed: vec![Removed { item, heir: None }],
         changed: next.into_iter().collect(),
         ..Plan::default()
     }
+}
+
+/// The last item of the list right above `item` and the first of the list right below it, when
+/// `item` is its list's one item, both lists are of one kind, and only blank lines lie between
+/// them and `item`'s line: once `item` goes, they read as one list.
+fn joined(doc: Doc<'_>, item: usize) -> Option<(usize, usize)> {
+    let items = &doc.markdown.structure.items;
+    if doc.previous_sibling(item).is_some() {
+        return None;
+    }
+    let parent = items[item].parent();
+    let mut above = item.checked_sub(1)?;
+    while items[above].parent() != parent {
+        above = items[above].parent()?;
+    }
+    let below = items.partition_point(|at| at.marker < items[item].end);
+    if items.get(below)?.parent() != parent {
+        return None;
+    }
+    let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
+    let line = doc.line_at(items[item].marker.get()).range.start;
+    let until = line_start(doc.text, items[below].marker.get());
+    let between = doc
+        .line_at(items[above].end.get())
+        .below()
+        .take_while(|between| between.range.start < until)
+        .all(|between| between.range.start == line || between.is_blank());
+    (kind(above) == kind(below) && between).then_some((above, below))
 }
 
 /// `item` outdented as `⇧⇥` moves it: after its parent, under its grandparent, its parent's

@@ -10,7 +10,7 @@ use super::continue_list;
 use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    blocks, containers, empty_above_blank, is_empty_item, joins_lists, last_byte, line_kind,
+    blocks, containers, empty_above_blank, joined_lists, last_byte, line_kind,
     oracle, outdented, quotes_kept, shape, transient,
 };
 use crate::spans::{line_end, line_start};
@@ -85,6 +85,11 @@ fn intended_structure(
             want.insert(index, old_items[index]);
         } else {
             want.remove(index);
+            // The lists around a list's one item join once it goes.
+            if let Some((above, below)) = joined_lists(text, &old_items, index) {
+                let joined = want.iter_mut().filter(|item| item.list == below);
+                joined.for_each(|item| item.list = above);
+            }
         }
         shape(&want)
     };
@@ -260,10 +265,7 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
         let empty = items
             .iter()
             .rposition(|item| line_start(text, item.marker) == line)
-            .is_some_and(|at| {
-                empty_above_blank(text, &items, at)
-                    || is_empty_item(text, &items, at) && joins_lists(text, &items, at)
-            });
+            .is_some_and(|at| empty_above_blank(text, &items, at));
         let known = splits_opener(text, caret)
             || blank_under_empty_marker(text, &markdown, caret)
             || unheld_quoted_code(text, &markdown, caret)
