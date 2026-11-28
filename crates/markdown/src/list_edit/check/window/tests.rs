@@ -3,11 +3,12 @@
 
 use std::ops::Range;
 
-use inkra_text::ByteOffset;
+use inkra_text::{ByteOffset, Hunk};
 
+use super::Window;
 use crate::list_edit::check::differential::{agreed, edit};
-use crate::list_edit::check::{Added, Changed, Place, Plan, Removed, WINDOWS, Who};
-use crate::list_edit::continue_list;
+use crate::list_edit::check::{Added, Changed, Place, Plan, Removed, WINDOWS, Who, spliced};
+use crate::list_edit::{Doc, continue_list};
 use crate::parse;
 
 /// The old span of the one window `↩` at `caret` judges, as lines of `text`, from 0.
@@ -24,6 +25,21 @@ fn window(text: &str, caret: usize) -> Range<usize> {
         };
         line(window.start)..line(window.end)
     })
+}
+
+/// The old span of the window `hunks` and `plan` make on `text`.
+fn narrowed(text: &str, hunks: &[Hunk], plan: &Plan) -> Range<usize> {
+    let (markdown, (copy, len)) = (parse(text), spliced(text, hunks));
+    let parsed = parse(&copy);
+    let old = Doc {
+        text,
+        markdown: &markdown,
+    };
+    let new = Doc {
+        text: &copy[..len],
+        markdown: &parsed,
+    };
+    Window::narrowed(old, new, hunks, plan).old
 }
 
 /// The caret at the end of the line that starts with `line`.
@@ -187,4 +203,24 @@ fn a_line_in_an_item_as_wide_past_another_quote_part_does_not_end_it() {
 fn a_line_in_an_item_whose_marker_line_was_blank_does_not_end_it() {
     let text = "-   \n    # h\n   c";
     assert_eq!(agreed(text, vec![edit(4..4, "x")], Plan::default()), [3]);
+}
+
+/// A marker line given text holds the lines below as it did blank, one column past its marker: the
+/// heading below it ends the window.
+#[test]
+fn a_marker_line_given_text_holds_its_lines_as_it_did_blank() {
+    let hunks = [edit(1..1, " x")];
+    assert_eq!(
+        narrowed("-\n  # a\n  b\n- c", &hunks, &Plan::default()),
+        0..8
+    );
+}
+
+/// The blank past a `>` is its quote part's: the content 3 columns past `>` in the old note is 2
+/// past `> ` in the result, so `c` leaves the item.
+#[test]
+fn a_line_in_an_item_past_a_quote_part_with_another_blank_does_not_end_it() {
+    let text = ">-  a\n >\n >    b\n >\n >   c";
+    let hunks = vec![edit(0..1, "> "), edit(2..4, " ")];
+    assert_eq!(agreed(text, hunks, Plan::default()), [2, 3]);
 }

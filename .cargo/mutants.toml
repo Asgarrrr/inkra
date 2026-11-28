@@ -154,6 +154,9 @@ test_package = ["inkra-text", "inkra-editor", "inkra-markdown", "inkra-index", "
 # its last line, so no marker sits at that line's start.
 #
 # Matched by column. Equivalent. A quote's opener is a `>`, never an item's marker byte.
+#
+# Matched by column. Equivalent. The window's start reads both parses, and a line that re-reads the
+# leaf above it lies in that leaf in one of them, where no leaf starts at the line.
 exclude_re = [
     "^crates/text/src/anchor\\.rs:[0-9]+:44: replace > with >= in transform$",
     "^crates/markdown/src/cmark\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in options$",
@@ -205,5 +208,6 @@ exclude_re = [
     "^crates/markdown/src/list_edit/(indent\\.rs:[0-9]+:66: replace < with <= in outdent_fallback|plans\\.rs:[0-9]+:54: replace < with <= in joined)$",
     "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:59: replace < with <= in Check<'_>::lines$",
     "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:69: replace < with <= in Transient::kind$",
-    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:62: replace < with <= in Side<'a>::unquoted$"
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:62: replace < with <= in Side<'a>::unquoted$",
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:71: replace < with <= in above$"
 ]

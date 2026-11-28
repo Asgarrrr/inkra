@@ -37,7 +37,7 @@ impl Window {
         };
         let by: isize = hunks.iter().map(Hunk::growth).sum();
         let reach = Reach::of(old, new, plan, (last.range.end.get(), by));
-        // The texts are one above the first hunk; front matter the edit closes is the result's leaf.
+        // Front matter the edit closes opens on the note's first line in the result alone.
         let at = first.range.start.get();
         let start = above(old, at).min(above(new, at)).min(reach.start);
         let mut sync = Sync {
