@@ -1,6 +1,8 @@
 //! The plans the list commands give the judge: the parse each means its result to have (list
 //! editing spec, D10).
 
+use std::iter;
+
 use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Added, Changed, Place, Plan, Removed, Who, mapped, replaced};
@@ -40,8 +42,15 @@ fn children(doc: Doc<'_>, at: usize) -> impl Iterator<Item = usize> + '_ {
 }
 
 /// `↩` rule 6: a sibling right after `item`, its marker at `marker` in the result, takes its
-/// children and the lines it holds below the caret (D2).
-pub(super) fn continued(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
+/// children and the lines it holds below the caret (D2). The fallback marker at `child` in the
+/// result, right below the empty sibling, opens as its first child (D8, owner decision of
+/// 2026-11-28).
+pub(super) fn continued(
+    doc: Doc<'_>,
+    item: usize,
+    marker: usize,
+    child: Option<ByteOffset>,
+) -> Plan {
     let own = place(doc, item);
     let added = Added {
         marker: ByteOffset::new(marker),
@@ -51,6 +60,14 @@ pub(super) fn continued(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
         },
         takes: Some(Who::Old(item)),
     };
+    let child = child.map(|marker| Added {
+        marker,
+        place: Place {
+            parent: Some(Who::New(0)),
+            previous: None,
+        },
+        takes: None,
+    });
     let adopted = children(doc, item).map(|child| {
         let parent = Some(Who::New(0));
         Changed::placed(
@@ -74,7 +91,7 @@ pub(super) fn continued(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
     }));
     Plan {
         changed,
-        added: vec![added],
+        added: iter::once(added).chain(child).collect(),
         ..Plan::default()
     }
 }

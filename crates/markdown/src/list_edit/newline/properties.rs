@@ -12,15 +12,16 @@ use super::continue_list;
 use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Read, blocks, caret_item, containers, empty_above_blank, is_empty_marker, is_fallback_line,
-    joined_lists, last_byte, line_kind, oracle, outdented, quotes_kept, shape, transient,
+    FRESH, Read, blocks, caret_item, containers, empty_above_blank, is_empty_marker,
+    is_fallback_line, joined_lists, last_byte, line_kind, oracle, outdented, quotes_kept, shape,
+    transient,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
 use crate::{ListEdit, Markdown, parse};
 use skips::{
-    blank_under_empty_marker, code_below, fallback_below, paragraph_below_fallback, splits_fence,
-    splits_opener, splits_unread_box, unheld_quoted_code,
+    blank_under_empty_marker, code_below, fallback_below, fallback_child_holds_below,
+    paragraph_below_fallback, splits_fence, splits_opener, splits_unread_box, unheld_quoted_code,
 };
 
 /// Each `\n` the hunks insert, as an offset in the edited text.
@@ -52,6 +53,21 @@ fn past_text_at_end(text: &str, markdown: &Markdown, caret: usize) -> bool {
 fn exits(text: &str, edit: &ListEdit) -> bool {
     matches!(&edit.hunks[..], [hunk]
         if hunk.text.is_empty() && text.as_bytes()[hunk.range.start.get()] == b'>')
+}
+
+/// The line right below the caret's, when `↩` there leaves an empty new item above it and it is a
+/// fallback line: it then continues no paragraph, so it opens as the new item's first child (D8).
+fn fallback_child(text: &str, items: &[Read], caret: usize) -> Option<usize> {
+    let (line, end) = (line_start(text, caret), line_end(text, caret));
+    let opens = items
+        .iter()
+        .any(|item| line_start(text, item.marker) == line);
+    let below = end + 1;
+    (opens
+        && text[caret..end].trim().is_empty()
+        && end < text.len()
+        && is_fallback_line(text, items, &blocks(text), below))
+    .then_some(below)
 }
 
 /// P0: the items keep their depth, list and order, but the one the command adds or removes, and
@@ -98,6 +114,14 @@ fn intended_structure(
         let mut want = old_items.clone();
         if new_shape.len() > old_shape.len() {
             want.insert(index, old_items[index]);
+            if fallback_child(text, &old_items, caret).is_some() {
+                let child = Read {
+                    depth: old_items[index].depth + 1,
+                    list: FRESH,
+                    ..old_items[index]
+                };
+                want.insert(index + 2, child);
+            }
         } else {
             want.remove(index);
             // The lists around a list's one item join once it goes.
@@ -216,6 +240,7 @@ fn committed(
         transient(&new, &new_items, &mut new_blocks),
     );
     let caret_line = line_start(text, caret);
+    let child = fallback_child(text, &old_items, caret);
     let mut start = 0;
     while start < text.len() {
         let end = line_end(text, start);
@@ -249,7 +274,9 @@ fn committed(
             && !touched
         {
             let to = line_start(&new, landing(edit, start));
-            prop_assert_eq!(containers(&new, to), containers(text, start), "{}", fail());
+            let (quotes, held) = containers(text, start);
+            let opened = usize::from(child == Some(start));
+            prop_assert_eq!(containers(&new, to), (quotes, held + opened), "{}", fail());
         }
         start = end + 1;
     }
@@ -299,6 +326,7 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
         // Where `↩` leaves an empty marker line above a fallback line or its paragraph; P1 holds
         // elsewhere.
         let opens_below = fallback_below(text, &markdown, caret)
+            || fallback_child_holds_below(text, &markdown, caret)
             || paragraph_below_fallback(text, &markdown, caret)
             || code_below(text, &markdown, caret)
             || splits_unread_box(text, &markdown, caret);
@@ -328,6 +356,16 @@ fn enter_between_lists_across_a_quote_boundary_commits_what_it_means() {
         "> - a\n\n- |\n\n> - b",
         "> 1. a\n>\n> - |\n>\n> 1. b",
     ] {
+        let caret = case.find('|').expect("a caret");
+        commits(&case.replacen('|', "", 1), caret).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+/// P0a, P0b and P4 on rule 6 above a fallback line: the fallback child the plan names opens (owner
+/// decision of 2026-11-28).
+#[test]
+fn enter_above_a_fallback_line_commits_its_child() {
+    for case in ["- a|\n  - ", "1. a|\n   1. ", "- a\n  - b|\n    - "] {
         let caret = case.find('|').expect("a caret");
         commits(&case.replacen('|', "", 1), caret).unwrap_or_else(|error| panic!("{error}"));
     }

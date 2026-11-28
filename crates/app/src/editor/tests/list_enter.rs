@@ -116,6 +116,20 @@ fn keys_in_a_row_each_read_the_last_edits_parse(cx: &mut TestAppContext) {
     }
 }
 
+/// `tab` on the new empty item reads it as no item under `a` (D8); `enter` at the end of `a` then
+/// continues the list, and the empty marker opens under the new item (owner decision of
+/// 2026-11-28).
+#[gpui::test]
+fn enter_above_an_empty_marker_tab_left_continues_the_list(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, "- a");
+    cx.simulate_keystrokes("enter tab");
+    assert_eq!(state(&window, &mut cx).0, "- a\n  - ");
+
+    cx.simulate_keystrokes("up end enter");
+    let want = ("- a\n- \n  - ".to_owned(), 6..6, false);
+    assert_eq!(state(&window, &mut cx), want);
+}
+
 /// The split would leave `9. a` under a paragraph it cannot interrupt: the judge refuses it, and
 /// the key inserts the plain `\n` (list editing spec, D10, the held-heading regression).
 #[gpui::test]

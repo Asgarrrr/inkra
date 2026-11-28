@@ -125,6 +125,19 @@ fn past_blank_lines_the_new_item_keeps_the_lines_below_in_the_list() {
     ]);
 }
 
+/// An empty marker right below the text reads as no item (D8). Under the new empty item it
+/// continues no paragraph, so it opens as the new item's child (owner decision of 2026-11-28).
+#[test]
+fn a_fallback_child_below_the_text_opens_under_the_new_item() {
+    check(&[
+        ("- a|\n  - ", "- a\n- |\n  - "),
+        ("1. a|\n   1. ", "1. a\n2. |\n   1. "),
+        ("- a\n  - b|\n    - ", "- a\n  - b\n  - |\n    - "),
+        ("9. a|\n   - ", "9. a\n10. |\n    - "),
+        ("> - a|\n>   - ", "> - a\n> - |\n>   - "),
+    ]);
+}
+
 /// A wider marker moves its content column, so the moved lines shift with it (D7).
 #[test]
 fn a_wider_marker_shifts_the_lines_it_takes() {

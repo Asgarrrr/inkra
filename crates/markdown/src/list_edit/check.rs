@@ -27,7 +27,8 @@ pub(super) struct Plan {
     pub(super) removed: Vec<Removed>,
     /// Old items the edit keeps but changes, sorted by index.
     pub(super) changed: Vec<Changed>,
-    /// Items the hunks write, in document order.
+    /// Items that open in the result, in document order: the ones the hunks write, and a fallback
+    /// marker that opens once no paragraph is left for it to continue (D8).
     pub(super) added: Vec<Added>,
     /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
     /// the lines below it (J1 amendment 1).

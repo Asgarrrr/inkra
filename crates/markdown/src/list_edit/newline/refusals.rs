@@ -119,10 +119,17 @@ fn a_split_that_changes_the_head_of_its_line_takes_the_plain_key() {
 #[test]
 fn a_known_limit_around_a_fallback_line_takes_the_plain_key() {
     for case in [
-        // `fallback_below`: the fallback marker would open as an item.
-        "- a|\n  - ",
+        // `fallback_below`: the fallback marker would open as an item below a blank line or an
+        // empty fallback item.
         "- a\n  b|\n  - ",
         "- a\n  * |\n  - ",
+        // `fallback_child_holds_below`: the fallback child would list with `- c`, hold `x` or
+        // the second `1.`, or leave `z` out of the list.
+        "- a|\n  - \n  - c",
+        "- a|\n  - \n\n  - c",
+        "- a|\n  - \n    x",
+        "1. a|\n   1. \n   1. ",
+        "- a|\n  * \nz",
         // `paragraph_below_fallback`: `a` would turn into indented code.
         "- a\n  10. |\n      a",
         // `code_below`: `c` would turn into indented code.
@@ -155,4 +162,13 @@ fn a_known_limit_that_refuses_takes_the_plain_key() {
         assert_eq!(enter(case), None, "{case:?}");
     }
     check(&[("- a|# h", "- a\n- |# h")]);
+}
+
+/// Prefixes the generator never writes, so P0b does not measure them: `>` with no space, a quote
+/// opener indented by two, continuation text that looks like a marker. Each refuses (Known limits).
+#[test]
+fn a_prefix_the_generator_never_writes_takes_the_plain_key() {
+    for case in [">- - a|", ">   10. a|\n  > a", "1. a|\n   10. a"] {
+        assert_eq!(enter(case), None, "{case:?}");
+    }
 }

@@ -121,7 +121,7 @@ fn lists_end(stage: &mut Stage) -> WindowHandle<AppShell> {
     window
 }
 
-pub(super) const SCENES: [Scene; 13] = [
+pub(super) const SCENES: [Scene; 14] = [
     Scene {
         name: "markdown-blocks",
         shows: "quotes: bars per level, every row at the gutter's edge, a lazy line, a heading and a list in a quote; tasks open, done, nested by spaces and by a tab, ordered, after a bullet, after a number, quoted with a lazy line under its text, and wrapped, beside a plain bullet: each task's box in a slot where the bullet's `•` is, on its first row, a slot's gap before its text, and its text in the bullet's text column; under the open task a nested task and a nested bullet, their box and `•` under the open task's text; an ordered task's number in its slot then its box, a task after a bullet its `•` then its box; open a grey outline, done an accent fill with a check and its text struck and dimmed on every row, the nested open task under it unstruck, none on the lazy line; the last ordered task, the caret on its number, reads raw `2. [ ] ` ending at its text, which stays in the ordered task's text column",
@@ -187,6 +187,11 @@ pub(super) const SCENES: [Scene; 13] = [
         shows: "`- a` over `- b` and an empty nested item, then enter: the empty item's `•` one level up, under `a`'s, the caret right of it",
         open: unnests,
     },
+    Scene {
+        name: "list-enter-fallback-child",
+        shows: "`- a`, enter, tab, then enter at the end of `a`: an empty `•` under `a`'s, and under its text an empty child `•` where tab put it, the caret right of the first",
+        open: fallback_child,
+    },
 ];
 
 /// `note` with `keys` pressed in it, focused.
@@ -235,4 +240,8 @@ fn adopts(stage: &mut Stage) -> WindowHandle<AppShell> {
 
 fn unnests(stage: &mut Stage) -> WindowHandle<AppShell> {
     typed(stage, "- a\n  - b\n  - ", "cmd-down enter")
+}
+
+fn fallback_child(stage: &mut Stage) -> WindowHandle<AppShell> {
+    typed(stage, "- a", "cmd-down enter tab up end enter")
 }
