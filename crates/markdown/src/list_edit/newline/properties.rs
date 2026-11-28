@@ -1,6 +1,7 @@
 //! Properties of `↩` over generated notes, checked against a pulldown-cmark oracle of their own
 //! (list editing spec, Tests: P0a, P0b, P1's continue half, P4, P5).
 
+mod cases;
 mod skips;
 
 use std::ops::Range;
@@ -344,39 +345,6 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
         continued(text, &markdown, caret, &edit, (&new, landed))?;
     }
     Ok(())
-}
-
-/// P0a and P0b on the lists a quote boundary keeps apart: the generator writes one quote prefix per
-/// note, so it rarely reaches them.
-#[test]
-fn enter_between_lists_across_a_quote_boundary_commits_what_it_means() {
-    for case in [
-        "> 1. a\n\n- |\n\n1. b",
-        "- a\n\n> - |\n\n- b",
-        "> - a\n\n- |\n\n> - b",
-        "> 1. a\n>\n> - |\n>\n> 1. b",
-    ] {
-        let caret = case.find('|').expect("a caret");
-        commits(&case.replacen('|', "", 1), caret).unwrap_or_else(|error| panic!("{error}"));
-    }
-}
-
-/// P0a, P0b and P4 on rule 6 above a fallback line: the fallback child the plan names opens (owner
-/// decision of 2026-11-28).
-#[test]
-fn enter_above_a_fallback_line_commits_its_child() {
-    for case in ["- a|\n  - ", "1. a|\n   1. ", "- a\n  - b|\n    - "] {
-        let caret = case.find('|').expect("a caret");
-        commits(&case.replacen('|', "", 1), caret).unwrap_or_else(|error| panic!("{error}"));
-    }
-}
-
-/// P0a on an outdent whose new child lists, one in a quote, stay apart: two lists merge only in
-/// one quote.
-#[test]
-fn enter_outdenting_above_a_quoted_list_commits_what_it_means() {
-    let text = "2. \n      -\n   - \n   > - - ";
-    commits(text, 11).unwrap_or_else(|error| panic!("{error}"));
 }
 
 proptest! {
