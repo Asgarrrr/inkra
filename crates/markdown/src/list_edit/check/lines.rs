@@ -41,8 +41,8 @@ impl Check<'_> {
             let kept = depth(&line) == depth(&moved)
                 && self.holder_kept(&line, &moved, &takers)
                 && old_transient.kind(old, was) == new_transient.kind(new, is);
-            // A fallback line is an empty marker line, skipped as one (D8).
-            if !kept && !reads_fallback(&line) && !reads_fallback(&moved) {
+            // A fallback line is an empty marker line, skipped where the result reads one too (D8).
+            if !(kept || empty_marker(&line) && empty_marker(&moved)) {
                 return false;
             }
         }
@@ -172,6 +172,11 @@ fn opener(line: &Line<'_>) -> Option<usize> {
         .get(at)
         .filter(|item| item.marker.get() <= line.range.end)
         .map(|_| at)
+}
+
+/// Whether `line` is an empty marker line: no text past its text start, or a fallback item.
+fn empty_marker(line: &Line<'_>) -> bool {
+    text_start(line) == line.range.end || reads_fallback(line)
 }
 
 /// Whether the fallback reads an empty item on `line`, where no item opens.

@@ -269,6 +269,10 @@ fn a_fallback_item_whose_exit_breaks_a_line_takes_the_plain_key() {
         "- a\n  - <!--| c\n    9. a\n    9. - ",
         // `z` would turn into a heading whose underline is no fallback line.
         "> - [a]: /u\nz\n>   9. -|--\n> - a",
+        // The fallback `-` would turn into indented code in the new item.
+        "- a|\n      - ",
+        // The fence would open below the fallback `10. -`, where the paragraph ends.
+        "- a\n10. \nz\n10. a\n10. - |\n    ```\n    x\n    ```",
     ] {
         assert_eq!(enter(case), None, "{case:?}");
     }
@@ -476,3 +480,24 @@ fn an_exit_from_a_quote_restarts_the_list_that_crosses_it() {
     ]);
 }
 
+
+/// The Known limits that fallback notes reach, each a refusal P0b names (D8, Known limits).
+#[test]
+fn a_known_limit_around_a_fallback_line_takes_the_plain_key() {
+    for case in [
+        // `fallback_below`: the fallback marker would open as an item.
+        "- a|\n  - ",
+        "- a\n  b|\n  - ",
+        "- a\n  * |\n  - ",
+        // `paragraph_below_fallback`: `a` would turn into indented code.
+        "- a\n  10. |\n      a",
+        // `code_below`: `c` would turn into indented code.
+        "- a\n  b|\n      c",
+        // A fallback item above a blank line is an empty item above one (`empty_above_blank`).
+        "- a\n  - |\n\n  - a",
+        // `splits_unread_box`: the box before a heading's text is no box.
+        "- [| ] b c\n  - ",
+    ] {
+        assert_eq!(enter(case), None, "{case:?}");
+    }
+}

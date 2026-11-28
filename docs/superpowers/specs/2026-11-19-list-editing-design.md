@@ -601,7 +601,8 @@ would leave the item or turn lazy: `9. a\n   b` renumbered to `10.` puts `b` at 
 the content column 4. So the same batch shifts them (decision 4).
 
 - It applies to every marker a command rewrites: a renumbered sibling, a marker that takes a new
-  kind under `⇥` or `⇧⇥`, a new continuation's moved lines (D2, rule 6), and adopted siblings (D4).
+  kind under `⇥` or `⇧⇥`, a new continuation's moved lines (D2, rule 6), adopted siblings (D4),
+  and an outdented fallback item, whose lines are the rest of its holder's block (D8).
 - The shift is the new content column less the old one. Every line of the item's block but its
   marker line takes it, after the quote part, as D4 inserts or cuts blanks. Blank lines take none.
 - Its hunks join the command's batch, so the command stays one undo step.
@@ -628,8 +629,9 @@ commands still read the marker:
 - A fallback item's holder is the line's holder (D1), and its marker column is its own.
 - `↩` treats it as an empty item (D3): nested under a holder, it outdents; with none, it leaves the
   list. `- p\n  - |` gives `- p\n- |`, and the heading is gone.
-- `⇧⇥` outdents it to its holder's marker column, with the holder's kind (D4). With no holder it
-  writes nothing.
+- `⇧⇥` outdents it to its holder's marker column, with the holder's kind (D4), and the rest of
+  the holder's block takes the width shift to its content column (D7). With no holder it writes
+  nothing.
 - `⌫` deletes its line (D5, rule 1).
 - `⇥` writes nothing (D4).
 - A fallback marker with text after it, as a lazy `para\n2. b`, is not a fallback item; the line
@@ -1069,7 +1071,8 @@ add texts that open a block of their own, or change the block above: `# h`, `> q
 `<div>`, `[a]: /u`, `===`, `---`, a table (`| a |` over `| - |`) and `<span>x` (`BLOCKS`, from the
 frozen L3 branch's `notes.rs`, extended).
 
-- **P0a, committed edits match the oracle.** On the generator with the block forms, every edit a
+- **P0a, committed edits match the oracle.** On the generator with the block forms, whatever its
+  notes' items read, fallback items included (D8), every edit a
   command commits gives the structure the command meant, as the oracle reads it (D10, the
   independence). Each command states it as a change to the old items, each given by its depth and
   its list: `↩` by rule 6 adds one item, a sibling of the caret item in its list, and gives it the
@@ -1078,15 +1081,24 @@ frozen L3 branch's `notes.rs`, extended).
   the run's last item; `⌫` removes one item, whose children become those of the item its text
   joins; `↩` on an empty item removes it or moves it up one level, and rule 2 or 8 adds no item.
   Every other item keeps its depth, its list and its order, and every quote still opens. Every
+  other line keeps its quotes and the count of items that hold it, whatever the edit. Every
   kept line keeps its leaf kind as the oracle reads it, with the D8 exemption's reading: a bare
   marker line no item opens on is left out, and a block it ends reads as a paragraph. P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
-- **P0b, no dead keys.** On the generator without the block forms, every key that builds a
-  candidate commits one, except on the Known limits that are refusals. Each has a named predicate,
-  and P0b allows a refusal only where one of them holds:
-  - `empty_above_blank`: `⇧⇥` or D3's nested `↩` on an empty item above a blank line;
+- **P0b, no dead keys.** On the generator without the block forms, whose notes read as written
+  but for an empty marker that may read as no item (D8), every key that builds a candidate commits
+  one, except on the Known limits that are refusals. Each has a named predicate, and P0b allows a
+  refusal only where one of them holds:
+  - `empty_above_blank`: `⇧⇥` or D3's nested `↩` on an empty item above a blank line, a fallback
+    item's included;
+  - `fallback_below`: `↩` leaves a blank line or an empty marker line right above a fallback line;
+  - `paragraph_below_fallback`: `↩` on a fallback item whose paragraph goes on below its line;
+  - `code_below`: `↩` leaves no text on its new line above a line that continued the caret line's
+    paragraph four columns or more past its holder's content column;
+  - `splits_unread_box`: `↩` inside a task box the parse does not read, before a heading's text;
+  - `unheld_quoted_code`: `↩` at the text start of quoted code that no item holds;
   - `empty_sibling_above_blank`: `⌫` on an item whose previous sibling is an empty item above a
     blank line, as `- \n\n- |\n  c`;
   - `blank_under_empty_marker`: rule 7's second candidate, or rule 2 at a text start, writes a
@@ -1101,7 +1113,8 @@ frozen L3 branch's `notes.rs`, extended).
     past `1` under text.
 
   Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge or
-  a wrong prediction makes a key dead.
+  a wrong prediction makes a key dead. P1's continue half yields to the first four `↩` predicates,
+  the only refusals at a marker line's end past text.
 - **P1.** At a marker line's end with text, children and blank lines below included, `continue_list`
   commits rule 6, then `remove_markup` commits rule 1's first candidate. P1 asserts that both
   commit, so it cannot pass on a refusal. The text then comes back up to the laziness of the lines
@@ -1448,6 +1461,19 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   (`lazy_under_deeper`).
 - From L3, until L4: a removal that leaves the next sibling starting past `1` under text, as
   `1. |a\n2. b` (`starts_past_one`). L4 renumbers it, and the limit goes.
+- From J1's review, on fallback lines (D8):
+  - `↩` that leaves a blank line or an empty marker line right above a fallback line leaves its
+    marker no paragraph to continue, so it opens as an item no plan names: `- a|\n  - `,
+    `- a\n  b|\n  - ` (`fallback_below`). The plan could name it; the owner has not asked.
+  - `↩` on a fallback item whose paragraph goes on below its line ends that paragraph, so a line
+    below can turn into code or leave its holder: `para\n* |\n    x`, `- a\n  * |\nlazy`
+    (`paragraph_below_fallback`).
+  - A split that leaves no text on its new line above a line that continued the paragraph at four
+    columns or more past its holder's content column turns that line into indented code:
+    `- a\n  b|\n      c` (`code_below`). The plain `\n` does the same.
+  - A fallback item above a blank line is an empty item above one (`empty_above_blank`).
+  - A task box before a heading's text is no box to the parse, so a split inside it leaves `[`
+    alone: `- [| ] b c\n  - ` (`splits_unread_box`).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
 

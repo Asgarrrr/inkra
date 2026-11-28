@@ -11,7 +11,7 @@ use crate::testing::landing;
 
 mod leaves;
 
-pub(super) use leaves::{blocks, last_byte, line_kind, transient};
+pub(super) use leaves::{blocks, is_fallback_line, last_byte, line_kind, transient};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {
@@ -313,6 +313,15 @@ pub(super) fn quotes_kept(text: &str, edit: &ListEdit, new: &str) -> Result<(), 
         }
     }
     Ok(())
+}
+
+/// Whether an item opens on the line starting at `line`, and the line holds nothing past its
+/// innermost marker and its box.
+pub(super) fn is_empty_marker(text: &str, items: &[Read], line: usize) -> bool {
+    items
+        .iter()
+        .rposition(|item| line_start(text, item.marker) == line)
+        .is_some_and(|at| is_empty_item(text, items, at))
 }
 
 /// Whether `at`'s marker line holds nothing past its marker and its box.

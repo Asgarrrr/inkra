@@ -119,14 +119,7 @@ pub(in crate::list_edit) fn transient(
     let mut start = 0;
     while start <= text.len() {
         let end = line_end(text, start);
-        let opens = items
-            .iter()
-            .any(|item| line_start(text, item.marker.min(text.len())) == start);
-        // A marker in HTML or code is no markdown marker.
-        let text_block = last_byte(text, start)
-            .and_then(|at| kind_at(blocks, at))
-            .is_some_and(|block| matches!(block, Block::Paragraph | Block::Heading));
-        if is_bare_marker(&text[start..end]) && !opens && text_block {
+        if is_fallback_line(text, items, blocks, start) {
             out.push(start..end + 1);
         }
         start = end + 1;
@@ -139,6 +132,23 @@ pub(in crate::list_edit) fn transient(
         }
     }
     out
+}
+
+/// Whether the line starting at `line` is a bare marker no item opens on, read as paragraph or
+/// heading text: a marker in HTML or code is no markdown marker.
+pub(in crate::list_edit) fn is_fallback_line(
+    text: &str,
+    items: &[Read],
+    blocks: &[(Range<usize>, Block)],
+    line: usize,
+) -> bool {
+    let opens = items
+        .iter()
+        .any(|item| line_start(text, item.marker.min(text.len())) == line);
+    let text_block = last_byte(text, line)
+        .and_then(|at| kind_at(blocks, at))
+        .is_some_and(|block| matches!(block, Block::Paragraph | Block::Heading));
+    is_bare_marker(&text[line..line_end(text, line)]) && !opens && text_block
 }
 
 /// Whether `line`, past its blanks and `>`s, is a list marker and nothing else.

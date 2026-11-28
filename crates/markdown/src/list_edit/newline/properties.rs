@@ -3,6 +3,8 @@
 
 mod skips;
 
+use std::ops::Range;
+
 use inkra_text::{ByteOffset, Hunk};
 use proptest::prelude::*;
 
@@ -10,13 +12,16 @@ use super::continue_list;
 use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    blocks, containers, empty_above_blank, joined_lists, last_byte, line_kind,
-    oracle, outdented, quotes_kept, shape, transient,
+    Read, blocks, caret_item, containers, empty_above_blank, is_empty_marker, is_fallback_line,
+    joined_lists, last_byte, line_kind, oracle, outdented, quotes_kept, shape, transient,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
 use crate::{ListEdit, Markdown, parse};
-use skips::{blank_under_empty_marker, splits_opener, unheld_quoted_code};
+use skips::{
+    blank_under_empty_marker, code_below, fallback_below, paragraph_below_fallback, splits_opener,
+    splits_unread_box, unheld_quoted_code,
+};
 
 /// Each `\n` the hunks insert, as an offset in the edited text.
 fn inserted_newlines(hunks: &[Hunk]) -> Vec<usize> {
@@ -69,7 +74,17 @@ fn intended_structure(
     let outdents = index
         .filter(|&index| old_items[index].depth > 0)
         .filter(|_| !edit.hunks.iter().any(|hunk| hunk.text.contains('\n')));
-    let want = if new_shape.len() == old_shape.len() {
+    let fallback = index.is_none() && is_fallback_line(text, &old_items, &blocks(text), line);
+    let want = if fallback {
+        // A fallback item opens beside its holder, which keeps its other children; with none, the
+        // line leaves every list (D8).
+        let mut want = old_items.clone();
+        if let Some(holder) = caret_item(text, &old_items, line) {
+            let at = old_items.partition_point(|item| item.marker < line);
+            want.insert(at, old_items[holder]);
+        }
+        shape(&want)
+    } else if new_shape.len() == old_shape.len() {
         let want = outdents.and_then(|index| outdented(text, &old_items, index));
         let mut want = want.unwrap_or_else(|| old_items.clone());
         // Rule 8's exit ends its quote, and each list that crosses the line starts again below.
@@ -195,12 +210,12 @@ fn committed(
     intended_structure(text, caret, edit, &new)?;
 
     let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(&new));
+    let (old_items, new_items) = (oracle(text).0, oracle(&new).0);
     let (old_left, new_left) = (
-        transient(text, &oracle(text).0, &mut old_blocks),
-        transient(&new, &oracle(&new).0, &mut new_blocks),
+        transient(text, &old_items, &mut old_blocks),
+        transient(&new, &new_items, &mut new_blocks),
     );
     let caret_line = line_start(text, caret);
-    let adds = edit.hunks.iter().any(|hunk| hunk.text.contains('\n'));
     let mut start = 0;
     while start < text.len() {
         let end = line_end(text, start);
@@ -210,8 +225,13 @@ fn committed(
             && !text[start..end].trim_matches([' ', '\t', '>']).is_empty()
         {
             let to = landing(edit, last);
-            let left = old_left.iter().any(|range| range.contains(&last))
-                || new_left.iter().any(|range| range.contains(&to));
+            // A fallback line is an empty marker line, left out where the result reads one too.
+            let fallback = |left: &[Range<usize>], at| left.iter().any(|range| range.contains(&at));
+            let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
+                fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
+            };
+            let left = empty(text, &old_items, &old_left, last)
+                && empty(&new, &new_items, &new_left, to);
             prop_assert!(
                 left || line_kind(text, &old_blocks, start)
                     == line_kind(&new, &new_blocks, line_start(&new, to)),
@@ -219,14 +239,12 @@ fn committed(
                 fail()
             );
         }
-        // When `↩` adds a line, every other line keeps its quotes and the count of items holding
-        // it. D3's deletion may let a line join the item above, by design.
+        // Every other line keeps its quotes and the count of items holding it.
         let touched = edit.hunks.iter().any(|hunk| {
             let range = hunk.range.start.get()..hunk.range.end.get();
             range.contains(&start) && range.start < start
         });
-        if adds
-            && start != caret_line
+        if start != caret_line
             && !text[start..end].trim_matches([' ', '\t', '>']).is_empty()
             && !touched
         {
@@ -262,16 +280,29 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     let Some(edit) = edit else {
         let (items, _) = oracle(text);
         let line = line_start(text, caret);
+        // A fallback item above a blank line is an empty item above one too.
+        let blank_below = text.get(line_end(text, line) + 1..).is_some_and(|below| {
+            below[..line_end(below, 0)]
+                .trim_matches([' ', '\t', '>'])
+                .is_empty()
+        });
         let empty = items
             .iter()
             .rposition(|item| line_start(text, item.marker) == line)
-            .is_some_and(|at| empty_above_blank(text, &items, at));
+            .is_some_and(|at| empty_above_blank(text, &items, at))
+            || blank_below && is_fallback_line(text, &items, &blocks(text), line);
         let known = splits_opener(text, caret)
             || blank_under_empty_marker(text, &markdown, caret)
             || unheld_quoted_code(text, &markdown, caret)
             || empty;
+        // Where `↩` leaves an empty marker line above a fallback line or its paragraph; P1 holds
+        // elsewhere.
+        let opens_below = fallback_below(text, &markdown, caret)
+            || paragraph_below_fallback(text, &markdown, caret)
+            || code_below(text, &markdown, caret)
+            || splits_unread_box(text, &markdown, caret);
         prop_assert!(
-            COPIES.get() == 0 || known && !past_text,
+            COPIES.get() == 0 || known && !past_text || opens_below,
             "{:?} at {} refused",
             text,
             caret
@@ -302,7 +333,7 @@ proptest! {
     }
 
     #[test]
-    fn enter_refuses_only_on_a_known_limit((text, caret) in notes::case()) {
+    fn enter_refuses_only_on_a_known_limit((text, caret) in notes::fallback_case()) {
         commits(&text, caret)?;
     }
 }

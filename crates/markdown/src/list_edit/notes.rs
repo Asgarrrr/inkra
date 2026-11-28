@@ -5,7 +5,7 @@
 use proptest::prelude::*;
 
 use super::oracle::oracle;
-use crate::spans::line_end;
+use crate::spans::{line_end, line_start};
 
 /// A generated note's line, before its quote prefix.
 #[derive(Debug, Clone)]
@@ -63,9 +63,18 @@ fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
     ]
 }
 
+/// An item as a note writes it.
+struct Written {
+    /// Its line's index.
+    line: usize,
+    depth: usize,
+    /// Whether nothing follows its marker.
+    empty: bool,
+}
+
 /// The note `rows` write in `quotes` quotes, a tab for each indent's first four columns when
-/// `tabs`, and each item's depth as written; each item's level is cut to one past the levels open.
-fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
+/// `tabs`, and each item as written; each item's level is cut to one past the levels open.
+fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<Written>) {
     let quote = "> ".repeat(quotes);
     let blank = quote.trim_end();
     // Each open level's content column, past the quote prefix.
@@ -89,7 +98,11 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
             Row::Item(level, marker, task, text) => {
                 columns.truncate(level.min(columns.len()));
                 let at = columns.last().copied().unwrap_or(0);
-                depths.push(columns.len());
+                depths.push(Written {
+                    line: lines.len(),
+                    depth: columns.len(),
+                    empty: task.is_empty() && text.is_empty(),
+                });
                 lines.push(format!("{quote}{}{marker} {task}{text}", indent(at)));
                 columns.push(at + marker.len() + 1);
                 if text == FENCE {
@@ -130,25 +143,73 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<usize>) {
     (lines.join("\n"), depths)
 }
 
+/// Which generated notes a strategy keeps, by how their items read.
+#[derive(Clone, Copy)]
+enum Reading {
+    /// Every item opens at its written depth.
+    AsWritten,
+    /// As written, but an empty item may open no item: a fallback item (D8).
+    Fallbacks,
+    /// Any note.
+    Any,
+}
+
+impl Reading {
+    /// Whether `text`, written as `written`, reads as `self` keeps.
+    fn keeps(self, text: &str, written: &[Written]) -> bool {
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
+        let read: Vec<(usize, usize)> = oracle(text)
+            .0
+            .iter()
+            .map(|item| (line_start(text, item.marker), item.depth))
+            .collect();
+        let opens = |item: &&Written| read.iter().any(|&(line, _)| line == starts[item.line]);
+        let want = |fallbacks: bool| -> Vec<(usize, usize)> {
+            written
+                .iter()
+                .filter(|item| !(fallbacks && item.empty) || opens(item))
+                .map(|item| (starts[item.line], item.depth))
+                .collect()
+        };
+        match self {
+            Self::AsWritten => read == want(false),
+            Self::Fallbacks => read == want(true),
+            Self::Any => true,
+        }
+    }
+}
+
 /// A note that parses as it was written, and a caret in it: on a chosen line, at its end or at a
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, false)
+    case_of(&MARKERS, false, Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS[..2], false)
+    case_of(&MARKERS[..2], false, Reading::AsWritten)
+}
+
+/// A note as `case` makes them, where an empty marker under a paragraph may read as no item: a
+/// fallback item (D8).
+pub(super) fn fallback_case() -> impl Strategy<Value = (String, usize)> {
+    case_of(&MARKERS, false, Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
-/// and tables.
+/// and tables; kept however it reads.
 pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, true)
+    case_of(&MARKERS, true, Reading::Any)
 }
 
-fn case_of(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = (String, usize)> {
+fn case_of(
+    markers: &[&'static str],
+    blocks: bool,
+    reading: Reading,
+) -> impl Strategy<Value = (String, usize)> {
     (
         prop::collection::vec(row(markers, blocks), 1..8),
         0..3usize,
@@ -159,10 +220,9 @@ fn case_of(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = (Str
     )
         .prop_filter_map(
             "parses as written",
-            |(rows, quotes, tabs, line, byte, at_end)| {
-                let (text, depths) = note(&rows, quotes, tabs);
-                let read: Vec<usize> = oracle(&text).0.iter().map(|item| item.depth).collect();
-                if read != depths {
+            move |(rows, quotes, tabs, line, byte, at_end)| {
+                let (text, written) = note(&rows, quotes, tabs);
+                if !reading.keeps(&text, &written) {
                     return None;
                 }
                 let starts: Vec<usize> = std::iter::once(0)

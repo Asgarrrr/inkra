@@ -55,3 +55,59 @@ pub(super) fn unheld_quoted_code(text: &str, markdown: &Markdown, caret: usize) 
         && Doc { text, markdown }.line_at(line).holder().is_none()
         && markdown.gutter_on(ByteOffset::new(line)).is_some()
 }
+
+/// Whether `↩` would leave a blank line or an empty marker line right above a fallback line: no
+/// text past the caret goes to the new line, so no paragraph is left for the fallback marker to
+/// continue. It opens as an item the plan does not name, and the judge refuses (Known limits).
+pub(super) fn fallback_below(text: &str, markdown: &Markdown, caret: usize) -> bool {
+    let line = Doc { text, markdown }.line_at(caret);
+    line.is_blank_past(caret)
+        && line.below().next().is_some_and(|below| {
+            !below.is_blank() && below.item().is_none() && below.empty_fallback().is_some()
+        })
+}
+
+/// Whether the caret is on a fallback item whose paragraph goes on below its line: `↩` ends that
+/// paragraph there, so a line below that continued it can turn into code or leave its holder, and
+/// the judge refuses (Known limits).
+pub(super) fn paragraph_below_fallback(text: &str, markdown: &Markdown, caret: usize) -> bool {
+    let line = Doc { text, markdown }.line_at(caret);
+    let Some(empty) = line.empty_fallback().filter(|_| line.item().is_none()) else {
+        return false;
+    };
+    markdown.structure.leaves.iter().any(|leaf| {
+        leaf.range.start.get() <= empty.marker && line.range.end < leaf.range.end.get()
+    })
+}
+
+/// Whether `↩` would leave no text on its new line above a line that continues the caret line's
+/// paragraph, indented four columns or more past the content column that holds it: the paragraph
+/// ends, so that line turns into indented code, and the judge refuses (Known limits).
+pub(super) fn code_below(text: &str, markdown: &Markdown, caret: usize) -> bool {
+    let doc = Doc { text, markdown };
+    let line = doc.line_at(caret);
+    let Some(below) = line.below().next().filter(|_| line.is_blank_past(caret)) else {
+        return false;
+    };
+    let column = line
+        .item()
+        .or_else(|| line.holder())
+        .map_or(0, |at| doc.content_column(at));
+    let continued = markdown.structure.leaves.iter().any(|leaf| {
+        leaf.range.start.get() < line.range.end && below.range.start < leaf.range.end.get()
+    });
+    continued && !below.is_blank() && below.column(below.lead_end()) >= column + 4
+}
+
+/// Whether the caret lies inside a task box the parse does not read, as before the text of a
+/// heading a fallback line makes: the split leaves `[` alone as a paragraph, and the judge refuses
+/// (Known limits).
+pub(super) fn splits_unread_box(text: &str, markdown: &Markdown, caret: usize) -> bool {
+    let line = Doc { text, markdown }.line_at(caret);
+    let start = line.text_start();
+    let unread = markdown.task_at(ByteOffset::new(line.range.start)).is_none();
+    let boxed = ["[ ]", "[x]", "[X]"]
+        .iter()
+        .any(|task| text[start..line.range.end].starts_with(task));
+    unread && boxed && (start + 1..start + 3).contains(&caret)
+}
