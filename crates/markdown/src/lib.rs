@@ -12,6 +12,7 @@ mod markup;
 mod parse;
 mod reveal;
 mod spans;
+mod splice;
 mod structure;
 mod styles;
 #[cfg(test)]
@@ -29,5 +30,5 @@ pub use markup::markup;
 pub use parse::{CodeBlock, Heading, Markdown, Span, parse};
 pub use pulldown_cmark::HeadingLevel;
 pub use reveal::{Conceal, is_active, touched};
-pub use structure::{Item, Structure};
+pub use structure::{Item, Leaf, LeafKind, Structure};
 pub use styles::{HEADING_LEVELS, Styles};

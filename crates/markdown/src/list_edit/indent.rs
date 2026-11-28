@@ -6,12 +6,13 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
+use super::check::spliced;
 use super::shift::Moves;
 use super::{Doc, Empty, Kind, Line, ListEdit};
-use crate::Markdown;
 use crate::cycle::cycled_lines;
 use crate::items::Content;
 use crate::spans::line_start;
+use crate::{Markdown, parse};
 
 /// The edit `⇥` makes on the items `selection` touches, or `None` when it touches none; with no
 /// hunks, none can move. Its caret is the selection's end: the app maps the selection (D9).
@@ -56,7 +57,18 @@ fn edit<'a>(
     let touched = Touched::read(doc, &selection)?;
     let mut moves = Moves::default();
     command(doc, &touched, &mut moves);
-    Some(ListEdit::new(moves.hunks(doc), selection.end.get()))
+    let hunks = moves.hunks(doc);
+    // Until J2 judges them, `⇥` and `⇧⇥` parse their result unchecked, so the app seeds it.
+    let parsed = if hunks.is_empty() {
+        Markdown::default()
+    } else {
+        parse(&spliced(doc.text, &hunks).0)
+    };
+    Some(ListEdit {
+        hunks,
+        caret: selection.end,
+        parsed,
+    })
 }
 
 /// What the lines a selection touches give, by `⌘L`'s rule: each its caret item, or an empty
@@ -239,7 +251,8 @@ fn adopt(doc: Doc<'_>, siblings: Range<usize>, by: isize, moves: &mut Moves) {
 }
 
 /// `⇧⇥` on an empty fallback item: it outdents to its holder's marker column, with its holder's
-/// kind; with no holder, it stays (D8).
+/// kind, and the rest of its holder's block takes the move of its content column; with no holder,
+/// it stays (D7, D8).
 pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, moves: &mut Moves) {
     let doc = line.doc;
     let Some(holder) = line.holder() else {
@@ -249,8 +262,16 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, moves: &mut Moves
         .column(empty.marker)
         .saturating_sub(doc.marker_column(holder));
     moves.line(line.range.start, -by.cast_signed());
-    let kind = Kind::at(doc.text, doc.markdown.structure.items[holder].marker.get());
-    moves.marker(doc.text, empty.marker, kind.nth(1));
+    let end = doc.markdown.structure.items[holder].end.get();
+    let marker = Kind::at(doc.text, doc.markdown.structure.items[holder].marker.get()).nth(1);
+    // An empty marker line's content starts one past its marker (`CommonMark` 5.2).
+    let column = doc.marker_column(holder) + marker.len() + 1;
+    let rest = line.below().take_while(|below| below.range.start < end);
+    moves.lines(
+        rest,
+        column.cast_signed() - doc.content_column(holder).cast_signed(),
+    );
+    moves.marker(doc.text, empty.marker, marker);
 }
 
 /// Item `at` moved `by` columns with its block, its marker rewritten as `marker`; its other lines

@@ -85,9 +85,11 @@ fn parse_terminated(text: &str) -> Markdown {
     let mut quotes = Vec::new();
     let mut items = Items::default();
     let mut code_blocks = Vec::new();
-    let mut structure = Collector::default();
+    let events = Parser::new_ext(text, options()).into_offset_iter();
+    let mut structure = Collector::new(text, events.reference_definitions());
 
-    for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
+    for (event, range) in events {
+        structure.event(text, &event, &range);
         let gutter = Open::in_gutter(open.last());
         if let Some(item) = items.event(text, &event, &range, open.len(), gutter) {
             for element in &mut open[item..] {
@@ -99,7 +101,6 @@ fn parse_terminated(text: &str) -> Markdown {
         let styles = current.as_ref().map_or(Styles::NONE, |open| open.styles);
         match event {
             Event::Start(tag) => {
-                structure.start(text, &tag, &range);
                 out.markers_until(range.start, current.as_ref());
                 if let Tag::Heading { level, .. } = tag {
                     let heading = heading_text(text, &range);

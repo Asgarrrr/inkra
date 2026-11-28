@@ -1,15 +1,15 @@
-//! What `⌘L` reads of the parse: where items and quotes open, and the lines it skips (task boxes
-//! spec, D1, D6).
+//! What `⌘L` and the list commands read of the parse: where items, quotes and leaf blocks open,
+//! and the lines `⌘L` skips (task boxes spec, D1, D6; list editing spec, D1, D10).
 
 use std::ops::Range;
 
 use inkra_text::ByteOffset;
-use pulldown_cmark::{Event, Parser, Tag};
+use pulldown_cmark::{Event, Parser, RefDefs, Tag, TagEnd};
 
 use crate::cmark::options;
 use crate::items::{column_after, marker_start};
 use crate::parse::without_line_ending;
-use crate::spans::{line_start, to_offsets};
+use crate::spans::{line_end, line_start, to_offsets};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Structure {
@@ -21,6 +21,28 @@ pub struct Structure {
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
     pub skipped: Vec<Range<ByteOffset>>,
+    /// Each leaf block, in document order, disjoint (list editing spec, D10).
+    pub leaves: Vec<Leaf>,
+}
+
+/// A leaf block: the block that holds a line's text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaf {
+    /// From its first text byte to its last line's end, without its line ending.
+    pub range: Range<ByteOffset>,
+    pub kind: LeafKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafKind {
+    Paragraph,
+    Heading,
+    Code,
+    Html,
+    Table,
+    Rule,
+    Definition,
+    FrontMatter,
 }
 
 /// A list item as the list commands read it (list editing spec, D1).
@@ -67,10 +89,76 @@ pub(crate) struct Collector {
     lists: Vec<Open>,
     /// The lists opened so far.
     opened: u32,
+    /// The leaf blocks open: inline content in none is a tight item's paragraph.
+    in_leaf: usize,
+    /// Whether inline content extends the last leaf, a tight item's paragraph.
+    tight: bool,
+    /// Each link reference definition, which `finish` merges into `leaves`.
+    definitions: Vec<Range<usize>>,
 }
 
 impl Collector {
-    pub(crate) fn start(&mut self, text: &str, tag: &Tag<'_>, range: &Range<usize>) {
+    pub(crate) fn new(text: &str, definitions: &RefDefs<'_>) -> Self {
+        Self {
+            definitions: definitions
+                .iter()
+                .map(|(_, definition)| without_line_ending(text, &definition.span))
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// Called with every event, in order.
+    #[inline]
+    pub(crate) fn event(&mut self, text: &str, event: &Event<'_>, range: &Range<usize>) {
+        match event {
+            Event::Start(tag) if !is_inline(tag.to_end()) => {
+                self.tight = false;
+                self.in_leaf += usize::from(is_leaf(tag.to_end()));
+                self.start(text, tag, range);
+            }
+            Event::End(tag) if !is_inline(*tag) => {
+                self.tight = false;
+                self.in_leaf -= usize::from(is_leaf(*tag));
+            }
+            Event::Rule => {
+                self.tight = false;
+                self.leaf(text, range, LeafKind::Rule);
+            }
+            Event::Html(_) | Event::TaskListMarker(_) => self.tight = false,
+            // Inline content in a leaf block is that block's.
+            _ if self.in_leaf > 0 => {}
+            _ => self.tight_paragraph(text, range),
+        }
+    }
+
+    /// Inline content outside every leaf block is a tight item's paragraph, which pulldown-cmark
+    /// opens with no event.
+    fn tight_paragraph(&mut self, text: &str, range: &Range<usize>) {
+        let range = without_line_ending(text, range);
+        // To its line's end, trailing blanks included, as a loose paragraph's range runs.
+        let range = to_offsets(range.start..line_end(text, range.end));
+        match self.structure.leaves.last_mut() {
+            Some(last) if self.tight => last.range.end = last.range.end.max(range.end),
+            _ => {
+                self.structure.leaves.push(Leaf {
+                    range,
+                    kind: LeafKind::Paragraph,
+                });
+                self.tight = true;
+            }
+        }
+    }
+
+    fn leaf(&mut self, text: &str, range: &Range<usize>, kind: LeafKind) {
+        let range = to_offsets(without_line_ending(text, range));
+        self.structure.leaves.push(Leaf { range, kind });
+    }
+
+    fn start(&mut self, text: &str, tag: &Tag<'_>, range: &Range<usize>) {
+        if let Some(kind) = leaf_kind(tag) {
+            self.leaf(text, range, kind);
+        }
         match tag {
             // A range can start on the line before; its marker cannot.
             Tag::List(_) => {
@@ -121,7 +209,8 @@ impl Collector {
         &self.structure.items
     }
 
-    /// The structure, with `unboxed`, the lines holding a task with no box, merged into `skipped`.
+    /// The structure, with `unboxed`, the lines holding a task with no box, merged into `skipped`,
+    /// and each link reference definition into `leaves`.
     pub(crate) fn finish(self, unboxed: Vec<Range<usize>>) -> Structure {
         let mut structure = self.structure;
         structure
@@ -132,6 +221,21 @@ impl Collector {
         debug_assert!(
             structure.skipped.is_sorted_by(|a, b| a.end < b.start),
             "a skipped range holds another"
+        );
+        if !self.definitions.is_empty() {
+            structure
+                .leaves
+                .extend(self.definitions.into_iter().map(|range| Leaf {
+                    range: to_offsets(range),
+                    kind: LeafKind::Definition,
+                }));
+            structure.leaves.sort_by_key(|leaf| leaf.range.start);
+        }
+        debug_assert!(
+            structure
+                .leaves
+                .is_sorted_by(|a, b| a.range.end <= b.range.start),
+            "two leaves overlap"
         );
         structure
     }
@@ -190,6 +294,38 @@ fn innermost_item(text: &str) -> Option<usize> {
         .items
         .last()
         .map(|item| item.marker.get())
+}
+
+/// The kind of leaf block a tag opens; `None` for a container or an inline element.
+fn leaf_kind(tag: &Tag<'_>) -> Option<LeafKind> {
+    Some(match tag {
+        Tag::Paragraph => LeafKind::Paragraph,
+        Tag::Heading { .. } => LeafKind::Heading,
+        Tag::CodeBlock(_) => LeafKind::Code,
+        Tag::HtmlBlock => LeafKind::Html,
+        Tag::Table(_) => LeafKind::Table,
+        Tag::MetadataBlock(_) => LeafKind::FrontMatter,
+        _ => return None,
+    })
+}
+
+/// Whether a tag is an inline element's.
+fn is_inline(tag: TagEnd) -> bool {
+    matches!(
+        tag,
+        TagEnd::Emphasis
+            | TagEnd::Strong
+            | TagEnd::Strikethrough
+            | TagEnd::Superscript
+            | TagEnd::Subscript
+            | TagEnd::Link
+            | TagEnd::Image
+    )
+}
+
+/// Whether a block holds content of its own, as a container does not.
+fn is_leaf(tag: TagEnd) -> bool {
+    !matches!(tag, TagEnd::List(_) | TagEnd::Item | TagEnd::BlockQuote(_))
 }
 
 /// Drops the open elements that end at or before `at`.

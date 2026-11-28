@@ -128,6 +128,24 @@ test_package = ["inkra-text", "inkra-editor", "inkra-markdown", "inkra-index", "
 # Matched by column. Equivalent. `by == 0` makes no `NonZeroUsize`, so the guard never sees it.
 #
 # Unobservable. A scene's opener runs only from the `shot` example, which no test runs.
+#
+# Matched by column. Equivalent. An item's `end` sits at a `\n` or the text's end, where no marker
+# starts; and `at` is not its own child, so walking from `at` finds the same children.
+#
+# Matched by column. Equivalent. No item opens on the line of an empty fallback item, so no child's
+# marker sits at that line's start.
+#
+# Matched by column. Equivalent. An empty quote line ends at a `\n` or the text's end and starts at
+# its quote part, so no marker sits at either end.
+#
+# Matched by column. Equivalent. Condition 4's `from` is past a line's `\n` or the text's end; `* 1`
+# moves it back onto that `\n`, and no item, quote, leaf, code block or skipped range starts there.
+#
+# Matched by column. Equivalent. A line where a taker's marker starts is its marker line: condition
+# 1 has seen the taker open there, so `holder_kept` accepts the line first.
+#
+# Matched by column. Equivalent. An item's `end` sits at its last line's `\n` or at the text's end:
+# no marker starts there, and a line that starts there is blank, which `Moves::lines` leaves as is.
 exclude_re = [
     "^crates/text/src/anchor\\.rs:[0-9]+:44: replace > with >= in transform$",
     "^crates/markdown/src/cmark\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in options$",
@@ -170,5 +188,11 @@ exclude_re = [
     "^crates/markdown/src/list_edit/indent\\.rs:[0-9]+:64: replace < with <= in outdent_run$",
     "^crates/markdown/src/list_edit\\.rs:[0-9]+:20: replace > with >= in Doc<'a>::last_child$",
     "^crates/markdown/src/list_edit/shift\\.rs:[0-9]+:37: replace > with >= in Moves::hunks$",
-    "^crates/app/src/shot/scenes/markdown_blocks\\.rs:[0-9]+:[0-9]+: replace (nests|nests_ordered|adopts|unnests) -> WindowHandle<AppShell> with "
+    "^crates/app/src/shot/scenes/markdown_blocks\\.rs:[0-9]+:[0-9]+: replace (nests|nests_ordered|adopts|unnests|fallback_child) -> WindowHandle<AppShell> with ",
+    "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:(56: replace < with <=|9: replace \\+ with \\*) in children$",
+    "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:80: replace > with >= in outdented_fallback$",
+    "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:(64|36): replace < with <= in exited$",
+    "^crates/markdown/src/list_edit/check/bounds\\.rs:[0-9]+:(67|59): replace \\+ with \\* in Check<'_>::bounds$",
+    "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:67: replace < with <= in Check<'_>::intended$",
+    "^crates/markdown/src/list_edit/(indent\\.rs:[0-9]+:66: replace < with <= in outdent_fallback|plans\\.rs:[0-9]+:54: replace < with <= in joined)$"
 ]

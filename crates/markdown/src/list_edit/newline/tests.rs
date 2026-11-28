@@ -1,14 +1,14 @@
-//! `↩` per rule, each case written `text` with `|` for the caret (list editing spec, D2, D3, D8).
+//! `↩` per rule, each case written `text` with `|` for the caret: the continuation, rules 6 and 7
+//! (list editing spec, D2).
 
 use inkra_text::ByteOffset;
 
 use super::continue_list;
 use crate::parse;
-use crate::structure::FALLBACKS;
 use crate::testing::edited;
 
 /// `case`'s text after `↩` at its `|`, with `|` at the caret; `None` for the plain key.
-fn enter(case: &str) -> Option<String> {
+pub(super) fn enter(case: &str) -> Option<String> {
     let caret = case.find('|').expect("a caret");
     let text = case.replacen('|', "", 1);
     let edit = continue_list(&text, &parse(&text), ByteOffset::new(caret))?;
@@ -17,7 +17,7 @@ fn enter(case: &str) -> Option<String> {
     Some(out)
 }
 
-fn check(cases: &[(&str, &str)]) {
+pub(super) fn check(cases: &[(&str, &str)]) {
     for &(case, want) in cases {
         assert_eq!(enter(case).as_deref(), Some(want), "{case:?}");
     }
@@ -125,6 +125,24 @@ fn past_blank_lines_the_new_item_keeps_the_lines_below_in_the_list() {
     ]);
 }
 
+/// An empty marker right below the text reads as no item (D8). Under the new empty item it
+/// continues no paragraph, so it opens as the new item's child (owner decision of 2026-11-28).
+#[test]
+fn a_fallback_child_below_the_text_opens_under_the_new_item() {
+    check(&[
+        ("- a|\n  - ", "- a\n- |\n  - "),
+        ("1. a|\n   1. ", "1. a\n2. |\n   1. "),
+        ("- a\n  - b|\n    - ", "- a\n  - b\n  - |\n    - "),
+        ("9. a|\n   - ", "9. a\n10. |\n    - "),
+        ("> - a|\n>   - ", "> - a\n> - |\n>   - "),
+    ]);
+    // An empty item that opens already is no fallback: past a blank line, or in a quote.
+    check(&[
+        ("- a|\n\n  - ", "- a\n\n- |\n  - "),
+        ("- a|\n  > - ", "- a\n- |\n  > - "),
+    ]);
+}
+
 /// A wider marker moves its content column, so the moved lines shift with it (D7).
 #[test]
 fn a_wider_marker_shifts_the_lines_it_takes() {
@@ -168,199 +186,11 @@ fn at_an_items_text_start_a_sibling_or_a_blank_line_goes_above() {
         ("para\n- |abc", "para\n\n- |abc"),
         ("- p\n  - |abc", "- p\n\n  - |abc"),
         ("> para\n> - |abc", "> para\n>\n> - |abc"),
-        ("- |a", "\n- |a"),
-        ("-   |a", "\n-   |a"),
-        ("1. a\n\npara\n\n2. |x", "1. a\n\npara\n\n\n2. |x"),
+        ("- |a", "- \n- |a"),
+        ("> - |a", "> - \n> - |a"),
+        ("-   |a", "-   \n-   |a"),
+        ("1. a\n\npara\n\n2. |x", "1. a\n\npara\n\n2. \n2. |x"),
     ]);
-}
-
-#[test]
-fn an_empty_top_level_item_leaves_the_list() {
-    check(&[
-        ("- a\n- |", "- a\n|"),
-        ("- |", "|"),
-        ("- [ ] |", "|"),
-        ("1. a\n2. |", "1. a\n|"),
-        ("-   |", "|"),
-        ("- |  ", "|"),
-        ("> - |", "> |"),
-        ("> - a\n> - |", "> - a\n> |"),
-        ("- a\n- |\n\npara", "- a\n|\n\npara"),
-    ]);
-}
-
-/// A nested empty item outdents one level, as `⇧⇥` does; a second `↩` leaves the list (D3).
-#[test]
-fn an_empty_nested_item_outdents_one_level() {
-    check(&[
-        ("- a\n  - b\n  - |", "- a\n  - b\n- |"),
-        ("- a\n  - b\n    - c\n    - |", "- a\n  - b\n    - c\n  - |"),
-        ("> - a\n>   - b\n>   - |", "> - a\n>   - b\n> - |"),
-        ("1. a\n   - b\n   - |", "1. a\n   - b\n2. |"),
-        ("- a\n  - [ ] b\n  - [ ] |", "- a\n  - [ ] b\n- [ ] |"),
-        ("- a\n  - |\n  - c", "- a\n- |\n  - c"),
-    ]);
-    // On its parent's marker line, its own marker goes, which leaves the parent empty.
-    check(&[("- - |", "- |"), ("> 1. - |", "> 1. |")]);
-}
-
-/// A marker the parse reads as a setext underline or as text is still an empty item: nested, it
-/// outdents to its holder's level with its kind; else it leaves the list (D8).
-#[test]
-fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
-    check(&[
-        ("- p\n  - |", "- p\n- |"),
-        ("- p\n  * |", "- p\n- |"),
-        ("1. a\n   1. |", "1. a\n2. |"),
-        ("para\n- |", "para\n|"),
-        ("para\n-|", "para\n|"),
-        ("> para\n> - |", "> para\n> |"),
-    ]);
-    assert_eq!(enter("- p\n  |- "), None, "before its text start");
-    assert_eq!(enter("para\n2. b|"), None, "a lazy number holds text");
-}
-
-#[test]
-fn a_held_line_goes_on_in_its_item() {
-    check(&[
-        ("- a\n  b|", "- a\n  b\n  |"),
-        ("- a\n  b |c", "- a\n  b\n  |c"),
-        ("- a\n  b|\n  c", "- a\n  b\n  |\n  c"),
-        ("- a\n  - b\n    c|", "- a\n  - b\n    c\n    |"),
-        ("- a\n  - b\n\n  c|", "- a\n  - b\n\n  c\n  |"),
-        ("-   a\n    b|", "-   a\n    b\n    |"),
-        ("- a\nb|", "- a\nb\n  |"),
-        ("> - a\nb|", "> - a\nb\n>   |"),
-        ("- [ ] a\n  b|", "- [ ] a\n  b\n  |"),
-    ]);
-    // A lazy line below a blank new line takes the container prefix, so it stays in the item.
-    check(&[
-        ("- a\n  b|\nz", "- a\n  b\n  |\n  z"),
-        ("- a\nb|\nz", "- a\nb\n  |\n  z"),
-        ("1. a\n   9. a|\nz", "1. a\n   9. a\n   |\n   z"),
-        ("> - a\n>   b|\nz", "> - a\n>   b\n>   |\n>   z"),
-        ("- a\n  b|c\nz", "- a\n  b\n  |c\nz"),
-        ("- a\n  b|\n- c", "- a\n  b\n  |\n- c"),
-    ]);
-}
-
-/// The line the caret leaves turns blank, so it keeps its quote part alone, trimmed.
-#[test]
-fn at_a_held_lines_text_start_the_line_left_keeps_its_quote_part() {
-    check(&[
-        ("- a\n  |b", "- a\n\n  |b"),
-        ("> - a\n>   |b", "> - a\n>\n>   |b"),
-        ("> > - a\n> >   |b", "> > - a\n> >\n> >   |b"),
-        ("> - a\n|b", "> - a\n>\n>   |b"),
-        ("- a\n|b", "- a\n\n  |b"),
-    ]);
-}
-
-#[test]
-fn a_code_line_goes_on_in_its_block() {
-    check(&[
-        ("- [ ] a\n  ```\n  x|", "- [ ] a\n  ```\n  x\n  |"),
-        ("- a\n\n      x|", "- a\n\n      x\n      |"),
-        ("- a\n  ```\n|\n  x", "- a\n  ```\n\n  |\n  x"),
-        ("> ```\n> x|", "> ```\n> x\n> |"),
-        ("> ```\n> x\n> |", "> ```\n> x\n>\n> |"),
-        ("> - a\n>   ```\n>   x|", "> - a\n>   ```\n>   x\n>   |"),
-    ]);
-}
-
-#[test]
-fn a_fence_on_a_marker_line_opens_a_code_line_in_its_item() {
-    check(&[
-        ("- ```rust|", "- ```rust\n  |"),
-        ("> - ```|", "> - ```\n>   |"),
-        ("10. ```|", "10. ```\n    |"),
-    ]);
-}
-
-#[test]
-fn a_code_block_outside_every_item_and_quote_takes_the_plain_key() {
-    for case in ["```\nx|", "```\n|", "    x|", "```\n- |"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
-}
-
-#[test]
-fn a_quote_line_continues_its_quote() {
-    check(&[
-        ("> a|", "> a\n> |"),
-        ("> > a|", "> > a\n> > |"),
-        ("> a |b", "> a\n> |b"),
-        ("> |a", ">\n> |a"),
-        (">a|", ">a\n> |"),
-        ("  > a|", "  > a\n  > |"),
-        ("> a\nb|", "> a\nb\n> |"),
-        ("> > a\nb|", "> > a\nb\n> > |"),
-        // A lazy line shows no `>`; the line left takes the quote's.
-        ("> a\n|b", "> a\n>\n> |b"),
-        ("> > a\n|b", "> > a\n> >\n> > |b"),
-    ]);
-    // A lazy line below a blank new line takes the quote's `>`, so it stays in the quote.
-    check(&[
-        ("> a|\nz", "> a\n> |\n> z"),
-        ("> a\nb|\nz", "> a\nb\n> |\n> z"),
-    ]);
-}
-
-#[test]
-fn an_empty_quote_line_leaves_its_innermost_quote() {
-    check(&[
-        ("> |", "|"),
-        (">|", "|"),
-        ("> > |", "> |"),
-        ("> a\n> |", "> a\n|"),
-        ("> a\n>   |", "> a\n|"),
-    ]);
-}
-
-#[test]
-fn before_a_text_start_the_plain_key_goes_in() {
-    for case in ["|- a", "> |- a", "|> a", "- a\n|  b", "|"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
-}
-
-/// An item that is no gutter item lies past the outer item's text start.
-#[test]
-fn a_line_holding_an_opener_past_its_text_start_takes_the_plain_key() {
-    for case in ["- > - a|", "- > a|", "- a\n\n  > b|", "> - > - a|"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
-}
-
-#[test]
-fn a_plain_line_takes_the_plain_key() {
-    for case in ["a|", "a\nb|", "# a|", "a\n\n|"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
-}
-
-/// A marker in front matter or an HTML block is no markdown marker (D8).
-#[test]
-fn a_marker_in_a_skipped_range_takes_the_plain_key() {
-    for case in ["---\ntags:\n  - |\n---\nbody", "<div>\n- |\n</div>"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
-}
-
-/// Rule 3 reads an indented code block on a marker line as it reads a fence: accepted, rare.
-#[test]
-fn indented_code_on_a_marker_line_opens_a_line_at_the_item_text() {
-    check(&[("-     code|", "-     code\n  |")]);
-}
-
-/// No `↩` parses the note; the fallback reads the caret's line once at most.
-#[test]
-fn enter_runs_one_fallback_pass_at_most() {
-    for case in ["para\n- |", "- a|", "> a|", "a|", "- a\n  b|", "```\nx|"] {
-        FALLBACKS.set(0);
-        enter(case);
-        assert!(FALLBACKS.get() <= 1, "{case:?}");
-    }
 }
 
 /// Trailing blanks above the lines an item holds go with the cut.
@@ -373,18 +203,4 @@ fn trailing_blanks_above_held_lines_go_with_the_cut() {
 #[test]
 fn a_blank_line_above_a_quoted_first_item_drops_the_blank_after_its_quote() {
     check(&[("> para\n> 1. |abc", "> para\n>\n> 1. |abc")]);
-}
-
-/// A blank line between two items lies in neither.
-#[test]
-fn a_blank_line_between_items_takes_the_plain_key() {
-    for case in ["- a\n|\n- b", "1. a\n|\n2. b"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
-}
-
-/// An underline's `-` is an empty marker whose text start lies past it (D8, rule 9).
-#[test]
-fn before_an_underlines_marker_the_plain_key_goes_in() {
-    assert_eq!(enter("para\n|-"), None);
 }

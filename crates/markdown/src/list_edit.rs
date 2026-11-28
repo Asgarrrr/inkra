@@ -23,20 +23,9 @@ pub struct ListEdit {
     /// Where the caret lands, as an offset in the text before the edit: the hunks move it as an
     /// anchor biased right, `Diff::map(caret, Bias::Right)`.
     pub caret: ByteOffset,
-}
-
-impl ListEdit {
-    fn new(hunks: Vec<Hunk>, caret: usize) -> Self {
-        Self {
-            hunks,
-            caret: ByteOffset::new(caret),
-        }
-    }
-
-    /// One hunk replacing `range` with `text`, the caret at the end of its text.
-    fn replace(range: Range<usize>, text: String) -> Self {
-        Self::new(vec![hunk(range.clone(), text)], range.end)
-    }
+    /// The parse of the text the hunks make, which the judge read (D10); empty when there are no
+    /// hunks, since the text then keeps the parse the caller holds.
+    pub parsed: Markdown,
 }
 
 fn hunk(range: Range<usize>, text: String) -> Hunk {
@@ -338,9 +327,11 @@ fn blanks(text: &str) -> usize {
     text.bytes().take_while(|&byte| is_blank(byte)).count()
 }
 
+mod check;
 mod indent;
 mod kind;
 mod newline;
+mod plans;
 mod shift;
 
 #[cfg(test)]

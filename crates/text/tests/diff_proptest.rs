@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use inkra_text::{Bias, Buffer, ByteOffset, Hunk, Version, diff};
 use proptest::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
@@ -72,11 +70,6 @@ fn grapheme_boundary(text: &str, offset: usize) -> bool {
             .any(|(start, _)| start == offset)
 }
 
-/// How many bytes a hunk adds to the text, negative when it removes more than it inserts.
-fn growth(range: &Range<ByteOffset>, text: &str) -> isize {
-    text.len().cast_signed() - (range.end - range.start).cast_signed()
-}
-
 // Strict: at a hunk's start a `Left` anchor stays before the replacement, off its old text.
 fn outside_every_hunk(offset: usize, hunks: &[Hunk]) -> bool {
     hunks
@@ -100,13 +93,13 @@ proptest! {
     #[test]
     fn every_hunk_starts_and_ends_on_graphemes_of_both_texts((old, new) in old_and_new()) {
         let mut shift = 0isize;
-        for Hunk { range, text } in diff(Version::default(), &old, &new).hunks() {
+        for hunk @ Hunk { range, text } in diff(Version::default(), &old, &new).hunks() {
             prop_assert!(grapheme_boundary(&old, range.start.get()), "old {:?} at {:?}", old, range);
             prop_assert!(grapheme_boundary(&old, range.end.get()), "old {:?} at {:?}", old, range);
             let start = range.start.get().strict_add_signed(shift);
             prop_assert!(grapheme_boundary(&new, start), "new {:?} at {}", new, start);
             prop_assert!(grapheme_boundary(&new, start + text.len()), "new {:?} at {}", new, start);
-            shift += growth(range, text);
+            shift += hunk.growth();
         }
     }
 
@@ -141,7 +134,7 @@ proptest! {
             let shift: isize = hunks
                 .iter()
                 .filter(|hunk| hunk.range.end.get() < offset)
-                .map(|hunk| growth(&hunk.range, &hunk.text))
+                .map(Hunk::growth)
                 .sum();
             let resolved = buffer.resolve(anchor).get();
             prop_assert_eq!(resolved.cast_signed(), offset.cast_signed() + shift);
@@ -185,7 +178,7 @@ proptest! {
                     let shift: isize = hunks
                         .iter()
                         .filter(|hunk| hunk.range.end.get() < offset)
-                        .map(|hunk| growth(&hunk.range, &hunk.text))
+                        .map(Hunk::growth)
                         .sum();
                     prop_assert_eq!(mapped.cast_signed(), offset.cast_signed() + shift);
                     prop_assert_eq!(new[mapped..].chars().next(), old[offset..].chars().next());
@@ -194,7 +187,7 @@ proptest! {
                 let hunk = &hunks[index];
                 let shift: isize = hunks[..index]
                     .iter()
-                    .map(|hunk| growth(&hunk.range, &hunk.text))
+                    .map(Hunk::growth)
                     .sum();
                 let start = hunk.range.start.get().strict_add_signed(shift);
                 let end = start + hunk.text.len();

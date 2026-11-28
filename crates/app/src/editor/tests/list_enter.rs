@@ -5,6 +5,7 @@ use gpui::TestAppContext;
 
 use super::{at, dispatching, editor, state};
 use crate::editor::actions::Newline;
+use crate::editor::parses;
 
 #[gpui::test]
 fn enter_continues_an_item_then_leaves_the_empty_one(cx: &mut TestAppContext) {
@@ -113,4 +114,61 @@ fn keys_in_a_row_each_read_the_last_edits_parse(cx: &mut TestAppContext) {
         cx.simulate_keystrokes(keys);
         assert_eq!(state(&window, &mut cx).0, want, "{note:?} {keys:?}");
     }
+}
+
+/// `tab` on the new empty item reads it as no item under `a` (D8); `enter` at the end of `a` then
+/// continues the list, and the empty marker opens under the new item (owner decision of
+/// 2026-11-28).
+#[gpui::test]
+fn enter_above_an_empty_marker_tab_left_continues_the_list(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, "- a");
+    cx.simulate_keystrokes("enter tab");
+    assert_eq!(state(&window, &mut cx).0, "- a\n  - ");
+
+    cx.simulate_keystrokes("up end enter");
+    let want = ("- a\n- \n  - ".to_owned(), 6..6, false);
+    assert_eq!(state(&window, &mut cx), want);
+}
+
+/// The split would leave `9. a` under a paragraph it cannot interrupt: the judge refuses it, and
+/// the key inserts the plain `\n` (list editing spec, D10, the held-heading regression).
+#[gpui::test]
+fn enter_where_the_judge_refuses_inserts_a_plain_newline(cx: &mut TestAppContext) {
+    let (window, mut cx) = editor(cx, "10. a\n\t# h\n\t9. a", 8);
+    cx.simulate_keystrokes("enter");
+    let want = ("10. a\n\t#\n h\n\t9. a".to_owned(), 9..9, false);
+    assert_eq!(state(&window, &mut cx), want);
+}
+
+/// A seed whose diff did not land would hand the next miss a parse of another text.
+#[gpui::test]
+fn an_edit_that_changes_nothing_drops_the_seed(cx: &mut TestAppContext) {
+    let (window, mut cx) = editor(cx, "- a", 0);
+    let buffer = window
+        .update(&mut cx, |view, _, cx| {
+            let buffer = view.buffer().clone();
+            let base = buffer.read(cx).version();
+            parses::seed(&buffer, base, (inkra_markdown::parse("- a\n- "), 6), cx);
+            buffer
+        })
+        .unwrap();
+    assert!(cx.update(|_, cx| parses::seeded(&buffer, cx)));
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(state(&window, &mut cx).0, "- a");
+    assert!(!cx.update(|_, cx| parses::seeded(&buffer, cx)));
+}
+
+/// A seed of another text, as long as the one the edit makes, would hand the miss a wrong parse.
+#[gpui::test]
+#[should_panic(expected = "a seed for another text")]
+fn a_seed_of_another_text_fails_the_miss_that_takes_it(cx: &mut TestAppContext) {
+    let (window, mut cx) = editor(cx, "- a", 3);
+    window
+        .update(&mut cx, |view, _, cx| {
+            let buffer = view.buffer().clone();
+            let base = buffer.read(cx).version();
+            parses::seed(&buffer, base, (inkra_markdown::parse("# bc"), 4), cx);
+        })
+        .unwrap();
+    cx.simulate_keystrokes("x");
 }
