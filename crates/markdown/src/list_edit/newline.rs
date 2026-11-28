@@ -279,4 +279,13 @@ fn leave(line: &Line<'_>, plan: Plan) -> Candidate {
 mod tests;
 
 #[cfg(test)]
+mod exits;
+
+#[cfg(test)]
+mod splits;
+
+#[cfg(test)]
+mod refusals;
+
+#[cfg(test)]
 mod properties;
