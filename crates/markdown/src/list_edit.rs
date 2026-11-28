@@ -202,9 +202,17 @@ impl<'a> Line<'a> {
     /// The innermost gutter item holding it: the last item whose marker lies before it, walked up
     /// through its parents until a gutter item ends past it (D1).
     fn holder(&self) -> Option<usize> {
+        let items = &self.doc.markdown.structure.items;
+        self.holder_from(last_before(items, self.range.start, |item| {
+            item.marker.get()
+        }))
+    }
+
+    /// `holder`, walked up from `last`, the last item whose marker lies before it.
+    fn holder_from(&self, last: Option<usize>) -> Option<usize> {
         let line = self.range.start;
         let items = &self.doc.markdown.structure.items;
-        let mut at = last_before(items, line, |item| item.marker.get())?;
+        let mut at = last?;
         loop {
             if items[at].end.get() > line && self.doc.is_gutter_item(at) {
                 return Some(at);

@@ -1,8 +1,11 @@
 //! Condition 4: past the last hunk's line, the parse is the old one shifted (list editing spec,
-//! D10).
+//! D10). Past the window it is by construction, so the condition reads up to the window's end.
+
+use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
+use super::cursors::span;
 use super::{Check, lines};
 use crate::spans::line_end;
 
@@ -22,13 +25,14 @@ impl Check<'_> {
             line_end(self.old.text, leaf.range.end.get()) + 1
         });
         let by: isize = self.hunks.iter().map(Hunk::growth).sum();
+        let ends = (self.window.old.end, self.window.new.end);
         let (old_quotes, new_quotes) = (&old.structure.quotes, &new.structure.quotes);
         let new_quotes: Vec<ByteOffset> = new_quotes
             .iter()
             .filter(|quote| !self.plan.opened.contains(quote))
             .copied()
             .collect();
-        let past = |from| (from, by);
+        let past = |from| (from..ends.0, by, ends.1);
         same_past(
             &old.structure.items,
             &new.structure.items,
@@ -69,18 +73,18 @@ impl Check<'_> {
     }
 }
 
-/// Whether `old`'s entries starting at or past `from`, read by `key` shifted by `by`, are `new`'s
-/// starting at or past `from + by`; both are sorted by `start`.
+/// Whether `old`'s entries starting in `within`, read by `key` shifted by `by`, are `new`'s
+/// starting from `within.start + by` to `end`; both are sorted by `start`.
 fn same_past<T, K: PartialEq>(
     old: &[T],
     new: &[T],
-    (from, by): (usize, isize),
+    (within, by, end): (Range<usize>, isize, usize),
     start: impl Fn(&T) -> ByteOffset,
     key: impl Fn(&T, isize) -> K,
 ) -> bool {
-    let to = from.saturating_add_signed(by);
-    let old = &old[old.partition_point(|entry| start(entry).get() < from)..];
-    let new = &new[new.partition_point(|entry| start(entry).get() < to)..];
+    let to = within.start.saturating_add_signed(by);
+    let old = &old[span(old, &within, |entry| start(entry).get())];
+    let new = &new[span(new, &(to..end), |entry| start(entry).get())];
     old.len() == new.len()
         && old
             .iter()
