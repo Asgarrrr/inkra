@@ -34,13 +34,16 @@ pub(super) struct Read {
     pub(super) list: usize,
     /// Whether its ancestors are leading quotes, gutter items and their lists.
     pub(super) gutter: bool,
+    /// The innermost quote it is in, leading or not, by its start.
+    pub(super) quote: Option<usize>,
 }
 
 /// Each item, and each leading quote's range, by a pulldown-cmark pass of its own.
 pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
     let text = format!("{text}\n");
-    // Each open element: its tag kind, whether it is in the gutter, and its list's index.
-    let mut open: Vec<(u8, bool, usize, bool)> = Vec::new();
+    // Each open element: its tag kind, whether it is in the gutter, its list's index, whether it
+    // is a leading quote, and the innermost quote it is or is in.
+    let mut open: Vec<(u8, bool, usize, bool, Option<usize>)> = Vec::new();
     let (mut items, mut quotes, mut lists) = (Vec::new(), Vec::new(), 0);
     for (event, range) in Parser::new_ext(&text, options()).into_offset_iter() {
         match event {
@@ -55,6 +58,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                     }
                     _ => parent.map_or(0, |p| p.2),
                 };
+                let quote = parent.and_then(|p| p.4);
                 if matches!(tag, Tag::Item) {
                     let skip = text.as_bytes()[range.start..]
                         .iter()
@@ -66,13 +70,17 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
                         gutter: listed,
+                        quote,
                     });
                 }
                 if leading {
                     quotes.push(range.clone());
                 }
                 let kind = u8::from(matches!(tag, Tag::Item));
-                open.push((kind, leading || listed, list, leading));
+                let quote = matches!(tag, Tag::BlockQuote(_))
+                    .then_some(range.start)
+                    .or(quote);
+                open.push((kind, leading || listed, list, leading, quote));
             }
             Event::End(_) => {
                 open.pop();
@@ -218,7 +226,8 @@ pub(super) fn outdented(text: &str, items: &[Read], at: usize) -> Option<Vec<Rea
             item.list = FRESH;
         }
     }
-    // Two of its child lists, one right after the other and of one kind, merge, as any two do.
+    // Two of its child lists, one right after the other, of one kind and in one quote, merge, as any
+    // two do.
     let depth = items[at].depth;
     let children: Vec<usize> = (at + 1..items.len())
         .take_while(|&next| want[next].depth >= depth)
@@ -233,6 +242,7 @@ pub(super) fn outdented(text: &str, items: &[Read], at: usize) -> Option<Vec<Rea
         let (from, to) = (want[next].list, want[above].list);
         if from != to
             && adjacent
+            && items[next].quote == items[above].quote
             && kind(text, items[next].marker) == kind(text, items[above].marker)
         {
             for item in &mut want[next..] {
@@ -264,8 +274,8 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
 }
 
 /// The lists that join once `at`, its list's one item, goes: the list above it and the list below
-/// it, of one kind, in the leading quotes `at` is in, with only blank lines between them but `at`'s
-/// line (Open question 13).
+/// it, of one kind, in the quote `at` is in, with only blank lines between them but `at`'s line
+/// (Open question 13).
 pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usize, usize)> {
     let (depth, up) = (items[at].depth, parent(items, at));
     let alone = items
@@ -280,15 +290,7 @@ pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usi
     let line = line_start(text, items[at].marker);
     let between = blank(items[above].end.min(line)..line)
         && blank(line_end(text, line)..line_start(text, items[below].marker));
-    let (_, quotes) = oracle(text);
-    let held = |index: usize| -> Vec<&Range<usize>> {
-        let marker = items[index].marker;
-        quotes
-            .iter()
-            .filter(|quote| quote.contains(&marker))
-            .collect()
-    };
-    let quoted = held(above) == held(at) && held(at) == held(below);
+    let quoted = items[above].quote == items[at].quote && items[at].quote == items[below].quote;
     (alone
         && between
         && quoted

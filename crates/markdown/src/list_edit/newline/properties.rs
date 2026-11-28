@@ -333,6 +333,14 @@ fn enter_between_lists_across_a_quote_boundary_commits_what_it_means() {
     }
 }
 
+/// P0a on an outdent whose new child lists, one in a quote, stay apart: two lists merge only in
+/// one quote.
+#[test]
+fn enter_outdenting_above_a_quoted_list_commits_what_it_means() {
+    let text = "2. \n      -\n   - \n   > - - ";
+    commits(text, 11).unwrap_or_else(|error| panic!("{error}"));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 4096,
