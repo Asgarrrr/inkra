@@ -324,7 +324,10 @@ First match wins.
      those blank lines: `- a|\n\n  b` gives `- a\n\n- |\n  b`, and `b` stays in the list. The blanks
      before the caret still go, as a second hunk: `- a |\n\n  b` gives `- a\n\n- |\n  b`;
    - when the new marker's content column differs from the old (`9.` to `10.`), the moved lines take
-     the width shift (D7). `9. a|\n   - c` gives `9. a\n10. |\n    - c`.
+     the width shift (D7). `9. a|\n   - c` gives `9. a\n10. |\n    - c`;
+   - a fallback item right below the caret's line continues the caret item's paragraph (D8). Under
+     an empty new item no paragraph is left for it, so it opens as the new item's first child:
+     `- a|\n  - ` gives `- a\n- |\n  - ` (J1 amendment 8).
 
    The caret lands at the new item's text start.
 7. **A caret at a marker line's text start, with text after it.** Two candidates, in order. Each
@@ -362,7 +365,8 @@ An ordered continuation renumbers the siblings below it (D6).
 
 The plans, per rule: rules 2, 3 and 8 change no item. Rule 8's exit removes a quote, whose opener
 its hunk deletes. Rule 6 adds one sibling after the caret item, and gives it the children and the
-held lines past the caret. When no candidate holds, `↩` inserts the plain `\n`. The L1 regression is
+held lines past the caret. When the sibling is empty and the line below is a fallback item, the
+plan adds that item too, the sibling's first child (J1 amendment 8). When no candidate holds, `↩` inserts the plain `\n`. The L1 regression is
 `"10. a\n\t# h\n\t9. a"` with `↩` at 8, inside the held heading: rule 2's split leaves `h` as a
 paragraph, which `9.` cannot interrupt, so the judge refuses it.
 
@@ -384,6 +388,8 @@ An empty item holds no other line (Terms); one that holds lines falls under D2's
   ends. `> - |` gives `> |`, and the quote goes on: one level per `↩`. When the item is the one
   item of its list, between two lists of one kind with only blank lines between, the two join, as
   a blank line typed by hand joins them: `1. a\n- |\n1. a` gives `1. a\n|\n1. a` (Open question 13).
+  Every line from the list above to the list below must lie in as many quotes: a line in fewer
+  ends a quote, so `> 1. a\n\n- |\n\n1. b` gives `> 1. a\n\n|\n\n1. b`, two lists still.
 - **Nested**: the item outdents one level, as `⇧⇥` does (D4). `- a\n  - b\n  - |` gives
   `- a\n  - b\n- |`. A second `↩` then leaves the list.
 - A fallback item is nested when its line has a holder (D8).
@@ -634,6 +640,10 @@ commands still read the marker:
   nothing.
 - `⌫` deletes its line (D5, rule 1).
 - `⇥` writes nothing (D4).
+- `↩` by rule 6 at the end of the text right above it leaves an empty new item there, which has no
+  paragraph for the marker to continue. So it opens as that item's first child, and the plan names
+  it (D2, rule 6; J1 amendment 8). `- a`, `↩`, `⇥`, then `↩` at the end of `a` gives
+  `- a\n- |\n  - `.
 - A fallback marker with text after it, as a lazy `para\n2. b`, is not a fallback item; the line
   takes the held-line or plain rules.
 - A line in a `Structure::skipped` range runs no fallback: a `- ` in front matter or in an HTML block
@@ -751,7 +761,8 @@ struct Plan {
     removed: Vec<Removed>,
     /// Old items the edit keeps but changes, sorted by index.
     changed: Vec<Changed>,
-    /// Items the hunks write, in document order.
+    /// Items that open in the result, in document order: the ones the hunks write, and a fallback
+    /// marker that opens once no paragraph is left for it to continue (D8).
     added: Vec<Added>,
     /// Planned items that may read as no item until text arrives (D8, the exemption).
     transient: Vec<Who>,
@@ -1077,7 +1088,8 @@ frozen L3 branch's `notes.rs`, extended).
   command commits gives the structure the command meant, as the oracle reads it (D10, the
   independence). Each command states it as a change to the old items, each given by its depth and
   its list: `↩` by rule 6 adds one item, a sibling of the caret item in its list, and gives it the
-  old item's children; `⇥` makes the run children of the previous sibling, in its last child's list
+  old item's children; when the new item is empty and the line below is a fallback line, that line
+  opens too, as the new item's first child in a list of its own, and holds one more item; `⇥` makes the run children of the previous sibling, in its last child's list
   when it has one; `⇧⇥` makes the run siblings of the parent and the following siblings children of
   the run's last item; `⌫` removes one item, whose children become those of the item its text
   joins; `↩` on an empty item removes it or moves it up one level, and rule 2 or 8 adds no item.
@@ -1094,7 +1106,10 @@ frozen L3 branch's `notes.rs`, extended).
   refusal only where one of them holds:
   - `empty_above_blank`: `⇧⇥` or D3's nested `↩` on an empty item above a blank line, a fallback
     item's included;
-  - `fallback_below`: `↩` leaves a blank line or an empty marker line right above a fallback line;
+  - `fallback_below`: `↩` leaves a blank line or an empty fallback item right above a fallback line;
+  - `fallback_child_holds_below`: rule 6's empty new item lies right above a fallback line whose
+    paragraph goes on below it, or whose next line, past blank lines, starts at or past its marker's
+    column;
   - `paragraph_below_fallback`: `↩` on a fallback item whose paragraph goes on below its line;
   - `code_below`: `↩` leaves no text on its new line above a line that continued the caret line's
     paragraph four columns or more past its holder's content column;
@@ -1115,7 +1130,7 @@ frozen L3 branch's `notes.rs`, extended).
     past `1` under text.
 
   Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge or
-  a wrong prediction makes a key dead. P1's continue half yields to the first four `↩` predicates,
+  a wrong prediction makes a key dead. P1's continue half yields to the first five `↩` predicates,
   the only refusals at a marker line's end past text.
 - **P1.** At a marker line's end with text, children and blank lines below included, `continue_list`
   commits rule 6, then `remove_markup` commits rule 1's first candidate. P1 asserts that both
@@ -1393,6 +1408,12 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      opens: pulldown-cmark 0.13.6 lets a list item interrupt a paragraph when no container is
      current (`firstpass.rs:2150-2156`). Only `⇥` on an empty item marks one, so `Plan::transient`
      and condition 1's transient branch wait for J2, which has their one producer.
+  8. **Rule 6 names the fallback child** (owner decision, 2026-11-28). Typing `- a`, `↩`, `⇥`,
+     then `↩` at the end of `a` refused: the empty new item leaves the fallback `-` below no
+     paragraph to continue, so it opens, and no plan named it. The plan now adds it, the new item's
+     first child in a list of its own, with no lines taken (`plans::continued`). `Plan::added`
+     holds the items that open in the result, written or not. The fallback child's own effects on
+     the lines below stay refusals (Known limits).
 
   The success path's check costs about 1.8 ms at 500 KB, against the 0.5 ms budget: condition 1
   38 µs, condition 2 80 µs, condition 3 1.65 ms, condition 4 11 µs, as J1's review measured them.
@@ -1406,6 +1427,17 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   - The list join commits (D3, Open question 13). `splits_opener` parses the line's rest alone.
   - One owner each: `Hunk::growth`, and `splice.rs`'s `spliced` and `Map`, which `⌘L` and the
     judge share; one bench note.
+- 2026-11-28: J1's second review. Its fixes, on `list-editing-j1`:
+  - The list join reads quotes (D3). The plan joined two lists across a quote boundary, which the
+    judge then refused, so `> 1. a\n\n- |\n\n1. b` took the plain key. The plan now asks every line
+    between to lie in as many quotes; the oracle asks the three items to share their innermost
+    quote. The generator's `Row::Quotes` changes the quote prefix inside a note, so P0a and P0b
+    reach such notes.
+  - The oracle's `⇧⇥` merges two child lists only within one quote, so a list in a quote no longer
+    reads as joined to the one above it.
+  - J1 amendment 8: rule 6 names the fallback child. `fallback_below` keeps the cases that leave a
+    blank line or an empty fallback item; `fallback_child_holds_below` names the new refusals.
+  - The `↩` tests split by topic: continuations, exits, splits and refusals.
 
 ## Deviations
 
@@ -1476,9 +1508,18 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 - From L3, until L4: a removal that leaves the next sibling starting past `1` under text, as
   `1. |a\n2. b` (`starts_past_one`). L4 renumbers it, and the limit goes.
 - From J1's review, on fallback lines (D8):
-  - `↩` that leaves a blank line or an empty marker line right above a fallback line leaves its
-    marker no paragraph to continue, so it opens as an item no plan names: `- a|\n  - `,
-    `- a\n  b|\n  - ` (`fallback_below`). The plan could name it; the owner has not asked.
+  - `↩` that leaves a blank line or an empty fallback item right above a fallback line leaves its
+    marker no paragraph to continue, so it opens as an item no plan names: `- a\n  b|\n  - `,
+    `- a\n  * |\n  - ` (`fallback_below`). Rule 6's empty new item names it (J1 amendment 8).
+  - Rule 6's fallback child changes the lines below it: a line that continued the paragraph
+    leaves it, a line at the child's content column goes into it, and an item of its kind joins its
+    list. `- a|\n  * \nz`, `- a|\n  - \n    x`, `1. a|\n   1. \n   1. `, `- a|\n  - \n  - c`
+    (`fallback_child_holds_below`). The plan names the child alone; naming what it takes waits for
+    the owner.
+  - P0b does not measure prefixes the generator never writes, so their refusals are no measured
+    dead keys: `>` with no space after it, `>- - a|`; a quote opener indented by two spaces,
+    `>   10. a|\n  > a`; continuation text that looks like a marker, `1. a|\n   10. a`. These
+    refuse; they never commit a wrong structure.
   - `↩` on a fallback item whose paragraph goes on below its line ends that paragraph, so a line
     below can turn into code or leave its holder: `para\n* |\n    x`, `- a\n  * |\nlazy`
     (`paragraph_below_fallback`).
