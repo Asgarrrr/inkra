@@ -9,7 +9,7 @@ use pulldown_cmark::{Event, Parser, RefDefs, Tag, TagEnd};
 use crate::cmark::options;
 use crate::items::{column_after, marker_start};
 use crate::parse::without_line_ending;
-use crate::spans::{line_start, to_offsets};
+use crate::spans::{line_end, line_start, to_offsets};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Structure {
@@ -135,7 +135,9 @@ impl Collector {
     /// Inline content outside every leaf block is a tight item's paragraph, which pulldown-cmark
     /// opens with no event.
     fn tight_paragraph(&mut self, text: &str, range: &Range<usize>) {
-        let range = to_offsets(without_line_ending(text, range));
+        let range = without_line_ending(text, range);
+        // To its line's end, trailing blanks included, as a loose paragraph's range runs.
+        let range = to_offsets(range.start..line_end(text, range.end));
         match self.structure.leaves.last_mut() {
             Some(last) if self.tight => last.range.end = last.range.end.max(range.end),
             _ => {

@@ -149,6 +149,9 @@ fn a_tight_and_a_loose_paragraph_are_paragraphs() {
         ("> q\n- > q", vec![("q", Paragraph), ("q", Paragraph)]),
         ("- a <span>x", vec![("a <span>x", Paragraph)]),
         ("- ", vec![]),
+        // Its trailing blanks are its last line's, tight or loose.
+        ("- a *  \n- b", vec![("a *  ", Paragraph), ("b", Paragraph)]),
+        ("- a *  \n\n- b", vec![("a *  ", Paragraph), ("b", Paragraph)]),
     ] {
         assert_eq!(leaves(text), want, "{text:?}");
     }
