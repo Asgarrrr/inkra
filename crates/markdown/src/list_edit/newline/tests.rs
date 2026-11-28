@@ -136,6 +136,11 @@ fn a_fallback_child_below_the_text_opens_under_the_new_item() {
         ("9. a|\n   - ", "9. a\n10. |\n    - "),
         ("> - a|\n>   - ", "> - a\n> - |\n>   - "),
     ]);
+    // An empty item that opens already is no fallback: past a blank line, or in a quote.
+    check(&[
+        ("- a|\n\n  - ", "- a\n\n- |\n  - "),
+        ("- a|\n  > - ", "- a\n- |\n  > - "),
+    ]);
 }
 
 /// A wider marker moves its content column, so the moved lines shift with it (D7).
