@@ -94,14 +94,14 @@ pub(super) struct Added {
 }
 
 impl Plan {
-    fn removed(&self, item: usize) -> Option<&Removed> {
+    fn removal(&self, item: usize) -> Option<&Removed> {
         let at = self
             .removed
             .binary_search_by_key(&item, |removed| removed.item);
         at.ok().map(|at| &self.removed[at])
     }
 
-    fn changed(&self, item: usize) -> Option<&Changed> {
+    fn change(&self, item: usize) -> Option<&Changed> {
         let at = self
             .changed
             .binary_search_by_key(&item, |changed| changed.item);
@@ -166,6 +166,13 @@ pub(super) fn replaced(hunks: &[Hunk], at: usize) -> bool {
         .is_some_and(|hunk| hunk.range.start.get() <= at)
 }
 
+/// Whether each entry's item is past the one before it.
+fn sorted<T>(entries: &[T], item: impl Fn(&T) -> usize) -> bool {
+    entries
+        .windows(2)
+        .all(|pair| item(&pair[0]) < item(&pair[1]))
+}
+
 /// One candidate's check: the old parse, the result's, and what each result item is in the plan.
 struct Check<'a> {
     old: Doc<'a>,
@@ -178,6 +185,17 @@ struct Check<'a> {
 
 impl<'a> Check<'a> {
     fn new(old: Doc<'a>, new: Doc<'a>, candidate: &'a Candidate) -> Self {
+        let plan = &candidate.plan;
+        debug_assert!(
+            sorted(&plan.removed, |removed| removed.item),
+            "removals not sorted: {:?}",
+            plan.removed
+        );
+        debug_assert!(
+            sorted(&plan.changed, |changed| changed.item),
+            "changes not sorted: {:?}",
+            plan.changed
+        );
         Self {
             old,
             new,
@@ -199,10 +217,10 @@ impl<'a> Check<'a> {
         let mut map = Map::new(hunks);
         let mut expected = Vec::with_capacity(old.len() + plan.added.len());
         for (at, item) in old.iter().enumerate() {
-            if plan.removed(at).is_some() {
+            if plan.removal(at).is_some() {
                 continue;
             }
-            let marker = match plan.changed(at).and_then(|changed| changed.marker) {
+            let marker = match plan.change(at).and_then(|changed| changed.marker) {
                 Some(marker) => marker.get(),
                 // A rewritten marker's place comes from the plan alone.
                 None if replaced(hunks, item.marker.get()) => return false,
@@ -238,7 +256,7 @@ impl<'a> Check<'a> {
             Who::New(at) => return self.plan.added[at].place,
             Who::Old(at) => at,
         };
-        if let Some(place) = self.plan.changed(at).and_then(|changed| changed.place) {
+        if let Some(place) = self.plan.change(at).and_then(|changed| changed.place) {
             return place;
         }
         let parent = self.old.markdown.structure.items[at].parent();
@@ -247,7 +265,7 @@ impl<'a> Check<'a> {
             [parent, previous]
                 .into_iter()
                 .flatten()
-                .all(|kept| self.plan.removed(kept).is_none()),
+                .all(|kept| self.plan.removal(kept).is_none()),
             "the plan keeps item {at} beside a removed item"
         );
         Place {

@@ -70,7 +70,7 @@ impl Check<'_> {
     fn intended(&self, old: Option<Who>, start: usize, takers: &[Taker]) -> Option<Who> {
         let mut holder = old;
         while let Some(Who::Old(at)) = holder
-            && let Some(removed) = self.plan.removed(at)
+            && let Some(removed) = self.plan.removal(at)
         {
             holder = removed.heir;
         }

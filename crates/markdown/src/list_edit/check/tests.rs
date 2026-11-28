@@ -93,6 +93,33 @@ fn a_line_that_changes_its_holder_fails_the_lines_alone() {
     assert_eq!(fails("- a\nb", &unprefixed), [3]);
 }
 
+/// The plan's lookups binary-search its removals and changes, so each must be sorted by item, an
+/// item once.
+#[test]
+#[should_panic(expected = "sorted")]
+fn a_plan_whose_removals_are_out_of_order_is_a_caller_bug() {
+    let removed = [1, 0].map(|item| Removed { item, heir: None }).into();
+    let plan = Plan {
+        removed,
+        ..Plan::default()
+    };
+    fails("- a\n- b", &candidate(vec![edit(0..7, "")], plan));
+}
+
+#[test]
+#[should_panic(expected = "sorted")]
+fn a_plan_that_changes_one_item_twice_is_a_caller_bug() {
+    let place = Place {
+        parent: None,
+        previous: None,
+    };
+    let plan = Plan {
+        changed: vec![Changed::placed(0, place), Changed::placed(0, place)],
+        ..Plan::default()
+    };
+    fails("- a\n- b", &candidate(Vec::new(), plan));
+}
+
 /// A plan that adds one top-level item at `marker`.
 fn one_item(marker: usize) -> Plan {
     Plan {
