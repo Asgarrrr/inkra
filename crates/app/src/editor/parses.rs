@@ -47,7 +47,14 @@ pub(crate) fn parsed(buffer: &Entity<Buffer>, cx: &mut App) -> Rc<Markdown> {
             debug_assert_eq!(seed.len, len, "a seed for another text");
             parse.version = version;
             parse.markdown = seed.markdown;
-            return Rc::clone(&parse.markdown);
+            let markdown = Rc::clone(&parse.markdown);
+            #[cfg(test)]
+            assert_eq!(
+                *markdown,
+                inkra_markdown::parse(buffer.read(cx).text()),
+                "a seed for another text"
+            );
+            return markdown;
         }
     }
     #[cfg(test)]

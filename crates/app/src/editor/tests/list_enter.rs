@@ -143,3 +143,18 @@ fn an_edit_that_changes_nothing_drops_the_seed(cx: &mut TestAppContext) {
     assert_eq!(state(&window, &mut cx).0, "- a");
     assert!(!cx.update(|_, cx| parses::seeded(&buffer, cx)));
 }
+
+/// A seed of another text, as long as the one the edit makes, would hand the miss a wrong parse.
+#[gpui::test]
+#[should_panic(expected = "a seed for another text")]
+fn a_seed_of_another_text_fails_the_miss_that_takes_it(cx: &mut TestAppContext) {
+    let (window, mut cx) = editor(cx, "- a", 3);
+    window
+        .update(&mut cx, |view, _, cx| {
+            let buffer = view.buffer().clone();
+            let base = buffer.read(cx).version();
+            parses::seed(&buffer, base, (inkra_markdown::parse("# bc"), 4), cx);
+        })
+        .unwrap();
+    cx.simulate_keystrokes("x");
+}
