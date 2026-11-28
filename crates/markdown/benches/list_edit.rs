@@ -1,39 +1,15 @@
 //! One `↩` through the judge: the copy, its parse and the check (list editing spec, D10,
 //! Performance). Compare each figure with `markdown_parse` at the same size.
 
+#[path = "parse/note.rs"]
+mod note;
+
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use inkra_markdown::{continue_list, parse};
 use inkra_text::ByteOffset;
-
-/// The parse bench's note, so the two benches compare.
-const SECTION: &str = "## A section heading\n\
-\n\
-Plain prose with **strong**, *emphasis*, ~~struck~~ and `code`, then a\n\
-[link](https://example.com/path), a [[Wiki Page|wikilink]] and a [[Bare Link]].\n\
-A second line of the same paragraph, long enough to wrap once at seventy columns.\n\
-\n\
-> A quote with *emphasis* that runs onto\n\
-> a second line.\n\
-\n\
-- a bullet with **bold**\n\
-- [ ] a task\n\
-  - a nested bullet\n\
-1. a numbered item\n\
-\n\
-```rust\n\
-let x = 1;\n\
-```\n\
-\n";
-
-fn build_note(bytes: usize) -> String {
-    let mut text = String::from("---\ntitle: Bench\n---\n# Title\n\n");
-    while text.len() < bytes {
-        text.push_str(SECTION);
-    }
-    text
-}
+use note::build_note;
 
 /// A note that is one list, every line an item's.
 fn one_list(bytes: usize) -> String {
