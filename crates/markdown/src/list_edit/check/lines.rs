@@ -38,11 +38,9 @@ impl Check<'_> {
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
             let head = head.min(line.range.end);
             let (was, is) = (old_leaves.at(start, head), new_leaves.at(to, moved.range.end));
-            let kind = |leaf: Option<&Leaf>| leaf.map(|leaf| leaf.kind);
             let kept = depth(&line) == depth(&moved)
                 && self.holder_kept(&line, &moved, &takers)
-                && (kind(was) == kind(is)
-                    || old_transient.kind(old, was) == new_transient.kind(new, is));
+                && old_transient.kind(old, was) == new_transient.kind(new, is);
             // A fallback line is an empty marker line, skipped as one (D8).
             if !kept && !reads_fallback(&line) && !reads_fallback(&moved) {
                 return false;
@@ -119,31 +117,34 @@ struct Taker {
 }
 
 /// The leaf kinds of one parse, as the D8 exemption reads them: a leaf whose last line reads a
-/// fallback item is a paragraph, as it reads once the item gets text and opens. Asked in ascending
-/// order, it reads each leaf's last line once (J1 amendment 5).
+/// fallback item is a paragraph, as it reads once the item gets text and opens. A fallback line
+/// continues a paragraph, so only a setext heading's kind can change: its last line is read once
+/// (J1 amendment 5).
 #[derive(Default)]
 struct Transient {
-    /// The last leaf asked about, by its start, and its kind.
-    leaf: Option<(usize, LeafKind)>,
+    /// The last heading asked about, by its start, and its kind.
+    heading: Option<(usize, LeafKind)>,
 }
 
 impl Transient {
     fn kind(&mut self, doc: Doc<'_>, leaf: Option<&Leaf>) -> Option<LeafKind> {
         let leaf = leaf?;
-        let start = leaf.range.start.get();
-        if let Some((cached, kind)) = self.leaf
-            && cached == start
+        let range = leaf.range.start.get()..leaf.range.end.get();
+        if leaf.kind != LeafKind::Heading || !doc.text[range.clone()].contains('\n') {
+            return Some(leaf.kind);
+        }
+        if let Some((cached, kind)) = self.heading
+            && cached == range.start
         {
             return Some(kind);
         }
-        let last = line_start(doc.text, leaf.range.end.get());
-        let last = doc.line(last..line_end(doc.text, last));
-        let kind = if reads_fallback(&last) {
+        let last = line_start(doc.text, range.end);
+        let kind = if reads_fallback(&doc.line(last..line_end(doc.text, last))) {
             LeafKind::Paragraph
         } else {
             leaf.kind
         };
-        self.leaf = Some((start, kind));
+        self.heading = Some((range.start, kind));
         Some(kind)
     }
 }

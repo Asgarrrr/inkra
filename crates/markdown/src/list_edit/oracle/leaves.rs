@@ -107,7 +107,8 @@ pub(in crate::list_edit) fn line_kind(
     last_byte(text, line).and_then(|at| kind_at(blocks, at))
 }
 
-/// The lines the D8 transient reading leaves out, each a bare marker no item opens on; and
+/// The lines the D8 transient reading leaves out, each a bare marker no item opens on, read as
+/// paragraph or heading text; and
 /// `blocks` with each block such a line ends read as a paragraph, as it reads once the item opens.
 pub(in crate::list_edit) fn transient(
     text: &str,
@@ -121,7 +122,11 @@ pub(in crate::list_edit) fn transient(
         let opens = items
             .iter()
             .any(|item| line_start(text, item.marker.min(text.len())) == start);
-        if is_bare_marker(&text[start..end]) && !opens {
+        // A marker in HTML or code is no markdown marker.
+        let text_block = last_byte(text, start)
+            .and_then(|at| kind_at(blocks, at))
+            .is_some_and(|block| matches!(block, Block::Paragraph | Block::Heading));
+        if is_bare_marker(&text[start..end]) && !opens && text_block {
             out.push(start..end + 1);
         }
         start = end + 1;

@@ -916,7 +916,8 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
   alone. D8 changes kinds, never containers, so every line keeps its quote depth and its holder
   checked, and a line below a fallback line in its leaf keeps its own kind: `para\n* |\n    x`,
   where `x` would turn into code, and `> para\n> * |\nlazy`, where `lazy` would leave the quote,
-  refuse. The judge reads this kind only for a kept line whose two kinds differ.
+  refuse. A fallback line continues a paragraph, so only a setext heading changes its kind this
+  way: the judge reads the fallback on the last line of a heading that spans two lines or more.
 - **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
   requires that the result reads a fallback item on its line. When the item opens, it is checked
   as any other. Only `⇥` on an empty item marks one (D4), so `Plan::transient` comes with J2. `⇧⇥`
@@ -1362,8 +1363,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      line from its text start: a task box the gutter does not read can lie between, as before a
      setext heading's text.
   5. **The exemption reads fallbacks.** `FALLBACKS` still bounds the command at one pass. The
-     judge reads one more on the last line of each leaf where a kept line changed its kind, each
-     leaf once, and one on a line that fails otherwise: `para\n- |` reads three.
+     judge reads one more on the last line of each setext heading a kept line lies in, each
+     heading once, and one on a line that fails otherwise: `para\n- |` reads three.
   6. **Two more refusals, each named for P0b.** `unheld_quoted_code`: at the text start of
      quoted code that no item holds, the split loses the code indent, and the judge refuses it.
      `joins_lists`: D3 at the top level on the one item of a list between two lists of one kind

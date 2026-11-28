@@ -25,3 +25,5 @@ cc f65f157ec0568cb5cdc9f087c9fa387f1f34f18e8ca6c8d44e899b1dbf886501 # shrinks to
 cc 2c40779172f78bf0def46ee11e940afc838b2a18e1606412a9ad55c55c40cf0c # shrinks to (text, caret) = ("- [ ] ça é\nz\n  ---", 13)
 cc 75d3c6ace35931c94e88e9ab3de97e13e531ae19ed5d2194bb80e86eed194ff8 # shrinks to (text, caret) = ("1. a\n- \n1. a", 7)
 cc c785f1a9a51797acb4807e7ee70d9f6ee19b91f4b2d9c32c9597d5583f84f8a0 # shrinks to (text, caret) = ("- a\n  a\n- a\n- a\n- a\n- a\n  ```\n  x\n  ```", 27)
+cc 52db69d63cd18760858f58909ee0ca1bb04c832b9cf10bf54a5e69c6a050997e # shrinks to (text, caret) = ("- a\n  a\n  1) <div>\n\t ***\n  ```\n  x\n  ```\n  ```\n  x\n  ```", 23)
+cc 5864078701ba6663dcfe32bdc0ec4c170571d527709dab98145107af7f5202bf # shrinks to (text, caret) = ("> - ===\n>   ---", 13)
