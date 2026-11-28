@@ -1,4 +1,5 @@
 use inkra_text::ByteOffset;
+use proptest::prelude::*;
 
 use crate::{LeafKind, parse};
 
@@ -157,6 +158,18 @@ fn a_tight_and_a_loose_paragraph_are_paragraphs() {
         ),
     ] {
         assert_eq!(leaves(text), want, "{text:?}");
+    }
+}
+
+proptest! {
+    /// pulldown-cmark decides a list's tightness once the list ends; no leaf in it moves with it.
+    #[test]
+    fn a_list_made_loose_moves_no_leaf(text in "[ a*_\\\\\\[\\]x&;#<>`!()-]{1,6}") {
+        let tight = format!("- {text}\n- b");
+        let loose = format!("{tight}\n\n- c");
+        let loose = parse(&loose).structure.leaves;
+        let below = loose.iter().filter(|leaf| leaf.range.start.get() < tight.len());
+        prop_assert_eq!(parse(&tight).structure.leaves, below.cloned().collect::<Vec<_>>());
     }
 }
 

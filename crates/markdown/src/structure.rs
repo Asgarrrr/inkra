@@ -137,12 +137,16 @@ impl Collector {
     fn tight_paragraph(&mut self, text: &str, range: &Range<usize>) {
         let range = without_line_ending(text, range);
         // To its line's end, trailing blanks included, as a loose paragraph's range runs.
-        let range = to_offsets(range.start..line_end(text, range.end));
+        let end = ByteOffset::new(line_end(text, range.end));
         match self.structure.leaves.last_mut() {
-            Some(last) if self.tight => last.range.end = last.range.end.max(range.end),
+            Some(last) if self.tight => last.range.end = last.range.end.max(end),
             _ => {
+                // Past its line's blanks, as a loose one's: no event holds an escape's backslash.
+                let start = text[..range.start]
+                    .rfind([' ', '\t', '\n'])
+                    .map_or(0, |at| at + 1);
                 self.structure.leaves.push(Leaf {
-                    range,
+                    range: ByteOffset::new(start)..end,
                     kind: LeafKind::Paragraph,
                 });
                 self.tight = true;

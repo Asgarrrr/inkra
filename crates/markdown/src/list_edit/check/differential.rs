@@ -302,3 +302,13 @@ fn a_list_made_loose_keeps_its_leaves_below() {
         Vec::<u8>::new()
     );
 }
+
+/// pulldown-cmark's text event leaves out an escape's backslash; the leaf below the window starts
+/// at it in a tight list as in a loose one.
+#[test]
+fn a_list_made_loose_keeps_an_escape_led_paragraph_below() {
+    let text = "- a\n- \n- b\n- c\n- \\*d";
+    let _on = Differential::on();
+    assert!(continue_list(text, &parse(text), ByteOffset::new(6)).is_some());
+    moves("- a\n  - b\n\n  - c\n- d\n- e\n- \\*f", 16).unwrap();
+}
