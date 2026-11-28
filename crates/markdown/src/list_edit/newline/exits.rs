@@ -30,12 +30,24 @@ fn an_empty_item_between_two_lists_of_one_kind_joins_them() {
             "> 1. a\n> |\n> 1. b\n> 2. c",
         ),
         ("- a\n  - b\n* |\n- c", "- a\n  - b\n|\n- c"),
+        ("> 1. a\n>\n> - |\n>\n> 1. b", "> 1. a\n>\n> |\n>\n> 1. b"),
     ]);
     // Another kind, or a paragraph between, keeps two lists.
     check(&[
         ("1. a\n- |\n2) a", "1. a\n|\n2) a"),
         ("1. a\n\npara\n- |\n1. a", "1. a\n\npara\n|\n1. a"),
         ("1. a\n# h\n- |\n1. a", "1. a\n# h\n|\n1. a"),
+    ]);
+}
+
+/// Lists in another quote than the item's stay apart once it goes, so it leaves as any empty item
+/// does (D3).
+#[test]
+fn an_empty_item_between_lists_across_a_quote_boundary_leaves_alone() {
+    check(&[
+        ("> 1. a\n\n- |\n\n1. b", "> 1. a\n\n|\n\n1. b"),
+        ("- a\n\n> - |\n\n- b", "- a\n\n> |\n\n- b"),
+        ("> - a\n\n- |\n\n> - b", "> - a\n\n|\n\n> - b"),
     ]);
 }
 

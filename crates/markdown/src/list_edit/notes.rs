@@ -23,6 +23,9 @@ enum Row {
     Table(usize),
     /// A line in the quotes alone, at no indent.
     Top(&'static str),
+    /// The quotes the lines below are in, which ends the lists open: a list across a quote
+    /// boundary.
+    Quotes(usize),
 }
 
 /// Every marker the notes use.
@@ -60,6 +63,7 @@ fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
         1 => (1..4usize).prop_map(Row::Code),
         weight => (0..4usize).prop_map(Row::Table),
         weight => prop::sample::select(lines).prop_map(Row::Top),
+        1 => (0..3usize).prop_map(Row::Quotes),
     ]
 }
 
@@ -72,14 +76,13 @@ struct Written {
     empty: bool,
 }
 
-/// The note `rows` write in `quotes` quotes, a tab for each indent's first four columns when
-/// `tabs`, and each item as written; each item's level is cut to one past the levels open.
-fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<Written>) {
-    let quote = "> ".repeat(quotes);
-    let blank = quote.trim_end();
+/// The note `rows` write in `quotes` quotes until a `Row::Quotes`, a tab for each indent's first
+/// four columns when `tabs`, and each item as written; each item's level is cut to one past the
+/// levels open.
+fn note(rows: &[Row], mut quotes: usize, tabs: bool) -> (String, Vec<Written>) {
     // Each open level's content column, past the quote prefix.
     let mut columns: Vec<usize> = Vec::new();
-    let indent = |column: usize| {
+    let indent = |column: usize, quotes: usize| {
         if tabs && quotes == 0 && column >= 4 {
             format!("\t{:1$}", "", column - 4)
         } else {
@@ -89,6 +92,9 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<Written>) {
     let (mut lines, mut depths) = (Vec::new(), Vec::new());
     let mut after_empty = false;
     for row in rows {
+        let quote = "> ".repeat(quotes);
+        let blank = quote.trim_end();
+        let indent = |column: usize| indent(column, quotes);
         // An empty item ends at a blank line (`CommonMark` 5.2).
         if after_empty && matches!(row, Row::Blank) {
             columns.pop();
@@ -127,6 +133,10 @@ fn note(rows: &[Row], quotes: usize, tabs: bool) -> (String, Vec<Written>) {
             Row::Top(text) if !text.is_empty() => {
                 columns.clear();
                 lines.push(format!("{quote}{text}"));
+            }
+            Row::Quotes(depth) => {
+                columns.clear();
+                quotes = depth;
             }
             Row::Code(level) if !columns.is_empty() => {
                 columns.truncate(level.min(columns.len()));

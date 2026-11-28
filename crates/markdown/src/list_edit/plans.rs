@@ -124,7 +124,8 @@ pub(super) fn removed(doc: Doc<'_>, item: usize) -> Plan {
 
 /// The last item of the list right above `item` and the first of the list right below it, when
 /// `item` is its list's one item, both lists are of one kind, and only blank lines lie between
-/// them and `item`'s line: once `item` goes, they read as one list.
+/// them and `item`'s line, all in the quotes the list above ends in: once `item` goes, they read
+/// as one list. A line in fewer quotes ends a quote, so the lists stay apart.
 fn joined(doc: Doc<'_>, item: usize) -> Option<(usize, usize)> {
     let items = &doc.markdown.structure.items;
     if doc.previous_sibling(item).is_some() {
@@ -142,11 +143,16 @@ fn joined(doc: Doc<'_>, item: usize) -> Option<(usize, usize)> {
     let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
     let line = doc.line_at(items[item].marker.get()).range.start;
     let until = line_start(doc.text, items[below].marker.get());
-    let between = doc
-        .line_at(items[above].end.get())
+    let last = doc.line_at(items[above].end.get());
+    let depth = |line: &Line<'_>| line.gutter.map_or(0, |gutter| gutter.depth);
+    let quotes = depth(&last);
+    let between = last
         .below()
-        .take_while(|between| between.range.start < until)
-        .all(|between| between.range.start == line || between.is_blank());
+        .take_while(|between| between.range.start <= until)
+        .all(|between| {
+            let start = between.range.start;
+            depth(&between) == quotes && (start == line || start == until || between.is_blank())
+        });
     (kind(above) == kind(below) && between).then_some((above, below))
 }
 

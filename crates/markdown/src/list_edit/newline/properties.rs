@@ -318,6 +318,21 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// P0a and P0b on the lists a quote boundary keeps apart: the generator writes one quote prefix per
+/// note, so it rarely reaches them.
+#[test]
+fn enter_between_lists_across_a_quote_boundary_commits_what_it_means() {
+    for case in [
+        "> 1. a\n\n- |\n\n1. b",
+        "- a\n\n> - |\n\n- b",
+        "> - a\n\n- |\n\n> - b",
+        "> 1. a\n>\n> - |\n>\n> 1. b",
+    ] {
+        let caret = case.find('|').expect("a caret");
+        commits(&case.replacen('|', "", 1), caret).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 4096,

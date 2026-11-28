@@ -264,7 +264,8 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
 }
 
 /// The lists that join once `at`, its list's one item, goes: the list above it and the list below
-/// it, of one kind, with only blank lines between them but `at`'s line (Open question 13).
+/// it, of one kind, in the leading quotes `at` is in, with only blank lines between them but `at`'s
+/// line (Open question 13).
 pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usize, usize)> {
     let (depth, up) = (items[at].depth, parent(items, at));
     let alone = items
@@ -279,8 +280,20 @@ pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usi
     let line = line_start(text, items[at].marker);
     let between = blank(items[above].end.min(line)..line)
         && blank(line_end(text, line)..line_start(text, items[below].marker));
-    (alone && between && kind(text, items[above].marker) == kind(text, items[below].marker))
-        .then_some((items[above].list, items[below].list))
+    let (_, quotes) = oracle(text);
+    let held = |index: usize| -> Vec<&Range<usize>> {
+        let marker = items[index].marker;
+        quotes
+            .iter()
+            .filter(|quote| quote.contains(&marker))
+            .collect()
+    };
+    let quoted = held(above) == held(at) && held(at) == held(below);
+    (alone
+        && between
+        && quoted
+        && kind(text, items[above].marker) == kind(text, items[below].marker))
+    .then_some((items[above].list, items[below].list))
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.
