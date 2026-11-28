@@ -171,3 +171,20 @@ fn a_line_in_an_item_of_another_width_does_not_end_it() {
     let text = "- a\n\n    b\n\n  > c";
     assert_eq!(agreed(text, vec![edit(1..1, " ")], Plan::default()), [2, 3]);
 }
+
+/// The item's content starts at column 5 in both, but 3 columns past its quote part's end in the
+/// old note and 2 in the result, so `c` leaves the item.
+#[test]
+fn a_line_in_an_item_as_wide_past_another_quote_part_does_not_end_it() {
+    let text = ">  - a\n >\n >    b\n >\n >   c";
+    let hunks = vec![edit(0..0, " "), edit(1..3, " ")];
+    assert_eq!(agreed(text, hunks, Plan::default()), [3]);
+}
+
+/// Past a marker and blanks alone, an item's content starts one column past the marker: `c` is in
+/// the old item, and leaves the new one, whose content starts past the blanks.
+#[test]
+fn a_line_in_an_item_whose_marker_line_was_blank_does_not_end_it() {
+    let text = "-   \n    # h\n   c";
+    assert_eq!(agreed(text, vec![edit(4..4, "x")], Plan::default()), [3]);
+}

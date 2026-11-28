@@ -9,8 +9,9 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
 use super::{Plan, Who, mapped};
-use crate::list_edit::{Doc, Kind};
-use crate::spans::{line_ranges, line_start};
+use crate::items::column_after;
+use crate::list_edit::{Doc, Kind, blanks, is_blank};
+use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, LeafKind};
 
 /// A span of the old text and the same span of the result, each from a line start to a line
@@ -234,7 +235,7 @@ impl Sync<'_> {
     }
 
     /// Whether result item `new` opens where the plan means old item `old` to, with its content
-    /// column and its list's kind.
+    /// column past its quote part and its list's kind.
     fn same(&self, old: usize, new: usize) -> bool {
         let (was, is) = (self.old.doc, self.new.doc);
         let marker = self.old.item(old).marker.get();
@@ -244,9 +245,33 @@ impl Sync<'_> {
         let kind = |doc: Doc<'_>, item: &Item| Kind::at(doc.text, item.marker.get()).byte();
         self.plan.removal(old).is_none()
             && planned == Some(self.new.item(new).marker.get())
-            && was.content_column(old) == is.content_column(new)
+            && past_quotes(was, old) == past_quotes(is, new)
             && kind(was, self.old.item(old)) == kind(is, self.new.item(new))
     }
+}
+
+/// Item `at`'s content column on its marker line, counted from the end of that line's quote part.
+/// pulldown-cmark holds a line in an item by the item's indent past its parent's content, so two
+/// chains of items hold the same lines below when each item's column past its quote part is the
+/// same (D10, the narrowing).
+fn past_quotes(doc: Doc<'_>, at: usize) -> usize {
+    let (text, bytes) = (doc.text, doc.text.as_bytes());
+    let marker = doc.markdown.structure.items[at].marker.get();
+    let line = line_start(text, marker);
+    let read = doc.marker(at);
+    let rest = &text[read.end..line_end(text, marker)];
+    // Past a marker and blanks alone, the content starts one column past it (`CommonMark` 5.2).
+    let content = if blanks(rest) == rest.len() {
+        column_after(0, &bytes[line..read.end]) + 1
+    } else {
+        read.content_column
+    };
+    // pulldown-cmark takes one column of the blank past the last `>`, a tab's included.
+    let quotes = text[line..marker].rfind('>').map_or(0, |quote| {
+        let quote = line + quote;
+        column_after(0, &bytes[line..=quote]) + usize::from(is_blank(bytes[quote + 1]))
+    });
+    content - quotes
 }
 
 #[cfg(test)]
