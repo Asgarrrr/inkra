@@ -235,6 +235,8 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
         ("- p\n  * |", "- p\n- |"),
         ("- p\n  - |\n- q", "- p\n- |\n- q"),
         ("1. a\n   1. |", "1. a\n2. |"),
+        // The wider marker shifts the lines it takes (D7).
+        ("9. a\n   - |\n   - c", "9. a\n10. |\n    - c"),
         ("para\n- |", "para\n|"),
         ("para\n-|", "para\n|"),
         ("> para\n> - |", "> para\n> |"),
