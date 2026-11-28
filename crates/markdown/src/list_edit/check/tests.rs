@@ -93,6 +93,86 @@ fn a_line_that_changes_its_holder_fails_the_lines_alone() {
     assert_eq!(fails("- a\nb", &unprefixed), [3]);
 }
 
+/// A plan that adds one top-level item at `marker`.
+fn one_item(marker: usize) -> Plan {
+    Plan {
+        added: vec![Added {
+            marker: ByteOffset::new(marker),
+            place: Place {
+                parent: None,
+                previous: None,
+            },
+            takes: None,
+        }],
+        ..Plan::default()
+    }
+}
+
+/// The quote keeps its opener's offset but moves into the item: no leading `>` nests it now.
+#[test]
+fn a_quote_that_loses_its_nesting_fails_the_quotes_and_its_lines() {
+    let wrapped = candidate(vec![edit(0..0, "- ")], one_item(0));
+    assert_eq!(fails("> a", &wrapped), [2, 3]);
+}
+
+#[test]
+fn a_line_whose_text_start_a_hunk_replaces_is_no_kept_line() {
+    let heading = candidate(vec![edit(0..1, "# a")], Plan::default());
+    assert_eq!(fails("a", &heading), Vec::<u8>::new());
+}
+
+/// `p` turns into the transient heading, exempt; `[a]: /u` turns into text, which is not.
+#[test]
+fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
+    let text = "- p\n- \n\npara\n- [a]: /u";
+    let place = Place {
+        parent: Some(Who::Old(0)),
+        previous: None,
+    };
+    let plan = Plan {
+        removed: vec![Removed {
+            item: 2,
+            heir: None,
+        }],
+        changed: vec![Changed::placed(1, place)],
+        transient: vec![Who::Old(1)],
+        ..Plan::default()
+    };
+    let hunks = vec![edit(4..4, "  "), edit(13..15, "")];
+    assert_eq!(fails(text, &candidate(hunks, plan)), [3]);
+}
+
+/// The marker line of `- - a` goes with its first item, the outer one, to that item's heir.
+#[test]
+fn a_removed_marker_lines_text_goes_to_its_first_items_heir() {
+    let plan = |outer, inner| Plan {
+        removed: vec![
+            Removed {
+                item: 1,
+                heir: outer,
+            },
+            Removed {
+                item: 2,
+                heir: inner,
+            },
+        ],
+        ..Plan::default()
+    };
+    let text = "- x\n- - a";
+    let unmarked = || vec![edit(4..8, "  ")];
+    let outer = candidate(unmarked(), plan(Some(Who::Old(0)), None));
+    assert_eq!(fails(text, &outer), Vec::<u8>::new());
+    let inner = candidate(unmarked(), plan(None, Some(Who::Old(0))));
+    assert_eq!(fails(text, &inner), [3]);
+}
+
+/// The code keeps its line, but inside the item its text starts two columns further.
+#[test]
+fn a_block_past_the_last_hunk_that_moves_in_its_line_fails_the_boundaries() {
+    let wrapped = candidate(vec![edit(0..0, "- ")], one_item(0));
+    assert!(fails("x\n\n      a", &wrapped).contains(&4));
+}
+
 /// Every line keeps its kind, but the two paragraphs merge into one.
 #[test]
 fn two_blocks_that_merge_fail_the_boundaries_alone() {

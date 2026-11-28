@@ -200,6 +200,7 @@ fn an_empty_nested_item_outdents_one_level() {
         ("1. a\n   - b\n   - |", "1. a\n   - b\n2. |"),
         ("- a\n  - [ ] b\n  - [ ] |", "- a\n  - [ ] b\n- [ ] |"),
         ("- a\n  - |\n  - c", "- a\n- |\n  - c"),
+        ("- a\n  - b\n  - |\n  - c", "- a\n  - b\n- |\n  - c"),
     ]);
     // On its parent's marker line, its own marker goes, which leaves the parent empty.
     check(&[("- - |", "- |"), ("> 1. - |", "> 1. |")]);
@@ -212,6 +213,7 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
     check(&[
         ("- p\n  - |", "- p\n- |"),
         ("- p\n  * |", "- p\n- |"),
+        ("- p\n  - |\n- q", "- p\n- |\n- q"),
         ("1. a\n   1. |", "1. a\n2. |"),
         ("para\n- |", "para\n|"),
         ("para\n-|", "para\n|"),
@@ -417,5 +419,8 @@ fn a_split_that_changes_the_head_of_its_line_takes_the_plain_key() {
 /// The exit ends the quote and the list in it; the lines below open both again (J1 amendment 1).
 #[test]
 fn an_exit_from_a_quote_restarts_the_list_that_crosses_it() {
-    check(&[("> 1. \n>\n>|\n> 1. a", "> 1. \n>\n|\n> 1. a")]);
+    check(&[
+        ("> 1. \n>\n>|\n> 1. a", "> 1. \n>\n|\n> 1. a"),
+        ("> - a\n> - \n>\n>|\n> - c", "> - a\n> - \n>\n|\n> - c"),
+    ]);
 }
