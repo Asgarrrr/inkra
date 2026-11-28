@@ -1,5 +1,6 @@
 //! The oracle's leaf blocks: each line's block as a pulldown-cmark pass of its own reads it, and
-//! the lines the D8 transient reading leaves out (list editing spec, D10, P0a).
+//! the D8 transient reading: the lines it leaves out, the blocks it reads as paragraphs (list
+//! editing spec, D10, P0a).
 
 use std::ops::Range;
 
@@ -106,12 +107,12 @@ pub(in crate::list_edit) fn line_kind(
     last_byte(text, line).and_then(|at| kind_at(blocks, at))
 }
 
-/// The byte ranges whose lines the D8 transient reading leaves out: each line that is a bare
-/// marker no item opens on, the block holding it, and the block holding the line above it.
+/// The lines the D8 transient reading leaves out, each a bare marker no item opens on; and
+/// `blocks` with each block such a line ends read as a paragraph, as it reads once the item opens.
 pub(in crate::list_edit) fn transient(
     text: &str,
     items: &[Read],
-    blocks: &[(Range<usize>, Block)],
+    blocks: &mut [(Range<usize>, Block)],
 ) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -122,19 +123,15 @@ pub(in crate::list_edit) fn transient(
             .any(|item| line_start(text, item.marker.min(text.len())) == start);
         if is_bare_marker(&text[start..end]) && !opens {
             out.push(start..end + 1);
-            let above = start.checked_sub(1).map(|end| line_start(text, end));
-            let held = [Some(start), above]
-                .into_iter()
-                .flatten()
-                .filter_map(|line| last_byte(text, line));
-            out.extend(held.filter_map(|at| {
-                blocks
-                    .iter()
-                    .find(|(range, _)| range.contains(&at))
-                    .map(|(range, _)| range.clone())
-            }));
         }
         start = end + 1;
+    }
+    for (range, block) in blocks.iter_mut() {
+        let end = range.end.min(text.len());
+        let last = line_start(text, end - usize::from(text[..end].ends_with('\n')));
+        if out.iter().any(|line| line.start == last) {
+            *block = Block::Paragraph;
+        }
     }
     out
 }

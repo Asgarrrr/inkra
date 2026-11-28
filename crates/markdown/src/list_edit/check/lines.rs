@@ -1,12 +1,12 @@
-//! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder, the
-//! D8 exemption's lines aside (list editing spec, D10). A line a hunk splits past its text start
+//! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder; the
+//! D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec, D10). A line a hunk splits past its text start
 //! keeps its head, so the head is checked as a kept line (J1 amendment 4).
 
 use inkra_text::{ByteOffset, Hunk};
 
 use super::{Check, Map, Who};
 use crate::list_edit::{Doc, Line, blanks};
-use crate::spans::{line_ranges, line_start};
+use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Leaf, LeafKind};
 
 impl Check<'_> {
@@ -16,7 +16,7 @@ impl Check<'_> {
         let mut hunks = self.hunks.iter().peekable();
         let (mut old_leaves, mut new_leaves) = (Leaves::new(old), Leaves::new(new));
         let takers = self.takers();
-        let (mut old_exempt, mut new_exempt) = (Exempt::default(), Exempt::default());
+        let (mut old_transient, mut new_transient) = (Transient::default(), Transient::default());
         for range in line_ranges(old.text, 0) {
             let line = old.line(range);
             let start = text_start(&line);
@@ -37,10 +37,14 @@ impl Check<'_> {
                 .peek()
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
             let head = head.min(line.range.end);
-            let kept = old_leaves.kind(start, head) == new_leaves.kind(to, moved.range.end)
-                && depth(&line) == depth(&moved)
-                && self.holder_kept(&line, &moved, &takers);
-            if !kept && !old_exempt.holds(&line, start) && !new_exempt.holds(&moved, to) {
+            let (was, is) = (old_leaves.at(start, head), new_leaves.at(to, moved.range.end));
+            let kind = |leaf: Option<&Leaf>| leaf.map(|leaf| leaf.kind);
+            let kept = depth(&line) == depth(&moved)
+                && self.holder_kept(&line, &moved, &takers)
+                && (kind(was) == kind(is)
+                    || old_transient.kind(old, was) == new_transient.kind(new, is));
+            // A fallback line is an empty marker line, skipped as one (D8).
+            if !kept && !reads_fallback(&line) && !reads_fallback(&moved) {
                 return false;
             }
         }
@@ -114,33 +118,33 @@ struct Taker {
     takes: Who,
 }
 
-/// Whether a line of one parse is left out of condition 3: it reads a fallback item, or lies in a
-/// leaf that holds one, which `CommonMark` reads as a heading or as text until the item gets text
-/// (D8, the exemption). Asked in ascending order, it reads each leaf's lines once (J1 amendment 5).
+/// The leaf kinds of one parse, as the D8 exemption reads them: a leaf whose last line reads a
+/// fallback item is a paragraph, as it reads once the item gets text and opens. Asked in ascending
+/// order, it reads each leaf's last line once (J1 amendment 5).
 #[derive(Default)]
-struct Exempt {
-    /// The last leaf asked about, by its start, and whether it holds a fallback line.
-    leaf: Option<(usize, bool)>,
+struct Transient {
+    /// The last leaf asked about, by its start, and its kind.
+    leaf: Option<(usize, LeafKind)>,
 }
 
-impl Exempt {
-    fn holds(&mut self, line: &Line<'_>, start: usize) -> bool {
-        let doc = line.doc;
-        let Some(leaf) = leaf_at(&doc.markdown.structure.leaves, start) else {
-            return reads_fallback(line);
-        };
-        let leaf = leaf.range.start.get()..leaf.range.end.get();
-        if let Some((cached, holds)) = self.leaf
-            && cached == leaf.start
+impl Transient {
+    fn kind(&mut self, doc: Doc<'_>, leaf: Option<&Leaf>) -> Option<LeafKind> {
+        let leaf = leaf?;
+        let start = leaf.range.start.get();
+        if let Some((cached, kind)) = self.leaf
+            && cached == start
         {
-            return holds;
+            return Some(kind);
         }
-        let first = line_start(doc.text, leaf.start);
-        let holds = line_ranges(doc.text, first)
-            .take_while(|range| range.start <= leaf.end)
-            .any(|range| reads_fallback(&doc.line(range)));
-        self.leaf = Some((leaf.start, holds));
-        holds
+        let last = line_start(doc.text, leaf.range.end.get());
+        let last = doc.line(last..line_end(doc.text, last));
+        let kind = if reads_fallback(&last) {
+            LeafKind::Paragraph
+        } else {
+            leaf.kind
+        };
+        self.leaf = Some((start, kind));
+        Some(kind)
     }
 }
 
@@ -192,16 +196,17 @@ impl<'a> Leaves<'a> {
         }
     }
 
-    /// The kind of the first leaf that reaches `at..=end`, a line's text from its text start: a
-    /// task box the gutter does not read may come first (J1 amendment 4). `None` past every leaf.
-    fn kind(&mut self, at: usize, end: usize) -> Option<LeafKind> {
+    /// The first leaf that reaches `at..=end`, a line's text from its text start: a task box the
+    /// gutter does not read may come first (J1 amendment 4). `None` past every leaf.
+    fn at(&mut self, at: usize, end: usize) -> Option<&'a Leaf> {
         let passed = self
             .leaves
             .iter()
             .take_while(|leaf| leaf.range.end.get() <= at)
             .count();
         self.leaves = &self.leaves[passed..];
-        let leaf = self.leaves.first()?;
-        (leaf.range.start.get() <= end).then_some(leaf.kind)
+        self.leaves
+            .first()
+            .filter(|leaf| leaf.range.start.get() <= end)
     }
 }

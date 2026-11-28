@@ -223,6 +223,35 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
     assert_eq!(enter("para\n2. b|"), None, "a lazy number holds text");
 }
 
+/// The box lies before the heading's text, so the leaf is the first that reaches the line's text
+/// (J1 amendment 4).
+#[test]
+fn an_empty_marker_under_a_task_outdents() {
+    check(&[("- [ ] p\n  - |", "- [ ] p\n- |")]);
+}
+
+/// The exemption covers the kind of the leaf the fallback line ends, never a line below it, nor a
+/// quote depth or a holder: each of these edits would break one (D10, the exemption).
+#[test]
+fn a_fallback_item_whose_exit_breaks_a_line_takes_the_plain_key() {
+    for case in [
+        // `x` would turn into indented code.
+        "para\n* |\n    x",
+        "para\n* |\n    x\n    y\n\nnext",
+        // `lazy` would leave `a`.
+        "- a\n  * |\nlazy",
+        "- a\n  para\n  * |\nlazy",
+        // `lazy` would leave the quote.
+        "> para\n> * |\nlazy",
+        // `9. a` would turn from HTML into the paragraph the fallback `9. -` ends.
+        "- a\n  - <!--| c\n    9. a\n    9. - ",
+        // `z` would turn into a heading whose underline is no fallback line.
+        "> - [a]: /u\nz\n>   9. -|--\n> - a",
+    ] {
+        assert_eq!(enter(case), None, "{case:?}");
+    }
+}
+
 #[test]
 fn a_held_line_goes_on_in_its_item() {
     check(&[

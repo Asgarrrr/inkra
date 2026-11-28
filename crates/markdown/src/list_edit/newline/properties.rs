@@ -189,10 +189,10 @@ fn committed(
     );
     intended_structure(text, caret, edit, &new)?;
 
-    let (old_blocks, new_blocks) = (blocks(text), blocks(&new));
+    let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(&new));
     let (old_left, new_left) = (
-        transient(text, &oracle(text).0, &old_blocks),
-        transient(&new, &oracle(&new).0, &new_blocks),
+        transient(text, &oracle(text).0, &mut old_blocks),
+        transient(&new, &oracle(&new).0, &mut new_blocks),
     );
     let caret_line = line_start(text, caret);
     let adds = edit.hunks.iter().any(|hunk| hunk.text.contains('\n'));

@@ -909,9 +909,14 @@ reading can be in either. pulldown-cmark reads `- p\n  - ` with `p` as a level-2
 the transient reading, and `⇥` on `- p\n- |` enters it.
 
 - **Condition 3.** A line where the old parse or the result reads a fallback item, an empty marker
-  that opens no item (`Line::empty_fallback`), is left out. So is the leaf that holds the line
-  right above it, a paragraph or the setext heading it became: the heading's range takes in the
-  fallback line itself (`- p\n  - ` reads `p` as `2..8`).
+  that opens no item (`Line::empty_fallback`), is an empty marker line, skipped as one. A leaf whose
+  last line reads a fallback item, a paragraph or the setext heading it became, has the kind
+  `Paragraph`: the kind it takes once the item gets text and opens. The heading's range takes in
+  the fallback line itself (`- p\n  - ` reads `p` as `2..8`). The exemption covers that kind
+  alone. D8 changes kinds, never containers, so every line keeps its quote depth and its holder
+  checked, and a line below a fallback line in its leaf keeps its own kind: `para\n* |\n    x`,
+  where `x` would turn into code, and `> para\n> * |\nlazy`, where `lazy` would leave the quote,
+  refuse. The judge reads this kind only for a kept line whose two kinds differ.
 - **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
   requires that the result reads a fallback item on its line. When the item opens, it is checked
   as any other. Only the D8 commands mark one: `⇥` on an empty item, and `⇧⇥` or `↩` on a
@@ -1067,7 +1072,8 @@ frozen L3 branch's `notes.rs`, extended).
   the run's last item; `⌫` removes one item, whose children become those of the item its text
   joins; `↩` on an empty item removes it or moves it up one level, and rule 2 or 8 adds no item.
   Every other item keeps its depth, its list and its order, and every quote still opens. Every
-  kept line keeps its leaf kind as the oracle reads it, the D8 exemption's lines aside. P0a also
+  kept line keeps its leaf kind as the oracle reads it, with the D8 exemption's reading: a bare
+  marker line no item opens on is left out, and a block it ends reads as a paragraph. P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
@@ -1353,8 +1359,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      line from its text start: a task box the gutter does not read can lie between, as before a
      setext heading's text.
   5. **The exemption reads fallbacks.** `FALLBACKS` still bounds the command at one pass. The
-     judge reads one more per line of a leaf where a kept line changed its kind, each leaf once:
-     `para\n- |` reads three.
+     judge reads one more on the last line of each leaf where a kept line changed its kind, each
+     leaf once, and one on a line that fails otherwise: `para\n- |` reads three.
   6. **Two more refusals, each named for P0b.** `unheld_quoted_code`: at the text start of
      quoted code that no item holds, the split loses the code indent, and the judge refuses it.
      `joins_lists`: D3 at the top level on the one item of a list between two lists of one kind
