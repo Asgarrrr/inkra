@@ -182,6 +182,34 @@ proptest! {
     ) {
         moves(&text, at)?;
     }
+
+    #[test]
+    fn enter_on_varied_forms_narrows_to_the_whole_judges_verdict(
+        (text, caret) in notes::varied_case_with_blocks()
+    ) {
+        enter(&text, caret);
+    }
+
+    #[test]
+    fn enter_on_varied_fallbacks_narrows_to_the_whole_judges_verdict(
+        (text, caret) in notes::varied_fallback_case()
+    ) {
+        enter(&text, caret);
+    }
+
+    #[test]
+    fn tab_and_shift_tab_on_varied_forms_narrow_to_the_whole_judges_verdict(
+        (text, at) in notes::varied_case_with_blocks()
+    ) {
+        moves(&text, at)?;
+    }
+
+    #[test]
+    fn tab_and_shift_tab_on_varied_fallbacks_narrow_to_the_whole_judges_verdict(
+        (text, at) in notes::varied_fallback_case()
+    ) {
+        moves(&text, at)?;
+    }
 }
 
 pub(super) fn edit(range: Range<usize>, text: &str) -> Hunk {
