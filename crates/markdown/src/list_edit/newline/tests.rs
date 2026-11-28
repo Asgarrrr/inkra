@@ -514,6 +514,9 @@ fn a_known_limit_that_refuses_takes_the_plain_key() {
         ">     |x",
         // `splits_opener`: `- x` would open an item.
         "- a\n  b|- x",
+        // `splits_fence`: the fence would take `x` in, or let it go.
+        "- a|```\n  x",
+        "- a\n  `|``\n  x\n  ```",
     ] {
         assert_eq!(enter(case), None, "{case:?}");
     }

@@ -3,7 +3,7 @@
 
 use inkra_text::ByteOffset;
 
-use crate::Markdown;
+use crate::{Markdown, parse};
 use crate::list_edit::Doc;
 use crate::spans::{line_end, line_start};
 
@@ -30,16 +30,18 @@ pub(super) fn blank_under_empty_marker(text: &str, markdown: &Markdown, caret: u
     empty && at_start && !text[caret..line_end(text, caret)].trim().is_empty()
 }
 
-/// Whether the text after the caret starts with a byte that can open a block, or the caret splits
-/// its line's leading blanks, a code indent among them: the split changes the structure, so the
-/// judge refuses it (Known limits).
+/// Whether the rest of the line past the caret, read alone, opens an item or a quote, or the caret
+/// splits its line's leading blanks, a code indent among them: the split changes the structure, so
+/// the judge refuses it (Known limits).
 pub(super) fn splits_opener(text: &str, caret: usize) -> bool {
     let tail = &text[caret..line_end(text, caret)];
     let rest = tail.trim_start_matches([' ', '\t']);
     let lead = text[line_start(text, caret)..caret]
         .trim_matches([' ', '\t', '>'])
         .is_empty();
-    rest.starts_with(|byte: char| byte.is_ascii_digit() || "-*+>#`~".contains(byte))
+    let alone = parse(rest).structure;
+    !alone.items.is_empty()
+        || !alone.quotes.is_empty()
         || (lead && rest.len() < tail.len() && !rest.is_empty())
 }
 
@@ -110,4 +112,23 @@ pub(super) fn splits_unread_box(text: &str, markdown: &Markdown, caret: usize) -
         .iter()
         .any(|task| text[start..line.range.end].starts_with(task));
     unread && boxed && (start + 1..start + 3).contains(&caret)
+}
+
+/// Whether the caret splits the run of backticks or tildes that opens or closes a fence, or the
+/// rest of the line past it, read alone, opens one: the fence breaks or opens on the new line, so
+/// the lines below it change their blocks, and the judge refuses (Known limits).
+pub(super) fn splits_fence(text: &str, markdown: &Markdown, caret: usize) -> bool {
+    let line = Doc { text, markdown }.line_at(caret);
+    let on = |at: ByteOffset| line.range.start <= at.get() && at.get() <= line.range.end;
+    let fence = markdown
+        .code_blocks
+        .iter()
+        .any(|block| on(block.range.start) || on(block.range.end));
+    let lead = line.lead_end();
+    let run = text[lead..line.range.end]
+        .bytes()
+        .take_while(|&byte| byte == b'`' || byte == b'~')
+        .count();
+    let rest = text[caret..line.range.end].trim_start_matches([' ', '\t']);
+    fence && lead < caret && caret < lead + run || !parse(rest).code_blocks.is_empty()
 }

@@ -1105,6 +1105,7 @@ frozen L3 branch's `notes.rs`, extended).
     blank line right under an empty marker line;
   - `splits_opener`: `↩` splits a line where the rest of the line, read alone, opens an item or a
     quote, or inside its code indent;
+  - `splits_fence`: `↩` splits a fence's run, or a line whose rest, read alone, opens a fence;
   - `uninterruptible_below`: D5's rule 3 leaves text that an empty item, or a list past `1`,
     right below cannot interrupt;
   - `lazy_under_deeper`: D5's rule 1 gives a held line to an item whose paragraph it would
@@ -1443,8 +1444,11 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   7 tries an empty sibling above first, which may hold (`blank_under_empty_marker`).
 - From L1's property skips: `↩` that splits a line before text that opens an item or a quote, or
   inside its code indent, opens a block the plan does not name, so it takes the plain `\n`
-  (`splits_opener`). Before any other opener (`#`, `***`, `---`, a fence) the judge commits the
-  block the writer typed: `- a|# h` gives `- a\n- |# h`. Condition 3 checks no new line.
+  (`splits_opener`). Before any other opener (`#`, `***`, `---`) the judge commits the block the
+  writer typed: `- a|# h` gives `- a\n- |# h`. Condition 3 checks no new line.
+- From J1's review: a split inside a fence's run of backticks or tildes breaks the fence, and a
+  rest that opens a fence takes the lines below into it: `- a\n  `|``\n  x\n  ````, `- a|```\n  x`
+  (`splits_fence`).
 - From L1: a sibling of `999999999.` would be numbered `1000000000.`, which `CommonMark` (9 digits
   at most) reads as text (D6).
 - From L1's held-heading split: `"10. a\n\t# h\n\t9. a"` with `↩` at 8 (D2).

@@ -38,3 +38,5 @@ cc 8c34f11aa1242935bc7ee3ac39c5cecc5a81bad03d6992e65c89dfbe533da6bc # shrinks to
 cc 86c8cf293e99dfef19667de05a972906815cf647146b9125b61fd3b0b12e0a66 # shrinks to (text, caret) = ("- a\n  - \n\n  - a", 8)
 cc da13abd439df3a7c73d1a29a88f2f8d4f0d86cf00bd438c61a0d91d24f475102 # shrinks to (text, caret) = ("1. a\n   * a\n   a\n1. a\n   * ", 16)
 cc fcd6aabe0f72773624ca757da3b80e1b37ced00c9c18d40ac79eaf26fcd7af8c # shrinks to (text, caret) = ("- [ ] b c\n  - ", 3)
+cc 8e31a500be73fa54cc2c952b69a8edf9adbea58997f06b3c89b540eb0dd0fe1f # shrinks to (text, caret) = ("- a\n  ```\n  x\n  ```\n  ```\n  x\n  ```\n- a\n- a\n- a", 17)
+cc 332d7c32b0ddea46b32335f2e140635e2ccfce459072226713731444e141eee4 # shrinks to (text, caret) = ("> - a\n>   a\n>   10. \n>       ```\n>       x\n>       ```\n>   a", 29)

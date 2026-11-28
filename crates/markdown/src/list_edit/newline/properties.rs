@@ -19,8 +19,8 @@ use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
 use crate::{ListEdit, Markdown, parse};
 use skips::{
-    blank_under_empty_marker, code_below, fallback_below, paragraph_below_fallback, splits_opener,
-    splits_unread_box, unheld_quoted_code,
+    blank_under_empty_marker, code_below, fallback_below, paragraph_below_fallback, splits_fence,
+    splits_opener, splits_unread_box, unheld_quoted_code,
 };
 
 /// Each `\n` the hunks insert, as an offset in the edited text.
@@ -292,6 +292,7 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
             .is_some_and(|at| empty_above_blank(text, &items, at))
             || blank_below && is_fallback_line(text, &items, &blocks(text), line);
         let known = splits_opener(text, caret)
+            || splits_fence(text, &markdown, caret)
             || blank_under_empty_marker(text, &markdown, caret)
             || unheld_quoted_code(text, &markdown, caret)
             || empty;
