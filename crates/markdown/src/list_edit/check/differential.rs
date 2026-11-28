@@ -293,6 +293,16 @@ fn front_matter_rereads_from_the_notes_start() {
     );
 }
 
+/// The closing line the edit writes makes front matter of every line above it.
+#[test]
+fn a_closing_line_below_makes_front_matter_from_the_notes_start() {
+    let text = "---\n- a\n\np\nq";
+    assert_eq!(
+        agreed(text, vec![edit(11..12, "---")], Plan::default()),
+        [1]
+    );
+}
+
 /// The blank line makes the list loose, the lists' items below the window included.
 #[test]
 fn a_list_made_loose_keeps_its_leaves_below() {

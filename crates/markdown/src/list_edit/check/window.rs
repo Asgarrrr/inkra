@@ -37,7 +37,9 @@ impl Window {
         };
         let by: isize = hunks.iter().map(Hunk::growth).sum();
         let reach = Reach::of(old, new, plan, (last.range.end.get(), by));
-        let start = above(old, first.range.start.get()).min(reach.start);
+        // The texts are one above the first hunk; front matter the edit closes is the result's leaf.
+        let at = first.range.start.get();
+        let start = above(old, at).min(above(new, at)).min(reach.start);
         let mut sync = Sync {
             hunks,
             plan,
@@ -66,15 +68,15 @@ impl Window {
     }
 }
 
-/// The start of the first line the hunk at `at` can re-read: its own, or that of the leaf above
-/// it, which a setext underline, a table's delimiter row or a definition's next line re-reads.
-/// The leaves before that one are closed.
-fn above(old: Doc<'_>, at: usize) -> usize {
-    let line = line_start(old.text, at);
-    let leaves = &old.markdown.structure.leaves;
+/// The start of the first line the hunk at `at` can re-read in `doc`: its own, or that of the leaf
+/// above it, which a setext underline, a table's delimiter row or a definition's next line
+/// re-reads. The leaves before that one are closed.
+fn above(doc: Doc<'_>, at: usize) -> usize {
+    let line = line_start(doc.text, at);
+    let leaves = &doc.markdown.structure.leaves;
     let before = leaves.partition_point(|leaf| leaf.range.start.get() < line);
     before.checked_sub(1).map_or(line, |leaf| {
-        line_start(old.text, leaves[leaf].range.start.get())
+        line_start(doc.text, leaves[leaf].range.start.get())
     })
 }
 
