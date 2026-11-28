@@ -893,7 +893,7 @@ pub enum LeafKind {
   or insert blanks before the text start, or rewrite the marker; the line is still kept. It maps
   by its text start.
 
-A candidate holds when all four conditions hold. Conditions 1–3 read the whole note.
+A candidate holds when all four conditions hold. Each reads only the window (the narrowing, below).
 
 1. **The items.** The result's items are exactly the expected ones: each old item the plan does not
    remove, at its mapped or planned marker, and each added item, at its marker. Each has its
@@ -909,9 +909,47 @@ A candidate holds when all four conditions hold. Conditions 1–3 read the whole
    the edit's growth. So two blocks that merge, or a boundary that moves, fail here, where every
    line could keep its kind.
 
-**Narrowing.** J1 runs conditions 1–3 over the whole note. When the `list_edit` bench shows the
-check above its budget (Performance), the judge narrows them to the lines a hunk can reach, and
-the narrowing gets its own amendment then. Until that trigger, the spec defines no span.
+**The narrowing** (2026-11-28). The four conditions read one window, a span of the old text and
+the same span of the result. The judge computes it once per candidate, from the hunks, the plan
+and both parses (`check/window.rs`). The parse itself stays whole: the app reuses it.
+
+- **The start** is the start of the first hunk's line, or of the last leaf that starts before that
+  line. A setext underline, a table's delimiter row and a definition's next line re-read the leaf
+  above them; no line re-reads a leaf before that one. The start moves up to the marker line of
+  any item the plan names or writes above it.
+- **The reach** is what the plan names, in the old text: the lines of the items it removes or
+  changes, the block of each item another takes lines from, and the markers it writes, mapped
+  back by the growth.
+- **The end** is the line past the first old line `E`, below the last hunk's line and the reach,
+  where both parses read alike:
+  - the same leaf starts on `E` in both, at the same column and of the same kind, and no leaf
+    runs into `E` from above;
+  - `E` has the same quote depth (`Gutter::depth`) in both;
+  - the items that hold `E` form two chains of one length, and each pair is one item by the plan:
+    not removed, opening at its planned or mapped marker, with one content column and one list
+    kind;
+  - no quote opens inside the outermost of them before `E`, in either parse. Such a quote can
+    hold `E`, and no gutter counts it.
+
+  With no such line, the window runs to the text's end.
+- **A definition widens it.** When a definition starts in the window, in either parse, the window
+  runs to the text's end. A definition makes or unmakes a label. pulldown-cmark keeps a label's
+  first definition (`firstpass.rs:380`), and only that one has a leaf, so a repeat below gains or
+  loses its leaf.
+- **Why it is sound.** pulldown-cmark's first pass reads forward. Which block a line opens or
+  continues depends on the open containers and the line's text. On `E` both parses hold the same
+  containers, each as wide, and start the same leaf. Past `E` the two texts are equal, shifted by
+  the growth, so the passes read the same blocks there, shifted. A lazy line past `E` continues
+  the leaf `E` starts in both. Two readings reach back, and both are covered: a list's tightness,
+  set when the list ends, changes no leaf's range; and the label set, which the definition rule
+  covers. Past the window every entry is the old one shifted, so a condition that read it there
+  would pass.
+- **The reference.** The whole-note judge stays under `cfg(test)`. A differential property runs
+  both on every candidate and asserts the same failed conditions (`check/differential.rs`): `↩`
+  from P0a's generators, and `⇥` and `⇧⇥` with the commands' plans and with plans read off both
+  parses. Targeted cases cover each block that reads back: a setext underline, a delimiter row, a
+  definition's next line, the label set, a lazy line, an HTML block, a fence, indented code, front
+  matter and a list made loose.
 
 - **Blank lines are not checked.** A blank line's container is decided by the text that follows
   it, which the next key's judge reads. P5 tests the prefix the commands write on them.
@@ -1015,8 +1053,12 @@ pulldown-cmark and its options, the ground truth, and no code that reads it.
   a check. The parse is the one `refresh` would run anyway, since the seed hands it over. So the
   key adds the copy, about 0.5 MB written at 500 KB, and the check. The copy ends with a `\n`, so
   `parse` does not copy it a second time (`parse.rs:68-73`). The check reads both parses' entries,
-  `items`, `quotes`, `gutters` and `leaves`, over the whole note, and no text. It is unmeasured; its
-  budget is a tenth of the parse, 0.5 ms at 500 KB. Above that budget the judge narrows (D10).
+  `items`, `quotes`, `gutters` and `leaves`, in the window only (D10, the narrowing). Each condition
+  finds the window's start with one binary search per entry list, then walks forward; no condition
+  scans the whole note. Two searches remain per use, not per line: the exemption's once per
+  multi-line heading, and `is_gutter_item`'s per item a holder walk passes. Its budget is a tenth of the parse, 0.5 ms at 500 KB. The `list_edit`
+  bench measures the key less the parse of its note, so the copy included: 0.07 ms for `continue`
+  and 0.01 ms for `one_list` at 500 KB (History, 2026-11-28, the narrowing).
 - **The failure path**, a stated exception (decision 4): when a candidate does not hold, the key
   parses again. `PARSES` bounds it at 3 parses per key, and no key builds more than two candidates
   today. At 500 KB a parse costs 4.9 ms, so a refused key costs 15–20 ms at worst, plus the plain
@@ -1415,9 +1457,10 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      holds the items that open in the result, written or not. The fallback child's own effects on
      the lines below stay refusals (Known limits).
 
-  The success path's check costs about 1.8 ms at 500 KB, against the 0.5 ms budget: condition 1
-  38 µs, condition 2 80 µs, condition 3 1.65 ms, condition 4 11 µs, as J1's review measured them.
-  That triggers the narrowing before J2 (Performance).
+  The success path's check costs about 2.5 ms at 500 KB, against the 0.5 ms budget: the
+  `list_edit` bench's `continue` key, 7.65 ms, less the parse of its note, 5.17 ms. J1's review
+  split it by condition: condition 1 38 µs, condition 2 80 µs, condition 3 1.65 ms, condition 4
+  11 µs. That triggers the narrowing before J2 (Performance).
 - 2026-11-28: J1's review. Its fixes, on `list-editing-j1`:
   - The exemption covers one leaf's kind, on the lines at or above the fallback line (D10,
     condition 3), and reads the line's leaf as `Leaves` does. Amendment 7 drops the transient mark.
@@ -1438,6 +1481,24 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   - J1 amendment 8: rule 6 names the fallback child. `fallback_below` keeps the cases that leave a
     blank line or an empty fallback item; `fallback_child_holds_below` names the new refusals.
   - The `↩` tests split by topic: continuations, exits, splits and refusals.
+- 2026-11-28: the narrowing, on `list-editing-narrow` (D10, the narrowing; Performance). The four
+  conditions read one window; the whole-note judge stays under `cfg(test)` as the reference. The
+  differential property agreed at 2000 cases per generator and once at 30000. Its targeted cases
+  hold one block per form that reads back, and one per guard of the window's end. The
+  `list_edit` bench now runs at 5, 50 and 500 KB and adds `one_list_parse`, the parse of the
+  one-list note. J1's review had read `one_list`'s check as 5.3 ms, against the wrong parse. The
+  check is the key less the parse of its note, the copy included (`--quick`, medians):
+
+  | Size | `continue` before → after | Its check | `one_list` before → after | Its check |
+  |---|---|---|---|---|
+  | 5 KB | 72.9 → 58.4 µs | 16 → 1 µs | 95.8 → 86.3 µs | 15 → 2 µs |
+  | 50 KB | 704 → 519 µs | 190 → 13 µs | 947 → 801 µs | 189 → 8 µs |
+  | 500 KB | 7.65 → 5.15 ms | 2.48 → 0.07 ms | 10.69 → 8.77 ms | 2.13 → 0.01 ms |
+
+  The parses measured 56.5, 514 µs and 5.17 ms before, 57.5, 506 µs and 5.08 ms after; the
+  one-list note's 80.9, 758 µs and 8.56 ms before, 84.7, 792 µs and 8.76 ms after. Run-to-run
+  noise is a few percent of the parse, so the checks below 20 µs are within it. `refused` did not
+  move, 5.81 → 5.78 ms at 500 KB: its cost above the parse lies outside the check.
 
 ## Deviations
 
@@ -1559,7 +1620,6 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 | `↩` keeps a code line's own indent past its leaf text start | Code editing gets auto-indent. |
 | `⇥` and `⇧⇥` in the name field | A file name with a tab is reported. |
 | Moving an item up or down with its children | The owner asks. |
-| The judge's conditions 1–3 read only the lines a hunk can reach, not the whole note | The `list_edit` bench shows the check above 0.5 ms at 500 KB. |
 | The judge parses the edited top-level blocks alone, not the whole copy | The parse becomes incremental. |
 | `⇥` and `⇧⇥` drop a refused run from a selection and move the rest, as `⌘L` drops a line | P0b shows dead selections. |
 
@@ -1580,9 +1640,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   forms, and fails on any refusal there.
 - **A refused `⌫` deletes a grapheme**, so `- b` becomes `-b`: the defect this spec set out to
   remove (Why). Decision 2 accepts it in the rare refused case.
-- **The check's cost** is unmeasured: conditions 1–3 read the whole note's entries. If the
-  `list_edit` bench shows the check above its budget, J1 profiles it before the narrowing
-  (Deferred).
+- **An unsound window.** A window that ends too early lets a reading below it commit unchecked.
+  The differential property against the whole-note judge is the guard (D10, the narrowing).
 
 ## Open questions
 
