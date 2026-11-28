@@ -207,6 +207,7 @@ fn an_empty_item_between_two_lists_of_one_kind_joins_them() {
     check(&[
         ("1. a\n- |\n2) a", "1. a\n|\n2) a"),
         ("1. a\n\npara\n- |\n1. a", "1. a\n\npara\n|\n1. a"),
+        ("1. a\n# h\n- |\n1. a", "1. a\n# h\n|\n1. a"),
     ]);
 }
 
@@ -234,6 +235,9 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
         ("- p\n  - |", "- p\n- |"),
         ("- p\n  * |", "- p\n- |"),
         ("- p\n  - |\n- q", "- p\n- |\n- q"),
+        // A setext heading above reads as a heading still; only the fallback-ended one is a
+        // paragraph.
+        ("a\n===\n\n- p\n  - |", "a\n===\n\n- p\n- |"),
         ("1. a\n   1. |", "1. a\n2. |"),
         // The wider marker shifts the lines it takes (D7).
         ("9. a\n   - |\n   - c", "9. a\n10. |\n    - c"),
