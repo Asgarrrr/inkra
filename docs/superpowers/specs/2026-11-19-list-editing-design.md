@@ -381,13 +381,16 @@ An empty item holds no other line (Terms); one that holds lines falls under D2's
 
 - **Top level**: the edit deletes the item part's bytes and any blanks after them, from the item
   part's start to the line end. The quote part stays. So `- a\n- |` gives `- a\n|`, and the list
-  ends. `> - |` gives `> |`, and the quote goes on: one level per `↩`.
+  ends. `> - |` gives `> |`, and the quote goes on: one level per `↩`. When the item is the one
+  item of its list, between two lists of one kind with only blank lines between, the two join, as
+  a blank line typed by hand joins them: `1. a\n- |\n1. a` gives `1. a\n|\n1. a` (Open question 13).
 - **Nested**: the item outdents one level, as `⇧⇥` does (D4). `- a\n  - b\n  - |` gives
   `- a\n  - b\n- |`. A second `↩` then leaves the list.
 - A fallback item is nested when its line has a holder (D8).
 - The caret lands at the line's new text start: the quote part's end at the top level, the
   outdented item's text start when nested.
-- Each case is one candidate. At the top level its plan removes the item. Nested, it moves the item
+- Each case is one candidate. At the top level its plan removes the item, and names the join of the
+  lists around it: the list below's first item follows the list above's last. Nested, it moves the item
   after its parent, under its grandparent, as D4's plan does. When it does not hold, `↩` inserts the
   plain `\n`. So an empty item above a blank line, which would leave the lines past that blank line
   outside it, takes the plain key (Known limits).
@@ -1368,7 +1371,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   6. **Two more refusals, each named for P0b.** `unheld_quoted_code`: at the text start of
      quoted code that no item holds, the split loses the code indent, and the judge refuses it.
      `joins_lists`: D3 at the top level on the one item of a list between two lists of one kind
-     joins them, which condition 1 refuses, as in `1. a\n- |\n1. a`. Open question 13.
+     joins them, which condition 1 refused, as in `1. a\n- |\n1. a`. Open question 13, since
+     decided: the join commits (D3).
   7. **`↩` and `⇧⇥` on a fallback item mark nothing transient** (owner decision, 2026-11-28). The
      item they make sits at its holder's marker column, so it continues no paragraph and always
      opens: pulldown-cmark 0.13.6 lets a list item interrupt a paragraph when no container is
@@ -1444,8 +1448,6 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   (`lazy_under_deeper`).
 - From L3, until L4: a removal that leaves the next sibling starting past `1` under text, as
   `1. |a\n2. b` (`starts_past_one`). L4 renumbers it, and the limit goes.
-- From J1: D3 at the top level on the one item of a list between two lists of one kind would join
-  them, as `1. a\n- |\n1. a` does (`joins_lists`, Open question 13).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
 
@@ -1536,7 +1538,6 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
     item lacks. Decided by the owner on 2026-11-27, as recommended: the marker is deleted, as
     CodeMirror does (D5).
 13. **`↩` on the one item of a list between two lists of one kind.** At the top level, D3 removes
-    the item, and the two lists around it join, as `1. a\n- |\n1. a` gives `1. a\n\n1. a`. The
-    judge refuses it, since condition 1 expects each list to keep its items, so the key inserts
-    the plain `\n` (J1 amendment 6). Open: commit the join, with a plan that names it, or keep the
-    refusal. Recommended: commit the join, as typing the blank line by hand gives it.
+    the item, and the two lists around it join, as `1. a\n- |\n1. a` gives `1. a\n\n1. a`. J1
+    refused it (amendment 6). Decided by the owner on 2026-11-28, as recommended: commit the join,
+    with a plan that names it, as typing the blank line by hand gives it (D3).
