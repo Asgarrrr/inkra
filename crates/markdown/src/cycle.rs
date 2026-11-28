@@ -8,6 +8,7 @@ use inkra_text::{ByteOffset, Hunk};
 use crate::items::{Content, Marker};
 use crate::parse::line_start_prefix;
 use crate::spans::{last_before, line_ranges, line_start};
+use crate::splice::{Map, spliced};
 use crate::structure::{Fallback, Structure};
 use crate::{Markdown, parse};
 
@@ -172,14 +173,7 @@ fn landed(text: &str, before: &Structure, cycled: &[Cycled], checked: bool) -> V
         return vec![true; cycled.len()];
     }
     let hunks: Vec<&Hunk> = cycled.iter().filter_map(Cycled::splice).collect();
-    let mut spliced = String::with_capacity(text.len());
-    let mut copied = 0;
-    for hunk in &hunks {
-        spliced.push_str(&text[copied..hunk.range.start.get()]);
-        spliced.push_str(&hunk.text);
-        copied = hunk.range.end.get();
-    }
-    spliced.push_str(&text[copied..]);
+    let spliced = spliced(text, &hunks);
     #[cfg(test)]
     PARSES.set(PARSES.get() + 1);
     let parsed = parse(&spliced);
@@ -221,14 +215,8 @@ fn moved<'a>(
     at: impl Iterator<Item = usize> + 'a,
     hunks: &'a [&Hunk],
 ) -> impl Iterator<Item = (usize, usize)> + 'a {
-    let mut hunks = hunks.iter().peekable();
-    let mut shift = 0;
-    at.map(move |at| {
-        while let Some(hunk) = hunks.next_if(|hunk| hunk.range.end.get() <= at) {
-            shift += hunk.growth();
-        }
-        (at, at.saturating_add_signed(shift))
-    })
+    let mut map = Map::new(hunks);
+    at.map(move |at| (at, map.at(at)))
 }
 
 #[cfg(test)]

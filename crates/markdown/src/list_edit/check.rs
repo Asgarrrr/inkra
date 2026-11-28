@@ -4,6 +4,7 @@
 use inkra_text::{ByteOffset, Hunk};
 
 use super::{Doc, ListEdit};
+use crate::splice::{self, Map};
 use crate::{Markdown, parse};
 
 mod bounds;
@@ -144,50 +145,12 @@ pub(super) fn first_holding(
 /// `text` with `hunks` applied, then a `\n` when it lacks one, so `parse` reads it as the result
 /// and copies it no second time; and the result's length.
 pub(super) fn spliced(text: &str, hunks: &[Hunk]) -> (String, usize) {
-    let written: usize = hunks.iter().map(|hunk| hunk.text.len()).sum();
-    let mut copy = String::with_capacity(text.len() + written + 1);
-    let mut copied = 0;
-    for hunk in hunks {
-        copy.push_str(&text[copied..hunk.range.start.get()]);
-        copy.push_str(&hunk.text);
-        copied = hunk.range.end.get();
-    }
-    copy.push_str(&text[copied..]);
+    let mut copy = splice::spliced(text, hunks);
     let len = copy.len();
     if !copy.ends_with('\n') {
         copy.push('\n');
     }
     (copy, len)
-}
-
-/// The map: an old offset lands past the growth of every hunk that ends at or before it, as
-/// `cycle.rs`'s `moved` maps it. Asked in ascending order.
-struct Map<'a> {
-    hunks: &'a [Hunk],
-    passed: usize,
-    growth: isize,
-}
-
-impl<'a> Map<'a> {
-    fn new(hunks: &'a [Hunk]) -> Self {
-        Self {
-            hunks,
-            passed: 0,
-            growth: 0,
-        }
-    }
-
-    fn at(&mut self, at: usize) -> usize {
-        while let Some(hunk) = self
-            .hunks
-            .get(self.passed)
-            .filter(|hunk| hunk.range.end.get() <= at)
-        {
-            self.growth += hunk.growth();
-            self.passed += 1;
-        }
-        at.saturating_add_signed(self.growth)
-    }
 }
 
 /// Where the old offset `at` lands in the result, by the map.

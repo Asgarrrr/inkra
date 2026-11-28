@@ -12,6 +12,7 @@ mod markup;
 mod parse;
 mod reveal;
 mod spans;
+mod splice;
 mod structure;
 mod styles;
 #[cfg(test)]
