@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use gpui::{App, Context, Window};
 use inkra_markdown::{ListEdit, Markdown};
-use inkra_text::{Bias, ByteOffset, Diff, Version};
+use inkra_text::{Bias, ByteOffset, Diff, Hunk, Version};
 
 use super::{IndentItem, Newline, OutdentItem};
 use crate::editor::{EditorView, parses};
@@ -108,13 +108,7 @@ impl EditorView {
     /// `edit`'s diff at `parsed_at`, its parse seeded for the version the diff lands at (D10).
     fn seeded(&self, parsed_at: Version, edit: ListEdit, cx: &mut App) -> Diff {
         let buffer = self.input.buffer();
-        let grown: isize = edit
-            .hunks
-            .iter()
-            .map(|hunk| {
-                hunk.text.len().cast_signed() - (hunk.range.end - hunk.range.start).cast_signed()
-            })
-            .sum();
+        let grown: isize = edit.hunks.iter().map(Hunk::growth).sum();
         let len = buffer.read(cx).text().len().saturating_add_signed(grown);
         // No hunks, no lease: `after_edit` would never drop the seed.
         if !edit.hunks.is_empty() {

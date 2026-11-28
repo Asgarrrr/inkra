@@ -189,11 +189,11 @@ fn landed(text: &str, before: &Structure, cycled: &[Cycled], checked: bool) -> V
         .iter()
         .zip(&hunks)
         .map(|(line, hunk)| {
-            let start = ByteOffset::new(line.start + shift);
+            let start = ByteOffset::new(line.start.saturating_add_signed(shift));
             let landed = parsed
                 .task_at(start)
                 .is_some_and(|task| task.checked == checked);
-            shift += hunk.text.len() - (hunk.range.end - hunk.range.start);
+            shift += hunk.growth();
             landed
         })
         .collect();
@@ -225,9 +225,9 @@ fn moved<'a>(
     let mut shift = 0;
     at.map(move |at| {
         while let Some(hunk) = hunks.next_if(|hunk| hunk.range.end.get() <= at) {
-            shift += hunk.text.len() - (hunk.range.end - hunk.range.start);
+            shift += hunk.growth();
         }
-        (at, at + shift)
+        (at, at.saturating_add_signed(shift))
     })
 }
 

@@ -30,7 +30,7 @@ fn inserted_newlines(hunks: &[Hunk]) -> Vec<usize> {
     for hunk in hunks {
         let start = hunk.range.start.get().saturating_add_signed(grown);
         out.extend(hunk.text.match_indices('\n').map(|(at, _)| start + at));
-        grown += hunk.text.len().cast_signed() - (hunk.range.end - hunk.range.start).cast_signed();
+        grown += hunk.growth();
     }
     out
 }

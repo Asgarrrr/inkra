@@ -27,6 +27,14 @@ pub struct Hunk {
     pub text: String,
 }
 
+impl Hunk {
+    /// How many bytes applying it adds: negative when it writes less than it replaces.
+    #[must_use]
+    pub fn growth(&self) -> isize {
+        self.text.len().cast_signed() - (self.range.end - self.range.start).cast_signed()
+    }
+}
+
 /// The hunks that turn a buffer's text at one version into a new text, as Zed's `Diff`:
 /// in order and disjoint.
 #[derive(Debug)]

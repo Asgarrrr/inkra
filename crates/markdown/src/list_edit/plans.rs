@@ -3,13 +3,13 @@
 
 use inkra_text::{ByteOffset, Hunk};
 
-use super::check::{Added, Changed, Place, Plan, Removed, Who, growth, mapped, replaced};
+use super::check::{Added, Changed, Place, Plan, Removed, Who, mapped, replaced};
 use super::{Doc, Kind, Line};
 use crate::spans::line_start;
 
 /// Where the text `hunks[index]` writes starts in the result.
 pub(super) fn written_at(hunks: &[Hunk], index: usize) -> usize {
-    let before: isize = hunks[..index].iter().map(growth).sum();
+    let before: isize = hunks[..index].iter().map(Hunk::growth).sum();
     hunks[index].range.start.get().saturating_add_signed(before)
 }
 

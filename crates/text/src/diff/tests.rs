@@ -41,6 +41,13 @@ fn refined(old: &str, new: &str) -> bool {
 }
 
 #[test]
+fn a_hunk_grows_by_what_it_writes_less_what_it_replaces() {
+    assert_eq!(hunk(2..2, "ab").growth(), 2);
+    assert_eq!(hunk(1..4, "é").growth(), -1);
+    assert_eq!(hunk(1..3, "xy").growth(), 0);
+}
+
+#[test]
 fn identical_texts_give_no_hunk() {
     assert_eq!(hunks("", ""), []);
     assert_eq!(hunks("one\n\ntwo\n", "one\n\ntwo\n"), []);

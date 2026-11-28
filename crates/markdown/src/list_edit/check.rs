@@ -160,11 +160,6 @@ pub(super) fn spliced(text: &str, hunks: &[Hunk]) -> (String, usize) {
     (copy, len)
 }
 
-/// How many bytes `hunk` adds.
-pub(super) fn growth(hunk: &Hunk) -> isize {
-    hunk.text.len().cast_signed() - (hunk.range.end - hunk.range.start).cast_signed()
-}
-
 /// The map: an old offset lands past the growth of every hunk that ends at or before it, as
 /// `cycle.rs`'s `moved` maps it. Asked in ascending order.
 struct Map<'a> {
@@ -188,7 +183,7 @@ impl<'a> Map<'a> {
             .get(self.passed)
             .filter(|hunk| hunk.range.end.get() <= at)
         {
-            self.growth += growth(hunk);
+            self.growth += hunk.growth();
             self.passed += 1;
         }
         at.saturating_add_signed(self.growth)

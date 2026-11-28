@@ -1,9 +1,9 @@
 //! Condition 4: past the last hunk's line, the parse is the old one shifted (list editing spec,
 //! D10).
 
-use inkra_text::ByteOffset;
+use inkra_text::{ByteOffset, Hunk};
 
-use super::{Check, growth, lines};
+use super::{Check, lines};
 use crate::spans::line_end;
 
 impl Check<'_> {
@@ -21,7 +21,7 @@ impl Check<'_> {
         let from = split.map_or(after, |leaf| {
             line_end(self.old.text, leaf.range.end.get()) + 1
         });
-        let by: isize = self.hunks.iter().map(growth).sum();
+        let by: isize = self.hunks.iter().map(Hunk::growth).sum();
         let (old_quotes, new_quotes) = (&old.structure.quotes, &new.structure.quotes);
         let new_quotes: Vec<ByteOffset> = new_quotes
             .iter()
