@@ -37,7 +37,10 @@ impl Check<'_> {
                 .peek()
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
             let head = head.min(line.range.end);
-            let (was, is) = (old_leaves.at(start, head), new_leaves.at(to, moved.range.end));
+            let (was, is) = (
+                old_leaves.at(start, head),
+                new_leaves.at(to, moved.range.end),
+            );
             let kept = depth(&line) == depth(&moved)
                 && self.holder_kept(&line, &moved, &takers)
                 && old_transient.kind(old, was) == new_transient.kind(new, is);

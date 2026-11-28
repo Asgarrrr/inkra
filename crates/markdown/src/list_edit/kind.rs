@@ -39,7 +39,10 @@ impl Kind {
     /// The byte its list keeps: a bullet's, or a number's delimiter.
     pub(super) fn byte(self) -> u8 {
         match self {
-            Self::Bullet(byte) | Self::Number { delimiter: byte, .. } => byte,
+            Self::Bullet(byte)
+            | Self::Number {
+                delimiter: byte, ..
+            } => byte,
         }
     }
 

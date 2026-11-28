@@ -3,9 +3,9 @@
 
 use inkra_text::ByteOffset;
 
-use crate::{Markdown, parse};
 use crate::list_edit::Doc;
 use crate::spans::{line_end, line_start};
+use crate::{Markdown, parse};
 
 /// Whether `↩` would leave a blank line right under an empty marker line, which then ends that item
 /// before the lines it held: rule 7's blank line, or the line rule 2 leaves at a text start (Known
@@ -77,9 +77,11 @@ pub(super) fn paragraph_below_fallback(text: &str, markdown: &Markdown, caret: u
     let Some(empty) = line.empty_fallback().filter(|_| line.item().is_none()) else {
         return false;
     };
-    markdown.structure.leaves.iter().any(|leaf| {
-        leaf.range.start.get() <= empty.marker && line.range.end < leaf.range.end.get()
-    })
+    markdown
+        .structure
+        .leaves
+        .iter()
+        .any(|leaf| leaf.range.start.get() <= empty.marker && line.range.end < leaf.range.end.get())
 }
 
 /// Whether `↩` would leave no text on its new line above a line that continues the caret line's
@@ -107,7 +109,9 @@ pub(super) fn code_below(text: &str, markdown: &Markdown, caret: usize) -> bool 
 pub(super) fn splits_unread_box(text: &str, markdown: &Markdown, caret: usize) -> bool {
     let line = Doc { text, markdown }.line_at(caret);
     let start = line.text_start();
-    let unread = markdown.task_at(ByteOffset::new(line.range.start)).is_none();
+    let unread = markdown
+        .task_at(ByteOffset::new(line.range.start))
+        .is_none();
     let boxed = ["[ ]", "[x]", "[X]"]
         .iter()
         .any(|task| text[start..line.range.end].starts_with(task));

@@ -230,8 +230,8 @@ fn committed(
             let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
                 fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
             };
-            let left = empty(text, &old_items, &old_left, last)
-                && empty(&new, &new_items, &new_left, to);
+            let left =
+                empty(text, &old_items, &old_left, last) && empty(&new, &new_items, &new_left, to);
             prop_assert!(
                 left || line_kind(text, &old_blocks, start)
                     == line_kind(&new, &new_blocks, line_start(&new, to)),

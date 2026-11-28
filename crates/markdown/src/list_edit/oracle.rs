@@ -275,11 +275,7 @@ pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usi
     let level = |&index: &usize| items[index].depth == depth && parent(items, index) == up;
     let above = (0..at).rev().find(level)?;
     let below = (at + 1..items.len()).find(level)?;
-    let blank = |range: Range<usize>| {
-        text[range]
-            .trim_matches([' ', '\t', '\n', '>'])
-            .is_empty()
-    };
+    let blank = |range: Range<usize>| text[range].trim_matches([' ', '\t', '\n', '>']).is_empty();
     let line = line_start(text, items[at].marker);
     let between = blank(items[above].end.min(line)..line)
         && blank(line_end(text, line)..line_start(text, items[below].marker));

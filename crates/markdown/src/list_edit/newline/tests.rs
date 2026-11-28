@@ -480,7 +480,6 @@ fn an_exit_from_a_quote_restarts_the_list_that_crosses_it() {
     ]);
 }
 
-
 /// The Known limits that fallback notes reach, each a refusal P0b names (D8, Known limits).
 #[test]
 fn a_known_limit_around_a_fallback_line_takes_the_plain_key() {
