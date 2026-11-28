@@ -216,11 +216,25 @@ fn a_marker_line_given_text_holds_its_lines_as_it_did_blank() {
     );
 }
 
-/// The blank past a `>` is its quote part's: the content 3 columns past `>` in the old note is 2
-/// past `> ` in the result, so `c` leaves the item.
+/// The blank past a `>` is its quote part's: in each, the content lies one column nearer the quote
+/// part's end in the result than in the old note, so `c` leaves the item.
 #[test]
 fn a_line_in_an_item_past_a_quote_part_with_another_blank_does_not_end_it() {
-    let text = ">-  a\n >\n >    b\n >\n >   c";
-    let hunks = vec![edit(0..1, "> "), edit(2..4, " ")];
-    assert_eq!(agreed(text, hunks, Plan::default()), [2, 3]);
+    for (text, hunks) in [
+        (
+            ">-  a\n >\n >    b\n >\n >   c",
+            [edit(0..1, "> "), edit(2..4, " ")],
+        ),
+        (
+            ">-  a\n >\n >    b\n >\n >   c",
+            [edit(0..1, " >"), edit(2..4, " ")],
+        ),
+        (
+            ">-   a\n >\n >     b\n >\n >   c",
+            [edit(0..1, "> "), edit(2..5, " ")],
+        ),
+    ] {
+        let failed = agreed(text, hunks.to_vec(), Plan::default());
+        assert_eq!(failed, [2, 3], "{text:?} with {hunks:?}");
+    }
 }
