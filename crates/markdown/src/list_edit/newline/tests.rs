@@ -501,3 +501,21 @@ fn a_known_limit_around_a_fallback_line_takes_the_plain_key() {
         assert_eq!(enter(case), None, "{case:?}");
     }
 }
+
+/// Each named refusal of the Known limits, and the opener a split commits (Known limits).
+#[test]
+fn a_known_limit_that_refuses_takes_the_plain_key() {
+    for case in [
+        // `1000000000.` is no marker.
+        "999999999. a|",
+        // `empty_above_blank`: `c` would stay past the blank line, outside the item.
+        "- a\n  - |\n\n  - c",
+        // `unheld_quoted_code`: the split would move `x` out of the code.
+        ">     |x",
+        // `splits_opener`: `- x` would open an item.
+        "- a\n  b|- x",
+    ] {
+        assert_eq!(enter(case), None, "{case:?}");
+    }
+    check(&[("- a|# h", "- a\n- |# h")]);
+}
