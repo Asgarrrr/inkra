@@ -188,7 +188,7 @@ exclude_re = [
     "^crates/markdown/src/list_edit/indent\\.rs:[0-9]+:64: replace < with <= in outdent_run$",
     "^crates/markdown/src/list_edit\\.rs:[0-9]+:20: replace > with >= in Doc<'a>::last_child$",
     "^crates/markdown/src/list_edit/shift\\.rs:[0-9]+:37: replace > with >= in Moves::hunks$",
-    "^crates/app/src/shot/scenes/markdown_blocks\\.rs:[0-9]+:[0-9]+: replace (nests|nests_ordered|adopts|unnests) -> WindowHandle<AppShell> with ",
+    "^crates/app/src/shot/scenes/markdown_blocks\\.rs:[0-9]+:[0-9]+: replace (nests|nests_ordered|adopts|unnests|fallback_child) -> WindowHandle<AppShell> with ",
     "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:(56: replace < with <=|9: replace \\+ with \\*) in children$",
     "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:80: replace > with >= in outdented_fallback$",
     "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:(64|36): replace < with <= in exited$",
