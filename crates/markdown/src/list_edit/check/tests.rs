@@ -121,25 +121,18 @@ fn a_line_whose_text_start_a_hunk_replaces_is_no_kept_line() {
     assert_eq!(fails("a", &heading), Vec::<u8>::new());
 }
 
-/// `p` turns into the transient heading, exempt; `[a]: /u` turns into text, which is not.
+/// `p` leaves the transient heading, exempt; `[a]: /u` turns into text, which is not.
 #[test]
 fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
-    let text = "- p\n- \n\npara\n- [a]: /u";
-    let place = Place {
-        parent: Some(Who::Old(0)),
-        previous: None,
-    };
-    let plan = Plan {
-        removed: vec![Removed {
-            item: 2,
-            heir: None,
-        }],
-        changed: vec![Changed::placed(1, place)],
-        transient: vec![Who::Old(1)],
-        ..Plan::default()
-    };
-    let hunks = vec![edit(4..4, "  "), edit(13..15, "")];
-    assert_eq!(fails(text, &candidate(hunks, plan)), [3]);
+    let text = "- p\n  - \n\npara\n- [a]: /u";
+    let markdown = parse(text);
+    let mut plan = plans::outdented_fallback(doc(text, &markdown), 0, 4, ByteOffset::new(4));
+    plan.removed.push(Removed {
+        item: 1,
+        heir: None,
+    });
+    let hunks = vec![edit(4..6, ""), edit(15..17, "")];
+    assert_eq!(failed(doc(text, &markdown), &candidate(hunks, plan)), [3]);
 }
 
 /// The marker line of `- - a` goes with its first item, the outer one, to that item's heir.
@@ -225,28 +218,6 @@ fn a_renumbering_that_grows_a_digit_needs_its_marker_in_the_plan() {
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), unplanned)), [1]);
-}
-
-/// `⇥` on `- p\n- |`: `p` turns into a heading and the empty item into a fallback one (D8).
-#[test]
-fn an_item_that_enters_the_transient_reading_holds_only_when_marked() {
-    let text = "- p\n- ";
-    let place = Place {
-        parent: Some(Who::Old(0)),
-        previous: None,
-    };
-    let marked = Plan {
-        changed: vec![Changed::placed(1, place)],
-        transient: vec![Who::Old(1)],
-        ..Plan::default()
-    };
-    let indent = || vec![edit(4..4, "  ")];
-    assert_eq!(fails(text, &candidate(indent(), marked)), Vec::<u8>::new());
-    let unmarked = Plan {
-        changed: vec![Changed::placed(1, place)],
-        ..Plan::default()
-    };
-    assert_eq!(fails(text, &candidate(indent(), unmarked)), [1]);
 }
 
 /// `⇧⇥` and `↩` on `- p\n  - |`, whose old parse reads `p` as a heading (D8).

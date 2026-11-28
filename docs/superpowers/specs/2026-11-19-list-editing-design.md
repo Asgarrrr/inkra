@@ -468,7 +468,7 @@ source.
 - An item on its parent's marker line, as `b` in `- - b`, does not move, and nor does a run that
   starts on such a line (L2 amendment 1, owner decision 2 of 2026-11-25).
 - An empty fallback item outdents to its holder's marker column with the holder's kind (D8). Its
-  plan adds the item it becomes, marked transient, since it can still read as no item.
+  plan adds the item it becomes, which always opens there (J1 amendment 7).
 - When the outdented item is an empty item above a blank line, the siblings it would adopt stay
   past the blank line, outside it. The judge refuses that candidate, so `⇧⇥` writes nothing (Known
   limits).
@@ -919,8 +919,10 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
   refuse. The judge reads this kind only for a kept line whose two kinds differ.
 - **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
   requires that the result reads a fallback item on its line. When the item opens, it is checked
-  as any other. Only the D8 commands mark one: `⇥` on an empty item, and `⇧⇥` or `↩` on a
-  fallback item (D4, D8).
+  as any other. Only `⇥` on an empty item marks one (D4), so `Plan::transient` comes with J2. `⇧⇥`
+  and `↩` on a fallback item mark none: the item they make sits at its holder's marker column,
+  where pulldown-cmark 0.13.6 opens it, since it continues no paragraph there
+  (`firstpass.rs:2150-2156`; J1 amendment 7).
 
 ### Candidates and refusals, per key
 
@@ -1049,7 +1051,7 @@ pulldown-cmark and its options, the ground truth, and no code that reads it.
   its plan gives the rewritten marker's offset. A plan that leaves it out fails condition 1. So
   does a renumbering whose marker grows a digit.
 - The exemption, both ways: `⇥` on `- p\n- |` holds, and a plan without the transient mark fails
-  it. `↩` and `⇧⇥` on `- p\n  - |`, where the old parse reads `p` as a heading, hold.
+  it (J2). `↩` and `⇧⇥` on `- p\n  - |`, where the old parse reads `p` as a heading, hold (J1).
 - The judge's leaves: a tight and a loose paragraph, a definition, a repeated definition with no
   leaf, a setext heading, front matter.
 - Every Known limit that became a refusal has a test that the key refuses on it.
@@ -1156,8 +1158,9 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
    Accepted when:
    - the L1 regression `"10. a\n\t# h\n\t9. a"` with `↩` at 8 refuses, in a markdown test and in an
      app test that gets the plain `\n`;
-   - the judge's per-condition tests, the map test, the exemption tests both ways and the leaves
-     tests pass, and each condition's mutant dies;
+   - the judge's per-condition tests, the map test, the exemption test that leaves the transient
+     reading and the leaves tests pass, and each condition's mutant dies; the test that enters it
+     comes with `⇥`'s mark in J2 (J1 amendment 7);
    - the oracle reads each non-blank line's leaf kind and holder in its own pass, with no import
      from `parse`, `Structure`, `items` or `spans`, and `BLOCKS` holds the extended forms;
    - P0a, P0b, P1's continue half and P5 pass for `↩`, with the generator's block forms in P0a;
@@ -1169,8 +1172,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
    - `markdown_parse/500000` stays within noise, and the new `list_edit` bench's three figures are
      in the PR. A check above its budget triggers the narrowing before J2 (D10).
 2. **J2, `⇥` and `⇧⇥` through the judge** (~1.5 d). Their plans: the changed runs with their
-   rewritten markers, the adopted siblings, `takes` for the last outdented item, the transient mark
-   of D4 and D8. `ItemEdit`, and nothing on a refusal. Accepted when:
+   rewritten markers, the adopted siblings, `takes` for the last outdented item, `Plan::transient`
+   and `⇥`'s transient mark (D4). `ItemEdit`, and nothing on a refusal. Accepted when:
    - L2's property skips for an empty item above a blank line, and the empty-item skips, leave P0a,
      which passes without them; `empty_above_blank` becomes P0b's predicate;
    - `⇧⇥` on an empty item above a blank line writes nothing, by a test;
@@ -1365,6 +1368,11 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      quoted code that no item holds, the split loses the code indent, and the judge refuses it.
      `joins_lists`: D3 at the top level on the one item of a list between two lists of one kind
      joins them, which condition 1 refuses, as in `1. a\n- |\n1. a`. Open question 13.
+  7. **`↩` and `⇧⇥` on a fallback item mark nothing transient** (owner decision, 2026-11-28). The
+     item they make sits at its holder's marker column, so it continues no paragraph and always
+     opens: pulldown-cmark 0.13.6 lets a list item interrupt a paragraph when no container is
+     current (`firstpass.rs:2150-2156`). Only `⇥` on an empty item marks one, so `Plan::transient`
+     and condition 1's transient branch wait for J2, which has their one producer.
 
   The `list_edit` bench puts the success path's check at about 2.7 ms at 500 KB, against the
   0.5 ms budget: condition 3 costs 2.5 ms of it, the other three 0.17 ms. That triggers the

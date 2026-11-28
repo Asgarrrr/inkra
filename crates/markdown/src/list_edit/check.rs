@@ -28,8 +28,6 @@ pub(super) struct Plan {
     pub(super) changed: Vec<Changed>,
     /// Items the hunks write, in document order.
     pub(super) added: Vec<Added>,
-    /// Planned items that may read as no item until text arrives (D8, the exemption).
-    pub(super) transient: Vec<Who>,
     /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
     /// the lines below it (J1 amendment 1).
     pub(super) opened: Vec<ByteOffset>,
@@ -258,21 +256,13 @@ impl<'a> Check<'a> {
         expected.extend(added.map(|(at, added)| (added.marker.get(), Who::New(at))));
         expected.sort_by_key(|&(marker, _)| marker);
         let new = &self.new.markdown.structure.items;
-        let mut next = 0;
-        for (marker, who) in expected {
-            if new
-                .get(next)
-                .is_some_and(|item| item.marker.get() == marker)
-            {
-                self.who.push(who);
-                next += 1;
-            } else if !(plan.transient.contains(&who)
-                && self.new.line_at(marker).empty_fallback().is_some())
-            {
-                return false;
-            }
-        }
-        next == new.len() && (0..new.len()).all(|at| self.placed(at) == self.place(self.who[at]))
+        let opens = expected.len() == new.len()
+            && expected
+                .iter()
+                .zip(new)
+                .all(|(&(marker, _), item)| item.marker.get() == marker);
+        self.who = expected.into_iter().map(|(_, who)| who).collect();
+        opens && (0..new.len()).all(|at| self.placed(at) == self.place(self.who[at]))
     }
 
     /// Where result item `at` sits, in the plan's items.

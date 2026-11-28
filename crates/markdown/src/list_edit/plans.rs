@@ -162,8 +162,8 @@ pub(super) fn outdented(doc: Doc<'_>, item: usize, hunks: &[Hunk]) -> Plan {
 }
 
 /// `↩` on a fallback item under `holder`, on the line starting at `line`: an item at `marker` in
-/// the result, after its holder, which takes the rest of the holder's block; it may still read as
-/// no item (D3, D8).
+/// the result, after its holder, which takes the rest of the holder's block. At its holder's
+/// marker column it continues no paragraph, so it opens (D3, D8; J1 amendment 7).
 pub(super) fn outdented_fallback(
     doc: Doc<'_>,
     holder: usize,
@@ -205,7 +205,6 @@ pub(super) fn outdented_fallback(
     Plan {
         changed,
         added: vec![added],
-        transient: vec![Who::New(0)],
         ..Plan::default()
     }
 }
