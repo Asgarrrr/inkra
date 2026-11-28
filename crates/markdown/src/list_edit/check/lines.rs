@@ -1,6 +1,7 @@
 //! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder; the
-//! D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec, D10). A line a hunk splits past its text start
-//! keeps its head, so the head is checked as a kept line (J1 amendment 4).
+//! D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec, D10). A line a
+//! hunk splits past its text start keeps its head, so the head is checked as a kept line (J1
+//! amendment 4).
 
 use inkra_text::{ByteOffset, Hunk};
 

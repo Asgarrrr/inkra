@@ -141,8 +141,8 @@ test_package = ["inkra-text", "inkra-editor", "inkra-markdown", "inkra-index", "
 # Matched by column. Equivalent. Condition 4's `from` is past a line's `\n` or the text's end; `* 1`
 # moves it back onto that `\n`, and no item, quote, leaf, code block or skipped range starts there.
 #
-# Matched by column. Equivalent. A line where a taker's marker starts is its marker line, which
-# `holder_kept` accepts first, or a transient empty item's, which has no text to keep.
+# Matched by column. Equivalent. A line where a taker's marker starts is its marker line: condition
+# 1 has seen the taker open there, so `holder_kept` accepts the line first.
 #
 # Matched by column. Equivalent. An item's `end` sits at its last line's `\n` or at the text's end:
 # no marker starts there, and a line that starts there is blank, which `Moves::lines` leaves as is.
