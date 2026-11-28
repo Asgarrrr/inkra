@@ -216,6 +216,7 @@ fn an_empty_item_between_two_lists_of_one_kind_joins_them() {
 fn an_empty_nested_item_outdents_one_level() {
     check(&[
         ("- a\n  - b\n  - |", "- a\n  - b\n- |"),
+        ("- a\n  - b\n  - |\n- c", "- a\n  - b\n- |\n- c"),
         ("- a\n  - b\n    - c\n    - |", "- a\n  - b\n    - c\n  - |"),
         ("> - a\n>   - b\n>   - |", "> - a\n>   - b\n> - |"),
         ("1. a\n   - b\n   - |", "1. a\n   - b\n2. |"),
