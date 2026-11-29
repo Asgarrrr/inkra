@@ -928,7 +928,8 @@ and both parses (`check/window.rs`). The parse itself stays whole: the app reuse
   and blanks (`firstpass.rs:320-331`): in an item, in a quote and mid-note too. It opens one when
   the next raw line is neither blank nor a closing line, and a later raw line, at any depth, lazy
   or not, is `---` or `...` and spaces (`scanners.rs:748-789`, `scanners.rs:535-553`). The block
-  ends at a closing line in its containers, or where its container ends (`firstpass.rs:1437-1441`),
+  ends at a closing line read on the raw line, before any container prefix, so in practice at the
+  top level; or where its container ends (`firstpass.rs:1437-1446`). `> ---` closes none,
   so other leaves can lie between it and the closing line its opening rests on. An edit that
   writes or unmakes a closing line therefore opens or unmakes each front matter above whose scan
   that line decides, however many leaves above. Above the first one that changes, both parses
