@@ -259,4 +259,21 @@ fn a_line_in_an_item_past_a_tab_before_its_quote_marker_does_not_end_it() {
     }
     let text = ">  - a\n> - \n\t>   1. a\n\t>  - ";
     assert_eq!(agreed(text, vec![edit(7..7, "\t")], Plan::default()), [1]);
+    // The tab's rest is the column the `>` takes, so `\t>  - a` indents its item 4, not 3.
+    let text = "> q\n>- a\n>\n>      b\n>\n>   c";
+    assert_eq!(
+        agreed(text, vec![edit(4..5, "\t>  ")], Plan::default()),
+        [3]
+    );
+}
+
+/// Each `>`'s three columns count from the scan's end past the one before: `>>\t- a` indents its
+/// item 3 past the quote part, `> > - a` 2, so `c` leaves the item.
+#[test]
+fn a_line_in_an_item_past_two_quotes_of_another_spacing_does_not_end_it() {
+    let text = "> q\n>>\t- a\n>>\n>>      b\n>>\n>>   c";
+    assert_eq!(
+        agreed(text, vec![edit(4..7, "> > ")], Plan::default()),
+        [2, 3]
+    );
 }

@@ -212,5 +212,9 @@ exclude_re = [
     "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:71: replace < with <= in above$",
     # Matched by column. Equivalent. A front matter that opens on the first hunk's line moves the
     # start to that line, where the start already is or above it.
-    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:58: replace < with <= in opened$"
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:58: replace < with <= in opened$",
+    # Matched by column. Equivalent. It moves a tab-led quote part's end by 4 columns. Two items
+    # whose indents differ by 4 hold no line that starts the same leaf at the same column: past the
+    # narrower one's content that line is indented code, or a continuation that starts no leaf.
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:40: replace \\+ with - in quote_part_end$"
 ]
