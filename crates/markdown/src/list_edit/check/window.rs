@@ -86,16 +86,11 @@ fn above(doc: Doc<'_>, at: usize) -> usize {
 /// other does not, or `usize::MAX`. Whether a front matter opens rests on a closing line anywhere
 /// below it, which the edit can write or unmake; above the first such one, both parses read alike.
 fn opened_apart(old: Doc<'_>, new: Doc<'_>, line: usize) -> usize {
-    let (mut was, mut is) = (opened(old, line).iter(), opened(new, line).iter());
-    loop {
-        match (was.next(), is.next()) {
-            (Some(was), Some(is)) if was == is => {}
-            (was, is) => {
-                let first = was.into_iter().chain(is).min();
-                return first.map_or(usize::MAX, |start| line_start(old.text, start.get()));
-            }
-        }
-    }
+    let (was, is) = (opened(old, line), opened(new, line));
+    // The parse without it opens none below it: the closing line each rests on would open it too.
+    let common = was.len().min(is.len());
+    let first = was.get(common).or(is.get(common));
+    first.map_or(usize::MAX, |start| line_start(old.text, start.get()))
 }
 
 /// The starts of the front matter `doc` opens before `line`.
