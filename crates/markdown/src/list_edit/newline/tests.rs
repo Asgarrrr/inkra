@@ -107,6 +107,26 @@ fn an_empty_marker_lines_content_starts_one_past_its_marker() {
     ]);
 }
 
+/// A quote inside an item continues on the new line, its `>` past the item's content column; the
+/// line it opens on takes the plain key (D2, rules 2 and 10).
+#[test]
+fn a_quote_inside_an_item_continues_past_its_content_column() {
+    check(&[
+        ("- a\n\n  > q\n  >|", "- a\n\n  > q\n  >\n  > |"),
+        ("- a\n\n  > q\n  > r|", "- a\n\n  > q\n  > r\n  > |"),
+        ("- a\n\n  > q\n  > r|s", "- a\n\n  > q\n  > r\n  > |s"),
+        (
+            "> - a\n>\n>   > q\n>   > r|",
+            "> - a\n>\n>   > q\n>   > r\n>   > |",
+        ),
+        (
+            "- a\n\n  > > q\n  > > r|",
+            "- a\n\n  > > q\n  > > r\n  > > |",
+        ),
+    ]);
+    assert_eq!(enter("- a\n\n  > q|"), None);
+}
+
 /// A lazy line right below an empty new marker line would leave the list, so it takes the new
 /// item's container prefix.
 #[test]

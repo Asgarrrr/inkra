@@ -199,9 +199,13 @@ fn landed(text: &str, before: &Structure, cycled: &[Cycled], checked: bool) -> V
                 .binary_search_by_key(&ByteOffset::new(to), |item| item.marker)
                 .is_err()
         });
-    let quotes = before.quotes.iter().map(|quote| quote.get());
-    let quotes = moved(quotes, &hunks)
-        .filter(|&(_, to)| after.quotes.binary_search(&ByteOffset::new(to)).is_err());
+    let quotes = before.quotes.iter().map(|quote| quote.start.get());
+    let quotes = moved(quotes, &hunks).filter(|&(_, to)| {
+        after
+            .quotes
+            .binary_search_by_key(&ByteOffset::new(to), |quote| quote.start)
+            .is_err()
+    });
     for (at, _) in items.chain(quotes) {
         let blamed = cycled.partition_point(|line| line.start <= at);
         landed[blamed.saturating_sub(1)] = false;

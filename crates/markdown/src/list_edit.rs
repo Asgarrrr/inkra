@@ -239,8 +239,8 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// What follows a `\n` that starts a line in its quotes: their `>`s, then spaces to `column`
-    /// (D2).
+    /// What follows a `\n` that starts a line in its quotes: their `>`s, then spaces to `column`,
+    /// then the `>`s of the quotes inside its holder that hold it (D2).
     fn container_prefix(&self, column: usize) -> String {
         let Doc { text, markdown } = self.doc;
         let line = self.range.start;
@@ -265,7 +265,79 @@ impl<'a> Line<'a> {
         }
         let written = column_after(0, prefix.as_bytes());
         prefix.extend(std::iter::repeat_n(' ', column.saturating_sub(written)));
+        prefix.push_str(&self.inner_prefix());
         prefix
+    }
+
+    /// How many quotes that open inside its innermost gutter holder hold it: no gutter counts them.
+    fn inner_quotes(&self) -> usize {
+        let Some(holder) = self.holder() else {
+            return 0;
+        };
+        let quotes = &self.doc.markdown.structure.quotes;
+        let marker = self.doc.markdown.structure.items[holder].marker;
+        let line = ByteOffset::new(self.range.start);
+        let inside = quotes.partition_point(|quote| quote.start <= marker)
+            ..quotes.partition_point(|quote| quote.start < line);
+        quotes[inside]
+            .iter()
+            .filter(|quote| quote.end >= line)
+            .count()
+    }
+
+    /// The `>`s past its text start, each where it stands, with the blank after it.
+    fn inner_markers(&self) -> impl Iterator<Item = usize> + use<'a> {
+        let (text, start) = (self.doc.text, self.text_start());
+        let run = text[start..self.range.end]
+            .bytes()
+            .take_while(|&byte| byte == b'>' || is_blank(byte));
+        (start..)
+            .zip(run)
+            .filter_map(|(at, byte)| (byte == b'>').then_some(at))
+    }
+
+    /// Its inner quotes' `>`s as the nearest line at or above it that shows them all writes them,
+    /// from that line's text start, each with one space after it.
+    fn inner_prefix(&self) -> String {
+        let quotes = self.inner_quotes();
+        let Some(last) = quotes.checked_sub(1) else {
+            return String::new();
+        };
+        let doc = self.doc;
+        let starts = std::iter::successors(Some(self.range.start), |&start| {
+            start.checked_sub(1).map(|end| line_start(doc.text, end))
+        });
+        let source = starts
+            .map(|start| doc.line_at(start))
+            .find(|line| line.inner_markers().nth(last).is_some());
+        let mut prefix = String::new();
+        if let Some(source) = source {
+            let mut from = source.text_start();
+            for quote in source.inner_markers().take(quotes) {
+                prefix.push_str(&doc.text[from..quote]);
+                prefix.push_str("> ");
+                from = source.past_blank(quote);
+            }
+        }
+        prefix
+    }
+
+    /// The first byte past its text start and the `>`s of its inner quotes it shows, each with the
+    /// blank after it: where `↩` reads its text from.
+    fn quoted_start(&self) -> usize {
+        let quotes = self.inner_quotes();
+        quotes
+            .checked_sub(1)
+            .and_then(|last| self.inner_markers().nth(last))
+            .map_or(self.text_start(), |quote| self.past_blank(quote))
+    }
+
+    /// The byte past the `>` at `quote` and the blank after it, on the line.
+    fn past_blank(&self, quote: usize) -> usize {
+        let blank = self.doc.text.as_bytes()[quote + 1..self.range.end]
+            .first()
+            .is_some_and(|&byte| is_blank(byte));
+        quote + 1 + usize::from(blank)
     }
 
     /// The first byte past its quote part and item part.
@@ -320,7 +392,8 @@ impl<'a> Line<'a> {
     }
 
     /// Whether it continues the paragraph above only by laziness: no item opens on it, and it
-    /// shows fewer `>` than it is in, or starts left of its holder's content column.
+    /// shows fewer `>` than it is in, past its quote part or its item part, or starts left of its
+    /// holder's content column.
     fn is_lazy(&self) -> bool {
         let gutter = self.gutter;
         let marked = gutter
@@ -329,6 +402,7 @@ impl<'a> Line<'a> {
         !marked
             && !self.is_blank()
             && (gutter.is_some_and(|gutter| gutter.quotes.len() < gutter.depth)
+                || self.inner_markers().count() < self.inner_quotes()
                 || self
                     .holder()
                     .is_some_and(|at| self.column(self.lead_end()) < self.doc.content_column(at)))

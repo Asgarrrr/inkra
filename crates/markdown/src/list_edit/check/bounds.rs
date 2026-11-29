@@ -26,7 +26,7 @@ impl Check<'_> {
         });
         let by: isize = self.hunks.iter().map(Hunk::growth).sum();
         let past = (from..self.window.old.end, by, self.window.new.end);
-        let opened = |quote: &ByteOffset| self.plan.opened.contains(quote);
+        let opened = |quote: &Range<ByteOffset>| self.plan.opened.contains(&quote.start);
         same_past(
             (&old.structure.items, &new.structure.items),
             past.clone(),
@@ -36,8 +36,8 @@ impl Check<'_> {
         ) && same_past(
             (&old.structure.quotes, &new.structure.quotes),
             past.clone(),
-            |&quote| quote,
-            |&quote, by| moved(quote, by),
+            |quote| quote.start,
+            |quote, by| moved(quote.start, by),
             opened,
         ) && same_past(
             (&old.structure.leaves, &new.structure.leaves),

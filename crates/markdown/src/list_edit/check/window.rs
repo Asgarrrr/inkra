@@ -158,7 +158,7 @@ struct Side<'a> {
     leaves: Leaves<'a>,
     gutters: Below<'a, Gutter>,
     items: Below<'a, Item>,
-    quotes: Below<'a, ByteOffset>,
+    quotes: Below<'a, Range<ByteOffset>>,
 }
 
 impl<'a> Side<'a> {
@@ -169,7 +169,7 @@ impl<'a> Side<'a> {
             leaves: Leaves::new(doc, from),
             gutters: Below::new(&markdown.gutters, |gutter| gutter.range.start.get(), from),
             items: Below::new(&markdown.structure.items, |item| item.marker.get(), from),
-            quotes: Below::new(&markdown.structure.quotes, |quote| quote.get(), from),
+            quotes: Below::new(&markdown.structure.quotes, |quote| quote.start.get(), from),
         }
     }
 
@@ -204,7 +204,9 @@ impl<'a> Side<'a> {
     fn unquoted(&mut self, line: usize, outer: Option<usize>) -> bool {
         let structure = &self.doc.markdown.structure;
         let before = self.quotes.at(line);
-        let last = before.checked_sub(1).map(|at| structure.quotes[at].get());
+        let last = before
+            .checked_sub(1)
+            .map(|at| structure.quotes[at].start.get());
         outer.is_none_or(|outer| last.is_none_or(|last| last < structure.items[outer].marker.get()))
     }
 

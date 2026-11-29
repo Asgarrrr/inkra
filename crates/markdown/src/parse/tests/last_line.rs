@@ -40,10 +40,7 @@ fn offsets(markdown: &Markdown) -> Vec<usize> {
         .items
         .iter()
         .for_each(|item| range(&(item.marker..item.end)));
-    structure
-        .quotes
-        .iter()
-        .for_each(|&quote| range(&(quote..quote)));
+    structure.quotes.iter().for_each(&mut range);
     structure.skipped.iter().for_each(&mut range);
     all
 }

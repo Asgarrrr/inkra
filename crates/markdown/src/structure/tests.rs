@@ -1,4 +1,3 @@
-use inkra_text::ByteOffset;
 use proptest::prelude::*;
 
 use crate::{LeafKind, parse};
@@ -19,7 +18,7 @@ fn tree(text: &str) -> Vec<(usize, usize, Option<u32>, u32)> {
 
 fn quotes(text: &str) -> Vec<usize> {
     let quotes = parse(text).structure.quotes.into_iter();
-    quotes.map(ByteOffset::get).collect()
+    quotes.map(|quote| quote.start.get()).collect()
 }
 
 fn skipped(text: &str) -> Vec<&str> {

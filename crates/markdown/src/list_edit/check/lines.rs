@@ -175,9 +175,10 @@ fn replaces(hunk: Option<&Hunk>, start: usize) -> bool {
     hunk.is_some_and(|hunk| hunk.range.start.get() <= start)
 }
 
-/// The first byte of a line's text, past its quote part, its item part and its blanks.
+/// The first byte of a line's text, past its quote part, its item part, the `>`s of the quotes
+/// inside its holder, and its blanks.
 fn text_start(line: &Line<'_>) -> usize {
-    let start = line.text_start();
+    let start = line.quoted_start();
     start + blanks(&line.doc.text[start..line.range.end])
 }
 

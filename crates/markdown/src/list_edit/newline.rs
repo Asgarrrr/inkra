@@ -22,7 +22,7 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     let caret = caret.get();
     let doc = Doc { text, markdown };
     let line = doc.line_at(caret);
-    if opens_past(&line) || caret < line.text_start() {
+    if opens_past(&line) || caret < line.quoted_start() {
         return None;
     }
     if let Some(item) = line.item() {
@@ -81,7 +81,9 @@ fn opens_past(line: &Line<'_>) -> bool {
     let past = line.text_start()..=line.range.end;
     touches(&structure.items, past.clone(), |item| {
         item.marker.get()..item.marker.get()
-    }) || touches(&structure.quotes, past, |quote| quote.get()..quote.get())
+    }) || touches(&structure.quotes, past, |quote| {
+        quote.start.get()..quote.start.get()
+    })
 }
 
 /// Whether a code block opens on the line at or past its text start (D2, rule 3).
@@ -247,8 +249,7 @@ fn split(line: &Line<'_>, caret: usize, column: usize) -> Candidate {
     // Not the line's own quote part, as `blank_above` copies: a lazy line shows fewer `>` than it
     // is in.
     let (start, left) = if typed_end == line.text_start() {
-        let quote = line.container_prefix(0);
-        (line.range.start, quote.trim_end().to_owned())
+        (line.range.start, prefix.trim_end().to_owned())
     } else {
         (typed_end, String::new())
     };

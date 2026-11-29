@@ -46,3 +46,6 @@ cc 8466e62878d22fde2a2310a836b5d8f968e2cbb2ecd85412dd75baeb6defb526 # shrinks to
 cc f4c5d089a3b81d0726ebc8931ca272f5819d17be824a1734f176839345b1b842 # shrinks to (text, caret) = ("- a\n- a\n- a\n  - \n    ```\n    x\n    ```", 11)
 cc 07804f82c732d4b245f62a91f493a0db393f91409757cf150c2cfeb0b39fd640 # shrinks to (text, caret) = ("- a\n  * \nz", 3)
 cc cc5fc0fd07fe7a255e865c2f815a76661347b896b5d0b7ce7f08994d2b7bff86 # shrinks to (text, caret) = ("- \n  99. ça é\n- a\n- a", 15)
+cc 81a7271c0effc623c4b96aef98fe3a14334eda7e50932f30383962e10d1c8168 # shrinks to (text, caret) = ("- a\n  a\n- a\n  > q\n  >\n  > r\n  > q\n  >\n  > r\n  ```\n  x\n  ```", 32)
+cc 4a84b70b40f119c8a78afb184a7310065ebabcd008a4e57153bbff4922e22e1f # shrinks to (text, caret) = ("- a\n  > q\n  >\n  > r\nz", 20)
+cc 38460c29f3f448c1c1aa1c72d1d6fd547873b0d43c02fa3fcf64015f1675d428 # shrinks to (text, caret) = ("- a\n- a\n  > q\n  >\n  > r\nz\n  a\n  9. a", 25)

@@ -15,8 +15,9 @@ use crate::spans::{line_end, line_start, to_offsets};
 pub struct Structure {
     /// Each list item, in document order.
     pub items: Vec<Item>,
-    /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub quotes: Vec<ByteOffset>,
+    /// Each block quote, from where pulldown-cmark starts its range to its end without its last
+    /// line ending, in document order.
+    pub quotes: Vec<Range<ByteOffset>>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
@@ -198,7 +199,9 @@ impl Collector {
                 });
             }
             Tag::BlockQuote(_) => {
-                self.structure.quotes.push(ByteOffset::new(range.start));
+                self.structure
+                    .quotes
+                    .push(to_offsets(without_line_ending(text, range)));
             }
             Tag::MetadataBlock(_) => {
                 self.structure

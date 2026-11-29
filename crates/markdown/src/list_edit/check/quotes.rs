@@ -1,6 +1,8 @@
 //! Condition 2: the result's quotes are the old ones mapped and the plan's, each nested as deep
 //! as before (list editing spec, D10). It reads the quotes that open in the window.
 
+use std::ops::Range;
+
 use inkra_text::ByteOffset;
 
 use super::cursors::{Below, span};
@@ -18,7 +20,7 @@ impl Check<'_> {
             &old.markdown.structure.quotes,
             &new.markdown.structure.quotes,
         );
-        let key = |quote: &ByteOffset| quote.get();
+        let key = |quote: &Range<ByteOffset>| quote.start.get();
         let (gone, opened) = (
             span(old_quotes, &self.window.old, key),
             span(new_quotes, &self.window.new, key),
@@ -27,7 +29,7 @@ impl Check<'_> {
         let mut nested = Nesting::new(old, self.window.old.start);
         let mut expected: Vec<(usize, Option<usize>)> = old_quotes[gone]
             .iter()
-            .map(|quote| quote.get())
+            .map(|quote| quote.start.get())
             .filter(|&quote| !replaced(self.hunks, quote))
             .map(|quote| (map.at(quote), Some(nested.of(quote))))
             .collect();
@@ -40,7 +42,8 @@ impl Check<'_> {
                 .iter()
                 .zip(expected)
                 .all(|(quote, (want, nested))| {
-                    quote.get() == want && nested.is_none_or(|nested| nesting.of(want) == nested)
+                    quote.start.get() == want
+                        && nested.is_none_or(|nested| nesting.of(want) == nested)
                 })
     }
 }

@@ -1,5 +1,5 @@
 //! Generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in the
-//! indent, held lines, lazy lines and code blocks in items, nesting up to four; with the block
+//! indent, held lines, lazy lines, code blocks and quotes in items, nesting up to four; with the block
 //! forms, texts that open a block of their own or change the block above, and multi-byte text; and
 //! with the varied forms, texts led by an escape and quote prefixes other than `> `.
 
@@ -20,6 +20,8 @@ enum Row {
     Blank,
     /// A fenced code block held at a nesting level.
     Code(usize),
+    /// A quote of three lines held at a nesting level, its middle line empty.
+    Quoted(usize),
     /// A table held at a nesting level, `0` for none.
     Table(usize),
     /// A line in the quotes alone, at no indent.
@@ -68,6 +70,7 @@ fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Va
         1 => prop::sample::select(vec!["z", "y x"]).prop_map(Row::Lazy),
         1 => Just(Row::Blank),
         1 => (1..4usize).prop_map(Row::Code),
+        1 => (1..4usize).prop_map(Row::Quoted),
         weight => (0..4usize).prop_map(Row::Table),
         weight => prop::sample::select(lines).prop_map(Row::Top),
         1 => (0..3usize).prop_map(Row::Quotes),
@@ -163,6 +166,15 @@ fn note(rows: &[(Row, String)], mut quotes: usize, tabs: bool) -> (String, Vec<W
                 quotes = depth;
             }
             Row::Quotes(_) => {}
+            Row::Quoted(level) if !columns.is_empty() => {
+                columns.truncate(level.min(columns.len()));
+                let at = indent(columns[columns.len() - 1]);
+                lines.extend([
+                    format!("{quote}{at}> q"),
+                    format!("{quote}{at}>"),
+                    format!("{quote}{at}> r"),
+                ]);
+            }
             Row::Code(level) if !columns.is_empty() => {
                 columns.truncate(level.min(columns.len()));
                 let at = indent(columns[columns.len() - 1]);

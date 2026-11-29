@@ -40,7 +40,7 @@ pub(super) struct Read {
     pub(super) quote: Option<usize>,
 }
 
-/// Each item, and each leading quote's range, by a pulldown-cmark pass of its own.
+/// Each item, and each quote's range, leading or not, by a pulldown-cmark pass of its own.
 pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
     let text = format!("{text}\n");
     // Each open element: its tag kind, whether it is in the gutter, its list's index, whether it
@@ -75,7 +75,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                         quote,
                     });
                 }
-                if leading {
+                if matches!(tag, Tag::BlockQuote(_)) {
                     quotes.push(range.clone());
                 }
                 let kind = u8::from(matches!(tag, Tag::Item));
@@ -93,7 +93,8 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
     (items, quotes)
 }
 
-/// The leading quotes and the gutter items holding the line starting at `line`, or opening on it.
+/// The quotes, leading or not, and the gutter items holding the line starting at `line`, or
+/// opening on it.
 pub(super) fn containers(text: &str, line: usize) -> (usize, usize) {
     let (items, quotes) = oracle(text);
     let inside = quotes
