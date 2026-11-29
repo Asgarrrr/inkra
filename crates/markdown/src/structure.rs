@@ -23,6 +23,9 @@ pub struct Structure {
     pub skipped: Vec<Range<ByteOffset>>,
     /// Each leaf block, in document order, disjoint (list editing spec, D10).
     pub leaves: Vec<Leaf>,
+    /// Each front matter's start, in document order: pulldown-cmark opens one at any block start
+    /// when a closing line follows, however far below (D10).
+    pub front_matter: Vec<ByteOffset>,
 }
 
 /// A leaf block: the block that holds a line's text.
@@ -137,12 +140,16 @@ impl Collector {
     fn tight_paragraph(&mut self, text: &str, range: &Range<usize>) {
         let range = without_line_ending(text, range);
         // To its line's end, trailing blanks included, as a loose paragraph's range runs.
-        let range = to_offsets(range.start..line_end(text, range.end));
+        let end = ByteOffset::new(line_end(text, range.end));
         match self.structure.leaves.last_mut() {
-            Some(last) if self.tight => last.range.end = last.range.end.max(range.end),
+            Some(last) if self.tight => last.range.end = last.range.end.max(end),
             _ => {
+                // Past its line's blanks, as a loose one's: no event holds an escape's backslash.
+                let start = text[..range.start]
+                    .rfind([' ', '\t', '\n'])
+                    .map_or(0, |at| at + 1);
                 self.structure.leaves.push(Leaf {
-                    range,
+                    range: ByteOffset::new(start)..end,
                     kind: LeafKind::Paragraph,
                 });
                 self.tight = true;
@@ -193,7 +200,13 @@ impl Collector {
             Tag::BlockQuote(_) => {
                 self.structure.quotes.push(ByteOffset::new(range.start));
             }
-            Tag::CodeBlock(_) | Tag::MetadataBlock(_) | Tag::Table(_) | Tag::HtmlBlock => {
+            Tag::MetadataBlock(_) => {
+                self.structure
+                    .front_matter
+                    .push(ByteOffset::new(range.start));
+                self.skip(text, range);
+            }
+            Tag::CodeBlock(_) | Tag::Table(_) | Tag::HtmlBlock => {
                 self.skip(text, range);
             }
             // A setext heading's range holds its underline's line too.

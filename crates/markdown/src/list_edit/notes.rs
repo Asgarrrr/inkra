@@ -1,6 +1,7 @@
 //! Generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in the
-//! indent, held lines, lazy lines and code blocks in items, nesting up to four; and, with the block
-//! forms, texts that open a block of their own or change the block above, and multi-byte text.
+//! indent, held lines, lazy lines and code blocks in items, nesting up to four; with the block
+//! forms, texts that open a block of their own or change the block above, and multi-byte text; and
+//! with the varied forms, texts led by an escape and quote prefixes other than `> `.
 
 use proptest::prelude::*;
 
@@ -40,9 +41,15 @@ const BLOCKS: [&str; 9] = [
     "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x",
 ];
 
-fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
+/// Texts whose first byte is an escape's backslash, which pulldown-cmark's text event leaves out.
+const ESCAPED: [&str; 2] = ["\\*d", "\\[x]"];
+
+fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Value = Row> {
     let mut texts = vec!["a", "b c", ""];
-    let mut lines = vec!["a", "b c", ""];
+    if varied {
+        texts.extend(ESCAPED);
+    }
+    let mut lines = texts.clone();
     if blocks {
         texts.extend(BLOCKS.iter().chain(&["ça é"]));
         lines.extend(BLOCKS.iter().chain(&["ça é"]));
@@ -67,6 +74,23 @@ fn row(markers: &[&'static str], blocks: bool) -> impl Strategy<Value = Row> {
     ]
 }
 
+/// One quote level's prefix: `> `; with the varied forms mostly, else zero to three spaces or a tab
+/// within them before the `>`, which a continued quote's line alone reads as one, and a space, none
+/// or a tab after it.
+fn lead(varied: bool) -> BoxedStrategy<String> {
+    let plain = Just("> ".to_owned());
+    if !varied {
+        return plain.boxed();
+    }
+    let before = prop::sample::select(vec!["", " ", "  ", "   ", "\t", " \t", "  \t"]);
+    let after = prop::sample::select(vec![" ", "", "\t"]);
+    prop_oneof![
+        2 => plain,
+        1 => (before, after).prop_map(|(before, after)| format!("{before}>{after}")),
+    ]
+    .boxed()
+}
+
 /// An item as a note writes it.
 struct Written {
     /// Its line's index.
@@ -76,10 +100,10 @@ struct Written {
     empty: bool,
 }
 
-/// The note `rows` write in `quotes` quotes until a `Row::Quotes`, a tab for each indent's first
-/// four columns when `tabs`, and each item as written; each item's level is cut to one past the
-/// levels open.
-fn note(rows: &[Row], mut quotes: usize, tabs: bool) -> (String, Vec<Written>) {
+/// The note `rows` write in `quotes` quotes until a `Row::Quotes`, each row's quote levels by its
+/// lead, a tab for each indent's first four columns when `tabs`, and each item as written; each
+/// item's level is cut to one past the levels open.
+fn note(rows: &[(Row, String)], mut quotes: usize, tabs: bool) -> (String, Vec<Written>) {
     // Each open level's content column, past the quote prefix.
     let mut columns: Vec<usize> = Vec::new();
     let indent = |column: usize, quotes: usize| {
@@ -91,8 +115,8 @@ fn note(rows: &[Row], mut quotes: usize, tabs: bool) -> (String, Vec<Written>) {
     };
     let (mut lines, mut depths) = (Vec::new(), Vec::new());
     let mut after_empty = false;
-    for row in rows {
-        let quote = "> ".repeat(quotes);
+    for (row, lead) in rows {
+        let quote = lead.repeat(quotes);
         let blank = quote.trim_end();
         let indent = |column: usize| indent(column, quotes);
         // An empty item ends at a blank line (`CommonMark` 5.2).
@@ -195,33 +219,45 @@ impl Reading {
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, false, Reading::AsWritten)
+    case_of(&MARKERS, (false, false), Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS[..2], false, Reading::AsWritten)
+    case_of(&MARKERS[..2], (false, false), Reading::AsWritten)
 }
 
 /// A note as `case` makes them, where an empty marker under a paragraph may read as no item: a
 /// fallback item (D8).
 pub(super) fn fallback_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, false, Reading::Fallbacks)
+    case_of(&MARKERS, (false, false), Reading::Fallbacks)
+}
+
+/// A note as `fallback_case` makes them, with the varied forms.
+pub(super) fn varied_fallback_case() -> impl Strategy<Value = (String, usize)> {
+    case_of(&MARKERS, (false, true), Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
 /// and tables; kept however it reads.
 pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, true, Reading::Any)
+    case_of(&MARKERS, (true, false), Reading::Any)
 }
 
+/// A note as `case_with_blocks` makes them, with the varied forms.
+pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)> {
+    case_of(&MARKERS, (true, true), Reading::Any)
+}
+
+/// Notes of `markers`, with the block forms when `blocks` and the varied forms when `varied`, kept
+/// as `reading` says.
 fn case_of(
     markers: &[&'static str],
-    blocks: bool,
+    (blocks, varied): (bool, bool),
     reading: Reading,
 ) -> impl Strategy<Value = (String, usize)> {
     (
-        prop::collection::vec(row(markers, blocks), 1..8),
+        prop::collection::vec((row(markers, blocks, varied), lead(varied)), 1..8),
         0..3usize,
         any::<bool>(),
         any::<prop::sample::Index>(),

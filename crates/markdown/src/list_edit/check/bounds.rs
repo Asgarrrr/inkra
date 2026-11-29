@@ -1,8 +1,11 @@
 //! Condition 4: past the last hunk's line, the parse is the old one shifted (list editing spec,
-//! D10).
+//! D10). Past the window it is by construction, so the condition reads up to the window's end.
+
+use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
+use super::cursors::span;
 use super::{Check, lines};
 use crate::spans::line_end;
 
@@ -22,29 +25,23 @@ impl Check<'_> {
             line_end(self.old.text, leaf.range.end.get()) + 1
         });
         let by: isize = self.hunks.iter().map(Hunk::growth).sum();
-        let (old_quotes, new_quotes) = (&old.structure.quotes, &new.structure.quotes);
-        let new_quotes: Vec<ByteOffset> = new_quotes
-            .iter()
-            .filter(|quote| !self.plan.opened.contains(quote))
-            .copied()
-            .collect();
-        let past = |from| (from, by);
+        let past = (from..self.window.old.end, by, self.window.new.end);
+        let opened = |quote: &ByteOffset| self.plan.opened.contains(quote);
         same_past(
-            &old.structure.items,
-            &new.structure.items,
-            past(from),
+            (&old.structure.items, &new.structure.items),
+            past.clone(),
             |item| item.marker,
             |item, by| (moved(item.marker, by), moved(item.end, by)),
+            |_| false,
         ) && same_past(
-            old_quotes,
-            &new_quotes,
-            past(from),
+            (&old.structure.quotes, &new.structure.quotes),
+            past.clone(),
             |&quote| quote,
             |&quote, by| moved(quote, by),
+            opened,
         ) && same_past(
-            &old.structure.leaves,
-            &new.structure.leaves,
-            past(from),
+            (&old.structure.leaves, &new.structure.leaves),
+            past.clone(),
             |leaf| leaf.range.start,
             |leaf, by| {
                 (
@@ -53,39 +50,40 @@ impl Check<'_> {
                     leaf.kind,
                 )
             },
+            |_| false,
         ) && same_past(
-            &old.code_blocks,
-            &new.code_blocks,
-            past(from),
+            (&old.code_blocks, &new.code_blocks),
+            past.clone(),
             |block| block.range.start,
             |block, by| (moved(block.range.start, by), moved(block.range.end, by)),
+            |_| false,
         ) && same_past(
-            &old.structure.skipped,
-            &new.structure.skipped,
-            past(from),
+            (&old.structure.skipped, &new.structure.skipped),
+            past,
             |range| range.start,
             |range, by| (moved(range.start, by), moved(range.end, by)),
+            |_| false,
         )
     }
 }
 
-/// Whether `old`'s entries starting at or past `from`, read by `key` shifted by `by`, are `new`'s
-/// starting at or past `from + by`; both are sorted by `start`.
+/// Whether `old`'s entries starting in `within`, read by `key` shifted by `by`, are `new`'s
+/// starting from `within.start + by` to `end`, less those `planned` names; both are sorted by
+/// `start`.
 fn same_past<T, K: PartialEq>(
-    old: &[T],
-    new: &[T],
-    (from, by): (usize, isize),
+    (old, new): (&[T], &[T]),
+    (within, by, end): (Range<usize>, isize, usize),
     start: impl Fn(&T) -> ByteOffset,
     key: impl Fn(&T, isize) -> K,
+    planned: impl Fn(&T) -> bool,
 ) -> bool {
-    let to = from.saturating_add_signed(by);
-    let old = &old[old.partition_point(|entry| start(entry).get() < from)..];
-    let new = &new[new.partition_point(|entry| start(entry).get() < to)..];
-    old.len() == new.len()
-        && old
-            .iter()
-            .zip(new)
-            .all(|(old, new)| key(old, by) == key(new, 0))
+    let to = within.start.saturating_add_signed(by);
+    let old = &old[span(old, &within, |entry| start(entry).get())];
+    let new = &new[span(new, &(to..end), |entry| start(entry).get())];
+    old.iter().map(|entry| key(entry, by)).eq(new
+        .iter()
+        .filter(|entry| !planned(entry))
+        .map(|entry| key(entry, 0)))
 }
 
 /// `at` moved by `by` bytes.

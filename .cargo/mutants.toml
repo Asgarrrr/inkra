@@ -146,6 +146,17 @@ test_package = ["inkra-text", "inkra-editor", "inkra-markdown", "inkra-index", "
 #
 # Matched by column. Equivalent. An item's `end` sits at its last line's `\n` or at the text's end:
 # no marker starts there, and a line that starts there is blank, which `Moves::lines` leaves as is.
+#
+# Matched by column. Equivalent. Condition 3 then also reads the line at the window's end, where the
+# result's parse is the old one shifted, so the line keeps its kind, depth and holder.
+#
+# Matched by column. Equivalent. A heading's leaf ends at its last line's `\n`, and no item opens on
+# its last line, so no marker sits at that line's start.
+#
+# Matched by column. Equivalent. A quote's opener is a `>`, never an item's marker byte.
+#
+# Matched by column. Equivalent. The window's start reads both parses, and a line that re-reads the
+# leaf above it lies in that leaf in one of them, where no leaf starts at the line.
 exclude_re = [
     "^crates/text/src/anchor\\.rs:[0-9]+:44: replace > with >= in transform$",
     "^crates/markdown/src/cmark\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in options$",
@@ -194,5 +205,16 @@ exclude_re = [
     "^crates/markdown/src/list_edit/plans\\.rs:[0-9]+:(64|36): replace < with <= in exited$",
     "^crates/markdown/src/list_edit/check/bounds\\.rs:[0-9]+:(67|59): replace \\+ with \\* in Check<'_>::bounds$",
     "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:67: replace < with <= in Check<'_>::intended$",
-    "^crates/markdown/src/list_edit/(indent\\.rs:[0-9]+:66: replace < with <= in outdent_fallback|plans\\.rs:[0-9]+:54: replace < with <= in joined)$"
+    "^crates/markdown/src/list_edit/(indent\\.rs:[0-9]+:66: replace < with <= in outdent_fallback|plans\\.rs:[0-9]+:54: replace < with <= in joined)$",
+    "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:59: replace < with <= in Check<'_>::lines$",
+    "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:69: replace < with <= in Transient::kind$",
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:62: replace < with <= in Side<'a>::unquoted$",
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:71: replace < with <= in above$",
+    # Matched by column. Equivalent. A front matter that opens on the first hunk's line moves the
+    # start to that line, where the start already is or above it.
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:58: replace < with <= in opened$",
+    # Matched by column. Equivalent. It moves a tab-led quote part's end by 4 columns. Two items
+    # whose indents differ by 4 hold no line that starts the same leaf at the same column: past the
+    # narrower one's content that line is indented code, or a continuation that starts no leaf.
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:40: replace \\+ with - in quote_part_end$"
 ]

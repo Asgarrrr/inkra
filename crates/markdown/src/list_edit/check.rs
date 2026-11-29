@@ -6,9 +6,14 @@ use inkra_text::{ByteOffset, Hunk};
 use super::{Doc, ListEdit};
 use crate::splice::{self, Map};
 use crate::{Markdown, parse};
+use window::Window;
 
 mod bounds;
+mod cursors;
+mod items;
 mod lines;
+mod quotes;
+mod window;
 
 /// An edit a command proposes; the judge decides whether it commits.
 pub(super) struct Candidate {
@@ -108,6 +113,22 @@ impl Plan {
             .binary_search_by_key(&item, |changed| changed.item);
         at.ok().map(|at| &self.changed[at])
     }
+
+    /// Where old item `item`, its marker at `marker`, opens in the result: at its planned marker,
+    /// else at `map` of its own; `None` when a hunk rewrites it and the plan gives no place.
+    fn marker_of(
+        &self,
+        hunks: &[Hunk],
+        item: usize,
+        marker: usize,
+        map: impl FnOnce(usize) -> usize,
+    ) -> Option<usize> {
+        match self.change(item).and_then(|changed| changed.marker) {
+            Some(planned) => Some(planned.get()),
+            // A rewritten marker's place comes from the plan alone.
+            None => (!replaced(hunks, marker)).then(|| map(marker)),
+        }
+    }
 }
 
 /// Parses of a copy per key at most (decision 4 of 2026-11-27).
@@ -123,7 +144,14 @@ pub(super) fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown> {
         text: &copy[..len],
         markdown: &parsed,
     };
-    let holds = Check::new(doc, new, candidate).holds();
+    #[cfg(test)]
+    if DIFFERENTIAL.get() {
+        differential::same_verdict(doc, new, candidate);
+    }
+    let window = Window::narrowed(doc, new, &candidate.hunks, &candidate.plan);
+    #[cfg(test)]
+    WINDOWS.with_borrow_mut(|windows| windows.push(window.old.clone()));
+    let holds = Check::within(doc, new, candidate, window).holds();
     holds.then_some(parsed)
 }
 
@@ -174,18 +202,28 @@ fn sorted<T>(entries: &[T], item: impl Fn(&T) -> usize) -> bool {
         .all(|pair| item(&pair[0]) < item(&pair[1]))
 }
 
-/// One candidate's check: the old parse, the result's, and what each result item is in the plan.
+/// One candidate's check: the old parse, the result's, the window the conditions read, and what
+/// each result item is in the plan.
 struct Check<'a> {
     old: Doc<'a>,
     new: Doc<'a>,
     hunks: &'a [Hunk],
     plan: &'a Plan,
-    /// Each result item's item in the plan, by index; filled by condition 1.
+    window: Window,
+    /// The result items above the window, each its old item.
+    above: usize,
+    /// Each result item's item in the plan from `above` on, by index; filled by condition 1.
     who: Vec<Who>,
 }
 
 impl<'a> Check<'a> {
+    #[cfg(test)]
     fn new(old: Doc<'a>, new: Doc<'a>, candidate: &'a Candidate) -> Self {
+        let window = Window::narrowed(old, new, &candidate.hunks, &candidate.plan);
+        Self::within(old, new, candidate, window)
+    }
+
+    fn within(old: Doc<'a>, new: Doc<'a>, candidate: &'a Candidate, window: Window) -> Self {
         let plan = &candidate.plan;
         debug_assert!(
             sorted(&plan.removed, |removed| removed.item),
@@ -202,6 +240,8 @@ impl<'a> Check<'a> {
             new,
             hunks: &candidate.hunks,
             plan: &candidate.plan,
+            window,
+            above: 0,
             who: Vec::new(),
         }
     }
@@ -209,104 +249,6 @@ impl<'a> Check<'a> {
     fn holds(mut self) -> bool {
         self.items() && self.quotes() && self.lines() && self.bounds()
     }
-
-    /// Condition 1: the result's items are the old ones the plan keeps, at their mapped or planned
-    /// markers, and the added ones, each with its intended parent and previous sibling.
-    fn items(&mut self) -> bool {
-        let (plan, hunks) = (self.plan, self.hunks);
-        let old = &self.old.markdown.structure.items;
-        let mut map = Map::new(hunks);
-        let mut expected = Vec::with_capacity(old.len() + plan.added.len());
-        for (at, item) in old.iter().enumerate() {
-            if plan.removal(at).is_some() {
-                continue;
-            }
-            let marker = match plan.change(at).and_then(|changed| changed.marker) {
-                Some(marker) => marker.get(),
-                // A rewritten marker's place comes from the plan alone.
-                None if replaced(hunks, item.marker.get()) => return false,
-                None => map.at(item.marker.get()),
-            };
-            expected.push((marker, Who::Old(at)));
-        }
-        let added = plan.added.iter().enumerate();
-        expected.extend(added.map(|(at, added)| (added.marker.get(), Who::New(at))));
-        expected.sort_by_key(|&(marker, _)| marker);
-        let new = &self.new.markdown.structure.items;
-        let opens = expected.len() == new.len()
-            && expected
-                .iter()
-                .zip(new)
-                .all(|(&(marker, _), item)| item.marker.get() == marker);
-        self.who = expected.into_iter().map(|(_, who)| who).collect();
-        opens && (0..new.len()).all(|at| self.placed(at) == self.place(self.who[at]))
-    }
-
-    /// Where result item `at` sits, in the plan's items.
-    fn placed(&self, at: usize) -> Place {
-        let item = &self.new.markdown.structure.items[at];
-        Place {
-            parent: item.parent().map(|parent| self.who[parent]),
-            previous: self.new.previous_sibling(at).map(|above| self.who[above]),
-        }
-    }
-
-    /// Where the plan means `who` to sit.
-    fn place(&self, who: Who) -> Place {
-        let at = match who {
-            Who::New(at) => return self.plan.added[at].place,
-            Who::Old(at) => at,
-        };
-        if let Some(place) = self.plan.change(at).and_then(|changed| changed.place) {
-            return place;
-        }
-        let parent = self.old.markdown.structure.items[at].parent();
-        let previous = self.old.previous_sibling(at);
-        debug_assert!(
-            [parent, previous]
-                .into_iter()
-                .flatten()
-                .all(|kept| self.plan.removal(kept).is_none()),
-            "the plan keeps item {at} beside a removed item"
-        );
-        Place {
-            parent: parent.map(Who::Old),
-            previous: previous.map(Who::Old),
-        }
-    }
-
-    /// Condition 2: the result's quote openers are the old ones mapped, less those a hunk
-    /// replaces, each nested as deep as before, and the ones the plan opens.
-    fn quotes(&self) -> bool {
-        let mut map = Map::new(self.hunks);
-        let old = self
-            .old
-            .markdown
-            .structure
-            .quotes
-            .iter()
-            .map(|quote| quote.get());
-        let mut expected: Vec<(usize, Option<usize>)> = old
-            .filter(|&quote| !replaced(self.hunks, quote))
-            .map(|quote| (map.at(quote), Some(nesting(self.old, quote))))
-            .collect();
-        expected.extend(self.plan.opened.iter().map(|quote| (quote.get(), None)));
-        expected.sort_by_key(|&(quote, _)| quote);
-        let new = &self.new.markdown.structure.quotes;
-        new.len() == expected.len()
-            && new.iter().zip(expected).all(|(quote, (want, nested))| {
-                quote.get() == want && nested.is_none_or(|nested| nesting(self.new, want) == nested)
-            })
-    }
-}
-
-/// A quote's nesting: its `>`'s place among its line's leading `>`s, counted from 1; 0 for a
-/// quote that is no leading one.
-fn nesting(doc: Doc<'_>, quote: usize) -> usize {
-    let line = doc.line_at(quote);
-    line.gutter
-        .and_then(|gutter| gutter.quotes.iter().position(|&at| at.get() == quote))
-        .map_or(0, |at| at + 1)
 }
 
 /// The conditions `candidate` fails, by number; condition 3 runs only once condition 1 holds.
@@ -318,7 +260,24 @@ pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
         text: &copy[..len],
         markdown: &parsed,
     };
-    let mut check = Check::new(doc, new, candidate);
+    failing(Check::new(doc, new, candidate))
+}
+
+/// The conditions `candidate` fails when they read both notes whole, as J1's judge read them: the
+/// reference the narrowing must agree with.
+#[cfg(test)]
+pub(super) fn failed_whole(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
+    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let parsed = parse(&copy);
+    let new = Doc {
+        text: &copy[..len],
+        markdown: &parsed,
+    };
+    failing(Check::within(doc, new, candidate, Window::whole(doc, new)))
+}
+
+#[cfg(test)]
+fn failing(mut check: Check<'_>) -> Vec<u8> {
     let mut failed = Vec::new();
     if !check.items() {
         failed.push(1);
@@ -339,7 +298,14 @@ pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
 thread_local! {
     /// The copies the judge parsed, for the tests that bound them per key.
     pub(super) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Whether the judge checks each candidate whole too, and panics where the verdicts differ.
+    pub(super) static DIFFERENTIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The old span of each window the judge read, for the tests that bound it.
+    pub(super) static WINDOWS: std::cell::RefCell<Vec<std::ops::Range<usize>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
+#[cfg(test)]
+mod differential;
 #[cfg(test)]
 mod tests;

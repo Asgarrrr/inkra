@@ -3,23 +3,33 @@
 //! hunk splits past its text start keeps its head, so the head is checked as a kept line (J1
 //! amendment 4).
 
+use std::ops::Range;
+
 use inkra_text::{ByteOffset, Hunk};
 
+use super::cursors::{Below, Leaves};
 use super::{Check, Map, Who};
 use crate::list_edit::{Doc, Line, blanks};
 use crate::spans::{line_end, line_ranges, line_start};
-use crate::{Leaf, LeafKind};
+use crate::{Gutter, Item, Leaf, LeafKind};
 
 impl Check<'_> {
     pub(super) fn lines(&self) -> bool {
         let (old, new) = (self.old, self.new);
+        let window = &self.window;
         let mut map = Map::new(self.hunks);
         let mut hunks = self.hunks.iter().peekable();
-        let (mut old_leaves, mut new_leaves) = (Leaves::new(old), Leaves::new(new));
+        let mut old_leaves = Leaves::new(old, window.old.start);
+        let mut new_leaves = Leaves::new(new, window.new.start);
+        let (mut old_lines, mut new_lines) = (
+            Walk::new(old, window.old.start),
+            Walk::new(new, window.new.start),
+        );
         let takers = self.takers();
         let (mut old_transient, mut new_transient) = (Transient::default(), Transient::default());
-        for range in line_ranges(old.text, 0) {
-            let line = old.line(range);
+        let lines = line_ranges(old.text, window.old.start);
+        for range in lines.take_while(|range| range.start < window.old.end) {
+            let (line, was_before) = old_lines.line(range);
             let start = text_start(&line);
             // A blank line or an empty marker line has no text to keep.
             if start == line.range.end {
@@ -33,7 +43,8 @@ impl Check<'_> {
                 continue;
             }
             let to = map.at(start);
-            let moved = new.line_at(to);
+            let moved = line_start(new.text, to);
+            let (moved, is_before) = new_lines.line(moved..line_end(new.text, moved));
             let head = hunks
                 .peek()
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
@@ -43,25 +54,35 @@ impl Check<'_> {
                 new_leaves.at(to, moved.range.end),
             );
             let kept = depth(&line) == depth(&moved)
-                && self.holder_kept(&line, &moved, &takers)
+                && self.holder_kept((&line, was_before), (&moved, is_before), &takers)
                 && old_transient.kind(old, was) == new_transient.kind(new, is);
             // A fallback line is an empty marker line, skipped where the result reads one too (D8).
-            if !(kept || empty_marker(&line) && empty_marker(&moved)) {
+            if !(kept || empty_marker(&line, was_before) && empty_marker(&moved, is_before)) {
                 return false;
             }
         }
         true
     }
 
-    /// Whether `moved`, the result's line, has the holder the plan means for `line`. A line where
-    /// a result item opens is that item's, whose parent condition 1 checks.
-    fn holder_kept(&self, line: &Line<'_>, moved: &Line<'_>, takers: &[Taker]) -> bool {
-        if opener(moved).is_some() {
+    /// Whether `moved`, the result's line, has the holder the plan means for `line`; each comes
+    /// with the count of items before it. A line where a result item opens is that item's, whose
+    /// parent condition 1 checks.
+    fn holder_kept(
+        &self,
+        (line, was_before): (&Line<'_>, usize),
+        (moved, is_before): (&Line<'_>, usize),
+        takers: &[Taker],
+    ) -> bool {
+        if opener(moved, is_before).is_some() {
             return true;
         }
         // The lines of a removed item's marker line go where its other lines go.
-        let old = opener(line).or_else(|| line.holder()).map(Who::Old);
-        let holder = moved.holder().map(|at| self.who[at]);
+        let old = opener(line, was_before)
+            .or_else(|| line.holder_from(was_before.checked_sub(1)))
+            .map(Who::Old);
+        let holder = moved
+            .holder_from(is_before.checked_sub(1))
+            .map(|at| self.who(at));
         holder == self.intended(old, moved.range.start, takers)
     }
 
@@ -143,7 +164,9 @@ impl Transient {
             return Some(kind);
         }
         let last = line_start(doc.text, range.end);
-        let kind = if reads_fallback(&doc.line(last..line_end(doc.text, last))) {
+        let items = &doc.markdown.structure.items;
+        let before = items.partition_point(|item| item.marker.get() < last);
+        let kind = if reads_fallback(&doc.line(last..line_end(doc.text, last)), before) {
             LeafKind::Paragraph
         } else {
             leaf.kind
@@ -168,24 +191,25 @@ fn depth(line: &Line<'_>) -> usize {
     line.gutter.map_or(0, |gutter| gutter.depth)
 }
 
-/// The first item whose marker lies on `line`.
-fn opener(line: &Line<'_>) -> Option<usize> {
+/// The first item whose marker lies on `line`, `before` items opening above it.
+fn opener(line: &Line<'_>, before: usize) -> Option<usize> {
     let items = &line.doc.markdown.structure.items;
-    let at = items.partition_point(|item| item.marker.get() < line.range.start);
     items
-        .get(at)
+        .get(before)
         .filter(|item| item.marker.get() <= line.range.end)
-        .map(|_| at)
+        .map(|_| before)
 }
 
-/// Whether `line` is an empty marker line: no text past its text start, or a fallback item.
-fn empty_marker(line: &Line<'_>) -> bool {
-    text_start(line) == line.range.end || reads_fallback(line)
+/// Whether `line`, `before` items opening above it, is an empty marker line: no text past its
+/// text start, or a fallback item.
+fn empty_marker(line: &Line<'_>, before: usize) -> bool {
+    text_start(line) == line.range.end || reads_fallback(line, before)
 }
 
-/// Whether the fallback reads an empty item on `line`, where no item opens.
-fn reads_fallback(line: &Line<'_>) -> bool {
-    !line.is_blank() && opener(line).is_none() && line.empty_fallback().is_some()
+/// Whether the fallback reads an empty item on `line`, `before` items opening above it, where no
+/// item opens.
+fn reads_fallback(line: &Line<'_>, before: usize) -> bool {
+    !line.is_blank() && opener(line, before).is_none() && line.empty_fallback().is_some()
 }
 
 /// The leaf that holds `at`.
@@ -194,29 +218,35 @@ pub(super) fn leaf_at(leaves: &[Leaf], at: usize) -> Option<&Leaf> {
     leaves.get(next).filter(|leaf| leaf.range.start.get() <= at)
 }
 
-/// A parse's leaves, read at ascending offsets.
-struct Leaves<'a> {
-    leaves: &'a [Leaf],
+/// A parse's lines at ascending starts, each with its gutter and the count of items that open
+/// above it.
+struct Walk<'a> {
+    doc: Doc<'a>,
+    gutters: Below<'a, Gutter>,
+    items: Below<'a, Item>,
 }
 
-impl<'a> Leaves<'a> {
-    fn new(doc: Doc<'a>) -> Self {
+impl<'a> Walk<'a> {
+    fn new(doc: Doc<'a>, from: usize) -> Self {
+        let markdown = doc.markdown;
         Self {
-            leaves: &doc.markdown.structure.leaves,
+            doc,
+            gutters: Below::new(&markdown.gutters, |gutter| gutter.range.start.get(), from),
+            items: Below::new(&markdown.structure.items, |item| item.marker.get(), from),
         }
     }
 
-    /// The first leaf that reaches `at..=end`, a line's text from its text start: a task box the
-    /// gutter does not read may come first (J1 amendment 4). `None` past every leaf.
-    fn at(&mut self, at: usize, end: usize) -> Option<&'a Leaf> {
-        let passed = self
-            .leaves
-            .iter()
-            .take_while(|leaf| leaf.range.end.get() <= at)
-            .count();
-        self.leaves = &self.leaves[passed..];
-        self.leaves
-            .first()
-            .filter(|leaf| leaf.range.start.get() <= end)
+    fn line(&mut self, range: Range<usize>) -> (Line<'a>, usize) {
+        let start = range.start;
+        let gutter = self
+            .gutters
+            .first_from(start)
+            .filter(|gutter| gutter.range.start.get() == start);
+        let line = Line {
+            doc: self.doc,
+            range,
+            gutter,
+        };
+        (line, self.items.at(start))
     }
 }
