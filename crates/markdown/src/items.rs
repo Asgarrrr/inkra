@@ -319,15 +319,26 @@ pub(crate) enum Content {
 }
 
 impl Marker {
-    /// The marker at `marker`, on the line starting at `line`.
+    /// The marker at `marker`, on the line starting at `line`, as the parse reads it: blanks alone
+    /// to the line's end are no blanks before its content, which starts one past it.
     pub(crate) fn at(text: &str, line: usize, marker: usize) -> Self {
+        Self::read(text, line, marker, false)
+    }
+
+    /// The marker at `marker` as it reads once text follows its blanks: where `⌘L` writes a box.
+    pub(crate) fn typed(text: &str, line: usize, marker: usize) -> Self {
+        Self::read(text, line, marker, true)
+    }
+
+    fn read(text: &str, line: usize, marker: usize, typed: bool) -> Self {
         let bytes = text.as_bytes();
         let end = marker_end(text, marker);
-        let len = bytes[end..]
+        let run = bytes[end..]
             .iter()
-            .take(5)
             .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
             .count();
+        let alone = bytes.get(end + run).is_none_or(|&byte| byte == b'\n');
+        let len = if alone && !typed { 0 } else { run.min(5) };
         let after = column_after(0, &bytes[line..end]);
         let blanks = &bytes[end..end + len];
         let content = Content::read(after, end, blanks);

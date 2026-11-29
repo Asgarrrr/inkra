@@ -97,6 +97,16 @@ fn the_new_item_takes_the_lines_below() {
     ]);
 }
 
+/// A marker line blank past its marker has its content one column past the marker, whatever its
+/// blanks (`CommonMark` 5.2): the line below at that column is held, not lazy.
+#[test]
+fn an_empty_marker_lines_content_starts_one_past_its_marker() {
+    check(&[
+        ("- a\n-   |\n  b", "- a\n- \n- |\n  b"),
+        ("> - a\n> -   |\n>   b", "> - a\n> - \n> - |\n>   b"),
+    ]);
+}
+
 /// A lazy line right below an empty new marker line would leave the list, so it takes the new
 /// item's container prefix.
 #[test]

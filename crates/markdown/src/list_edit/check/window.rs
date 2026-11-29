@@ -10,8 +10,8 @@ use inkra_text::{ByteOffset, Hunk};
 use super::cursors::{Below, Leaves};
 use super::{Plan, Who, mapped};
 use crate::items::column_after;
-use crate::list_edit::{Doc, Kind, blanks, is_blank};
-use crate::spans::{line_end, line_ranges, line_start};
+use crate::list_edit::{Doc, Kind, is_blank};
+use crate::spans::{line_ranges, line_start};
 use crate::{Gutter, Item, LeafKind};
 
 /// A span of the old text and the same span of the result, each from a line start to a line
@@ -276,18 +276,9 @@ impl Sync<'_> {
 /// chains of items hold the same lines below when each item's column past its quote part is the
 /// same (D10, the narrowing).
 fn past_quotes(doc: Doc<'_>, at: usize) -> usize {
-    let (text, bytes) = (doc.text, doc.text.as_bytes());
     let marker = doc.markdown.structure.items[at].marker.get();
-    let line = line_start(text, marker);
-    let read = doc.marker(at);
-    let rest = &text[read.end..line_end(text, marker)];
-    // Past a marker and blanks alone, the content starts one column past it (`CommonMark` 5.2).
-    let content = if blanks(rest) == rest.len() {
-        column_after(0, &bytes[line..read.end]) + 1
-    } else {
-        read.content_column
-    };
-    content - quote_part_end(bytes, line..marker)
+    let line = line_start(doc.text, marker);
+    doc.content_column(at) - quote_part_end(doc.text.as_bytes(), line..marker)
 }
 
 /// The column where pulldown-cmark's scan of the quote markers in `prefix`, a line's start to an

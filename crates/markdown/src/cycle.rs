@@ -147,7 +147,7 @@ fn candidates(text: &str, markdown: &Markdown, line: Range<usize>, checked: bool
 /// what goes before it: the content start (D6). Its blanks count in columns from the line's start;
 /// one to four go before it, of five or more only one, and an empty item gains a space of its own.
 fn checkbox_at(text: &str, line: usize, marker: usize) -> (usize, &'static str) {
-    let marker = Marker::at(text, line, marker);
+    let marker = Marker::typed(text, line, marker);
     match marker.content {
         Content::Empty => (marker.end, " "),
         Content::Blanks(blanks) => (blanks.end, ""),
