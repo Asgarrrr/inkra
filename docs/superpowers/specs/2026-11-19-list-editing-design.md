@@ -842,11 +842,13 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 
 ### The leaves
 
-`Structure` gains one field, filled in the parse's one pass:
+`Structure` gains two fields, filled in the parse's one pass:
 
 ```rust
 /// Each leaf block, in document order, disjoint.
 pub leaves: Vec<Leaf>,
+/// Each front matter's start, in document order (D10, the start).
+pub front_matter: Vec<ByteOffset>,
 
 pub struct Leaf {
     /// From its first text byte to its last line's end, without its line ending.
@@ -1115,7 +1117,7 @@ pulldown-cmark and its options, the ground truth, and no code that reads it.
   multi-line heading, and `is_gutter_item`'s per item a holder walk passes. Its budget is a tenth
   of the parse, 0.5 ms at 500 KB. The `list_edit` bench measures the key less the parse of its
   note, so the copy included: 0.07 ms for `continue` and 0.01 ms for `one_list` at 500 KB, and
-  within the parse's noise after the narrowing's review (History, 2026-11-28).
+  within the parse's noise after the narrowing's reviews (History, 2026-11-28 and 2026-11-29).
 - **The failure path**, a stated exception (decision 4): when a candidate does not hold, the key
   parses again. `PARSES` bounds it at 3 parses per key, and no key builds more than two candidates
   today. At 500 KB a parse costs 4.9 ms, so a refused key costs 15–20 ms at worst, plus the plain
@@ -1584,6 +1586,27 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   the parse's 56.9 µs, 514 µs and 5.29 ms; `one_list` 87.2 µs, 811 µs and 8.83 ms against its
   parse's 84.4 µs, 799 µs and 9.39 ms. The checks are 2–3 µs at 5 KB and 12–16 µs at 50 KB; at
   500 KB the parses' noise, a few tenths of a millisecond, hides them.
+- 2026-11-29: the narrowing's second review, on `list-editing-narrow`. Its fixes:
+  1. **Front matter opened above the window.** pulldown-cmark tries front matter at any block
+     start, in an item, in a quote or mid-note, and finds its closing line by a raw scan to the
+     note's end. So `↩` splitting a closing `...` unmade a front matter several leaves above the
+     window, in `* ---\n  x\n\n- a\n...` at 16 among others: the narrowed judge committed where
+     the whole one, and main, refused. The start now reaches the first front matter the two
+     parses open apart (D10, the start). Whether a note should read front matter mid-note at all
+     is a rendering question, left to the owner; the parse is unchanged.
+  2. **A tab before a continued quote's `>`.** The quote part's end missed pulldown-cmark's partial
+     tab: three columns that end inside the tab leave its rest for the column the `>` takes, so
+     the blank past the `>` is item indent. The end now follows that scan. A brute force over 35
+     quote prefixes for the marker line before and after and for the lines below, 7 marker gaps
+     and 6 indents of the last line, 1,800,750 cases, finds no disagreement; it found some
+     before. The varied forms put a tab before the `>` too.
+
+  `Sync::same` still maps each marker from the first hunk: a `Map` reads forward only, and the
+  chains walk each line's items innermost first. The bench after the fixes (`--quick`,
+  medians): `continue` 58.6 µs, 511 µs and 5.14 ms against the parse's 57.1 µs, 514 µs and
+  5.16 ms; `one_list` 85.6 µs, 794 µs and 8.72 ms against its parse's 83.5 µs, 780 µs and
+  8.86 ms. The checks are 1–2 µs at 5 KB and up to 14 µs at 50 KB; at 500 KB the parses' noise
+  hides them.
 
 ## Deviations
 
