@@ -239,6 +239,15 @@ fn a_line_in_an_item_past_a_quote_part_with_another_blank_does_not_end_it() {
     }
 }
 
+/// Front matter both parses open above the hunk keeps the window narrow, though the hunk writes a
+/// closing line.
+#[test]
+fn front_matter_both_parses_open_leaves_the_window_at_the_leaf_above() {
+    let hunks = [edit(16..17, "---")];
+    let text = "---\na: b\n---\n\np\nq";
+    assert_eq!(narrowed(text, &hunks, &Plan::default()), 14..text.len());
+}
+
 /// A continued quote's three columns end inside a tab before its `>`: the tab's rest stands for the
 /// blank past the `>`, so the blank there is the item's indent and `c` leaves the wider item.
 #[test]

@@ -23,6 +23,9 @@ pub struct Structure {
     pub skipped: Vec<Range<ByteOffset>>,
     /// Each leaf block, in document order, disjoint (list editing spec, D10).
     pub leaves: Vec<Leaf>,
+    /// Each front matter's start, in document order: pulldown-cmark opens one at any block start
+    /// when a closing line follows, however far below (D10).
+    pub front_matter: Vec<ByteOffset>,
 }
 
 /// A leaf block: the block that holds a line's text.
@@ -197,7 +200,13 @@ impl Collector {
             Tag::BlockQuote(_) => {
                 self.structure.quotes.push(ByteOffset::new(range.start));
             }
-            Tag::CodeBlock(_) | Tag::MetadataBlock(_) | Tag::Table(_) | Tag::HtmlBlock => {
+            Tag::MetadataBlock(_) => {
+                self.structure
+                    .front_matter
+                    .push(ByteOffset::new(range.start));
+                self.skip(text, range);
+            }
+            Tag::CodeBlock(_) | Tag::Table(_) | Tag::HtmlBlock => {
                 self.skip(text, range);
             }
             // A setext heading's range holds its underline's line too.

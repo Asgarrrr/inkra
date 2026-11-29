@@ -37,9 +37,11 @@ impl Window {
         };
         let by: isize = hunks.iter().map(Hunk::growth).sum();
         let reach = Reach::of(old, new, plan, (last.range.end.get(), by));
-        // Front matter the edit closes opens on the note's first line in the result alone.
         let at = first.range.start.get();
-        let start = above(old, at).min(above(new, at)).min(reach.start);
+        let start = above(old, at)
+            .min(above(new, at))
+            .min(opened_apart(old, new, line_start(old.text, at)))
+            .min(reach.start);
         let mut sync = Sync {
             hunks,
             plan,
@@ -78,6 +80,28 @@ fn above(doc: Doc<'_>, at: usize) -> usize {
     before.checked_sub(1).map_or(line, |leaf| {
         line_start(doc.text, leaves[leaf].range.start.get())
     })
+}
+
+/// The start of the line of the first front matter that one parse opens before `line` and the
+/// other does not, or `usize::MAX`. Whether a front matter opens rests on a closing line anywhere
+/// below it, which the edit can write or unmake; above the first such one, both parses read alike.
+fn opened_apart(old: Doc<'_>, new: Doc<'_>, line: usize) -> usize {
+    let (mut was, mut is) = (opened(old, line).iter(), opened(new, line).iter());
+    loop {
+        match (was.next(), is.next()) {
+            (Some(was), Some(is)) if was == is => {}
+            (was, is) => {
+                let first = was.into_iter().chain(is).min();
+                return first.map_or(usize::MAX, |start| line_start(old.text, start.get()));
+            }
+        }
+    }
+}
+
+/// The starts of the front matter `doc` opens before `line`.
+fn opened(doc: Doc<'_>, line: usize) -> &[ByteOffset] {
+    let starts = &doc.markdown.structure.front_matter;
+    &starts[..starts.partition_point(|start| start.get() < line)]
 }
 
 /// What the plan names, in the old text: the start of the first line it reaches, and the last

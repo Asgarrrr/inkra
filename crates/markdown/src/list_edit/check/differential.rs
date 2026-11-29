@@ -350,3 +350,17 @@ fn a_list_made_loose_keeps_an_escape_led_paragraph_below() {
     assert!(continue_list(text, &parse(text), ByteOffset::new(6)).is_some());
     moves("- a\n  - b\n\n  - c\n- d\n- e\n- \\*f", 16).unwrap();
 }
+
+/// The closing line's scan reads raw lines to the note's end: splitting it unmakes front matter that
+/// opened in a container, several leaves above the window.
+#[test]
+fn a_closing_line_split_unmakes_front_matter_in_a_container_above() {
+    for (text, caret) in [
+        ("* ---\n  x\n\n- a\n...", 16),
+        ("> ---\n> x\n\n- a\n...", 16),
+        ("- a\n  > ---\n  > x\n\n- b\n...", 25),
+        ("> ---\n> x\n\n- a\n  b\n...", 21),
+    ] {
+        enter(text, caret);
+    }
+}

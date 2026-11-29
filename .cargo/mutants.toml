@@ -209,5 +209,8 @@ exclude_re = [
     "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:59: replace < with <= in Check<'_>::lines$",
     "^crates/markdown/src/list_edit/check/lines\\.rs:[0-9]+:69: replace < with <= in Transient::kind$",
     "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:62: replace < with <= in Side<'a>::unquoted$",
-    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:71: replace < with <= in above$"
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:71: replace < with <= in above$",
+    # Matched by column. Equivalent. A front matter that opens on the first hunk's line moves the
+    # start to that line, where the start already is or above it.
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:58: replace < with <= in opened$"
 ]

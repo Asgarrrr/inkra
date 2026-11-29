@@ -917,11 +917,25 @@ and both parses (`check/window.rs`). The parse itself stays whole: the app reuse
 
 - **The start** is the start of the first hunk's line, or of the last leaf that starts before that
   line in either parse. A setext underline, a table's delimiter row and a definition's next line
-  re-read the leaf above them; no line re-reads a leaf before that one. The result's leaf counts
-  for front matter: pulldown-cmark opens it on the note's first line only when a closing line
-  follows, so an edit that writes the closing line re-reads every line above it, and the old parse
-  has no leaf there. The start moves up to the marker line of any item the plan names or writes
-  above it.
+  re-read the leaf above them, and a definition's title can run on from the lines above, so the
+  result's leaf can start higher. The start also reaches the line of the first front matter that
+  one parse opens above that line and the other does not. The start moves up to the marker line
+  of any item the plan names or writes above it.
+
+  pulldown-cmark tries front matter at any block start whose line, past its containers, is `---`
+  and blanks (`firstpass.rs:320-331`): in an item, in a quote and mid-note too. It opens one when
+  the next raw line is neither blank nor a closing line, and a later raw line, at any depth, lazy
+  or not, is `---` or `...` and spaces (`scanners.rs:748-789`, `scanners.rs:535-553`). The block
+  ends at a closing line in its containers, or where its container ends (`firstpass.rs:1437-1441`),
+  so other leaves can lie between it and the closing line its opening rests on. An edit that
+  writes or unmakes a closing line therefore opens or unmakes each front matter above whose scan
+  that line decides, however many leaves above. Above the first one that changes, both parses
+  read alike, so the first difference between the two lists of front matter starts
+  (`Structure::front_matter`) is the highest line the edit can re-read. A front matter the edit
+  leaves open in both and that reaches the first hunk's line is the leaf above it. This rule
+  reaches only the front matter that changes. A rule keyed on closing-shaped lines in the hunks
+  would also send every `---` typed below a note's own front matter back to the note's start. The
+  two lists hold one entry in most notes, so comparing them costs nothing.
 - **The reach** is what the plan names, in the old text: the marker of each item it removes or
   changes, the block of each item another takes lines from, and the markers it writes, mapped
   back by the growth. It reads a removed or changed item's marker, not its block, since the end
@@ -972,7 +986,8 @@ and both parses (`check/window.rs`). The parse itself stays whole: the app reuse
   - the label set: a link resolves against every definition, but only inline events read it, and
     no leaf range depends on them. A label's first definition keeps its leaf, so the definition
     rule widens the window;
-  - front matter, opened only when a closing line follows: the start reads the result's leaves;
+  - front matter, opened only when a closing line follows anywhere below: the start reaches the
+    first one the parses open apart, and the end syncs on what it changes below the hunks;
   - the end of an HTML block, a fence, indented code and a definition's title, settled by a later
     line: such a leaf spans the first hunk's line, so the start reaches it in the parse that has
     it, and no leaf runs into `E`;
