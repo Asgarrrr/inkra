@@ -5,15 +5,19 @@ use std::num::NonZeroUsize;
 
 use inkra_text::Hunk;
 
-use super::{Doc, Line, hunk};
+use super::{Doc, Line, hunk, quote_part_end};
 use crate::items::marker_end;
 use crate::spans::line_end;
 
 /// `by` spaces at the end of `line`'s leading blanks past its quote part: there, no tab after them
-/// takes them into its own columns.
+/// takes them into its own columns. A `>` with no blank past it takes one more, as its own.
 pub(super) fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
     let at = line.lead_end();
-    hunk(at..at, " ".repeat(by.get()))
+    let text = line.doc.text.as_bytes();
+    let spaced = [&text[line.range.start..at], b" "].concat();
+    let taken =
+        quote_part_end(&spaced, 0..spaced.len() - 1) - quote_part_end(text, line.range.start..at);
+    hunk(at..at, " ".repeat(by.get() + taken))
 }
 
 /// `by` columns cut from the end of `line`'s leading blanks past its quote part, or all of them

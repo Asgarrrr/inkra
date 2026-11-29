@@ -223,6 +223,11 @@ pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
     case_of(&MARKERS, (false, false), Reading::AsWritten)
 }
 
+/// A note as `case` makes them, with the varied forms.
+pub(super) fn varied_case() -> impl Strategy<Value = (String, usize)> {
+    case_of(&MARKERS, (false, true), Reading::AsWritten)
+}
+
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
     case_of(&MARKERS[..2], (false, false), Reading::AsWritten)

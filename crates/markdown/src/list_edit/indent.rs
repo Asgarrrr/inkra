@@ -8,7 +8,7 @@ use inkra_text::ByteOffset;
 
 use super::check::spliced;
 use super::shift::Moves;
-use super::{Doc, Empty, Kind, Line, ListEdit};
+use super::{Doc, Empty, Kind, Line, ListEdit, quote_part_end};
 use crate::cycle::cycled_lines;
 use crate::items::Content;
 use crate::spans::line_start;
@@ -130,7 +130,7 @@ fn indent_run(doc: Doc<'_>, run: &[usize], moves: &mut Moves) {
     else {
         return;
     };
-    let by = doc.content_column(parent).cast_signed() - doc.marker_column(run[0]).cast_signed();
+    let by = doc.content_indent(parent).cast_signed() - doc.marker_indent(run[0]).cast_signed();
     let items = &doc.markdown.structure.items;
     let joined = doc
         .last_child(parent)
@@ -185,7 +185,7 @@ pub(super) fn outdent_run(
     if line_start(doc.text, marker(run[0])) == line_start(doc.text, marker(parent)) {
         return counted;
     }
-    let by = doc.marker_column(parent).cast_signed() - doc.marker_column(run[0]).cast_signed();
+    let by = doc.marker_indent(parent).cast_signed() - doc.marker_indent(run[0]).cast_signed();
     let kind = Kind::at(doc.text, marker(parent));
     let mut step = counted
         .filter(|&(at, _)| at == parent)
@@ -196,7 +196,7 @@ pub(super) fn outdent_run(
         step += 1;
     }
     let last = run[run.len() - 1];
-    let by = column.cast_signed() - doc.content_column(parent).cast_signed();
+    let by = column.cast_signed() - doc.content_indent(parent).cast_signed();
     let next = touched
         .iter()
         .copied()
@@ -258,9 +258,9 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, moves: &mut Moves
     let Some(holder) = line.holder() else {
         return;
     };
-    let by = line
-        .column(empty.marker)
-        .saturating_sub(doc.marker_column(holder));
+    let indent = line.column(empty.marker)
+        - quote_part_end(doc.text.as_bytes(), line.range.start..empty.marker);
+    let by = indent.saturating_sub(doc.marker_indent(holder));
     moves.line(line.range.start, -by.cast_signed());
     let end = doc.markdown.structure.items[holder].end.get();
     let marker = Kind::at(doc.text, doc.markdown.structure.items[holder].marker.get()).nth(1);
@@ -275,13 +275,13 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, moves: &mut Moves
 }
 
 /// Item `at` moved `by` columns with its block, its marker rewritten as `marker`; its other lines
-/// take the move of its content column (D7). Returns its new content column.
+/// take the move of its content column (D7). Returns its new content column past its quote part.
 fn shift_item(doc: Doc<'_>, at: usize, by: isize, marker: String, moves: &mut Moves) -> usize {
     let (column, shift) = rewrite(doc, at, by, marker, moves);
     let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
     moves.line(line.range.start, by);
     moves.lines(line.held(at), shift);
-    column
+    column - doc.quote_column(at)
 }
 
 /// Item `at`'s marker rewritten as `marker` on a line moved `by` columns: its new content column,

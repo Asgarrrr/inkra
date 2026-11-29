@@ -9,8 +9,7 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
 use super::{Plan, Who, mapped};
-use crate::items::column_after;
-use crate::list_edit::{Doc, Kind, is_blank};
+use crate::list_edit::{Doc, Kind};
 use crate::spans::{line_ranges, line_start};
 use crate::{Gutter, Item, LeafKind};
 
@@ -266,37 +265,9 @@ impl Sync<'_> {
         let kind = |doc: Doc<'_>, item: &Item| Kind::at(doc.text, item.marker.get()).byte();
         self.plan.removal(old).is_none()
             && planned == Some(self.new.item(new).marker.get())
-            && past_quotes(was, old) == past_quotes(is, new)
+            && was.content_indent(old) == is.content_indent(new)
             && kind(was, self.old.item(old)) == kind(is, self.new.item(new))
     }
-}
-
-/// Item `at`'s content column on its marker line, counted from the end of that line's quote part.
-/// pulldown-cmark holds a line in an item by the item's indent past its parent's content, so two
-/// chains of items hold the same lines below when each item's column past its quote part is the
-/// same (D10, the narrowing).
-fn past_quotes(doc: Doc<'_>, at: usize) -> usize {
-    let marker = doc.markdown.structure.items[at].marker.get();
-    let line = line_start(doc.text, marker);
-    doc.content_column(at) - quote_part_end(doc.text.as_bytes(), line..marker)
-}
-
-/// The column where pulldown-cmark's scan of the quote markers in `prefix`, a line's start to an
-/// item's marker, ends. Each `>` takes one column of the blank past it, a tab's included. A
-/// continued quote's three columns before its `>` can end inside a tab: the `>` still matches, and
-/// the rest of that tab stands for the column it takes.
-fn quote_part_end(bytes: &[u8], prefix: Range<usize>) -> usize {
-    let quotes = bytes[prefix.clone()].iter().enumerate();
-    let quotes = quotes.filter_map(|(at, &byte)| (byte == b'>').then_some(prefix.start + at));
-    let (end, ..) = quotes.fold((0, 0, prefix.start), |(end, column, from), quote| {
-        let column = column_after(column, &bytes[from..quote]);
-        let end = match (column - end).checked_sub(3) {
-            Some(left @ 1..) => column + 2 - left,
-            _ => column + 1 + usize::from(is_blank(bytes[quote + 1])),
-        };
-        (end, column, quote)
-    });
-    end
 }
 
 #[cfg(test)]

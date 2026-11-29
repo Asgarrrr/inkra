@@ -360,3 +360,23 @@ fn a_selection_over_several_lines_skips_its_blank_lines() {
         "- a\n  - x\n    - b\n\n    - c",
     )]);
 }
+
+/// Columns count past each line's quote part, as the parse reads them: two lines whose quote
+/// prefixes differ in spacing, a tab before the `>`, or `>>` against `> >`, still nest by their
+/// item parts. A `>` with no blank after it takes the first column a shift adds.
+#[test]
+fn tab_and_shift_tab_count_columns_past_the_quote_part() {
+    tab(&[
+        ("> * a\n > * b|", "> * a\n >   * b|"),
+        (">>- a\n> > - b|", ">>- a\n> >   - b|"),
+        ("> > - a\n>>- b|", "> > - a\n>>   - b|"),
+        ("> - a\n\t> - b|", "> - a\n\t>  - b|"),
+        ("> 1. a\n\t>1. b|", "> 1. a\n\t>   1. b|"),
+    ]);
+    shift_tab(&[
+        ("> * a\n >   * b|", "> * a\n > * b|"),
+        (">>- a\n> >   - b|", ">>- a\n> > - b|"),
+        ("> > - a\n>>   - b|", "> > - a\n>> - b|"),
+        ("  > - a\n>   - b|\n>\n>   c", "  > - a\n> - b|\n>\n>   c"),
+    ]);
+}
