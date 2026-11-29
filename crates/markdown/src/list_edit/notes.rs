@@ -24,8 +24,8 @@ enum Row {
     Table(usize),
     /// A line in the quotes alone, at no indent.
     Top(&'static str),
-    /// The quotes the lines below are in, which ends the lists open: a list across a quote
-    /// boundary.
+    /// The quotes the lines below are in, which ends the lists open when it differs: a list across
+    /// a quote boundary.
     Quotes(usize),
 }
 
@@ -158,10 +158,11 @@ fn note(rows: &[(Row, String)], mut quotes: usize, tabs: bool) -> (String, Vec<W
                 columns.clear();
                 lines.push(format!("{quote}{text}"));
             }
-            Row::Quotes(depth) => {
+            Row::Quotes(depth) if depth != quotes => {
                 columns.clear();
                 quotes = depth;
             }
+            Row::Quotes(_) => {}
             Row::Code(level) if !columns.is_empty() => {
                 columns.truncate(level.min(columns.len()));
                 let at = indent(columns[columns.len() - 1]);
@@ -288,3 +289,6 @@ fn case_of(
             },
         )
 }
+
+#[cfg(test)]
+mod tests;
