@@ -47,6 +47,14 @@ fn an_item_the_plan_does_not_add_fails_the_items_alone() {
     assert_eq!(fails("- a", &unplanned), [1]);
 }
 
+/// An item written where an old fallback marker stood is the hunk's, not the fallback line's, so
+/// R2 does not let it open unnamed.
+#[test]
+fn an_item_a_hunk_writes_over_a_fallback_marker_needs_the_plan() {
+    let unplanned = candidate(vec![edit(6..6, "- b\n  ")], Plan::default());
+    assert!(fails("- a\n  - ", &unplanned).contains(&1));
+}
+
 /// L1's regression: the split leaves `9. a` under a paragraph it cannot interrupt.
 #[test]
 fn a_split_that_turns_an_item_into_text_fails_the_items() {
