@@ -74,17 +74,19 @@ fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Va
     ]
 }
 
-/// One quote level's prefix: `> `; with the varied forms mostly, else zero to three spaces before
-/// the `>`, and a space, none or a tab after it.
+/// One quote level's prefix: `> `; with the varied forms mostly, else zero to three spaces or a tab
+/// within them before the `>`, which a continued quote's line alone reads as one, and a space, none
+/// or a tab after it.
 fn lead(varied: bool) -> BoxedStrategy<String> {
     let plain = Just("> ".to_owned());
     if !varied {
         return plain.boxed();
     }
+    let before = prop::sample::select(vec!["", " ", "  ", "   ", "\t", " \t", "  \t"]);
     let after = prop::sample::select(vec![" ", "", "\t"]);
     prop_oneof![
         2 => plain,
-        1 => (0..4usize, after).prop_map(|(spaces, after)| format!("{:spaces$}>{after}", "")),
+        1 => (before, after).prop_map(|(before, after)| format!("{before}>{after}")),
     ]
     .boxed()
 }

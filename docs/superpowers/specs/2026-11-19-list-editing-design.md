@@ -944,10 +944,14 @@ and both parses (`check/window.rs`). The parse itself stays whole: the app reuse
   The chains compare the containers on `E` by position, as pulldown-cmark matches them on each
   line below. A quote has no width: `E`'s text is the same in both, and with one quote depth its
   leading quotes are the same `>`s. An item holds a line by its indent, which pulldown-cmark counts
-  from its parent's content, or from the quote part's end: one column past the last `>`, the
-  blank there included, even a tab (`scanners.rs`, `scan_blockquote_marker`). So each item's
-  content column is counted from its marker line's quote part's end, and two chains of these
-  columns match only where each indent does. A marker followed by blanks alone indents one column
+  from its parent's content, or from the quote part's end. That end is where its scan of the
+  `>`s stops: past each `>` it takes one column of the blank there, even of a tab
+  (`scanners.rs`, `scan_blockquote_marker`). A continued quote takes up to three columns before
+  its `>` (`parse.rs:1515-1518`); when they end inside a tab, the `>` past the tab still matches,
+  and the tab's rest is the column it takes (`scanners.rs:160-187`). So on `\t>- a` and
+  `\t> - a`, in a quote opened above, the end is the column past the `>` in both, and the blank
+  in the second is item indent. Each item's content column is counted from its marker line's
+  quote part's end, and two chains of these columns match only where each indent does. A marker followed by blanks alone indents one column
   past it (`CommonMark` 5.2), not past the blanks. Counted from the line's start, `>  - a` and
   ` > - a` both put the content at column 5, though its indent is 3 in one and 2 in the other.
 - **A definition widens it.** When a definition starts in the window, in either parse, the window
@@ -980,12 +984,13 @@ and both parses (`check/window.rs`). The parse itself stays whole: the app reuse
   both on every candidate and asserts the same failed conditions (`check/differential.rs`): `↩`
   from P0a's generators, and `⇥` and `⇧⇥` with the commands' plans and with plans read off both
   parses. It runs again on the varied forms, texts led by an escape and quote prefixes of zero to
-  three leading spaces and a space, none or a tab past the `>`: those feed only the differential
-  property, since P0b and the `⇥` properties fail on them on main's semantics (History). Targeted
-  cases cover each block that reads back: a setext underline, a delimiter row, a definition's next
-  line, the label set, a lazy line, an HTML block, a fence, indented code, front matter edited and
-  closed, and a list made loose above an escape. Others cover the end's guards, a quote part of
-  another width and a marker line blank past its marker among them.
+  three leading spaces or a tab within them, and a space, none or a tab past the `>`: those feed
+  only the differential property, since P0b and the `⇥` properties fail on them on main's
+  semantics (History). Targeted cases cover each block that reads back: a setext underline, a
+  delimiter row, a definition's next line, the label set, a lazy line, an HTML block, a fence,
+  indented code, front matter edited and closed, and a list made loose above an escape. Others
+  cover the end's guards, a quote part of another width, a tab before a `>` and a marker line
+  blank past its marker among them.
 
 - **Blank lines are not checked.** A blank line's container is decided by the text that follows
   it, which the next key's judge reads. P5 tests the prefix the commands write on them.

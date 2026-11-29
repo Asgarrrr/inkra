@@ -238,3 +238,16 @@ fn a_line_in_an_item_past_a_quote_part_with_another_blank_does_not_end_it() {
         assert_eq!(failed, [2, 3], "{text:?} with {hunks:?}");
     }
 }
+
+/// A continued quote's three columns end inside a tab before its `>`: the tab's rest stands for the
+/// blank past the `>`, so the blank there is the item's indent and `c` leaves the wider item.
+#[test]
+fn a_line_in_an_item_past_a_tab_before_its_quote_marker_does_not_end_it() {
+    for (before, at) in [("\t", 6), (" \t", 7), ("  \t", 8)] {
+        let text = format!("> q\n{before}>- a\n{before}>\n{before}>    b\n{before}>\n{before}>  c");
+        let failed = agreed(&text, vec![edit(at..at, " ")], Plan::default());
+        assert_eq!(failed, [3], "{text:?}");
+    }
+    let text = ">  - a\n> - \n\t>   1. a\n\t>  - ";
+    assert_eq!(agreed(text, vec![edit(7..7, "\t")], Plan::default()), [1]);
+}
