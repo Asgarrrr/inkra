@@ -1,0 +1,102 @@
+//! The oracle's comparison of a result's items with the ones a command means, as D10's R1 and R2
+//! relax it: an item's list is compared only where a hunk writes its marker, and a fallback line
+//! may open an item or not (list editing spec, D10, P0).
+
+use super::{Read, blocks, is_fallback_line, oracle};
+use crate::ListEdit;
+use crate::testing::landing;
+
+/// The byte past the blanks and `>`s the line starting at `line` begins with: a marker's.
+fn lead_end(text: &str, line: usize) -> usize {
+    line + text[line..].len() - text[line..].trim_start_matches([' ', '\t', '>']).len()
+}
+
+/// The marker of each fallback line of `text`, but the one starting at `except`.
+fn fallback_markers(text: &str, items: &[Read], except: Option<usize>) -> Vec<usize> {
+    let blocks = blocks(text);
+    let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1));
+    starts
+        .filter(|&line| Some(line) != except && is_fallback_line(text, items, &blocks, line))
+        .map(|line| lead_end(text, line))
+        .collect()
+}
+
+/// Whether the old line starting at `line` is a fallback line whose marker opens an item in `new`,
+/// the text `edit` makes (R2).
+pub(in crate::list_edit) fn opens_fallback(
+    text: &str,
+    edit: &ListEdit,
+    new: &str,
+    line: usize,
+) -> bool {
+    let items = oracle(text).0;
+    let marker = landing(edit, lead_end(text, line));
+    is_fallback_line(text, &items, &blocks(text), line)
+        && oracle(new).0.iter().any(|item| item.marker == marker)
+}
+
+/// `new`'s items, the text `edit` makes of `text`, but those that open on a fallback line of
+/// `text` other than the caret's line at `caret_line`: R2 lets each open or not.
+pub(in crate::list_edit) fn required(
+    text: &str,
+    edit: &ListEdit,
+    new: &str,
+    caret_line: usize,
+) -> Vec<Read> {
+    let optional: Vec<usize> = fallback_markers(text, &oracle(text).0, Some(caret_line))
+        .into_iter()
+        .map(|marker| landing(edit, marker))
+        .collect();
+    let items = oracle(new).0;
+    items
+        .into_iter()
+        .filter(|item| !optional.contains(&item.marker))
+        .collect()
+}
+
+/// Whether `new`'s items read as `want`, items of `text` as the command means them with their
+/// markers there, once `edit` applies: each at the depth meant, and, where a hunk writes its
+/// marker, after the item meant (R1). The items `required` leaves out may open or not; one `want`
+/// means on a line that reads a fallback in `new` may be absent (R2).
+pub(in crate::list_edit) fn relaxed(
+    text: &str,
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+    caret_line: usize,
+) -> Result<(), String> {
+    let got = required(text, edit, new, caret_line);
+    let absent = fallback_markers(new, &oracle(new).0, None);
+    let meant: Vec<Read> = (want.iter().copied())
+        .filter(|item| !absent.contains(&landing(edit, item.marker)))
+        .collect();
+    let written = |at: usize| {
+        let mut grown = 0isize;
+        edit.hunks.iter().any(|hunk| {
+            let start = hunk.range.start.get().saturating_add_signed(grown);
+            grown += hunk.growth();
+            (start..start + hunk.text.len()).contains(&at)
+        })
+    };
+    let previous = |items: &[Read], at: usize| {
+        items[..at]
+            .iter()
+            .rposition(|item| item.list == items[at].list)
+    };
+    let same = got.len() == meant.len()
+        && got
+            .iter()
+            .zip(&meant)
+            .all(|(got, meant)| got.depth == meant.depth)
+        && (0..got.len())
+            .filter(|&at| written(got[at].marker))
+            .all(|at| previous(&got, at) == previous(&meant, at));
+    let depths = |items: &[Read]| items.iter().map(|item| item.depth).collect::<Vec<_>>();
+    same.then_some(()).ok_or_else(|| {
+        format!(
+            "{text:?} gave {new:?}: depths {:?}, meant {:?}",
+            depths(&got),
+            depths(&meant)
+        )
+    })
+}

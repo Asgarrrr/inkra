@@ -17,3 +17,4 @@ cc 16811d01a9566f35812c6421651d0f2d09bf50ddde13b99b8df659c1ffac0e42 # shrinks to
 cc eb6eb9ed6a2a2f04238612b4972f39ed0f680a581605e601ef8e8e0ee2b71996 # shrinks to (text, at) = ("- a\n  - a\n    * a\n  1. a\n  * a", 4)
 cc 147bde3f112377f9d6e5328ba65c77dc502cad67b7f1a4a6de4af9d2908deae0 # shrinks to (text, at) = (">1. a\n> 1. a\n>    a", 6)
 cc 02264cce1ef1c7f695a75a0fac0dfe092eacb19d4e8b03d6f05b3582970a747f # shrinks to (text, at) = (">\n> 1. a\n\t>1. a\n>    1) a\n> - a", 9)
+cc 65b136514c541cd3a35f192dad90c70f39fc7132c03bfed7c3100ccaf01e4013 # shrinks to (text, at) = ("- a\n  - [ ] \n    1. a\n  9. a", 4)

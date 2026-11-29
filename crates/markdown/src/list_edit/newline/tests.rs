@@ -136,7 +136,7 @@ fn past_blank_lines_the_new_item_keeps_the_lines_below_in_the_list() {
 }
 
 /// An empty marker right below the text reads as no item (D8). Under the new empty item it
-/// continues no paragraph, so it opens as the new item's child (owner decision of 2026-11-28).
+/// continues no paragraph, so it opens under the line's holder, the new item (D10, R2).
 #[test]
 fn a_fallback_child_below_the_text_opens_under_the_new_item() {
     check(&[
@@ -150,6 +150,19 @@ fn a_fallback_child_below_the_text_opens_under_the_new_item() {
     check(&[
         ("- a|\n\n  - ", "- a\n\n- |\n  - "),
         ("- a|\n  > - ", "- a\n- |\n  > - "),
+    ]);
+}
+
+/// A fallback line that a blank line or an empty item now leaves below no paragraph opens an item
+/// under the holder the line was meant to have; the items below join its list (D10, R1 and R2).
+#[test]
+fn a_fallback_line_below_no_paragraph_opens_under_its_holder() {
+    check(&[
+        ("- a\n  b|\n  - ", "- a\n  b\n  |\n  - "),
+        ("- a\n  * |\n  - ", "- a\n- |\n  - "),
+        ("- a|\n  - \n  - c", "- a\n- |\n  - \n  - c"),
+        ("- a|\n  - \n\n  - c", "- a\n- |\n  - \n\n  - c"),
+        ("1. a|\n   1. \n   1. ", "1. a\n2. |\n   1. \n   1. "),
     ]);
 }
 

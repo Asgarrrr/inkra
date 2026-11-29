@@ -117,7 +117,7 @@ impl Reach {
             .chain(plan.changed.iter().filter_map(|changed| changed.takes))
             .filter_map(|who| match who {
                 Who::Old(at) => Some(items[at].end.get()),
-                Who::New(_) => None,
+                Who::New(_) | Who::Fallback(_) => None,
             });
         let written = (plan.added.iter().map(|added| added.marker))
             .chain(plan.changed.iter().filter_map(|changed| changed.marker))

@@ -48,7 +48,7 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
         outdent_fallback(&line, &empty, &mut moves);
         let hunks = moves.hunks(doc);
         let marker = plans::landing(&hunks, empty.marker);
-        let plan = plans::outdented_fallback(doc, holder, line.range.start, marker);
+        let plan = plans::outdented_fallback(doc, holder, marker);
         candidate(hunks, empty.text_start, plan)
     } else if let Some(at) = holder {
         split(&line, caret, doc.content_column(at))
@@ -161,8 +161,6 @@ fn continued(line: &Line<'_>, item: usize, cut: Range<usize>) -> Candidate {
     let mut hunks: Vec<_> = gone.into_iter().chain([inserted]).collect();
     // An empty new line opens no paragraph for a lazy line right below to continue.
     let lazy = |held: &Line<'_>| held.lazy_prefix(column).filter(|_| empty);
-    // Nor a paragraph for a fallback marker right below to continue, so it opens (D8).
-    let child = first.as_ref().filter(|_| empty).and_then(fallback_marker);
     let moved = first.and_then(|held| lazy(&held).or_else(|| shift.map(|by| shifted(&held, by))));
     hunks.extend(moved);
     // Only a shift moves the lines past the first, so only a shift reads them (D7).
@@ -170,15 +168,7 @@ fn continued(line: &Line<'_>, item: usize, cut: Range<usize>) -> Candidate {
         hunks.extend(held.map(|held| shifted(&held, by)));
     }
     let marker = plans::written_at(&hunks, written) + 1 + sibling.marker;
-    let child = child.map(|at| plans::landing(&hunks, at));
-    candidate(hunks, landing, plans::continued(doc, item, marker, child))
-}
-
-/// The marker of the empty item the fallback reads on `line`, where no item opens (D8).
-fn fallback_marker(line: &Line<'_>) -> Option<usize> {
-    let opens = line.item().is_some() || opens_past(line);
-    let empty = (!opens).then(|| line.empty_fallback()).flatten();
-    empty.map(|empty| empty.marker)
+    candidate(hunks, landing, plans::continued(doc, item, marker))
 }
 
 /// An empty sibling above an item with text, taking its number (D2, rule 7, first candidate).

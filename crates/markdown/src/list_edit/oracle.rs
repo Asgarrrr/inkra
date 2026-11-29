@@ -10,8 +10,10 @@ use crate::cmark::options;
 use crate::testing::landing;
 
 mod leaves;
+mod relaxed;
 
 pub(super) use leaves::{blocks, is_fallback_line, last_byte, line_kind, transient};
+pub(super) use relaxed::{opens_fallback, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {
@@ -89,24 +91,6 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         }
     }
     (items, quotes)
-}
-
-/// Each item's depth and list, the lists renumbered by first appearance.
-pub(super) fn shape(items: &[Read]) -> Vec<(usize, usize)> {
-    let mut seen: Vec<usize> = Vec::new();
-    items
-        .iter()
-        .map(|item| {
-            let list = seen
-                .iter()
-                .position(|&list| list == item.list)
-                .unwrap_or_else(|| {
-                    seen.push(item.list);
-                    seen.len() - 1
-                });
-            (item.depth, list)
-        })
-        .collect()
 }
 
 /// The leading quotes and the gutter items holding the line starting at `line`, or opening on it.
@@ -227,7 +211,7 @@ pub(super) fn outdented(text: &str, items: &[Read], at: usize) -> Option<Vec<Rea
         }
     }
     // Two of its child lists, one right after the other, of one kind and in one quote, merge, as any
-    // two do.
+    // two do: a renumbered adopted sibling writes its number, so its list shows (R1).
     let depth = items[at].depth;
     let children: Vec<usize> = (at + 1..items.len())
         .take_while(|&next| want[next].depth >= depth)
@@ -271,31 +255,6 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
         .map(|below| &below[..line_end(below, 0)]);
     is_empty_item(text, items, at)
         && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
-}
-
-/// The lists that join once `at`, its list's one item, goes: the list above it and the list below
-/// it, of one kind, in the quote `at` is in, with only blank lines between them but `at`'s line
-/// (Open question 13).
-pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usize, usize)> {
-    let (depth, up) = (items[at].depth, parent(items, at));
-    let alone = items
-        .iter()
-        .filter(|item| item.list == items[at].list)
-        .count()
-        == 1;
-    let level = |&index: &usize| items[index].depth == depth && parent(items, index) == up;
-    let above = (0..at).rev().find(level)?;
-    let below = (at + 1..items.len()).find(level)?;
-    let blank = |range: Range<usize>| text[range].trim_matches([' ', '\t', '\n', '>']).is_empty();
-    let line = line_start(text, items[at].marker);
-    let between = blank(items[above].end.min(line)..line)
-        && blank(line_end(text, line)..line_start(text, items[below].marker));
-    let quoted = items[above].quote == items[at].quote && items[at].quote == items[below].quote;
-    (alone
-        && between
-        && quoted
-        && kind(text, items[above].marker) == kind(text, items[below].marker))
-    .then_some((items[above].list, items[below].list))
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.

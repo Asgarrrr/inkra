@@ -11,7 +11,7 @@ use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, shape, subtree,
+    previous_sibling, quotes_kept, relaxed, subtree,
 };
 use crate::parse;
 use crate::spans::{line_end, line_start};
@@ -157,15 +157,8 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
     }));
     let want = meant(text, &items, &runs(&items, &touched), indent);
     let new = apply(text, &edit.hunks);
-    prop_assert_eq!(
-        shape(&oracle(&new).0),
-        shape(&want),
-        "{:?} from {} to {} gave {:?}",
-        text,
-        at,
-        end,
-        new
-    );
+    relaxed(text, &edit, &new, &want, line_start(text, at))
+        .map_err(|error| TestCaseError::fail(format!("{error} from {at} to {end}")))?;
     quotes_kept(text, &edit, &new).map_err(TestCaseError::fail)
 }
 

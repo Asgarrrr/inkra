@@ -8,7 +8,7 @@ use std::ops::Range;
 use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
-use super::{Check, Map, Who};
+use super::{Check, Map, Plan, Who};
 use crate::list_edit::{Doc, Line, blanks};
 use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, Leaf, LeafKind};
@@ -25,7 +25,6 @@ impl Check<'_> {
             Walk::new(old, window.old.start),
             Walk::new(new, window.new.start),
         );
-        let takers = self.takers();
         let (mut old_transient, mut new_transient) = (Transient::default(), Transient::default());
         let lines = line_ranges(old.text, window.old.start);
         for range in lines.take_while(|range| range.start < window.old.end) {
@@ -54,7 +53,7 @@ impl Check<'_> {
                 new_leaves.at(to, moved.range.end),
             );
             let kept = depth(&line) == depth(&moved)
-                && self.holder_kept((&line, was_before), (&moved, is_before), &takers)
+                && self.holder_kept((&line, was_before), (&moved, is_before))
                 && old_transient.kind(old, was) == new_transient.kind(new, is);
             // A fallback line is an empty marker line, skipped where the result reads one too (D8).
             if !(kept || empty_marker(&line, was_before) && empty_marker(&moved, is_before)) {
@@ -71,7 +70,6 @@ impl Check<'_> {
         &self,
         (line, was_before): (&Line<'_>, usize),
         (moved, is_before): (&Line<'_>, usize),
-        takers: &[Taker],
     ) -> bool {
         if opener(moved, is_before).is_some() {
             return true;
@@ -83,13 +81,13 @@ impl Check<'_> {
         let holder = moved
             .holder_from(is_before.checked_sub(1))
             .map(|at| self.who(at));
-        holder == self.intended(old, moved.range.start, takers)
+        holder == self.intended(old, moved.range.start)
     }
 
     /// The holder the plan means for a line starting at `start` in the result, once held by
     /// `old`: past each removed item to its heir, then to the lowest item that takes it above the
     /// line.
-    fn intended(&self, old: Option<Who>, start: usize, takers: &[Taker]) -> Option<Who> {
+    pub(super) fn intended(&self, old: Option<Who>, start: usize) -> Option<Who> {
         let mut holder = old;
         while let Some(Who::Old(at)) = holder
             && let Some(removed) = self.plan.removal(at)
@@ -97,45 +95,41 @@ impl Check<'_> {
             holder = removed.heir;
         }
         let holder = holder?;
-        let taker = takers
+        let taker = self
+            .takers
             .iter()
             .filter(|taker| taker.takes == holder && taker.marker < start)
             .max_by_key(|taker| taker.marker);
         Some(taker.map_or(holder, |taker| taker.who))
     }
+}
 
-    /// The items that take another's lines, with their markers in the result.
-    fn takers(&self) -> Vec<Taker> {
-        let mut map = Map::new(self.hunks);
-        let items = &self.old.markdown.structure.items;
-        let changed = self.plan.changed.iter().filter_map(|changed| {
-            let marker = changed
-                .marker
-                .map_or_else(|| map.at(items[changed.item].marker.get()), ByteOffset::get);
-            Some(Taker {
-                marker,
-                who: Who::Old(changed.item),
-                takes: changed.takes?,
-            })
-        });
-        let added = self
-            .plan
-            .added
-            .iter()
-            .enumerate()
-            .filter_map(|(at, added)| {
-                Some(Taker {
-                    marker: added.marker.get(),
-                    who: Who::New(at),
-                    takes: added.takes?,
-                })
-            });
-        changed.chain(added).collect()
-    }
+/// The items `plan` has take another's lines, with their markers in the result.
+pub(super) fn takers(old: Doc<'_>, hunks: &[Hunk], plan: &Plan) -> Vec<Taker> {
+    let mut map = Map::new(hunks);
+    let items = &old.markdown.structure.items;
+    let changed = plan.changed.iter().filter_map(|changed| {
+        let marker = changed
+            .marker
+            .map_or_else(|| map.at(items[changed.item].marker.get()), ByteOffset::get);
+        Some(Taker {
+            marker,
+            who: Who::Old(changed.item),
+            takes: changed.takes?,
+        })
+    });
+    let added = plan.added.iter().enumerate().filter_map(|(at, added)| {
+        Some(Taker {
+            marker: added.marker.get(),
+            who: Who::New(at),
+            takes: added.takes?,
+        })
+    });
+    changed.chain(added).collect()
 }
 
 /// An item that takes `takes`'s lines below its marker.
-struct Taker {
+pub(super) struct Taker {
     marker: usize,
     who: Who,
     takes: Who,

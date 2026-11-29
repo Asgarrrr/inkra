@@ -3,6 +3,7 @@
 
 use inkra_text::ByteOffset;
 
+use crate::items::marker_end;
 use crate::list_edit::Doc;
 use crate::spans::{line_end, line_start};
 use crate::{Markdown, parse};
@@ -58,28 +59,13 @@ pub(super) fn unheld_quoted_code(text: &str, markdown: &Markdown, caret: usize) 
         && markdown.gutter_on(ByteOffset::new(line)).is_some()
 }
 
-/// Whether `↩` would leave a blank line or an empty fallback item right above a fallback line: no
-/// text past the caret goes to the new line, so no paragraph is left for the fallback marker to
-/// continue. It opens as an item the plan does not name, and the judge refuses (Known limits).
-/// Below rule 6's empty new item, the plan names it.
-pub(super) fn fallback_below(text: &str, markdown: &Markdown, caret: usize) -> bool {
+/// Whether `↩` would leave no text on its new line right above a fallback line: no paragraph is
+/// left for the marker to continue, so it opens (D10, R2). A line its paragraph went on with then
+/// leaves it, or the item it opens holds the next line past blank lines; the plan names neither,
+/// and the judge refuses (Known limits).
+pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: usize) -> bool {
     let line = Doc { text, markdown }.line_at(caret);
-    line.item().is_none()
-        && line.is_blank_past(caret)
-        && line.below().next().is_some_and(|below| {
-            !below.is_blank() && below.item().is_none() && below.empty_fallback().is_some()
-        })
-}
-
-/// Whether `↩` rule 6 would leave its empty new item right above a fallback line whose paragraph
-/// goes on below it, or whose next line, past blank lines, starts at or past the fallback marker's
-/// column. The fallback child opens there, so a line that continued the paragraph leaves it, or
-/// the child holds that line or lists with it; its plan names none of these, and the judge refuses
-/// (Known limits).
-pub(super) fn fallback_child_holds_below(text: &str, markdown: &Markdown, caret: usize) -> bool {
-    let line = Doc { text, markdown }.line_at(caret);
-    let rule_6 = line.item().is_some() && line.is_blank_past(caret);
-    let Some(below) = line.below().next().filter(|_| rule_6) else {
+    let Some(below) = line.below().next().filter(|_| line.is_blank_past(caret)) else {
         return false;
     };
     let Some(empty) = below.empty_fallback().filter(|_| below.item().is_none()) else {
@@ -88,12 +74,13 @@ pub(super) fn fallback_child_holds_below(text: &str, markdown: &Markdown, caret:
     let goes_on = markdown.structure.leaves.iter().any(|leaf| {
         leaf.range.start.get() <= empty.marker && below.range.end < leaf.range.end.get()
     });
-    let column = below.column(empty.marker);
+    // An empty item's content starts one past its marker (`CommonMark` 5.2).
+    let content = below.column(marker_end(text, empty.marker)) + 1;
     goes_on
         || below
             .below()
             .find(|next| !next.is_blank())
-            .is_some_and(|next| next.column(next.lead_end()) >= column)
+            .is_some_and(|next| next.column(next.lead_end()) >= content)
 }
 
 /// Whether the caret is on a fallback item whose paragraph goes on below its line: `↩` ends that

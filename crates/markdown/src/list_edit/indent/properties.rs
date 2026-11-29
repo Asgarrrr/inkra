@@ -10,7 +10,7 @@ use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, shape,
+    previous_sibling, quotes_kept, relaxed,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited};
@@ -45,21 +45,20 @@ fn touched(
     Ok(Some((edit, items, item)))
 }
 
-/// P0: the items keep their depth, list and order but those the command moves, and every quote
-/// still opens.
-fn structure(text: &str, edit: &ListEdit, want: Option<Vec<Read>>) -> Result<(), TestCaseError> {
+/// P0: the items keep their depth, and where a hunk writes a marker its list, but those the
+/// command moves; every quote still opens (D10, R1 and R2).
+fn structure(
+    text: &str,
+    at: usize,
+    edit: &ListEdit,
+    want: Option<Vec<Read>>,
+) -> Result<(), TestCaseError> {
     let Some(want) = want else {
         prop_assert!(edit.hunks.is_empty(), "{:?} gave {:?}", text, edit.hunks);
         return Ok(());
     };
     let new = apply(text, &edit.hunks);
-    prop_assert_eq!(
-        shape(&oracle(&new).0),
-        shape(&want),
-        "{:?} gave {:?}",
-        text,
-        new
-    );
+    relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
     quotes_kept(text, edit, &new).map_err(TestCaseError::fail)
 }
 
@@ -87,7 +86,7 @@ fn indents(text: &str, at: usize) -> Result<(), TestCaseError> {
         .as_ref()
         .is_some_and(|want| items.iter().any(|old| old.list == want[item].list));
     prop_assume!(joins || !is_empty_item(text, &items, item));
-    structure(text, &edit, want)
+    structure(text, at, &edit, want)
 }
 
 /// `⇧⇥` makes the caret item a sibling of its parent, and the siblings below it its children.
@@ -143,7 +142,7 @@ fn outdents(text: &str, at: usize) -> Result<(), TestCaseError> {
     prop_assume!(!empty_above_blank(text, &items, item));
     let below = (item + 1..items.len()).find(|&next| items[next].depth <= items[item].depth);
     prop_assume!(!below.is_some_and(|below| is_empty_item(text, &items, below)));
-    structure(text, &edit, want)
+    structure(text, at, &edit, want)
 }
 
 /// P2: on a bullet list, `⇥` then `⇧⇥` gives the text back.
