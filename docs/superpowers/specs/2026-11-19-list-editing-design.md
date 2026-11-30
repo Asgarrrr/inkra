@@ -1708,7 +1708,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     writes where the marker is a number in either parse, so `1.` written over a bullet is read.
     `fallback_opens_above_held` reads past a run of fallback lines, each of which opens once the
     first does, to the line the paragraph went on with: `- a\n  a|\n  * \n  * \nz` refuses
-    there.
+    there. A line of the run may itself move, into the item opened above it:
+    `- a|\n  * \n    - `.
 
   The j1-corpus, `↩` at each line's end and text start, before → after: the 25 hand notes refuse
   3 → 3 keys at the end and 4 → 3 at the start; the 80 docs refuse 139 → 123 and 141 → 123, 0.79 →
