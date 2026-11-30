@@ -332,8 +332,8 @@ First match wins.
    - when the new marker's content column differs from the old (`9.` to `10.`), the moved lines take
      the width shift (D7). `9. a|\n   - c` gives `9. a\n10. |\n    - c`;
    - a fallback item right below the caret's line continues the caret item's paragraph (D8). Under
-     an empty new item no paragraph is left for it, so it opens as the new item's first child:
-     `- a|\n  - ` gives `- a\n- |\n  - ` (J1 amendment 8).
+     an empty new item no paragraph is left for it, so it opens under the new item, which the
+     judge allows unnamed (D10, R2): `- a|\n  - ` gives `- a\n- |\n  - `.
 
    The caret lands at the new item's text start.
 7. **A caret at a marker line's text start, with text after it.** Two candidates, in order. Each
@@ -371,8 +371,8 @@ An ordered continuation renumbers the siblings below it (D6).
 
 The plans, per rule: rules 2, 3 and 8 change no item. Rule 8's exit removes a quote, whose opener
 its hunk deletes. Rule 6 adds one sibling after the caret item, and gives it the children and the
-held lines past the caret. When the sibling is empty and the line below is a fallback item, the
-plan adds that item too, the sibling's first child (J1 amendment 8). When no candidate holds, `↩` inserts the plain `\n`. The L1 regression is
+held lines past the caret; a fallback item below that opens needs no name (D10, R2). When no
+candidate holds, `↩` inserts the plain `\n`. The L1 regression is
 `"10. a\n\t# h\n\t9. a"` with `↩` at 8, inside the held heading: rule 2's split leaves `h` as a
 paragraph, which `9.` cannot interrupt, so the judge refuses it.
 
@@ -401,8 +401,9 @@ An empty item holds no other line (Terms); one that holds lines falls under D2's
 - A fallback item is nested when its line has a holder (D8).
 - The caret lands at the line's new text start: the quote part's end at the top level, the
   outdented item's text start when nested.
-- Each case is one candidate. At the top level its plan removes the item, and names the join of the
-  lists around it: the list below's first item follows the list above's last. Nested, it moves the item
+- Each case is one candidate. At the top level its plan removes the item. The lists around it may
+  join unnamed: no hunk writes a number below, so condition 1 reads neither list (D10, R1). Nested,
+  it moves the item
   after its parent, under its grandparent, as D4's plan does. When it does not hold, `↩` inserts the
   plain `\n`. So an empty item above a blank line, which would leave the lines past that blank line
   outside it, takes the plain key (Known limits).
@@ -650,8 +651,8 @@ commands still read the marker:
 - `⌫` deletes its line (D5, rule 1).
 - `⇥` writes nothing (D4).
 - `↩` by rule 6 at the end of the text right above it leaves an empty new item there, which has no
-  paragraph for the marker to continue. So it opens as that item's first child, and the plan names
-  it (D2, rule 6; J1 amendment 8). `- a`, `↩`, `⇥`, then `↩` at the end of `a` gives
+  paragraph for the marker to continue. So it opens under that item, which the judge allows
+  unnamed (D2, rule 6; D10, R2). `- a`, `↩`, `⇥`, then `↩` at the end of `a` gives
   `- a\n- |\n  - `.
 - A fallback marker with text after it, as a lazy `para\n2. b`, is not a fallback item; the line
   takes the held-line or plain rules.
@@ -835,8 +836,8 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 ```
 
 - An unnamed old item has the parent its marker line's intended holder derives from its old parent,
-  as for any line (below). A `Who::Old` that names a removed item is a plan bug, which debug builds
-  assert.
+  as for any line (below). A `Who::Old` that names a removed item is a plan bug. Debug builds
+  assert that a plan lists its removals and its changes sorted by item.
 - **A line's intended holder is derived**, never listed. Start from its old holder. While that
   holder is removed, take its `heir`. Then, when an added or changed item `takes` that holder and
   its marker lies above the line, the line goes to the lowest such item. So `↩` rule 6's new item
@@ -846,8 +847,8 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
   renumbering, a kind change, a width-shifted marker.
 - The plan states the command's meaning, as P0a states it for the tests (Tests). It names a
   previous sibling only where condition 1 reads one (R1): for an item it places, and for an ordered
-  item whose number a hunk writes. So it predicts no list join or restart of bullets, and no item a
-  fallback line opens (R2). A wrong prediction can only make the judge refuse, never commit a wrong
+  item whose number a hunk writes. So it predicts no list join or restart of bullets, no item a
+  fallback line opens (R2), and no next sibling whose number no hunk writes. A wrong prediction can only make the judge refuse, never commit a wrong
   edit. P0b measures those refusals.
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
   `Line::holder` on both parses.
@@ -928,7 +929,9 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    line to its containers and its leaf kind, the lines below a fallback line included.
 2. **The quotes.** The result's quote openers are the old ones mapped, less those whose opener a
    hunk replaces. Each is nested as deep as before (`Structure::quotes`).
-3. **The lines.** Every kept line keeps its leaf kind and its quote depth (`Gutter::depth`). Its
+3. **The lines.** Every kept line keeps its leaf kind and the quotes that hold it: the ones its
+   gutter counts (`Gutter::depth`), and the ones that open inside its holder, which no gutter
+   counts (D2, the inner quote part). So a line that enters or leaves any quote fails. Its
    holder in the result is its intended holder, derived from the plan. This is P5 as a runtime
    check.
 4. **The boundaries.** Past the last hunk's line, the entries of `items` (marker and end),
@@ -1240,8 +1243,8 @@ frozen L3 branch's `notes.rs`, extended).
   - `empty_above_blank`: `⇧⇥` or D3's nested `↩` on an empty item above a blank line, a fallback
     item's included;
   - `fallback_opens_above_held`: `↩` leaves no paragraph for a fallback line right below to
-    continue, and that line's paragraph goes on below it, or its next line, past blank lines, starts
-    past its marker's column, inside the item it opens;
+    continue, and that line's paragraph goes on below it with a lazy line, or its next line, past
+    blank lines, starts past its marker's column, inside the item it opens;
   - `paragraph_below_fallback`: `↩` on a fallback item whose paragraph goes on below its line;
   - `code_below`: `↩` leaves no text on its new line above a line that continued the caret line's
     paragraph four columns or more past its holder's content column;
@@ -1667,11 +1670,11 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
        parent can be derived. No plan writes it.
     5. `splits_opener`, `code_below` and `splits_unread_box` stay: each names a refusal the
        generators still reach.
-    6. Condition 3 still compares `Gutter::depth`, which counts no inner quote. The container
-       prefix writes inner quotes, and P0a's oracle counts every quote on every line.
-    7. Condition 4 compares quotes by their start, as before; a quote's end follows its lines.
-    8. The `⇧⇥` property on the varied forms is not added: it fails on a lazy line that turns into
-       a fence, a limit on main, left for J2. The `⇥` one is added.
+    6. Condition 4 compares quotes by their start, as before; a quote's end follows its lines,
+       which condition 3 checks.
+    7. The `⇧⇥` property on the varied forms is not added. Its cut rewrites a lazy line's tab as
+       spaces, so a second `>` on that line becomes a quote marker: a limit on main, the same on the
+       base, left for J2. The `⇥` one is added.
   - **Left to the owner.** Rule 10 still takes the plain key on the line an inner quote opens on,
     `- a\n\n  > q|`. Items inside an inner quote are no gutter items, so `⇥` and `⇧⇥` on them
     write nothing, as on `- a\n\n  > - b\n  > - c`.
@@ -1758,8 +1761,10 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   - `↩` that leaves a fallback line right below no paragraph to continue opens it, which R2
     allows: `- a\n  b|\n  - ` gives `- a\n  b\n  |\n  - `, and `1. a|\n   1. \n   1. ` joins the
     items below to the list it opens. Where the opened item changes the lines below it, condition 3
-    refuses: a line that continued the paragraph leaves it, or a line past the marker's column goes
-    into the item, as in `- a|\n  * \nz` and `- a|\n  - \n    x` (`fallback_opens_above_held`).
+    refuses: a lazy line that continued the paragraph leaves its holder, or a line past the marker's
+    column goes into the item, as in `- a|\n  * \nz` and `- a|\n  - \n    x`
+    (`fallback_opens_above_held`). A held line that continued it starts a paragraph of its own in
+    the same holder, with its leaf kind and its containers kept, so `- a\n  b|\n  * \n  c` commits.
   - P0b does not measure prefixes the generator never writes, so their refusals are no measured
     dead keys: `>` with no space after it, `>- - a|`; a quote opener indented by two spaces,
     `>   10. a|\n  > a`; continuation text that looks like a marker, `1. a|\n   10. a`. These
