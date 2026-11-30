@@ -1697,6 +1697,13 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     replace the `typed` flag, and `shifted` reads the taken blank from `quote_scan`.
     `items/marker.rs` and `list_edit/columns.rs` keep both files under the ceiling. The corpus and
     the bench are as below: no change in refusals, and base → branch within the parses' noise.
+  - **The second review's fixes.** Condition 3 skipped an empty marker line and exempted a
+    fallback line whole, so `> - a\n> - ` with the second `> ` deleted committed, as
+    `> a\n>\n> - ` did on the base. Every non-blank line now keeps its quotes and its holder; only its leaf kind stays exempt
+    (condition 3, D8). The `⇥` property on the varied forms is dropped until J2 (deviation 7,
+    Known limits). `inner_prefix` reads no line above the holding item's marker line. A full
+    mutants run replaced the iterated one, which had skipped the mutants caught before. The corpus
+    is unchanged.
 
   The j1-corpus, `↩` at each line's end and text start, before → after: the 25 hand notes refuse
   3 → 3 keys at the end and 4 → 3 at the start; the 80 docs refuse 139 → 123 and 141 → 123, 0.79 →
