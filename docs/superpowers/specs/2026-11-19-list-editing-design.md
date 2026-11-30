@@ -1678,6 +1678,17 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   - **Left to the owner.** Rule 10 still takes the plain key on the line an inner quote opens on,
     `- a\n\n  > q|`. Items inside an inner quote are no gutter items, so `⇥` and `⇧⇥` on them
     write nothing, as on `- a\n\n  > - b\n  > - c`.
+  - **The review's fixes.** Condition 3 compares each kept line's quotes, the inner ones included,
+    so the old deviation 6 is gone. A partly lazy line inside an inner quote takes every inner
+    quote, as `quoted_start` now reads it. The generator writes inner quotes past a tab, with no
+    blank after `>`, nested, partly lazy, and holding items. `⇥` joins no list inside a quote the
+    run is not in. The judge reads a fallback item through one definition, `lines::fallback`.
+    `fallback_opens_above_held` allows a refusal only where a lazy line leaves its holder. The
+    plans name no next sibling whose marker no hunk writes; `outdented` names the parent's next
+    sibling only when a hunk rewrites its number. `Marker::at` and `Marker::typed` replace the
+    `typed` flag, and `shifted` reads the taken blank from `quote_scan`. `items/marker.rs` and
+    `list_edit/columns.rs` keep both files under the ceiling. The corpus and the bench are as
+    below: no change in refusals, and base → branch within the parses' noise.
 
   The j1-corpus, `↩` at each line's end and text start, before → after: the 25 hand notes refuse
   3 → 3 keys at the end and 4 → 3 at the start; the 80 docs refuse 139 → 123 and 141 → 123, 0.79 →
