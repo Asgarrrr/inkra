@@ -144,6 +144,10 @@ fn a_partly_lazy_line_in_a_quote_inside_an_item_takes_every_inner_quote() {
             "- a\n\n  > q\n  > r|\n  z",
             "- a\n\n  > q\n  > r\n  > |\n  > z",
         ),
+        (
+            "- a\n\n  > > q\n  > > r|\n  >   z",
+            "- a\n\n  > > q\n  > > r\n  > > |\n  > > z",
+        ),
     ]);
 }
 

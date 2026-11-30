@@ -116,17 +116,6 @@ pub(super) fn outdented(doc: Doc<'_>, item: usize, hunks: &[Hunk]) -> Plan {
             takes: None,
         })
     }));
-    changed.extend(doc.next_sibling(parent).and_then(|next| {
-        Some(Changed {
-            item: next,
-            marker: Some(rewritten(doc, hunks, next)?),
-            place: Some(Place {
-                previous: Some(Who::Old(item)),
-                ..place(doc, next)
-            }),
-            takes: None,
-        })
-    }));
     Plan {
         changed,
         ..Plan::default()

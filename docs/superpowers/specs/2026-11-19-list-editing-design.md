@@ -1684,8 +1684,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     blank after `>`, nested, partly lazy, and holding items. `⇥` joins no list inside a quote the
     run is not in. The judge reads a fallback item through one definition, `lines::fallback`.
     `fallback_opens_above_held` allows a refusal only where a lazy line leaves its holder. The
-    plans name no next sibling whose marker no hunk writes; `outdented` names the parent's next
-    sibling only when a hunk rewrites its number. `Marker::at` and `Marker::typed` replace the
+    plans name no next sibling whose marker no hunk writes; `outdented` names none of its parent's,
+    since `outdent_run` moves no line past the parent's block. `Marker::at` and `Marker::typed` replace the
     `typed` flag, and `shifted` reads the taken blank from `quote_scan`. `items/marker.rs` and
     `list_edit/columns.rs` keep both files under the ceiling. The corpus and the bench are as
     below: no change in refusals, and base → branch within the parses' noise.

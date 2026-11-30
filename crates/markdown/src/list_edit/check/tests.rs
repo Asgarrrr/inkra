@@ -76,14 +76,36 @@ fn a_rewritten_number_that_starts_a_list_fails_the_items() {
     let restarted = Plan {
         changed: vec![Changed {
             item: 1,
-            marker: Some(ByteOffset::new(4)),
+            marker: Some(ByteOffset::new(5)),
             place: None,
             takes: None,
         }],
         ..Plan::default()
     };
-    let rewrite = candidate(vec![edit(4..6, "3)")], restarted);
+    let rewrite = candidate(vec![edit(5..7, "3)")], restarted);
     assert!(fails("1. a\n2. b", &rewrite).contains(&1));
+}
+
+/// An item the result reads as a fallback, under a paragraph it cannot interrupt, may not open
+/// (R2).
+#[test]
+fn a_kept_item_the_result_reads_as_a_fallback_passes_the_items() {
+    let joined = candidate(vec![edit(2..3, "")], Plan::default());
+    assert!(!fails("p\n\n- ", &joined).contains(&1));
+}
+
+/// An empty item the plan removes and the hunks keep is no fallback the result may open.
+#[test]
+fn a_removed_empty_item_the_hunks_keep_fails_the_items() {
+    let removed = Plan {
+        removed: vec![Removed {
+            item: 1,
+            heir: None,
+        }],
+        ..Plan::default()
+    };
+    let kept = candidate(vec![edit(2..3, "b")], removed);
+    assert_eq!(fails("- a\n- ", &kept), [1]);
 }
 
 /// L1's regression: the split leaves `9. a` under a paragraph it cannot interrupt.
