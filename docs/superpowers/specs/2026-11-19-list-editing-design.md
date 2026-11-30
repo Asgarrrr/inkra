@@ -394,8 +394,8 @@ An empty item holds no other line (Terms); one that holds lines falls under D2's
   ends. `> - |` gives `> |`, and the quote goes on: one level per `↩`. When the item is the one
   item of its list, between two lists of one kind with only blank lines between, the two join, as
   a blank line typed by hand joins them: `1. a\n- |\n1. a` gives `1. a\n|\n1. a` (Open question 13).
-  Every line from the list above to the list below must lie in as many quotes: a line in fewer
-  ends a quote, so `> 1. a\n\n- |\n\n1. b` gives `> 1. a\n\n|\n\n1. b`, two lists still.
+  The parse joins them only where every line between lies in as many quotes: a line in fewer ends
+  the quote, so `> 1. a\n\n- |\n\n1. b` gives `> 1. a\n\n|\n\n1. b`, two lists still.
 - **Nested**: the item outdents one level, as `⇧⇥` does (D4). `- a\n  - b\n  - |` gives
   `- a\n  - b\n- |`. A second `↩` then leaves the list.
 - A fallback item is nested when its line has a holder (D8).
@@ -447,9 +447,9 @@ run's parent.
 - The shift is that sibling's content column less the first item's marker column, each counted
   past its own line's quote part, as pulldown-cmark counts an item's indent (D10, the narrowing).
   So `> * a\n > * b` gives `> * a\n >   * b`, and `>>- a\n> > - b` gives `>>- a\n> >   - b`, though
-  their quote parts end at other columns. So the run's markers land on the new parent's content column, which `CommonMark`
-  reads as a child (5.2): `- a\n- b` gives `- a\n  - b`, and `10. a\n11. b` gives
-  `10. a\n    1. b`.
+  their quote parts end at other columns. So the run's markers land on the new parent's content
+  column, which `CommonMark` reads as a child (5.2): `- a\n- b` gives `- a\n  - b`, and
+  `10. a\n11. b` gives `10. a\n    1. b`.
 - The edit inserts that many spaces on every line of every block in the run, after the line's
   quote part. A blank line takes none, so no line gets trailing blanks. A lazy line takes them too
   and stays a continuation. A held code line takes them too, so the code stays in the item.
@@ -848,8 +848,8 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 - The plan states the command's meaning, as P0a states it for the tests (Tests). It names a
   previous sibling only where condition 1 reads one (R1): for an item it places, and for an ordered
   item whose number a hunk writes. So it predicts no list join or restart of bullets, no item a
-  fallback line opens (R2), and no next sibling whose number no hunk writes. A wrong prediction can only make the judge refuse, never commit a wrong
-  edit. P0b measures those refusals.
+  fallback line opens (R2), and no next sibling whose number no hunk writes. A wrong prediction
+  can only make the judge refuse, never commit a wrong edit. P0b measures those refusals.
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
   `Line::holder` on both parses.
 
@@ -915,7 +915,7 @@ A candidate holds when all four conditions hold. Each reads only the window (the
 1. **The items.** The result's items are exactly the expected ones: each old item the plan does not
    remove, at its mapped or planned marker, and each added item, at its marker. Each has its
    intended parent: its place's, or its marker line's intended holder. Two owner relaxations
-   (2026-11-29) bound the rest:
+   (2026-11-28) bound the rest:
    - **R1, the previous sibling.** It is checked only for an item the plan places, and for an
      ordered item whose number a hunk writes. Inkra paints a tight and a loose list alike, so a
      list's membership shows only through written numbers: two bullet lists that join, or one that
@@ -931,9 +931,12 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    hunk replaces. Each is nested as deep as before (`Structure::quotes`).
 3. **The lines.** Every kept line keeps its leaf kind and the quotes that hold it: the ones its
    gutter counts (`Gutter::depth`), and the ones that open inside its holder, which no gutter
-   counts (D2, the inner quote part). So a line that enters or leaves any quote fails. Its
-   holder in the result is its intended holder, derived from the plan. This is P5 as a runtime
-   check.
+   counts (D2, the inner quote part). So a line that enters or leaves any quote fails. An empty
+   marker line, with no text to keep, is checked too: its last container byte, a marker or an
+   inner `>`, places it in the result. The item a fallback line reads sits in the quotes the line
+   shows, since a marker line is never lazy: `> p\n* ` holds `* ` in the quote lazily, but its
+   item, once typed, opens outside it. Only a blank line is skipped. Its holder in the result is
+   its intended holder, derived from the plan. This is P5 as a runtime check.
 4. **The boundaries.** Past the last hunk's line, the entries of `items` (marker and end),
    `quotes`, `leaves`, `code_blocks` and `skipped` that start there equal the old ones, shifted by
    the edit's growth. So two blocks that merge, or a boundary that moves, fail here, where every
@@ -1049,7 +1052,8 @@ reading can be in either. pulldown-cmark reads `- p\n  - ` with `p` as a level-2
 the transient reading, and `⇥` on `- p\n- |` enters it.
 
 - **Condition 3.** A line where the old parse or the result reads a fallback item, an empty marker
-  that opens no item (`Line::empty_fallback`), is an empty marker line, skipped as one. A leaf whose
+  that opens no item (`Line::empty_fallback`), is an empty marker line. Its leaf kind is exempt
+  where both parses read one; its quotes and its holder are checked as any line's. A leaf whose
   last line reads a fallback item, a paragraph or the setext heading it became, has the kind
   `Paragraph`: the kind it takes once the item gets text and opens. The heading's range takes in
   the fallback line itself (`- p\n  - ` reads `p` as `2..8`). The exemption covers that kind
@@ -1644,8 +1648,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
 - 2026-11-29: the simplification, on `list-editing-simplify`, from the J1 step-back review and the
   owner's decisions of 2026-11-28 (D10, R1 and R2; D2, the inner quote part).
   - **R1 and R2 in condition 1.** The plans lose the predictions the relaxations make moot:
-    `plans::joined`, `exited`'s restart loop, rule 6's fallback child with `fallback_marker`, and the
-    adopted children each changed item named. The oracle loses `joined_lists` and the fallback
+    `plans::joined`, `exited`'s restart loop, rule 6's fallback child with `fallback_marker`, and
+    the adopted children each changed item named. The oracle loses `joined_lists` and the fallback
     child, and compares by `oracle/relaxed.rs` instead. P0b's `fallback_below` and
     `fallback_child_holds_below` become one narrower predicate, `fallback_opens_above_held`:
     `- a|\n  - \n\n  x` now commits, and `- a\n  b|\n  - ` and `1. a|\n   1. \n   1. ` with it.
@@ -1672,9 +1676,13 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
        generators still reach.
     6. Condition 4 compares quotes by their start, as before; a quote's end follows its lines,
        which condition 3 checks.
-    7. The `⇧⇥` property on the varied forms is not added. Its cut rewrites a lazy line's tab as
-       spaces, so a second `>` on that line becomes a quote marker: a limit on main, the same on the
-       base, left for J2. The `⇥` one is added.
+    7. No `⇥` or `⇧⇥` property runs on the varied forms until J2 judges both keys. `⇧⇥`'s cut
+       rewrites a lazy line's tab as spaces, so a second `>` on that line becomes a quote marker.
+       `⇥` fails in three ways, each the same on the base (Known limits): a narrowed marker lets a
+       quote below join the item, inserted spaces widen a tab so a nested quote becomes code, and
+       the shift turns lazy fence lines into a fence. The `⇥` property ran for this slice and was
+       removed: on random seeds it failed about one run in fourteen. Its regression,
+       `tab_joins_no_list_inside_a_quote_in_the_new_parent`, stays.
   - **Left to the owner.** Rule 10 still takes the plain key on the line an inner quote opens on,
     `- a\n\n  > q|`. Items inside an inner quote are no gutter items, so `⇥` and `⇧⇥` on them
     write nothing, as on `- a\n\n  > - b\n  > - c`.
@@ -1685,10 +1693,10 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     run is not in. The judge reads a fallback item through one definition, `lines::fallback`.
     `fallback_opens_above_held` allows a refusal only where a lazy line leaves its holder. The
     plans name no next sibling whose marker no hunk writes; `outdented` names none of its parent's,
-    since `outdent_run` moves no line past the parent's block. `Marker::at` and `Marker::typed` replace the
-    `typed` flag, and `shifted` reads the taken blank from `quote_scan`. `items/marker.rs` and
-    `list_edit/columns.rs` keep both files under the ceiling. The corpus and the bench are as
-    below: no change in refusals, and base → branch within the parses' noise.
+    since `outdent_run` moves no line past the parent's block. `Marker::at` and `Marker::typed`
+    replace the `typed` flag, and `shifted` reads the taken blank from `quote_scan`.
+    `items/marker.rs` and `list_edit/columns.rs` keep both files under the ceiling. The corpus and
+    the bench are as below: no change in refusals, and base → branch within the parses' noise.
 
   The j1-corpus, `↩` at each line's end and text start, before → after: the 25 hand notes refuse
   3 → 3 keys at the end and 4 → 3 at the start; the 80 docs refuse 139 → 123 and 141 → 123, 0.79 →
@@ -1806,6 +1814,16 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
   only the markers a command rewrites read their blanks anew (L2 amendment 6). Where that changes
   the structure, the judge refuses the edit; elsewhere the text only moves.
+
+**Unjudged until J2.** `⇥` commits these, on main as on this branch; the varied forms reach them.
+
+- A marker narrowed from `10.` to `1.` moves the item's content column left, so a quote below
+  joins the item: `1. a\n10. a\n   >    > - a` at 5.
+- Spaces inserted before a tab widen it, so a nested quote becomes code: `- a\n- a\n \t>  \t>`
+  at 4.
+- The shift moves lazy fence lines from four columns past the quote's content to two past the new
+  parent's, so they open a fence that ends the inner item:
+  ``> 1) a\n> 123) a\n>     ```\n>     x\n>     ```\n>      - a`` at 7.
 
 ## Deferred
 

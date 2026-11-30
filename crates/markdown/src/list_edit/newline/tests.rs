@@ -127,8 +127,8 @@ fn a_quote_inside_an_item_continues_past_its_content_column() {
     assert_eq!(enter("- a\n\n  > q|"), None);
 }
 
-/// A line that shows fewer of its inner quotes' `>`s than hold it is lazy: below a new blank line it
-/// takes them all, in place of the ones it shows (D2).
+/// A line that shows fewer of its inner quotes' `>`s than hold it is lazy: below a new blank line
+/// it takes them all, in place of the ones it shows (D2).
 #[test]
 fn a_partly_lazy_line_in_a_quote_inside_an_item_takes_every_inner_quote() {
     check(&[
