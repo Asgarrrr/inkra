@@ -85,6 +85,8 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
         ("para\n- |", "para\n|"),
         ("para\n-|", "para\n|"),
         ("> para\n> - |", "> para\n> |"),
+        // The indent counts past the quote part.
+        (">   - p\n>     - |", ">   - p\n>   - |"),
     ]);
     assert_eq!(enter("- p\n  |- "), None, "before its text start");
     assert_eq!(enter("para\n2. b|"), None, "a lazy number holds text");
