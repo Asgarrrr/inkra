@@ -35,3 +35,16 @@ fn enter_outdenting_above_a_quoted_list_commits_what_it_means() {
     let text = "2. \n      -\n   - \n   > - - ";
     commits(text, 11).unwrap_or_else(|error| panic!("{error}"));
 }
+
+/// P0b above a run of fallback lines: each opens once the first does, and the line the paragraph
+/// went on with lies past the run.
+#[test]
+fn enter_above_a_run_of_fallback_lines_refuses_on_a_known_limit() {
+    for case in [
+        "- a\n  a|\n  * \n  * \nz",
+        "- a\n  a|\n  * \n  - \n    > q\n    >\n    > r",
+    ] {
+        let caret = case.find('|').expect("a caret");
+        commits(&case.replacen('|', "", 1), caret).unwrap_or_else(|error| panic!("{error}"));
+    }
+}

@@ -60,9 +60,9 @@ pub(super) fn unheld_quoted_code(text: &str, markdown: &Markdown, caret: usize) 
 }
 
 /// Whether `↩` would leave no text on its new line right above a fallback line: no paragraph is
-/// left for the marker to continue, so it opens (D10, R2). A lazy line its paragraph went on with
-/// then leaves its holder, or the item it opens holds the next line past blank lines, and the judge
-/// refuses (Known limits).
+/// left for the marker to continue, so it opens (D10, R2), and so does each fallback line below it.
+/// A lazy line its paragraph went on with past them then leaves its holder, or the last item they
+/// open holds the next line past blank lines, and the judge refuses (Known limits).
 pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: usize) -> bool {
     let line = Doc { text, markdown }.line_at(caret);
     let Some(below) = line.below().next().filter(|_| line.is_blank_past(caret)) else {
@@ -75,11 +75,19 @@ pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: 
         leaf.range.start.get() <= empty.marker && below.range.end < leaf.range.end.get()
     });
     // An empty item's content starts one past its marker (`CommonMark` 5.2).
-    let content = below.column(marker_end(text, empty.marker)) + 1;
-    below
-        .below()
-        .find(|next| !next.is_blank())
-        .is_some_and(|next| goes_on && next.is_lazy() || next.column(next.lead_end()) >= content)
+    let mut content = below.column(marker_end(text, empty.marker)) + 1;
+    // Each fallback line of a run below opens once the first does: the last holds what follows.
+    let mut rest = below.below().filter(|next| !next.is_blank());
+    let next = loop {
+        let Some(next) = rest.next() else {
+            break None;
+        };
+        match next.empty_fallback().filter(|_| next.item().is_none()) {
+            Some(more) => content = next.column(marker_end(text, more.marker)) + 1,
+            None => break Some(next),
+        }
+    };
+    next.is_some_and(|next| goes_on && next.is_lazy() || next.column(next.lead_end()) >= content)
 }
 
 /// Whether the caret is on a fallback item whose paragraph goes on below its line: `↩` ends that
