@@ -397,3 +397,20 @@ fn a_line_appended_below_an_empty_marker_line_leaves_it_in_place() {
     let appended = candidate(vec![edit(1..1, "\nb")], Plan::default());
     assert_eq!(fails("-", &appended), []);
 }
+
+/// R1 reads the list of an item whose marker a hunk writes as a number: `1.` over a bullet starts a
+/// list.
+#[test]
+fn a_number_written_over_a_bullet_that_starts_a_list_fails_the_items() {
+    let numbered = Plan {
+        changed: vec![Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }],
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..5, "1.")], numbered);
+    assert!(fails("- a\n- b", &rewrite).contains(&1));
+}

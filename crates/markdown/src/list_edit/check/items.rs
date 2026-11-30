@@ -96,10 +96,14 @@ impl Check<'_> {
     }
 
     /// Whether result item `at`, the plan's `who`, follows the previous sibling the plan means,
-    /// where it means one: for an item it places, and for an ordered one whose number a hunk
-    /// writes (R1).
+    /// where it means one: for an item it places, and for one whose marker a hunk writes, a number
+    /// in either parse (R1).
     fn follows(&self, who: Who, at: usize) -> bool {
         let old = &self.old.markdown.structure.items;
+        let new = &self.new.markdown.structure.items;
+        let number = |doc: Doc<'_>, item: &crate::Item| {
+            matches!(Kind::at(doc.text, item.marker.get()), Kind::Number { .. })
+        };
         let meant = match who {
             Who::New(added) => self.plan.added[added].place.previous,
             Who::Old(item) => match self.plan.change(item) {
@@ -108,11 +112,7 @@ impl Check<'_> {
                 }) => place.previous,
                 Some(Changed {
                     marker: Some(_), ..
-                }) if matches!(
-                    Kind::at(self.old.text, old[item].marker.get()),
-                    Kind::Number { .. }
-                ) =>
-                {
+                }) if number(self.old, &old[item]) || number(self.new, &new[at]) => {
                     self.old.previous_sibling(item).map(Who::Old)
                 }
                 _ => return true,

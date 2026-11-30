@@ -846,8 +846,8 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 - Every item whose marker a hunk rewrites has `Changed::marker`, as an added item has `marker`: a
   renumbering, a kind change, a width-shifted marker.
 - The plan states the command's meaning, as P0a states it for the tests (Tests). It names a
-  previous sibling only where condition 1 reads one (R1): for an item it places, and for an ordered
-  item whose number a hunk writes. So it predicts no list join or restart of bullets, no item a
+  previous sibling only where condition 1 reads one (R1): for an item it places, and for one whose
+  marker a hunk writes as a number or over one. So it predicts no list join or restart of bullets, no item a
   fallback line opens (R2), and no next sibling whose number no hunk writes. A wrong prediction
   can only make the judge refuse, never commit a wrong edit. P0b measures those refusals.
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
@@ -917,7 +917,7 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    intended parent: its place's, or its marker line's intended holder. Two owner relaxations
    (2026-11-28) bound the rest:
    - **R1, the previous sibling.** It is checked only for an item the plan places, and for an
-     ordered item whose number a hunk writes. Inkra paints a tight and a loose list alike, so a
+     item whose marker a hunk writes where that marker is a number in either parse. Inkra paints a tight and a loose list alike, so a
      list's membership shows only through written numbers: two bullet lists that join, or one that
      restarts, pass.
    - **R2, a fallback line.** A line that reads a fallback item in either parse (D8) may open an
@@ -1699,11 +1699,16 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     the bench are as below: no change in refusals, and base → branch within the parses' noise.
   - **The second review's fixes.** Condition 3 skipped an empty marker line and exempted a
     fallback line whole, so `> - a\n> - ` with the second `> ` deleted committed, as
-    `> a\n>\n> - ` did on the base. Every non-blank line now keeps its quotes and its holder; only its leaf kind stays exempt
-    (condition 3, D8). The `⇥` property on the varied forms is dropped until J2 (deviation 7,
-    Known limits). `inner_prefix` reads no line above the holding item's marker line. A full
-    mutants run replaced the iterated one, which had skipped the mutants caught before. The corpus
-    is unchanged.
+    `> a\n>\n> - ` did on the base. Every non-blank line now keeps its quotes and its holder; only
+    its leaf kind stays exempt (condition 3, D8). The `⇥` property on the varied forms is dropped
+    until J2 (deviation 7, Known limits). `inner_prefix` reads no line above the holding item's
+    marker line. A full mutants run replaced the iterated one, which had skipped the mutants
+    caught before. The corpus is unchanged.
+  - **The third review's fixes.** R1 checks the previous sibling of an item whose marker a hunk
+    writes where the marker is a number in either parse, so `1.` written over a bullet is read.
+    `fallback_opens_above_held` reads past a run of fallback lines, each of which opens once the
+    first does, to the line the paragraph went on with: `- a\n  a|\n  * \n  * \nz` refuses
+    there.
 
   The j1-corpus, `↩` at each line's end and text start, before → after: the 25 hand notes refuse
   3 → 3 keys at the end and 4 → 3 at the start; the 80 docs refuse 139 → 123 and 141 → 123, 0.79 →
