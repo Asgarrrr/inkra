@@ -51,23 +51,9 @@ pub(super) fn continued(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
         takes: Some(Who::Old(item)),
     };
     Plan {
-        changed: follows(doc, item, Who::New(0)).into_iter().collect(),
         added: vec![added],
         ..Plan::default()
     }
-}
-
-/// `at`'s next sibling, placed right after `previous`.
-fn follows(doc: Doc<'_>, at: usize, previous: Who) -> Option<Changed> {
-    doc.next_sibling(at).map(|next| {
-        Changed::placed(
-            next,
-            Place {
-                previous: Some(previous),
-                ..place(doc, next)
-            },
-        )
-    })
 }
 
 /// `↩` rule 7's first candidate: an empty sibling right before `item`, its marker at `marker`
@@ -88,20 +74,10 @@ pub(super) fn before(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
 }
 
 /// `↩` on an empty item that holds no line, at the top level or on its parent's marker line: it
-/// goes, and its next sibling follows its previous one (D3, amendment 1).
-pub(super) fn removed(doc: Doc<'_>, item: usize) -> Plan {
-    let next = doc.next_sibling(item).map(|next| {
-        Changed::placed(
-            next,
-            Place {
-                previous: place(doc, item).previous,
-                ..place(doc, next)
-            },
-        )
-    });
+/// goes (D3, amendment 1).
+pub(super) fn removed(item: usize) -> Plan {
     Plan {
         removed: vec![Removed { item, heir: None }],
-        changed: next.into_iter().collect(),
         ..Plan::default()
     }
 }
@@ -122,7 +98,8 @@ pub(super) fn outdented(doc: Doc<'_>, item: usize, hunks: &[Hunk]) -> Plan {
         }),
         takes: Some(Who::Old(parent)),
     }];
-    // A renumbered sibling the item adopts restarts its list; the others follow their holder.
+    // A renumbered sibling restarts its list or follows the item; the judge reads the others' lists
+    // nowhere (R1).
     let rest = children(doc, parent).filter(|&child| items[child].marker >= items[item].end);
     changed.extend(rest.filter_map(|child| {
         let marker = rewritten(doc, hunks, child)?;
@@ -139,14 +116,16 @@ pub(super) fn outdented(doc: Doc<'_>, item: usize, hunks: &[Hunk]) -> Plan {
             takes: None,
         })
     }));
-    changed.extend(doc.next_sibling(parent).map(|next| Changed {
-        item: next,
-        marker: rewritten(doc, hunks, next),
-        place: Some(Place {
-            previous: Some(Who::Old(item)),
-            ..place(doc, next)
-        }),
-        takes: None,
+    changed.extend(doc.next_sibling(parent).and_then(|next| {
+        Some(Changed {
+            item: next,
+            marker: Some(rewritten(doc, hunks, next)?),
+            place: Some(Place {
+                previous: Some(Who::Old(item)),
+                ..place(doc, next)
+            }),
+            takes: None,
+        })
     }));
     Plan {
         changed,
@@ -167,7 +146,6 @@ pub(super) fn outdented_fallback(doc: Doc<'_>, holder: usize, marker: ByteOffset
         takes: Some(Who::Old(holder)),
     };
     Plan {
-        changed: follows(doc, holder, Who::New(0)).into_iter().collect(),
         added: vec![added],
         ..Plan::default()
     }

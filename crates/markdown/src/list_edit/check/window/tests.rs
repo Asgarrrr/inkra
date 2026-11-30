@@ -56,26 +56,26 @@ fn list(prefix: &str, indent: &str) -> String {
     items.join("\n")
 }
 
-/// From the leaf above the caret's line to the next sibling, which the plan names, and the line
-/// after it, where both parses hold the same containers again.
+/// From the leaf above the caret's line to the next sibling's, where both parses hold the same
+/// containers again: the plan does not name a sibling whose marker no hunk writes (R1).
 #[test]
-fn a_continued_item_reads_from_the_line_above_to_the_line_past_its_next_sibling() {
+fn a_continued_item_reads_from_the_line_above_to_its_next_siblings_line() {
     let text = list("", "");
-    assert_eq!(window(&text, end_of(&text, "- 4")), 3..7);
+    assert_eq!(window(&text, end_of(&text, "- 4")), 3..6);
     let quoted = list("> ", "");
-    assert_eq!(window(&quoted, end_of(&quoted, "> - 4")), 3..7);
+    assert_eq!(window(&quoted, end_of(&quoted, "> - 4")), 3..6);
     let nested = format!("- a\n{}\n- b", list("", "  "));
-    assert_eq!(window(&nested, end_of(&nested, "  - 4")), 4..8);
+    assert_eq!(window(&nested, end_of(&nested, "  - 4")), 4..7);
     // A quote above the outer item holds no line of it.
     let below_quote = format!("> q\n\n{nested}");
-    assert_eq!(window(&below_quote, end_of(&below_quote, "  - 4")), 6..10);
+    assert_eq!(window(&below_quote, end_of(&below_quote, "  - 4")), 6..9);
 }
 
 /// The new item takes the caret item's children: the window reads them all.
 #[test]
 fn a_continued_item_reads_the_children_it_takes() {
     let text = "- a\n- b\n  - c\n  - d\n  - e\n- f\n- g\n- h";
-    assert_eq!(window(text, 7), 0..7);
+    assert_eq!(window(text, 7), 0..6);
 }
 
 /// A definition in the window can make or unmake a label any line below repeats.
@@ -89,7 +89,7 @@ fn a_definition_in_the_window_reads_to_the_end() {
 #[test]
 fn a_definition_right_below_the_window_leaves_it_narrow() {
     let text = "- 0\n- 1\n# h\n[a]: /u";
-    assert_eq!(window(text, 3), 0..3);
+    assert_eq!(window(text, 3), 0..2);
 }
 
 /// `b` starts a paragraph in both parses, but in a quote only in the old one: the refdef above it

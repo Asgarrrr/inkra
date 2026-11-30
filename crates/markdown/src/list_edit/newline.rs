@@ -127,13 +127,13 @@ fn on_marker_line(line: &Line<'_>, item: usize, caret: usize) -> Option<ListEdit
 fn exit(line: &Line<'_>, item: usize) -> Candidate {
     let doc = line.doc;
     let Some(parent) = doc.markdown.structure.items[item].parent() else {
-        return leave(line, plans::removed(doc, item));
+        return leave(line, plans::removed(item));
     };
     let marker = doc.markdown.structure.items[item].marker.get();
     // On its parent's marker line, it cannot outdent in place: its marker goes (amendment 1).
     if line_start(doc.text, doc.markdown.structure.items[parent].marker.get()) == line.range.start {
         let hunks = vec![hunk(marker..line.range.end, String::new())];
-        return candidate(hunks, line.range.end, plans::removed(doc, item));
+        return candidate(hunks, line.range.end, plans::removed(item));
     }
     let mut moves = Moves::default();
     outdent_run(doc, &[item], &[item], None, &mut moves);
