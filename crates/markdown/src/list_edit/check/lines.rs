@@ -1,7 +1,7 @@
-//! Condition 3: every kept line keeps its leaf kind, the quotes that hold it and its intended holder; the
-//! D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec, D10). A line a
-//! hunk splits past its text start keeps its head, so the head is checked as a kept line (J1
-//! amendment 4).
+//! Condition 3: every kept line keeps its leaf kind, the quotes that hold it and its intended
+//! holder; the D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec,
+//! D10). A line a hunk splits past its text start keeps its head, so the head is checked as a kept
+//! line (J1 amendment 4).
 
 use std::ops::Range;
 
@@ -29,11 +29,11 @@ impl Check<'_> {
         let lines = line_ranges(old.text, window.old.start);
         for range in lines.take_while(|range| range.start < window.old.end) {
             let (line, was_before) = old_lines.line(range);
-            let start = text_start(&line);
-            // A blank line or an empty marker line has no text to keep.
-            if start == line.range.end {
+            // A blank line holds nothing a parse keeps (D1).
+            if line.is_blank() {
                 continue;
             }
+            let start = anchor(&line);
             while hunks
                 .next_if(|hunk| hunk.range.end.get() <= start)
                 .is_some()
@@ -52,11 +52,14 @@ impl Check<'_> {
                 old_leaves.at(start, head),
                 new_leaves.at(to, moved.range.end),
             );
-            let kept = quotes(&line) == quotes(&moved)
+            // A fallback line is an empty marker line, whose leaf kind is exempt where the result
+            // reads one too (D8).
+            let kind = old_transient.kind(old, was) == new_transient.kind(new, is)
+                || empty_marker(&line, was_before) && empty_marker(&moved, is_before);
+            let kept = quotes(&line, was_before) == quotes(&moved, is_before)
                 && self.holder_kept((&line, was_before), (&moved, is_before))
-                && old_transient.kind(old, was) == new_transient.kind(new, is);
-            // A fallback line is an empty marker line, skipped where the result reads one too (D8).
-            if !(kept || empty_marker(&line, was_before) && empty_marker(&moved, is_before)) {
+                && kind;
+            if !kept {
                 return false;
             }
         }
@@ -182,9 +185,35 @@ fn text_start(line: &Line<'_>) -> usize {
     start + blanks(&line.doc.text[start..line.range.end])
 }
 
-/// How many quotes hold `line`: those its gutter counts, and those inside its holder.
-fn quotes(line: &Line<'_>) -> usize {
-    line.gutter.map_or(0, |gutter| gutter.depth) + line.inner_quotes()
+/// The byte that places a non-blank line in the result: its text start, or on an empty marker line
+/// its last container byte, a marker or an inner `>`.
+fn anchor(line: &Line<'_>) -> usize {
+    let start = text_start(line);
+    if start < line.range.end {
+        return start;
+    }
+    let head = &line.doc.text[line.range.start..start];
+    line.range.start + head.trim_end_matches([' ', '\t']).len() - 1
+}
+
+/// How many quotes hold `line`, `before` items opening above it: those its gutter counts, and
+/// those inside its holder. A marker line is never lazy, so the item a fallback line reads sits in
+/// the quotes it shows.
+fn quotes(line: &Line<'_>, before: usize) -> usize {
+    let (shown, held) = line
+        .gutter
+        .map_or((0, 0), |gutter| (gutter.quotes.len(), gutter.depth));
+    let inner = line.inner_quotes();
+    let (shown, held) = (
+        shown + line.inner_markers().count().min(inner),
+        held + inner,
+    );
+    // Only a lazy line shows fewer, and a one-line pass reads its fallback.
+    if shown < held && fallback(line, before).is_some() {
+        shown
+    } else {
+        held
+    }
 }
 
 /// The first item whose marker lies on `line`, `before` items opening above it.

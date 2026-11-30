@@ -347,3 +347,30 @@ fn the_judge_parses_no_more_than_its_bound() {
     assert!(first_holding(doc(text, &markdown), failing).is_none());
     assert_eq!(COPIES.get(), PARSES);
 }
+
+/// An empty marker line, an item's or a fallback's, keeps the quotes that hold it: it leaves none
+/// below the line above, though it has no text to keep.
+#[test]
+fn an_empty_marker_line_that_leaves_a_quote_fails_the_lines() {
+    for (text, range) in [
+        ("> - a\n> - ", 6..8),
+        ("> p\n> * ", 4..6),
+        ("> > p\n> > * ", 8..10),
+        ("- a\n\n  > p\n  > * ", 12..14),
+        ("> a\n>\n> - ", 6..8),
+    ] {
+        let unquoted = candidate(vec![edit(range.clone(), "")], Plan::default());
+        assert!(
+            fails(text, &unquoted).contains(&3),
+            "{text:?} with {range:?}"
+        );
+    }
+}
+
+/// `2. b` joins `a`'s paragraph once the blank line goes: an expected item the result lacks, with no
+/// fallback on its line, fails the items.
+#[test]
+fn an_expected_item_the_result_lacks_fails_the_items() {
+    let joined = candidate(vec![edit(3..4, "")], Plan::default());
+    assert_eq!(fails("- a\n\n  2. b\n- c", &joined), [1, 4]);
+}

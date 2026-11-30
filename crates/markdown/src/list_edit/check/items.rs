@@ -44,7 +44,7 @@ impl Check<'_> {
         for at in opened.clone() {
             let marker = new[at].marker.get();
             while let Some((absent, _)) = expected.next_if(|&(want, _)| want < marker) {
-                if !self.new_fallback(absent) {
+                if !fallback_at(self.new, absent) {
                     return false;
                 }
             }
@@ -56,7 +56,7 @@ impl Check<'_> {
                 },
             }
         }
-        if !expected.all(|(absent, _)| self.new_fallback(absent)) {
+        if !expected.all(|(absent, _)| fallback_at(self.new, absent)) {
             return false;
         }
         self.who = who;
@@ -95,8 +95,9 @@ impl Check<'_> {
         self.intended(held.map(Who::Old), line)
     }
 
-    /// Whether result item `at`, the plan's `who`, follows the previous sibling the plan means, where
-    /// it means one: for an item it places, and for an ordered one whose number a hunk writes (R1).
+    /// Whether result item `at`, the plan's `who`, follows the previous sibling the plan means,
+    /// where it means one: for an item it places, and for an ordered one whose number a hunk
+    /// writes (R1).
     fn follows(&self, who: Who, at: usize) -> bool {
         let old = &self.old.markdown.structure.items;
         let meant = match who {
@@ -119,11 +120,6 @@ impl Check<'_> {
             Who::Fallback(_) => return true,
         };
         meant == self.new.previous_sibling(at).map(|above| self.who(above))
-    }
-
-    /// Whether the result reads a fallback item at `marker`, where no item opens.
-    fn new_fallback(&self, marker: usize) -> bool {
-        fallback_at(self.new, marker)
     }
 
     /// The start of the old line whose fallback item lies at result offset `marker`, when the map
