@@ -38,17 +38,19 @@ impl<'a> Line<'a> {
             .filter_map(|(at, byte)| (byte == b'>').then_some(at))
     }
 
-    /// Its inner quotes' `>`s as the nearest line at or above it that shows them all writes them,
-    /// from that line's text start, each with one space after it.
+    /// Its inner quotes' `>`s as the nearest line at or above it in its holder that shows them all
+    /// writes them, from that line's text start, each with one space after it.
     pub(super) fn inner_prefix(&self) -> String {
         let quotes = self.inner_quotes();
-        let Some(last) = quotes.checked_sub(1) else {
+        let (Some(last), Some(holder)) = (quotes.checked_sub(1), self.holder()) else {
             return String::new();
         };
         let doc = self.doc;
+        let first = line_start(doc.text, doc.markdown.structure.items[holder].marker.get());
         let starts = std::iter::successors(Some(self.range.start), |&start| {
             start.checked_sub(1).map(|end| line_start(doc.text, end))
-        });
+        })
+        .take_while(|&start| start >= first);
         let source = starts
             .map(|start| doc.line_at(start))
             .find(|line| line.inner_markers().nth(last).is_some());
