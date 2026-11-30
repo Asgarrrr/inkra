@@ -179,10 +179,10 @@ fn note(rows: &[(Row, String)], mut quotes: usize, tabs: bool) -> (String, Vec<W
                 quotes = depth;
             }
             Row::Quotes(_) => {}
-            Row::Quoted(level, quoted) if !columns.is_empty() => {
+            Row::Quoted(level, shape) if !columns.is_empty() => {
                 columns.truncate(level.min(columns.len()));
                 let at = indent(columns[columns.len() - 1]);
-                for line in quoted {
+                for line in shape {
                     if line.starts_with("> - ") {
                         depths.push(Written {
                             line: lines.len(),

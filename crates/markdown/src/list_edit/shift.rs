@@ -5,7 +5,8 @@ use std::num::NonZeroUsize;
 
 use inkra_text::Hunk;
 
-use super::{Doc, Line, hunk, quote_scan};
+use super::columns::quote_scan;
+use super::{Doc, Line, hunk};
 use crate::items::marker_end;
 use crate::spans::line_end;
 
@@ -15,8 +16,8 @@ pub(super) fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
     let at = line.lead_end();
     let text = line.doc.text.as_bytes();
     let (_, takes) = quote_scan(text, line.range.start..at);
-    let taken = usize::from(takes && text[at - 1] == b'>');
-    hunk(at..at, " ".repeat(by.get() + taken))
+    let absorbed = usize::from(takes && text[at - 1] == b'>');
+    hunk(at..at, " ".repeat(by.get() + absorbed))
 }
 
 /// `by` columns cut from the end of `line`'s leading blanks past its quote part, or all of them

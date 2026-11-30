@@ -7,8 +7,9 @@ use std::ops::Range;
 use inkra_text::ByteOffset;
 
 use super::check::spliced;
+use super::columns::quote_part_end;
 use super::shift::Moves;
-use super::{Doc, Empty, Kind, Line, ListEdit, quote_part_end};
+use super::{Doc, Empty, Kind, Line, ListEdit};
 use crate::cycle::cycled_lines;
 use crate::items::Content;
 use crate::spans::line_start;

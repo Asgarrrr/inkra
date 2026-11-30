@@ -87,24 +87,6 @@ impl<'a> Doc<'a> {
         )
     }
 
-    /// The column of item `at`'s marker past its marker line's quote part.
-    fn marker_indent(self, at: usize) -> usize {
-        self.marker_column(at) - self.quote_column(at)
-    }
-
-    /// The column where item `at`'s content starts past its marker line's quote part.
-    /// pulldown-cmark holds a line in an item by the item's indent past its parent's content, so
-    /// two lines nest alike when their columns past their quote parts do, whatever those parts.
-    fn content_indent(self, at: usize) -> usize {
-        self.content_column(at) - self.quote_column(at)
-    }
-
-    /// The column where item `at`'s marker line's quote part ends.
-    fn quote_column(self, at: usize) -> usize {
-        let marker = self.markdown.structure.items[at].marker.get();
-        quote_part_end(self.text.as_bytes(), line_start(self.text, marker)..marker)
-    }
-
     /// The nearest item above `at` in its list, found by walking from the item before it up
     /// through its parents to its own parent (D1).
     fn previous_sibling(self, at: usize) -> Option<usize> {
@@ -349,33 +331,6 @@ impl<'a> Line<'a> {
     }
 }
 
-/// The column where pulldown-cmark's scan of the quote markers in `prefix`, a line's start to a
-/// byte past its quote part, ends. Each `>` takes one column of the blank past it, a tab's
-/// included. A continued quote's three columns before its `>` can end inside a tab: the `>` still
-/// matches, and the rest of that tab stands for the column it takes.
-fn quote_part_end(bytes: &[u8], prefix: Range<usize>) -> usize {
-    quote_scan(bytes, prefix).0
-}
-
-/// `quote_part_end`, and whether its last `>` takes the column of a blank right past it, which one
-/// inside a tab does not.
-fn quote_scan(bytes: &[u8], prefix: Range<usize>) -> (usize, bool) {
-    let quotes = bytes[prefix.clone()].iter().enumerate();
-    let quotes = quotes.filter_map(|(at, &byte)| (byte == b'>').then_some(prefix.start + at));
-    let start = (0, false, 0, prefix.start);
-    let (end, takes, ..) = quotes.fold(start, |(end, _, column, from), quote| {
-        let column = column_after(column, &bytes[from..quote]);
-        match (column - end).checked_sub(3) {
-            Some(left @ 1..) => (column + 2 - left, false, column, quote),
-            _ => {
-                let blank = usize::from(is_blank(bytes[quote + 1]));
-                (column + 1 + blank, true, column, quote)
-            }
-        }
-    });
-    (end, takes)
-}
-
 fn is_blank(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t')
 }
@@ -386,6 +341,7 @@ fn blanks(text: &str) -> usize {
 }
 
 mod check;
+mod columns;
 mod indent;
 mod inner;
 mod kind;
