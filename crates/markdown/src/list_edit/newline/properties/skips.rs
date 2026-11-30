@@ -60,9 +60,9 @@ pub(super) fn unheld_quoted_code(text: &str, markdown: &Markdown, caret: usize) 
 }
 
 /// Whether `↩` would leave no text on its new line right above a fallback line: no paragraph is
-/// left for the marker to continue, so it opens (D10, R2). A line its paragraph went on with then
-/// leaves it, or the item it opens holds the next line past blank lines; the plan names neither,
-/// and the judge refuses (Known limits).
+/// left for the marker to continue, so it opens (D10, R2). A lazy line its paragraph went on with
+/// then leaves its holder, or the item it opens holds the next line past blank lines, and the judge
+/// refuses (Known limits).
 pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: usize) -> bool {
     let line = Doc { text, markdown }.line_at(caret);
     let Some(below) = line.below().next().filter(|_| line.is_blank_past(caret)) else {
@@ -76,11 +76,10 @@ pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: 
     });
     // An empty item's content starts one past its marker (`CommonMark` 5.2).
     let content = below.column(marker_end(text, empty.marker)) + 1;
-    goes_on
-        || below
-            .below()
-            .find(|next| !next.is_blank())
-            .is_some_and(|next| next.column(next.lead_end()) >= content)
+    below
+        .below()
+        .find(|next| !next.is_blank())
+        .is_some_and(|next| goes_on && next.is_lazy() || next.column(next.lead_end()) >= content)
 }
 
 /// Whether the caret is on a fallback item whose paragraph goes on below its line: `↩` ends that

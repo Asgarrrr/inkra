@@ -210,6 +210,11 @@ fn a_fallback_line_below_no_paragraph_opens_under_its_holder() {
         ("- a|\n  - \n\n  - c", "- a\n- |\n  - \n\n  - c"),
         ("1. a|\n   1. \n   1. ", "1. a\n2. |\n   1. \n   1. "),
     ]);
+    // A held line the paragraph went on with stays a paragraph in its holder.
+    check(&[
+        ("- a\n  b|\n  - \n  c", "- a\n  b\n  |\n  - \n  c"),
+        ("- a\n  b|\n  * \n  c", "- a\n  b\n  |\n  * \n  c"),
+    ]);
 }
 
 /// A wider marker moves its content column, so the moved lines shift with it (D7).
