@@ -76,18 +76,17 @@ pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: 
     });
     // An empty item's content starts one past its marker (`CommonMark` 5.2).
     let mut content = below.column(marker_end(text, empty.marker)) + 1;
-    // Each fallback line of a run below opens once the first does: the last holds what follows.
-    let mut rest = below.below().filter(|next| !next.is_blank());
-    let next = loop {
-        let Some(next) = rest.next() else {
-            break None;
-        };
-        match next.empty_fallback().filter(|_| next.item().is_none()) {
-            Some(more) => content = next.column(marker_end(text, more.marker)) + 1,
-            None => break Some(next),
+    // Each fallback line of a run below opens once the first does, and holds what follows it.
+    for next in below.below().filter(|next| !next.is_blank()) {
+        if goes_on && next.is_lazy() || next.column(next.lead_end()) >= content {
+            return true;
         }
-    };
-    next.is_some_and(|next| goes_on && next.is_lazy() || next.column(next.lead_end()) >= content)
+        let Some(more) = next.empty_fallback().filter(|_| next.item().is_none()) else {
+            return false;
+        };
+        content = next.column(marker_end(text, more.marker)) + 1;
+    }
+    false
 }
 
 /// Whether the caret is on a fallback item whose paragraph goes on below its line: `↩` ends that
