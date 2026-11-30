@@ -2,6 +2,7 @@
 //! D10). It reads the items whose markers lie in the window; those above it are their old ones.
 
 use super::cursors::span;
+use super::lines::fallback;
 use super::{Changed, Check, Who, unmapped};
 use crate::list_edit::{Doc, Kind};
 use crate::spans::line_start;
@@ -133,16 +134,10 @@ impl Check<'_> {
     }
 }
 
-/// Whether `doc` reads a fallback item whose marker is at `marker`, on a line no item opens on.
+/// Whether `doc` reads a fallback item whose marker is at `marker`.
 fn fallback_at(doc: Doc<'_>, marker: usize) -> bool {
     let line = doc.line_at(marker);
     let items = &doc.markdown.structure.items;
-    let next = items.partition_point(|item| item.marker.get() < line.range.start);
-    let opens = items
-        .get(next)
-        .is_some_and(|item| item.marker.get() <= line.range.end);
-    !opens
-        && line
-            .empty_fallback()
-            .is_some_and(|empty| empty.marker == marker)
+    let before = items.partition_point(|item| item.marker.get() < line.range.start);
+    fallback(&line, before).is_some_and(|empty| empty.marker == marker)
 }

@@ -9,7 +9,7 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
 use super::{Check, Map, Plan, Who};
-use crate::list_edit::{Doc, Line, blanks};
+use crate::list_edit::{Doc, Empty, Line, blanks};
 use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, Leaf, LeafKind};
 
@@ -160,7 +160,7 @@ impl Transient {
         let last = line_start(doc.text, range.end);
         let items = &doc.markdown.structure.items;
         let before = items.partition_point(|item| item.marker.get() < last);
-        let kind = if reads_fallback(&doc.line(last..line_end(doc.text, last)), before) {
+        let kind = if fallback(&doc.line(last..line_end(doc.text, last)), before).is_some() {
             LeafKind::Paragraph
         } else {
             leaf.kind
@@ -199,13 +199,16 @@ fn opener(line: &Line<'_>, before: usize) -> Option<usize> {
 /// Whether `line`, `before` items opening above it, is an empty marker line: no text past its
 /// text start, or a fallback item.
 fn empty_marker(line: &Line<'_>, before: usize) -> bool {
-    text_start(line) == line.range.end || reads_fallback(line, before)
+    text_start(line) == line.range.end || fallback(line, before).is_some()
 }
 
-/// Whether the fallback reads an empty item on `line`, `before` items opening above it, where no
-/// item opens.
-fn reads_fallback(line: &Line<'_>, before: usize) -> bool {
-    !line.is_blank() && opener(line, before).is_none() && line.empty_fallback().is_some()
+/// The empty item the fallback reads on `line`, `before` items opening above it, where no item
+/// opens.
+pub(super) fn fallback(line: &Line<'_>, before: usize) -> Option<Empty> {
+    if line.is_blank() || opener(line, before).is_some() {
+        return None;
+    }
+    line.empty_fallback()
 }
 
 /// The leaf that holds `at`.
