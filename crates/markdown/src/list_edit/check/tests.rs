@@ -374,3 +374,26 @@ fn an_expected_item_the_result_lacks_fails_the_items() {
     let joined = candidate(vec![edit(3..4, "")], Plan::default());
     assert_eq!(fails("- a\n\n  2. b\n- c", &joined), [1, 4]);
 }
+
+/// R1: a bullet whose marker a hunk writes may leave its list; `* b` starts one.
+#[test]
+fn a_rewritten_bullet_that_starts_a_list_passes_the_items() {
+    let restarted = Plan {
+        changed: vec![Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }],
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..5, "*")], restarted);
+    assert!(!fails("- a\n- b", &rewrite).contains(&1));
+}
+
+/// An empty marker line stays at its marker: the line a hunk appends at its end is another.
+#[test]
+fn a_line_appended_below_an_empty_marker_line_leaves_it_in_place() {
+    let appended = candidate(vec![edit(1..1, "\nb")], Plan::default());
+    assert_eq!(fails("-", &appended), []);
+}

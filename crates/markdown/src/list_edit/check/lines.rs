@@ -56,7 +56,7 @@ impl Check<'_> {
             // reads one too (D8).
             let kind = old_transient.kind(old, was) == new_transient.kind(new, is)
                 || empty_marker(&line, was_before) && empty_marker(&moved, is_before);
-            let kept = quotes(&line, was_before) == quotes(&moved, is_before)
+            let kept = quotes(&line) == quotes(&moved)
                 && self.holder_kept((&line, was_before), (&moved, is_before))
                 && kind;
             if !kept {
@@ -196,24 +196,9 @@ fn anchor(line: &Line<'_>) -> usize {
     line.range.start + head.trim_end_matches([' ', '\t']).len() - 1
 }
 
-/// How many quotes hold `line`, `before` items opening above it: those its gutter counts, and
-/// those inside its holder. A marker line is never lazy, so the item a fallback line reads sits in
-/// the quotes it shows.
-fn quotes(line: &Line<'_>, before: usize) -> usize {
-    let (shown, held) = line
-        .gutter
-        .map_or((0, 0), |gutter| (gutter.quotes.len(), gutter.depth));
-    let inner = line.inner_quotes();
-    let (shown, held) = (
-        shown + line.inner_markers().count().min(inner),
-        held + inner,
-    );
-    // Only a lazy line shows fewer, and a one-line pass reads its fallback.
-    if shown < held && fallback(line, before).is_some() {
-        shown
-    } else {
-        held
-    }
+/// How many quotes hold `line`: those its gutter counts, and those inside its holder.
+fn quotes(line: &Line<'_>) -> usize {
+    line.gutter.map_or(0, |gutter| gutter.depth) + line.inner_quotes()
 }
 
 /// The first item whose marker lies on `line`, `before` items opening above it.

@@ -933,10 +933,10 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    gutter counts (`Gutter::depth`), and the ones that open inside its holder, which no gutter
    counts (D2, the inner quote part). So a line that enters or leaves any quote fails. An empty
    marker line, with no text to keep, is checked too: its last container byte, a marker or an
-   inner `>`, places it in the result. The item a fallback line reads sits in the quotes the line
-   shows, since a marker line is never lazy: `> p\n* ` holds `* ` in the quote lazily, but its
-   item, once typed, opens outside it. Only a blank line is skipped. Its holder in the result is
-   its intended holder, derived from the plan. This is P5 as a runtime check.
+   inner `>`, places it in the result. pulldown-cmark holds no empty marker line lazily, so
+   `> p\n* ` leaves `* ` out of the quote, and the line fails. Only a blank line is skipped. Its
+   holder in the result is its intended holder, derived from the plan. This is P5 as a runtime
+   check.
 4. **The boundaries.** Past the last hunk's line, the entries of `items` (marker and end),
    `quotes`, `leaves`, `code_blocks` and `skipped` that start there equal the old ones, shifted by
    the edit's growth. So two blocks that merge, or a boundary that moves, fail here, where every
