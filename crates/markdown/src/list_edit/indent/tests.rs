@@ -380,3 +380,13 @@ fn tab_and_shift_tab_count_columns_past_the_quote_part() {
         ("  > - a\n>   - b|\n>\n>   c", "  > - a\n> - b|\n>\n>   c"),
     ]);
 }
+
+/// The new parent's block ends with a list inside a quote, which the run is not in: it starts a
+/// list of its own.
+#[test]
+fn tab_joins_no_list_inside_a_quote_in_the_new_parent() {
+    tab(&[(
+        "1. a\n   > - b\n   > - d\n1. a|",
+        "1. a\n   > - b\n   > - d\n   1. a|",
+    )]);
+}

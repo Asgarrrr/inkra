@@ -172,13 +172,15 @@ fn ends_block(text: &str, items: &[Read], child: usize, parent: usize) -> bool {
         .is_empty()
 }
 
-/// The child list `at`'s block ends with, by its last child.
+/// The child list `at`'s block ends with, by its last child, when that list is in `at`'s quote.
 fn last_child(text: &str, items: &[Read], at: usize) -> Option<usize> {
     let depth = items[at].depth + 1;
     subtree(items, at)
         .rev()
         .find(|&child| items[child].depth == depth)
-        .filter(|&child| ends_block(text, items, child, at))
+        .filter(|&child| {
+            items[child].quote == items[at].quote && ends_block(text, items, child, at)
+        })
 }
 
 /// The items `⇧⇥` means for `at`: it and its descendants one level up in its parent's list. The

@@ -134,7 +134,8 @@ fn indent_run(doc: Doc<'_>, run: &[usize], moves: &mut Moves) {
     let items = &doc.markdown.structure.items;
     let joined = doc
         .last_child(parent)
-        .filter(|&child| ends_block(doc, child, parent))
+        // A list inside a quote the run is not in is no list it can join.
+        .filter(|&child| doc.is_gutter_item(child) && ends_block(doc, child, parent))
         .map(|child| Kind::at(doc.text, items[child].marker.get()));
     for (step, &at) in (0..).zip(run) {
         let marker = match (joined, Kind::at(doc.text, items[at].marker.get())) {
