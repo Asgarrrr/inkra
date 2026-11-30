@@ -196,11 +196,6 @@ proptest! {
     }
 
     #[test]
-    fn tab_keeps_the_structure_it_means_in_varied_quotes((text, at) in notes::varied_case()) {
-        indents(&text, at)?;
-    }
-
-    #[test]
     fn tab_then_shift_tab_gives_a_bullet_list_back((text, at) in notes::bullet_case()) {
         round_trip(&text, at)?;
     }

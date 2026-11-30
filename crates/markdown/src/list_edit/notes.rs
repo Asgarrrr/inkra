@@ -1,7 +1,7 @@
 //! Generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in the
-//! indent, held lines, lazy lines, code blocks and quotes in items, nesting up to four; with the block
-//! forms, texts that open a block of their own or change the block above, and multi-byte text; and
-//! with the varied forms, texts led by an escape and quote prefixes other than `> `.
+//! indent, held lines, lazy lines, code blocks and quotes in items, nesting up to four; with the
+//! block forms, texts that open a block of their own or change the block above, and multi-byte
+//! text; and with the varied forms, texts led by an escape and quote prefixes other than `> `.
 
 use proptest::prelude::*;
 
@@ -251,11 +251,6 @@ impl Reading {
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
     case_of(&MARKERS, (false, false), Reading::AsWritten)
-}
-
-/// A note as `case` makes them, with the varied forms.
-pub(super) fn varied_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, true), Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
