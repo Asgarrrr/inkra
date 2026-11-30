@@ -354,17 +354,26 @@ impl<'a> Line<'a> {
 /// included. A continued quote's three columns before its `>` can end inside a tab: the `>` still
 /// matches, and the rest of that tab stands for the column it takes.
 fn quote_part_end(bytes: &[u8], prefix: Range<usize>) -> usize {
+    quote_scan(bytes, prefix).0
+}
+
+/// `quote_part_end`, and whether its last `>` takes the column of a blank right past it, which one
+/// inside a tab does not.
+fn quote_scan(bytes: &[u8], prefix: Range<usize>) -> (usize, bool) {
     let quotes = bytes[prefix.clone()].iter().enumerate();
     let quotes = quotes.filter_map(|(at, &byte)| (byte == b'>').then_some(prefix.start + at));
-    let (end, ..) = quotes.fold((0, 0, prefix.start), |(end, column, from), quote| {
+    let start = (0, false, 0, prefix.start);
+    let (end, takes, ..) = quotes.fold(start, |(end, _, column, from), quote| {
         let column = column_after(column, &bytes[from..quote]);
-        let end = match (column - end).checked_sub(3) {
-            Some(left @ 1..) => column + 2 - left,
-            _ => column + 1 + usize::from(is_blank(bytes[quote + 1])),
-        };
-        (end, column, quote)
+        match (column - end).checked_sub(3) {
+            Some(left @ 1..) => (column + 2 - left, false, column, quote),
+            _ => {
+                let blank = usize::from(is_blank(bytes[quote + 1]));
+                (column + 1 + blank, true, column, quote)
+            }
+        }
     });
-    end
+    (end, takes)
 }
 
 fn is_blank(byte: u8) -> bool {
