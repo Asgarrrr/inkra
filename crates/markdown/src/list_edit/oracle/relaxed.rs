@@ -2,12 +2,14 @@
 //! relax it: an item's list is compared only where a hunk writes its marker, and a fallback line
 //! may open an item or not (list editing spec, D10, P0).
 
+use inkra_text::Hunk;
+
 use super::{Read, blocks, is_fallback_line, oracle};
 use crate::ListEdit;
 use crate::testing::landing;
 
 /// The byte past the blanks and `>`s the line starting at `line` begins with: a marker's.
-fn lead_end(text: &str, line: usize) -> usize {
+pub(in crate::list_edit) fn lead_end(text: &str, line: usize) -> usize {
     line + text[line..].len() - text[line..].trim_start_matches([' ', '\t', '>']).len()
 }
 
@@ -70,11 +72,15 @@ pub(in crate::list_edit) fn relaxed(
     let meant: Vec<Read> = (want.iter().copied())
         .filter(|item| !absent.contains(&landing(edit, item.marker)))
         .collect();
+    // A hunk's text starts past the growth of the other hunks that end before it.
     let written = |at: usize| {
-        let mut grown = 0isize;
         edit.hunks.iter().any(|hunk| {
+            let before = edit
+                .hunks
+                .iter()
+                .filter(|other| !std::ptr::eq(*other, hunk) && other.range.end <= hunk.range.start);
+            let grown: isize = before.map(Hunk::growth).sum();
             let start = hunk.range.start.get().saturating_add_signed(grown);
-            grown += hunk.growth();
             (start..start + hunk.text.len()).contains(&at)
         })
     };

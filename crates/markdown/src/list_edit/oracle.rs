@@ -13,7 +13,7 @@ mod leaves;
 mod relaxed;
 
 pub(super) use leaves::{blocks, is_fallback_line, last_byte, line_kind, transient};
-pub(super) use relaxed::{opens_fallback, relaxed, required};
+pub(super) use relaxed::{lead_end, opens_fallback, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {

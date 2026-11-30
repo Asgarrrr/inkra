@@ -14,8 +14,8 @@ use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Read, blocks, caret_item, containers, empty_above_blank, is_empty_marker, is_fallback_line,
-    last_byte, line_kind, opens_fallback, oracle, outdented, quotes_kept, relaxed, required,
-    transient,
+    last_byte, lead_end, line_kind, opens_fallback, oracle, outdented, quotes_kept, relaxed,
+    required, transient,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
@@ -163,8 +163,7 @@ fn continued(
 /// Whether no hunk writes on the line from `line` to `end` past its blanks and `>`s, as the oracle
 /// reads a kept line.
 fn kept(text: &str, edit: &ListEdit, line: usize, end: usize) -> bool {
-    let lead =
-        line + text[line..end].len() - text[line..end].trim_start_matches([' ', '\t', '>']).len();
+    let lead = lead_end(&text[..end], line);
     edit.hunks.iter().all(|hunk| {
         let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
         stop < line || start > end || (start >= line && stop <= lead)
