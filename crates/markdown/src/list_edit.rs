@@ -310,10 +310,10 @@ impl<'a> Line<'a> {
         blanks(&self.doc.text[at..self.range.end]) == self.range.end - at
     }
 
-    /// The end of its text before `caret`, without the blanks before `caret`; its text start when
+    /// The end of its text before `caret`, without the blanks before `caret`; its quoted start when
     /// it has none.
     fn typed_end(&self, caret: usize) -> usize {
-        let start = self.text_start();
+        let start = self.quoted_start();
         start
             + self.doc.text[start..caret]
                 .trim_end_matches([' ', '\t'])
@@ -337,12 +337,14 @@ impl<'a> Line<'a> {
                     .is_some_and(|at| self.column(self.lead_end()) < self.doc.content_column(at)))
     }
 
-    /// Its container prefix to `column` in place of its leading blanks, when it is lazy, which a
-    /// blank line above would end (D2, rules 2, 6 and 8).
+    /// Its container prefix to `column` in place of its leading blanks and the inner `>`s it shows,
+    /// when it is lazy, which a blank line above would end (D2, rules 2, 6 and 8).
     fn lazy_prefix(&self, column: usize) -> Option<Hunk> {
         self.is_lazy().then(|| {
             let prefix = self.container_prefix(column);
-            hunk(self.range.start..self.lead_end(), prefix)
+            let from = self.quoted_start().max(self.lead_end());
+            let end = from + blanks(&self.doc.text[from..self.range.end]);
+            hunk(self.range.start..end, prefix)
         })
     }
 }

@@ -127,6 +127,32 @@ fn a_quote_inside_an_item_continues_past_its_content_column() {
     assert_eq!(enter("- a\n\n  > q|"), None);
 }
 
+/// A line that shows fewer of its inner quotes' `>`s than hold it is lazy: below a new blank line it
+/// takes them all, in place of the ones it shows (D2).
+#[test]
+fn a_partly_lazy_line_in_a_quote_inside_an_item_takes_every_inner_quote() {
+    check(&[
+        (
+            "- a\n\n  > > q\n  > > r|\n  > z",
+            "- a\n\n  > > q\n  > > r\n  > > |\n  > > z",
+        ),
+        (
+            "- a\n\n  > > q\n  > > r\n  > |z",
+            "- a\n\n  > > q\n  > > r\n  > >\n  > > |z",
+        ),
+        (
+            "- a\n\n  > q\n  > r|\n  z",
+            "- a\n\n  > q\n  > r\n  > |\n  > z",
+        ),
+    ]);
+}
+
+/// A quote that opens at the holder's text start is inside it, as one on a line below.
+#[test]
+fn a_quote_at_the_holders_text_start_continues_past_its_content_column() {
+    check(&[("- > q\n  > r|", "- > q\n  > r\n  > |")]);
+}
+
 /// A lazy line right below an empty new marker line would leave the list, so it takes the new
 /// item's container prefix.
 #[test]

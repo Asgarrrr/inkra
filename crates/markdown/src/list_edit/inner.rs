@@ -7,16 +7,20 @@ use super::{Line, is_blank};
 use crate::spans::line_start;
 
 impl<'a> Line<'a> {
-    /// How many quotes that open inside its innermost gutter holder hold it: no gutter counts them.
+    /// How many quotes that open inside its innermost gutter holder hold it, one opening among the
+    /// `>`s it shows included: no gutter counts them.
     pub(super) fn inner_quotes(&self) -> usize {
         let Some(holder) = self.holder() else {
             return 0;
         };
-        let quotes = &self.doc.markdown.structure.quotes;
-        let marker = self.doc.markdown.structure.items[holder].marker;
+        let doc = self.doc;
+        let quotes = &doc.markdown.structure.quotes;
+        let marker = doc.markdown.structure.items[holder].marker.get();
+        let content = ByteOffset::new(doc.line_at(marker).text_start());
+        let last = ByteOffset::new(self.inner_markers().last().unwrap_or(self.range.start));
         let line = ByteOffset::new(self.range.start);
-        let inside = quotes.partition_point(|quote| quote.start <= marker)
-            ..quotes.partition_point(|quote| quote.start < line);
+        let inside = quotes.partition_point(|quote| quote.start < content)
+            ..quotes.partition_point(|quote| quote.start <= last);
         quotes[inside]
             .iter()
             .filter(|quote| quote.end >= line)
@@ -61,12 +65,11 @@ impl<'a> Line<'a> {
     }
 
     /// The first byte past its text start and the `>`s of its inner quotes it shows, each with the
-    /// blank after it: where `↩` reads its text from.
+    /// blank after it: where `↩` reads its text from. A lazy line shows fewer.
     pub(super) fn quoted_start(&self) -> usize {
-        let quotes = self.inner_quotes();
-        quotes
-            .checked_sub(1)
-            .and_then(|last| self.inner_markers().nth(last))
+        self.inner_markers()
+            .take(self.inner_quotes())
+            .last()
             .map_or(self.text_start(), |quote| self.past_blank(quote))
     }
 

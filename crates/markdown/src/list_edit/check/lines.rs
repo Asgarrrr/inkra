@@ -1,4 +1,4 @@
-//! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder; the
+//! Condition 3: every kept line keeps its leaf kind, the quotes that hold it and its intended holder; the
 //! D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec, D10). A line a
 //! hunk splits past its text start keeps its head, so the head is checked as a kept line (J1
 //! amendment 4).
@@ -52,7 +52,7 @@ impl Check<'_> {
                 old_leaves.at(start, head),
                 new_leaves.at(to, moved.range.end),
             );
-            let kept = depth(&line) == depth(&moved)
+            let kept = quotes(&line) == quotes(&moved)
                 && self.holder_kept((&line, was_before), (&moved, is_before))
                 && old_transient.kind(old, was) == new_transient.kind(new, is);
             // A fallback line is an empty marker line, skipped where the result reads one too (D8).
@@ -182,8 +182,9 @@ fn text_start(line: &Line<'_>) -> usize {
     start + blanks(&line.doc.text[start..line.range.end])
 }
 
-fn depth(line: &Line<'_>) -> usize {
-    line.gutter.map_or(0, |gutter| gutter.depth)
+/// How many quotes hold `line`: those its gutter counts, and those inside its holder.
+fn quotes(line: &Line<'_>) -> usize {
+    line.gutter.map_or(0, |gutter| gutter.depth) + line.inner_quotes()
 }
 
 /// The first item whose marker lies on `line`, `before` items opening above it.

@@ -55,6 +55,37 @@ fn an_item_a_hunk_writes_over_a_fallback_marker_needs_the_plan() {
     assert!(fails("- a\n  - ", &unplanned).contains(&1));
 }
 
+/// A blank line after `r` ends the quote inside the item, so `z` leaves it: no gutter counts that
+/// quote, but the line's containers still change.
+#[test]
+fn a_line_that_leaves_a_quote_inside_its_item_fails_the_lines() {
+    let blank = candidate(vec![edit(17..17, "\n  ")], Plan::default());
+    assert_eq!(fails("- a\n\n  > q\n  > r\n  z", &blank), [3]);
+}
+
+/// `q` enters a quote that opens at its own text start, inside its item.
+#[test]
+fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
+    let quoted = candidate(vec![edit(5..5, "> ")], Plan::default());
+    assert_eq!(fails("- a\n\n  q", &quoted), [2, 3]);
+}
+
+/// Condition 1 reads the list of an ordered item whose number a hunk writes: `3)` starts a list.
+#[test]
+fn a_rewritten_number_that_starts_a_list_fails_the_items() {
+    let restarted = Plan {
+        changed: vec![Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }],
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..6, "3)")], restarted);
+    assert!(fails("1. a\n2. b", &rewrite).contains(&1));
+}
+
 /// L1's regression: the split leaves `9. a` under a paragraph it cannot interrupt.
 #[test]
 fn a_split_that_turns_an_item_into_text_fails_the_items() {

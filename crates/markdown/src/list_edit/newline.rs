@@ -248,7 +248,7 @@ fn split(line: &Line<'_>, caret: usize, column: usize) -> Candidate {
     let prefix = line.container_prefix(column);
     // Not the line's own quote part, as `blank_above` copies: a lazy line shows fewer `>` than it
     // is in.
-    let (start, left) = if typed_end == line.text_start() {
+    let (start, left) = if typed_end == line.quoted_start() {
         (line.range.start, prefix.trim_end().to_owned())
     } else {
         (typed_end, String::new())

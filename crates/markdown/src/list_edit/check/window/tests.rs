@@ -111,7 +111,8 @@ fn a_line_in_another_quote_depth_does_not_end_it() {
     assert_eq!(agreed(text, vec![edit(14..14, "> ")], plan), [2, 3, 4]);
 }
 
-/// `b` leaves the removed item, so the quote below it opens at the top level.
+/// `b` leaves the removed item, so the quote below it opens at the top level; `c` stays in one
+/// quote.
 #[test]
 fn a_line_another_item_holds_does_not_end_it() {
     let removed = Removed {
@@ -124,17 +125,17 @@ fn a_line_another_item_holds_does_not_end_it() {
     };
     assert_eq!(
         agreed("- a\n\n  b\n\n  > c", vec![edit(0..2, "")], plan),
-        [2, 3]
+        [2]
     );
 }
 
-/// The quote the item holds above `bar` holds it, lazily, only in the old parse.
+/// The quote the item holds above `bar` holds it, lazily, only in the old parse: `bar` leaves it.
 #[test]
 fn a_line_a_quote_in_its_item_holds_does_not_end_it() {
     let text = "[a]: /x\n\np\n\n- > [a]: /u\n  bar\n  > c";
     assert_eq!(
         agreed(text, vec![edit(14..16, "")], Plan::default()),
-        [2, 4]
+        [2, 3, 4]
     );
 }
 
