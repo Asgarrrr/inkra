@@ -43,7 +43,7 @@ that distance is short. A query far from the previous one still walks the gap,
 at most the whole text.
 
 `splice` is the one text mutation, so the checkpoint follows every edit, as
-the anchors do. It shifts in O(edit). Invariant: its byte is a char boundary,
+the anchors do. The shift costs O(edit). Invariant: its byte is a char boundary,
 and its UTF-16 position counts the text before that byte. The checkpoint is a
 `Cell`, so `Buffer` is not `Sync`. No caller shares a `Buffer` across threads.
 
