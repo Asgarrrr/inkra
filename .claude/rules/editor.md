@@ -62,9 +62,11 @@ Layout:
   a real one.
 - No observer of an `Entity<Buffer>` may lease that same buffer: a second lease
   panics.
-- Two tabs on one note share one buffer and one `EditorView`: a switch between
-  them calls `restore`, beside `open_buffer`, which resets the state and the
-  viewport with no rebind. Two panes (splits) are not supported.
+- Two tabs on one note in one group share one buffer and one `EditorView`: a
+  switch between them calls `restore`, beside `open_buffer`, which resets the
+  state and the viewport with no rebind. Each group has its own `EditorView`, so
+  two groups on one note share its `Buffer`, and each keeps its own caret,
+  anchors and scroll (splits spec, D8).
 - An inactive tab's view is a `ParkedView` in the shell's `Parked`: anchors in
   its own buffer, the selection biased as `map_through` (start `Right`, end
   `Left`), the top line `Left`. `EditorView::park` clips before it anchors: a
