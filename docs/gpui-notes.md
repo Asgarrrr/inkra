@@ -123,14 +123,15 @@ that never paints will not exercise it.
 
 Two traps, both found by adversarial review:
 
-- **Caret rebasing.** `new_selected_range_utf16` in
-  `replace_and_mark_text_in_range` is relative to the *newly inserted text*, in
-  UTF-16 units. Rebase it while still in UTF-16 and convert once. Converting
-  first resolves it against the whole buffer; adding the insertion point on top
-  then counts the offset twice, which puts the caret before the character just
-  typed for every composition away from offset zero. Zed does the UTF-16-first
-  version (`editor/src/input.rs:3054-3062`), and so does gpui's own
-  example (`examples/input.rs:394-403`).
+- **Selected-range rebasing.** `new_selected_range_utf16` in
+  `replace_and_mark_text_in_range` is a UTF-16 range relative to the *newly
+  inserted text*. `Buffer::from_utf16_within` resolves it: it rebases both
+  ends on the insertion start in UTF-16, clamps them to the inserted text, and
+  converts once. No caller adds the insertion point, so none can add it twice
+  or drop an end. gpui's example clamps the same way (`examples/input.rs:394-403`);
+  Zed keeps both ends but clips only to the document (`editor/src/input.rs:3054-3062`).
+  The result lands on char boundaries, not grapheme boundaries: it is the
+  input method's selection inside text it owns.
 - **Stale layout.** `last_layout`/`last_bounds` are written in `paint` and read
   by `bounds_for_range`, `character_index_for_point` and mouse hit-testing.
   Between an edit and the next paint they describe the previous text.

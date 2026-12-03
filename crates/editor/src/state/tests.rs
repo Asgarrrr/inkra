@@ -500,18 +500,38 @@ fn composing_with_empty_text_ends_the_composition() {
     assert_eq!(state.marked_range(), None);
 }
 
-/// Rebasing before conversion, not after: converting first would double-count the insertion point.
+/// The input method's range is relative to the text it inserted, in UTF-16; it lands inside that text.
 #[test]
-fn the_composing_caret_is_rebased_before_it_is_converted() {
-    let (mut buffer, mut state) = editor("😀");
-    state.move_to(&buffer, buffer.len(), false, no_snap);
+fn the_input_methods_selected_range_lands_inside_the_composition() {
+    // (before, caret, composed, selected) -> (marked, selection)
+    let cases = [
+        ("", 0, "か", 1..1, Some(at(0)..at(3)), at(3)..at(3)),
+        ("😀", 4, "ab", 0..1, Some(at(4)..at(6)), at(4)..at(5)), // the start is kept
+        ("😀", 4, "ab", 1..2, Some(at(4)..at(6)), at(5)..at(6)), // rebased once, not twice
+        ("xyz", 0, "ab", 2..5, Some(at(0)..at(2)), at(2)..at(2)), // the end is clamped
+        ("xyz", 0, "ab", 7..9, Some(at(0)..at(2)), at(2)..at(2)), // both ends past it
+        ("", 0, "😀a", 1..3, Some(at(0)..at(5)), at(4)..at(5)),  // a split pair rounds forward
+        ("xy", 2, "", 0..3, None, at(2)..at(2)),                 // an empty composition
+    ];
 
-    state.mark_and_replace_in_range(&mut buffer, Instant::now(), None, "ab", Some(0..1));
+    for (before, caret, composed, selected, marked, selection) in cases {
+        let row = format!("{before:?} at {caret}, composing {composed:?} with {selected:?}");
+        let mut buffer = Buffer::new(before);
+        let mut state = EditorState::new(Selection::at(at(caret)));
 
-    assert_eq!(buffer.text(), "😀ab");
-    assert_eq!(
-        state.cursor(),
-        at(5),
-        "one char into `ab`, not one unit into the buffer"
-    );
+        state.mark_and_replace_in_range(
+            &mut buffer,
+            Instant::now(),
+            None,
+            composed,
+            Some(selected),
+        );
+
+        assert_eq!(state.marked_range(), marked, "{row}");
+        assert_eq!(
+            state.selection(),
+            &Selection::new(selection, false),
+            "{row}"
+        );
+    }
 }

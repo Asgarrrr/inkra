@@ -413,6 +413,36 @@ proptest! {
     }
 
     #[test]
+    fn utf16_within_lands_inside_the_span_on_char_boundaries(
+        parts in prop::collection::vec(utf16_text(), 0..8),
+        (a, b) in (any::<usize>(), any::<usize>()),
+        (from, to) in (any::<usize>(), any::<usize>()),
+    ) {
+        let buf = Buffer::new(parts.concat());
+        let (start, end) = ordered_boundaries(buf.text(), a, b);
+        let span = ByteOffset::new(start)..ByteOffset::new(end);
+        let inside = &buf.text()[start..end];
+        let len = inside.encode_utf16().count();
+        let (from, to) = (from % (len + 4), to % (len + 4));
+        let relative = from.min(to)..from.max(to);
+
+        let result = buf.from_utf16_within(&span, &relative);
+
+        prop_assert!(span.start <= result.start && result.start <= result.end && result.end <= span.end);
+        prop_assert!(buf.text().is_char_boundary(result.start.get()));
+        prop_assert!(buf.text().is_char_boundary(result.end.get()));
+        let units: Vec<usize> = inside
+            .char_indices()
+            .map(|(byte, _)| inside[..byte].encode_utf16().count())
+            .chain(std::iter::once(len))
+            .collect();
+        if units.contains(&relative.start) && units.contains(&relative.end) {
+            let origin = buf.to_utf16(span.start);
+            prop_assert_eq!(buf.to_utf16_range(&result), origin + relative.start..origin + relative.end);
+        }
+    }
+
+    #[test]
     fn the_line_index_stays_consistent_across_edits(
         parts in prop::collection::vec(text_strategy(), 0..8),
         edits in prop::collection::vec((any::<usize>(), text_strategy()), 0..8),

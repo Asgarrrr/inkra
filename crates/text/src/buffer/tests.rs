@@ -521,6 +521,45 @@ fn utf16_offset_past_the_end_clamps_to_the_end() {
 }
 
 #[test]
+fn a_utf16_range_within_a_span_is_rebased_on_its_start() {
+    let buf = Buffer::new("😀ab😀c");
+    assert_eq!(
+        buf.from_utf16_within(&(at(4)..at(10)), &(1..4)),
+        at(5)..at(10)
+    );
+}
+
+#[test]
+fn a_utf16_range_within_a_span_never_leaves_it() {
+    let buf = Buffer::new("xabyz");
+    let span = at(1)..at(3);
+    assert_eq!(
+        buf.from_utf16_within(&span, &(1..5)),
+        at(2)..at(3),
+        "end past"
+    );
+    assert_eq!(
+        buf.from_utf16_within(&span, &(4..5)),
+        at(3)..at(3),
+        "start past"
+    );
+    assert_eq!(
+        buf.from_utf16_within(&span, &(usize::MAX..usize::MAX)),
+        at(3)..at(3),
+        "usize::MAX"
+    );
+}
+
+#[test]
+fn an_empty_span_resolves_to_its_start() {
+    let buf = Buffer::new("xyz");
+    assert_eq!(
+        buf.from_utf16_within(&(at(1)..at(1)), &(0..3)),
+        at(1)..at(1)
+    );
+}
+
+#[test]
 fn a_conversion_leaves_the_checkpoint_at_its_answer() {
     let buf = Buffer::new("a😀b\nc");
     let _ = buf.to_utf16(at(5));

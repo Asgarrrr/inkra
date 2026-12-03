@@ -50,6 +50,18 @@ impl Buffer {
         start.min(end)..start.max(end)
     }
 
+    /// `relative` counts UTF-16 units from `span.start`. The result lies inside `span`.
+    #[must_use]
+    pub fn from_utf16_within(
+        &self,
+        span: &Range<ByteOffset>,
+        relative: &Range<usize>,
+    ) -> Range<ByteOffset> {
+        let origin = self.to_utf16(span.start);
+        let len = self.utf16_from((span.start, origin), span.end) - origin;
+        self.from_utf16_range(&(origin + relative.start.min(len)..origin + relative.end.min(len)))
+    }
+
     fn utf16_from(
         &self,
         (byte, utf16): (ByteOffset, Utf16Offset),
