@@ -1,6 +1,6 @@
 # Decoration layer: how a feature colours the text
 
-Status: **built 2026-11-14** (#45). Proposed 2026-11-13, from a brainstorm with the owner. Fills the
+Status: **built 2026-11-14** (`b27ce387`). Proposed 2026-11-13, from a brainstorm with the owner. Fills the
 "decoration layer" row of the feature registry spec's D12
 (`2026-11-12-feature-registry-design.md`), and takes over the keystroke budget
 that its D11 hands to "the decorations spec". Read D1, D2 and D5 first.
