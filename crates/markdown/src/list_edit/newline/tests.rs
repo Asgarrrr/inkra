@@ -175,6 +175,7 @@ fn the_inner_quote_part_is_read_and_written_by_columns() {
         ("- a\n\n  > q\n      > r|", "- a\n\n  > q\n      > r\n  > |"),
         ("- a\n\n \t> q\n \t> r|", "- a\n\n \t> q\n \t> r\n    > |"),
         ("- > q\n   > |   ```", "- > q\n   >\n   > |   ```"),
+        ("- a\n\n  >> q\n  >> r|", "- a\n\n  >> q\n  >> r\n  >> |"),
     ]);
 }
 
