@@ -29,6 +29,10 @@ impl Doc<'_> {
 impl Line<'_> {
     /// The indent of `at`, a byte on it past its quote part.
     pub(super) fn indent(&self, at: usize) -> Indent {
+        assert!(
+            (self.range.start..=self.range.end).contains(&at),
+            "{at} lies off its line"
+        );
         self.doc.indent(at)
     }
 

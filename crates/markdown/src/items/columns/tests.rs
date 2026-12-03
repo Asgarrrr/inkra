@@ -146,3 +146,12 @@ proptest! {
         }
     }
 }
+
+/// An indent counts past the leading quote part only: past an inner `>`, it is not where that
+/// quote's items count from (D9).
+#[test]
+#[should_panic(expected = "past an inner `>`")]
+fn an_indent_past_an_inner_quote_marker_panics() {
+    let text = "- a\n  > - b";
+    let _ = parse(text).indent(text, inkra_text::ByteOffset::new(8));
+}

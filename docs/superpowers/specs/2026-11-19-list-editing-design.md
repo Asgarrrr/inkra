@@ -761,7 +761,8 @@ their tests in their own files. It exports `continue_list`, `indent_items`, `out
 quote comes from the parse, the fallback or the gutter, as in `cycle.rs`. A column from a line's
 start never enters it: columns that cross lines are `Indent`s, made by `inkra-markdown`'s gutters
 from a parsed line or from a `Written` one; `.ast-grep/rules/list-edit-columns.yml` keeps
-`column_after` out. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
+`column_after` out. An indent is read at a byte of its own line, past its quote part and before any
+inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
 job (`items.rs:285-290`).
 
 ## D10. Checked list edits

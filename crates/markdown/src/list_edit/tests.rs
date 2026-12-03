@@ -78,3 +78,15 @@ fn the_container_prefix_holds_the_new_line_in_its_quotes_and_items() {
         );
     }
 }
+
+#[test]
+#[should_panic(expected = "lies off its line")]
+fn a_lines_indent_of_a_byte_off_it_panics() {
+    let text = "- a\n  b";
+    let markdown = parse(text);
+    let doc = Doc {
+        text,
+        markdown: &markdown,
+    };
+    let _ = doc.line_at(0).indent(6);
+}

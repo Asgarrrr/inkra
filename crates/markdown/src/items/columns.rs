@@ -227,12 +227,17 @@ impl Gutter {
         self.quote.open
     }
 
-    /// The indent of `at`, a byte on its line at or past its quote part.
+    /// The indent of `at`, a byte on its line at or past its quote part, before any inner `>`: an
+    /// item part holds markers and blanks only (D8).
     pub(crate) fn indent(&self, text: &str, at: usize) -> Indent {
-        assert!(self.quote_end().get() <= at, "{at} lies in a quote part");
-        let line = &text.as_bytes()[self.range.start.get()..at];
-        assert!(!line.contains(&b'\n'), "{at} lies past its gutter's line");
-        self.past_quote(column_after(0, line))
+        let quote_end = self.quote_end().get();
+        assert!(quote_end <= at, "{at} lies in a quote part");
+        let past = &text.as_bytes()[quote_end..at];
+        assert!(!past.contains(&b'>'), "{at} lies past an inner `>`");
+        self.past_quote(column_after(
+            0,
+            &text.as_bytes()[self.range.start.get()..at],
+        ))
     }
 
     /// `column`, counted from its line's start, as an indent.
