@@ -760,8 +760,8 @@ their tests in their own files. It exports `continue_list`, `indent_items`, `out
 `remove_markup` and `ItemEdit`. No marker or quote grammar is written there: every marker, item and
 quote comes from the parse, the fallback or the gutter, as in `cycle.rs`. A column from a line's
 start never enters it: columns that cross lines are `Indent`s, made by `inkra-markdown`'s gutters
-from a parsed line or from a `Written` one; `.ast-grep/rules/list-edit-columns.yml` keeps
-`column_after` out. An indent is read at a byte of its own line, past its quote part and before any
+from a parsed line or from a `Written` one. A raw column (`column_after`, `Content::column`,
+`content_column`) is private to `items`, so `list_edit` cannot compile one. An indent is read at a byte of its own line, past its quote part and before any
 inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
 job (`items.rs:285-290`).
 
@@ -1787,6 +1787,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     `      > `, which reads as text. The inner quote part is written in spaces from what the walk
     read: `- a\n\n \t> q\n \t> r|` gives `    > ` where it gave `  > `, keeping the columns before
     the `>`.
+  - `.ast-grep/rules/list-edit-columns.yml` is gone: a raw column is private to `items`, so the
+    rule could match no code that compiles.
   - `⇧⇥` adopted a child list inside an inner quote as the outdented item's sibling list, and
     moved its markers past the quote's `>`: `- a\n  - |b\n  > 1. c` gave `- a\n- b\n> 1. c`, which
     left `c` outside the item. Adopted siblings are now gutter items only.
