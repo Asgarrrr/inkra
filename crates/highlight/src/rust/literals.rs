@@ -2,7 +2,8 @@
 //! stop on is ASCII, so every end is a char boundary.
 
 use crate::TokenClass;
-use crate::scan::{is_ident_start, prefix_end, quoted, word_end};
+use crate::scan::literals::{Skip, prefix_end};
+use crate::scan::{is_ident_start, quoted, word_end};
 use crate::state::Open;
 
 /// A comment, a string, a char literal or a lifetime, by where its scan starts.
@@ -52,15 +53,15 @@ pub(super) fn start(bytes: &[u8], at: usize) -> Option<Literal> {
 }
 
 /// The end of the literal `start` finds at `at`, the line end when it stays open there: the
-/// generic-list walk's `scan::LiteralEnd`.
-pub(super) fn end(bytes: &[u8], at: usize) -> Option<usize> {
+/// generic-list walk's `scan::LiteralSkip`. Rust has no template.
+pub(super) fn skip(bytes: &[u8], at: usize) -> Option<Skip> {
     let end = match start(bytes, at)? {
         Literal::LineComment => bytes.len(),
         Literal::BlockComment { body } => block_comment(bytes, body, 1).0,
         Literal::Str { raw_hashes, body } => string(bytes, body, raw_hashes).0,
         Literal::Quote { quote: at } => quote(bytes, at).0,
     };
-    Some(end)
+    Some(Skip::To(end))
 }
 
 /// Scans a block comment open at `depth` from `at`: the end of its closer, or the line end with

@@ -1016,6 +1016,31 @@ fn a_bracket_in_a_generic_list_hides_its_bytes_and_a_paren_on_its_level_passes()
 }
 
 #[test]
+fn a_template_in_a_generic_list_hides_its_bytes_from_it() {
+    for inner in ["\"", "'", "//", "/*", "(", "[", ";", "${a}", ">"] {
+        let text = format!("f<Record<`{inner}`, T>>(x)");
+        assert_eq!(class_at(&text, "f"), Some(Function), "{text:?}");
+    }
+    assert_eq!(class_at("let x: Foo<`it's`>;", "<"), Some(Punctuation));
+    assert_eq!(class_at("x = Foo < `a`; y > z", "<"), Some(Operator));
+}
+
+#[test]
+fn a_template_holding_a_quote_hides_no_long_list_after_it() {
+    let pad = " ".repeat(80);
+    let text = format!("f<A{pad}>(x) + `\"` + g<B{pad}>(y)");
+    assert_eq!(class_at(&text, "g"), Some(Function), "{text:?}");
+}
+
+#[test]
+fn a_regex_holding_a_quote_hides_the_long_lists_after_it() {
+    // The walk cannot tell a regex from a division without the lexer's look-behind (D4).
+    let pad = " ".repeat(80);
+    let text = format!("f<A{pad}>(x) + /\"/.test(s) + g<B{pad}>(y)");
+    assert_eq!(class_at(&text, "g"), None, "{text:?}");
+}
+
+#[test]
 fn a_ternary_a_call_and_a_constructor_keep_their_values() {
     // A `)` that closes no parameter list: `b` stays plain and `/` divides.
     let tokens_of = |text: &str| tokens(TypeScript, text);

@@ -9,6 +9,10 @@ use inkra_text::ByteOffset;
 use crate::TokenClass;
 use crate::state::Open;
 
+pub(crate) mod literals;
+
+use literals::{Skip, closer_end, prefix_end, script_literal};
+
 /// A word byte is ASCII alphanumeric, `_` or non-ASCII, so a word ends on a char boundary.
 pub(crate) fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
@@ -93,17 +97,6 @@ pub(crate) fn quoted(
     None
 }
 
-/// The end of the string prefix at `at`, `r`, `b`, `c`, `br` or `cr`, when a `"`, `'` or `#`
-/// follows it.
-pub(crate) fn prefix_end(bytes: &[u8], at: usize) -> Option<usize> {
-    let end = match bytes[at..] {
-        [b'b' | b'c', b'r', ..] => at + 2,
-        [b'r' | b'b' | b'c', ..] => at + 1,
-        _ => return None,
-    };
-    matches!(bytes.get(end), Some(b'"' | b'\'' | b'#')).then_some(end)
-}
-
 /// The end of `word(.word)*` from the word at `at`.
 pub(crate) fn dotted_end(bytes: &[u8], at: usize) -> usize {
     let mut end = word_end(bytes, at);
@@ -118,25 +111,24 @@ const LOOK_AHEAD: usize = 64;
 // The look-ahead's stack is one `u64`, a bit per byte at most, so it never shifts by 64.
 const _: () = assert!(LOOK_AHEAD <= u64::BITS as usize);
 
-/// The end of the literal or comment a lexer starts at `at`, the line end when it stays open
-/// there, or `None` when none starts there.
-pub(crate) type LiteralEnd = fn(&[u8], usize) -> Option<usize>;
+/// What a lexer starts at `at` that the walk skips or toggles on, or `None`.
+pub(crate) type LiteralSkip = fn(&[u8], usize) -> Option<Skip>;
 
 /// Where a line's generic lists close. A list that a short look-ahead leaves open is found in a
 /// pairing of the line, made once, so the line lexes in linear time.
 pub(crate) struct Generics<'a> {
     bytes: &'a [u8],
-    literal: LiteralEnd,
+    literal: LiteralSkip,
     ends: OnceCell<Vec<(usize, usize)>>,
 }
 
 impl<'a> Generics<'a> {
-    /// A line of a script lexer, whose literals `script_literal` ends.
+    /// A line of a script lexer, whose literals `script_literal` finds.
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
         Self::with_literals(bytes, script_literal)
     }
 
-    pub(crate) fn with_literals(bytes: &'a [u8], literal: LiteralEnd) -> Self {
+    pub(crate) fn with_literals(bytes: &'a [u8], literal: LiteralSkip) -> Self {
         Self {
             bytes,
             literal,
@@ -158,7 +150,7 @@ impl<'a> Generics<'a> {
     #[cold]
     #[inline(never)]
     fn paired_end(&self, open: usize) -> Option<usize> {
-        // Lexers ask in the line's order, so the pairing starts at code, never inside a literal.
+        // From the first undecided `<`: lexers ask in the line's order, from code, never a literal.
         let ends = self.ends.get_or_init(|| self.pair(open));
         let index = ends.binary_search_by_key(&open, |&(open, _)| open).ok()?;
         Some(ends[index].1)
@@ -169,19 +161,20 @@ impl<'a> Generics<'a> {
         // The walk's stack, top at bit 0, a set bit a list and a clear one a group. `open`'s list
         // is its highest set bit, so the stack is empty once that list pops.
         let mut stack = 1_u64;
+        let mut template = false;
         let limit = open + LOOK_AHEAD;
         let mut at = open + 1;
         while at < self.bytes.len().min(limit) {
             match angle(self.bytes, at) {
+                Angle::Backtick => template ^= self.toggles(at),
+                _ if template => {}
                 Angle::ListOpen => stack = stack << 1 | 1,
-                Angle::GroupOpen => stack <<= 1,
                 Angle::ListClose if stack & 1 == 1 => {
                     stack >>= 1;
                     if stack == 0 {
                         return Ok(Some(at + 1));
                     }
                 }
-                Angle::GroupClose if stack & 1 == 0 => stack >>= 1,
                 angle @ (Angle::BraceOpen | Angle::BraceClose | Angle::Semicolon) => {
                     stack >>= stack.trailing_ones();
                     if stack == 0 {
@@ -193,9 +186,14 @@ impl<'a> Generics<'a> {
                         _ => {}
                     }
                 }
+                Angle::GroupOpen => stack <<= 1,
+                Angle::GroupClose if stack & 1 == 0 => stack >>= 1,
                 Angle::Literal => {
-                    if let Some(end) = (self.literal)(self.bytes, at) {
-                        at = end;
+                    if let Some(Skip::To(end)) = (self.literal)(self.bytes, at) {
+                        if end >= self.bytes.len() {
+                            return Ok(None);
+                        }
+                        at = end.max(at + 1);
                         continue;
                     }
                 }
@@ -216,22 +214,19 @@ impl<'a> Generics<'a> {
         let mut ends = Vec::new();
         // The open lists, as indices into `ends`, and groups, as `None`.
         let mut opens: Vec<Option<usize>> = Vec::new();
+        let mut template = false;
         let mut at = from;
         while at < bytes.len() {
             match angle(bytes, at) {
+                Angle::Backtick => template ^= self.toggles(at),
+                _ if template => {}
                 Angle::ListOpen => {
                     opens.push(Some(ends.len()));
                     ends.push((at, None));
                 }
-                Angle::GroupOpen => opens.push(None),
                 Angle::ListClose => {
                     if let Some(&Some(index)) = opens.last() {
                         ends[index].1 = Some(at + 1);
-                        opens.pop();
-                    }
-                }
-                Angle::GroupClose => {
-                    if opens.last() == Some(&None) {
                         opens.pop();
                     }
                 }
@@ -247,9 +242,15 @@ impl<'a> Generics<'a> {
                         _ => {}
                     }
                 }
+                Angle::GroupOpen => opens.push(None),
+                Angle::GroupClose => {
+                    if opens.last() == Some(&None) {
+                        opens.pop();
+                    }
+                }
                 Angle::Literal => {
-                    if let Some(end) = (self.literal)(bytes, at) {
-                        at = end;
+                    if let Some(Skip::To(end)) = (self.literal)(bytes, at) {
+                        at = end.max(at + 1);
                         continue;
                     }
                 }
@@ -262,6 +263,11 @@ impl<'a> Generics<'a> {
             .filter_map(|(open, end)| Some((open, end?)))
             .collect()
     }
+
+    /// Whether the backtick at `at` starts or ends a template in the lexer's language.
+    fn toggles(&self, at: usize) -> bool {
+        (self.literal)(self.bytes, at) == Some(Skip::Template)
+    }
 }
 
 /// The look-ahead reached its limit with the list still open.
@@ -271,6 +277,9 @@ struct Undecided;
 /// hides its bytes from the lists below it, so `[u8; 4]`'s `;` ends no list, and a literal hides
 /// its bytes from every list.
 enum Angle {
+    /// `` ` `` starts or ends a template, if the lexer's language has them; nothing in a template,
+    /// `${…}` included, acts.
+    Backtick,
     /// `<` pushes a list.
     ListOpen,
     /// `>` pops the list on top, if a list is on top.
@@ -293,6 +302,7 @@ enum Angle {
 fn angle(bytes: &[u8], at: usize) -> Angle {
     let before = || at.checked_sub(1).map(|before| bytes[before]);
     match bytes[at] {
+        b'`' => Angle::Backtick,
         b'<' => Angle::ListOpen,
         b'>' if !matches!(before(), Some(b'-' | b'=')) => Angle::ListClose,
         b'(' | b'[' => Angle::GroupOpen,
@@ -306,26 +316,6 @@ fn angle(bytes: &[u8], at: usize) -> Angle {
         }
         _ => Angle::Other,
     }
-}
-
-/// The end of the string or comment a script lexer starts at `at`, as `LiteralEnd`; a template or
-/// a regex is not one (code highlighting spec, S4 deviation 16).
-pub(crate) fn script_literal(bytes: &[u8], at: usize) -> Option<usize> {
-    let end = match (bytes[at], bytes.get(at + 1)) {
-        (b'"' | b'\'', _) => quoted(bytes, at + 1, bytes[at], false, true),
-        (b'/', Some(b'/')) => return Some(bytes.len()),
-        (b'/', Some(b'*')) => closer_end(bytes, at + 2, b"*/"),
-        _ => return None,
-    };
-    Some(end.unwrap_or(bytes.len()))
-}
-
-/// The end of the first `closer` from `at`, if the line holds one.
-fn closer_end(bytes: &[u8], at: usize, closer: &[u8]) -> Option<usize> {
-    bytes[at..]
-        .windows(closer.len())
-        .position(|window| window == closer)
-        .map(|len| at + len + closer.len())
 }
 
 /// Scans a comment that ends at `closer` and does not nest, from `at` as one `Comment` from
