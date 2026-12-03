@@ -47,10 +47,8 @@ pub(crate) struct Manifest {
 }
 
 /// A feature's activation, call or listener past this logs a line (registry spec, D11).
-pub(crate) const BUDGET: Duration = Duration::from_millis(2);
-
 pub(crate) fn over_budget(took: Duration) -> bool {
-    took > BUDGET
+    took > Duration::from_millis(2)
 }
 
 pub(crate) struct CommandDecl {

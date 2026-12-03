@@ -209,8 +209,8 @@ since. The feature reads the landed chunks back and publishes the rest
 later, in its own background task. The first frame with the text has the
 colours the functions finished.
 
-A function cannot be preempted. One that ignores its deadline delays the
-landing; D11 logs it. The external tier needs real preemption (registry D13),
+A function cannot be preempted. One that ignores its deadline, by returning
+more than 2 ms after it, delays the landing; D11 logs it. The external tier needs real preemption (registry D13),
 and its WASM epoch gives it.
 
 A feature with layers activates after the first frame
@@ -256,11 +256,10 @@ colours appear as the feature publishes.
 ### D11. The budget
 
 The keystroke budget is shared and measured, not enforced, as registry D11
-does for activations. Each listener call is timed against the keystroke
-budget: one that returns more than 2 ms after its call logs a line with the
-feature id and the layer. Each open function is timed against the deadline of
-D8, not the keystroke budget: it may run until then, and one that returns after
-it logs the same line.
+does for activations. A call logs a line with the feature id and the layer
+when it returns more than 2 ms after the moment it should have stopped
+working. That moment is a listener call's start, and an open function's D8
+deadline, or its start when an earlier open function used the deadline up.
 
 The gates are count tests and one measurement:
 
@@ -370,7 +369,7 @@ Each slice ends green on `./scripts/check.sh`.
    publish at an old mark, `Lost` on overflow, the switch off and on, catalog
    order. A listener call's 2 ms log.
 5. **Open with colours.** `LayerDecl::open`, the open task's step, the shared
-   deadline and the log of an open that returns after it, the seed handover,
+   deadline and the log of an open that ignores it, the seed handover,
    the activation that comes after a landing.
    The keystroke measurement and the shift bench.
 
