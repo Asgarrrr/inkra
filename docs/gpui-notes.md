@@ -140,6 +140,15 @@ Two traps, both found by adversarial review:
   only return a stale position. Inherent to the single-shot-layout pattern,
   shared with gpui's own example.
 
+**Open: the replacement range while composing.** `EditorState::target_range`
+reads `replacementRange` as document-absolute. gpui's example does the same
+(`examples/input.rs:356-360`, `:380-384`). Zed reads it relative to the marked
+text while one exists (`editor/src/input.rs:2961-2971`). Zed's
+`replace_text_in_range` ignores it then and replaces the marked text
+(`editor/src/input.rs:2873-2877`). No IME session has settled which reading is
+right. If Zed's is right, resolve it with `Buffer::from_utf16_within` against
+the marked range.
+
 Storing `last_layout`/`last_bounds` back onto the entity at the end of `paint`
 is the sanctioned pattern, not a shortcut (`examples/input.rs:609-612`).
 `Element::id()` returning `None` costs nothing here: persistent per-element
