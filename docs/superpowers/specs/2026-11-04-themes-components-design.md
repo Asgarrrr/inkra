@@ -106,7 +106,7 @@ Files:
 - `theme/builtin.rs` — Flexoki dark and light
 - `theme/file.rs` — the JSON format and its tolerant parse
 - `theme/markdown.rs` — `markdown_style(base, styles, &Theme)`
-- `theme/store.rs` — `ThemeStore`
+- `theme/store.rs` — `Choice`, `Chosen`, `resolve`, `list`
 - `theme/picker.rs` — `ThemeDelegate`
 
 ## Components
@@ -175,8 +175,8 @@ an outside save landing between the read and the rename (milliseconds) is replac
   the base, silently: Zed's watcher keeps the last content when the file is deleted.
 - **System appearance.** With no choice, `observe_window_appearance` switches
   between Flexoki dark and light.
-- **`ThemeStore`** (entity) holds the theme list (built-ins, plus the vault's,
-  listed when the picker opens), the chosen name and the `revision`.
+- **The chosen theme.** `SettingsStore` holds it among the adopted settings.
+  `theme::store::list` lists the vault's themes when the picker opens.
   `apply(theme, cx)` does nothing when the colours are equal.
 - **Hot reload.** `inkra_vault::Watch::changed` drops every dotted path today.
   It returns `Changed::Config(path)` for a path under `<root>/.inkra/` that is
@@ -204,7 +204,7 @@ an outside save landing between the read and the rename (milliseconds) is replac
 - One `tokens!` macro instead of `Refineable` + an `Option<String>` content
   struct: per-key tolerance with one list of names (D9).
 - About 28 tokens, not about 143: a note app, not an IDE.
-- No `ThemeRegistry` Global, no theme families, no extensions: `ThemeStore`
+- No `ThemeRegistry` Global, no theme families, no extensions: `theme::store`
   lists two built-ins and one folder.
 - Themes are per vault, not per user (D2).
 - The system appearance is observed, not read once (Zed's `SystemAppearance`
@@ -229,6 +229,8 @@ The code (merged 2026-11-05, #94 and #88–#93, then #100) differs from the text
   read and the adopted settings. A reload changes a field only where the file changed (a
   three-way merge), so a pick stays until the file states another theme. `theme::store`
   resolves a `Choice` and knows no settings file.
+- No `ThemeStore` (removed 2026-12): `SettingsStore` holds the chosen theme, and
+  `theme::store::list` lists the themes when the picker opens.
 - `builtin::all()` is the one table of built-in names; `Choice` holds `"system"`.
 
 ## Assumption

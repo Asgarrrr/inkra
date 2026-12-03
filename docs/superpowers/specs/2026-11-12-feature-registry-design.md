@@ -29,7 +29,7 @@ Inkra has no such base today. Every feature is wired by hand:
 | Palette | lists the dispatch path's rendered `on_action` listeners; hide list is an array checked with `.contains` | `command_palette/commands.rs`, gpui `key_dispatch.rs:363-379` |
 | Quick open | an `on_action` handler on the shell reading `panes.links`, `showing`, `recent` | `shell.rs:297-308`, `shell/render.rs:79` |
 | Backlinks | built eagerly with the vault; called directly on activation; rebuilds on every index change, shown or not | `shell/panes.rs:38-47`, `shell/activation.rs:226`, `backlinks/mod.rs:66-90` |
-| Settings | `.inkra/settings.json` owned by `settings.rs`; hot reload through `ConfigChanged` | `theme/store.rs:152`, `vault/events.rs:74`, `shell.rs:175` |
+| Settings | `.inkra/settings.json` owned by `settings.rs`; hot reload through `ConfigChanged` | `settings.rs:131`, `vault/events.rs:74`, `shell/settings.rs:64` |
 | Registry | none; `lib.rs` is a flat module list | `crates/app/src/lib.rs` |
 
 Two audits back this spec, both in `.superpowers/explorations/2026-11-12-extensions/`
