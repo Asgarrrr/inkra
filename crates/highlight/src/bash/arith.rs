@@ -10,9 +10,9 @@ use super::{Tokens, expand};
 const ARITH_OPERATORS: &[u8] = b"+-*/%<>=!&|^~?:";
 
 impl Tokens<'_> {
+    /// Whether the innermost nesting holds arithmetic; anything else, or none, holds commands.
     pub(super) fn in_arith(&self) -> bool {
-        let stored = usize::from(self.state.depth).min(self.state.stack.len());
-        self.state.stack[..stored].contains(&Nest::Arith)
+        matches!(self.state.top(), Some(Nest::Arith | Nest::ArithParen))
     }
 
     pub(super) fn open_arith(&mut self, at: usize, len: usize) -> usize {
@@ -39,7 +39,7 @@ impl Tokens<'_> {
                 (1, Some(Punctuation))
             }
             b'(' => {
-                self.state.push(Nest::Paren);
+                self.state.push(Nest::ArithParen);
                 (1, Some(Punctuation))
             }
             b'$' if expand::is_parameter(bytes, at) => return self.parameter(at),

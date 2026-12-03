@@ -1187,8 +1187,12 @@ mapped to D5's classes by the 2026-11-11 spec's capture table.
    lines. `for NAME` takes `do` with no `in`, on its line or the next. `$(`
    and a backtick open a command, `$((` and `((` arithmetic, whose names are
    plain. The look-behind holds the parse position: `Prev` gains Bash's
-   states, and the nesting stack gains `Arith`, `Backtick` and `Array`, and a
-   `Paren` for each `$(`, so an array closes on its own `)`.
+   states, and the nesting stack gains `Arith`, `ArithParen` for a `(` inside
+   arithmetic, `Backtick` and `Array`, and a `Paren` for each `$(`, so an array
+   closes on its own `)`. The innermost entry gives the mode: arithmetic under
+   `Arith` or `ArithParen`, commands otherwise. `$((`, `$(` and a backtick open
+   in both modes, so a command inside arithmetic lexes as a command (audit
+   HL-B1).
 6. **Bash strings light simple parameters only.** In a double-quoted string
    and an unquoted heredoc body, `$name`, `${…}`, `$1` and the special
    parameters are lit; `$(…)`, `$((…))` and backticks stay `String`. A

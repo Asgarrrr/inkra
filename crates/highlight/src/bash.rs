@@ -122,8 +122,11 @@ impl Tokens<'_> {
         }
     }
 
-    /// Lexes what starts at `at`, with nothing open there: its end.
+    /// Lexes what starts at `at`, with nothing open there, by the innermost nesting: its end.
     fn step(&mut self, at: usize) -> usize {
+        if let Some(end) = self.expansion(at) {
+            return end;
+        }
         if self.in_arith() {
             return self.arith(at);
         }
@@ -137,24 +140,6 @@ impl Tokens<'_> {
                 bytes.len()
             }
             b'\\' if rest.len() == 1 => at + 1,
-            b'`' => {
-                self.sink.push(at..at + 1, Punctuation);
-                if self.state.top() == Some(Nest::Backtick) {
-                    self.state.pop();
-                    self.state.prev = Prev::Command;
-                } else {
-                    self.state.push(Nest::Backtick);
-                    self.state.prev = Prev::Other;
-                }
-                at + 1
-            }
-            b'$' if rest.starts_with(b"$((") => self.open_arith(at, 3),
-            b'$' if rest.starts_with(b"$(") => {
-                self.sink.push(at..at + 2, Punctuation);
-                self.state.push(Nest::Paren);
-                self.state.prev = Prev::Other;
-                at + 2
-            }
             b'(' if rest.starts_with(b"((")
                 && matches!(self.state.prev, Prev::Other | Prev::For) =>
             {
@@ -163,6 +148,27 @@ impl Tokens<'_> {
             b'(' | b')' | b';' | b'|' | b'&' | b'<' | b'>' => self.symbol(at),
             _ => self.word(at),
         }
+    }
+
+    /// The expansion at `at`, in either mode: `$((` opens arithmetic, `$(` or a backtick a
+    /// command, and a backtick closes its own. Its end, or `None` when none starts there.
+    fn expansion(&mut self, at: usize) -> Option<usize> {
+        let (len, nest) = match &self.line.as_bytes()[at..] {
+            [b'$', b'(', b'(', ..] => return Some(self.open_arith(at, 3)),
+            [b'$', b'(', ..] => (2, Nest::Paren),
+            [b'`', ..] if self.state.top() == Some(Nest::Backtick) => {
+                self.sink.push(at..at + 1, Punctuation);
+                self.state.pop();
+                self.state.prev = Prev::Command;
+                return Some(at + 1);
+            }
+            [b'`', ..] => (1, Nest::Backtick),
+            _ => return None,
+        };
+        self.sink.push(at..at + len, Punctuation);
+        self.state.push(nest);
+        self.state.prev = Prev::Other;
+        Some(at + len)
     }
 
     /// An operator or punctuation at `at`, a byte that `is_separator` and is no whitespace.

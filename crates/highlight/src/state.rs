@@ -96,6 +96,8 @@ pub(crate) enum Nest {
     Attribute,
     /// Bash's `((` or `$((`.
     Arith,
+    /// Bash's `(` inside arithmetic: arithmetic too.
+    ArithParen,
     /// Bash's opening `` ` ``.
     Backtick,
     /// Bash's `(` right after an assignment's `=`; `declare` when the look-behind was `Declare`.
