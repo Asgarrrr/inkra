@@ -1041,6 +1041,13 @@ fn a_regex_holding_a_quote_hides_the_long_lists_after_it() {
 }
 
 #[test]
+fn a_template_nested_in_an_interpolation_misaligns_the_walk() {
+    // The walk's toggle does not count `${` nesting; the frozen lexer's state does.
+    let text = "x = f<`${`>(y)`}`;";
+    assert_eq!(class_at(text, "f"), Some(Function), "{text:?}");
+}
+
+#[test]
 fn a_ternary_a_call_and_a_constructor_keep_their_values() {
     // A `)` that closes no parameter list: `b` stays plain and `/` divides.
     let tokens_of = |text: &str| tokens(TypeScript, text);

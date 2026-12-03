@@ -1373,16 +1373,32 @@ Zed's `highlights.scm` for its language, as in S3.
       gives that token's end.
     - A letter `r`, `b` or `c` costs the walk a call only at a word start
       with a `"`, `'` or `#` after its prefix (`scan::prefix_end`, the
-      dispatch's first step). The line's pairing starts at the first list a
-      lexer asks about: lexers ask in the line's order, from code, so a `"`
-      that closes a string carried from the line above opens nothing.
-    - Deviation: a template and a regex stay visible to the walk, as before
-      the HL-B2 review. Their scanners are methods of the frozen lexer, a
-      regex needs the lexer's look-behind (D4), and a template's `${…}`
-      nests code. ``let t: Foo<`;`>;`` compares, as before HL-B2. Since the
-      group rule, ``f<Record<`(`, T>>(x)`` leaves `f` unlit, where the flat
-      walk lit it, and `x = Foo < /[(]/.test(s) > y;` compares, where the
-      flat walk opened a list. A regex cannot stand in a type list.
+      dispatch's first step). The line's pairing starts at the first `<`
+      whose look-ahead is undecided. Lexers ask in the line's order, from
+      code, so a `"` that closes a string carried from the line above opens
+      nothing.
+    - A backtick toggles an inert span (HL-B2, third round). In a template,
+      nothing acts on a list, `${…}` included; a TypeScript backtick toggles
+      the span through `script_literal`, and Rust's dispatch has no template.
+      So ``f<Record<`"`, T>>(x)`` lights `f`, and ``let x: Foo<`it's`>;``
+      opens a list. Measured against the commit before HL-B2, 300,000 fuzzed
+      lines, outside form (a) below: letting `<` and `>` act in the span was
+      worse on 124 lines, reading the span as that commit did was worse on
+      7, and the inert span on 1, of form (b).
+    - Decision: a TypeScript literal whose recognition needs the frozen
+      lexer's state is not opaque to the walk. Two forms, each pinned by a
+      test named for it:
+      - (a) A regex: telling it from a division needs the lexer's
+        look-behind (D4). In ``f<A…>(x) + /"/.test(s) + g<B…>(y)``, each
+        list 80 spaces long, the walk reads `/` as a division, the `"` opens
+        a string to the line end, and the pairing hides `g`'s list. `g` is a
+        `Function` before HL-B2 and unlit now.
+      - (b) A template nested in another template's `${…}`: the inner
+        backtick ends the walk's span. In ``x = f<`${`>(y)`}`;`` the walk
+        reads `>(y)` as code, so `f` is a `Function` now, where it was
+        unlit before HL-B2.
+      Sharing the lexer's own dispatch with the walk closes both; for
+      TypeScript, that means editing the frozen lexer.
     - Deviation: the walk does not tell group kinds apart. In the
       mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
     - At the list's own level the rule is unchanged: a `{` ends the list,
