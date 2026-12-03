@@ -7,13 +7,12 @@ use std::ops::Range;
 use inkra_text::ByteOffset;
 
 use super::check::spliced;
-use super::columns::quote_part_end;
 use super::shift::Moves;
 use super::{Doc, Empty, Kind, Line, ListEdit};
 use crate::cycle::cycled_lines;
 use crate::items::Content;
 use crate::spans::line_start;
-use crate::{Markdown, parse};
+use crate::{Gutter, Markdown, parse};
 
 /// The edit `⇥` makes on the items `selection` touches, or `None` when it touches none; with no
 /// hunks, none can move. Its caret is the selection's end: the app maps the selection (D9).
@@ -260,8 +259,7 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, moves: &mut Moves
     let Some(holder) = line.holder() else {
         return;
     };
-    let indent = line.column(empty.marker)
-        - quote_part_end(doc.text.as_bytes(), line.range.start..empty.marker);
+    let indent = line.column(empty.marker) - line.gutter.map_or(0, Gutter::quote_column);
     let by = indent.saturating_sub(doc.marker_indent(holder));
     moves.line(line.range.start, -by.cast_signed());
     let end = doc.markdown.structure.items[holder].end.get();

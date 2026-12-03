@@ -59,8 +59,9 @@ start**, **atom**, **fallback**. It adds:
 - **fallback item**: an empty marker that the fallback reads on a line where no item opens (D8).
 - **empty item**: a gutter item, or a fallback item, whose marker line has only blanks past its text
   start, and that holds no other line. `- `, `1. ` and `- [ ] ` are empty items.
-- **quote part**: the gutter's bytes from the line's start through its last `>` and the one blank
-  after it (`Gutter::quote_end`, `crates/markdown/src/gutters.rs:66-68`).
+- **quote part**: the gutter's bytes from the line's start through its last `>` and the blank it
+  takes (`Gutter::quote_end`). Where it ends in columns is `QuoteEnd`: the columns the scan took
+  plus one per `>`, which can end inside a tab that splits between the quote and the item.
 - **empty marker line**: a marker line with only blanks past its text start. Its item is an empty
   item when it holds no other line.
 - **container prefix**: what follows every `\n` a command inserts: the quote part and the item part
@@ -638,10 +639,15 @@ The parse stays `CommonMark` (decision 3): the screen shows the heading or the t
 letter, which makes the line an item. The judge accepts this reading, its one exemption (D10). The
 commands still read the marker:
 
-- On a line where no item opens and that holds no code, the commands run the fallback
-  (`innermost_item`, `structure.rs:82-90`) on the line's text past its quote part and leading
-  blanks, padded as `cycle.rs:168-176` pads it. A marker it finds with nothing after it is a
-  **fallback item**.
+- On a line where no gutter item opens and that holds no code, the commands run the fallback
+  (`innermost_item`) on the line's item part: its text past its quote part and leading blanks,
+  padded as `cycle.rs` pads it. The item part holds markers and blanks only: when the pass reads
+  a quote there, the line holds no fallback item. Otherwise the innermost marker the pass reads,
+  with nothing after it, is a **fallback item**; `para\n2. - ` holds one, the `-`.
+- A line whose pass reads a quote takes the held-line rule: `⇧⇥` moves its holder (D4), and
+  `↩` splits it (D2, rule 2). `- p\n  - a\n    > q\n    >   - |` with `⇧⇥` gives
+  `- p\n- a\n  > q\n  >   - |`; with a top-level holder, as in `- a\n  >   - |`, it writes
+  nothing. So an item inside an inner quote is never moved on its own, as History records.
 - A fallback item's holder is the line's holder (D1), and its marker column is its own.
 - `↩` treats it as an empty item (D3): nested under a holder, it outdents; with none, it leaves the
   list. `- p\n  - |` gives `- p\n- |`, and the heading is gone.
@@ -1720,6 +1726,14 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   86.3 → 86.9 µs, 809.1 → 811.5 µs and 8.72 → 8.92 ms, against its parse's 84.4 → 84.8 µs, 796 →
   803 µs and 8.94 → 9.12 ms; `markdown_parse/500000` 5.13 → 5.09 ms. The checks stay within the
   parses' noise at every size.
+
+- **The quote part's end, kept once (MD-01, MD-03).** `gutter()` computed the column where the
+  quote scan stops and kept only bytes. `list_edit` re-derived it in `quote_scan`, which drifted
+  once (the partial tab). `Gutter` now keeps `QuoteEnd`, from the one scan `scan_quotes`. Fixed on
+  the way: `⇧⇥` on a marker inside an inner quote, which made a second top-level quote. The
+  fallback now reads only a line's item part; nested fallback markers stay fallback items (D8-N).
+  The judge reads the same rule, so `- a\n\n  > p\n  > * ` with its `> ` deleted now fails
+  condition 1, an unnamed item where no fallback stood, where it failed condition 3.
 
 ## Deviations
 

@@ -275,6 +275,31 @@ fn an_empty_marker_the_parse_reads_as_no_item() {
     );
 }
 
+/// A marker inside an inner quote is no fallback item: the line takes the held-line rule, and its
+/// top-level holder does not move (D8).
+#[test]
+fn shift_tab_on_a_marker_inside_an_inner_quote_writes_nothing_under_a_top_level_holder() {
+    for case in ["- a\n  > q\n  >   - |", "- a\n  >   - |"] {
+        assert_eq!(run(outdent_items, case), Some(case.to_owned()), "{case:?}");
+    }
+}
+
+/// Its nested holder outdents with its block, the inner quote included (D4, D8).
+#[test]
+fn shift_tab_on_a_marker_inside_an_inner_quote_outdents_its_holder() {
+    shift_tab(&[(
+        "- p\n  - a\n    > q\n    >   - |",
+        "- p\n- a\n  > q\n  >   - |",
+    )]);
+}
+
+/// A nested marker the pass reads past the item part's first marker stays a fallback item
+/// (decision D8-N).
+#[test]
+fn shift_tab_outdents_the_innermost_of_nested_fallback_markers() {
+    shift_tab(&[("- a\n  2. - |", "- a\n2. - |")]);
+}
+
 /// No command parses the note; the fallback reads each touched line once at most.
 #[test]
 fn tab_and_shift_tab_run_one_fallback_pass_per_line_at_most() {

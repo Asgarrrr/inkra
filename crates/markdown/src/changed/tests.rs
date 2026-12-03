@@ -5,9 +5,10 @@ use inkra_text::{ByteOffset, Splice};
 use proptest::prelude::*;
 
 use super::changed;
+use crate::gutters::gutter_at;
 use crate::{
-    CodeBlock, Conceal, Gutter, Heading, HeadingLevel, ItemPart, Markdown, Span, Styles, Task,
-    WidthKey, parse,
+    CodeBlock, Conceal, Heading, HeadingLevel, ItemPart, Markdown, Span, Styles, Task, WidthKey,
+    parse,
 };
 
 /// `old` with `removed` bytes at `at` replaced by `inserted`, and what `changed` answers for it,
@@ -268,17 +269,18 @@ fn a_gutter_before_the_edit_that_changes_any_field_is_a_change() {
     };
     let item = |start, indent, numbers: &'static [u8], task| Some((start, indent, numbers, task));
     let gutter = |end, quotes: &[usize], depth, item: Option<(_, _, &[u8], _)>| Markdown {
-        gutters: vec![Gutter {
-            range: offsets(0..end),
-            quotes: quotes.iter().copied().map(ByteOffset::new).collect(),
-            depth,
-            item: item.clone().map(|(start, indent, numbers, task)| ItemPart {
+        gutters: vec![{
+            let mut gutter = gutter_at(0, depth);
+            gutter.range = offsets(0..end);
+            gutter.quotes = quotes.iter().copied().map(ByteOffset::new).collect();
+            gutter.item = item.clone().map(|(start, indent, numbers, task)| ItemPart {
                 start: ByteOffset::new(start),
                 indent,
                 keys: 0..numbers.len(),
                 task,
                 marked: true,
-            }),
+            });
+            gutter
         }],
         width_keys: item.map_or_else(Vec::new, |(_, _, numbers, _)| {
             numbers.iter().copied().map(key).collect()

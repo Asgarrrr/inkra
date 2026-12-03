@@ -5,8 +5,8 @@ use std::num::NonZeroUsize;
 
 use inkra_text::Hunk;
 
-use super::columns::quote_scan;
 use super::{Doc, Line, hunk};
+use crate::Gutter;
 use crate::items::marker_end;
 use crate::spans::line_end;
 
@@ -14,9 +14,7 @@ use crate::spans::line_end;
 /// takes them into its own columns. A `>` with no blank past it takes one more, as its own.
 pub(super) fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
     let at = line.lead_end();
-    let text = line.doc.text.as_bytes();
-    let (_, takes) = quote_scan(text, line.range.start..at);
-    let absorbed = usize::from(takes && text[at - 1] == b'>');
+    let absorbed = usize::from(line.gutter.is_some_and(Gutter::quote_open));
     hunk(at..at, " ".repeat(by.get() + absorbed))
 }
 

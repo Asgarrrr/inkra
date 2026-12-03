@@ -5,7 +5,7 @@ use inkra_text::ByteOffset;
 
 use super::super::parse;
 use super::concealed;
-use crate::gutters::gutter_conceals;
+use crate::gutters::{gutter_at, gutter_conceals};
 use crate::{Gutter, ItemMarker, ItemPart, WidthKey, is_active};
 
 /// A line's item part: its text, its blank slots, its marks as they paint, and whether it ends in
@@ -160,12 +160,8 @@ fn an_item_part_with_no_mark_has_no_mark_and_an_empty_one_no_conceal() {
         marked: false,
     };
     assert_eq!(item.marks("  ").count(), 0);
-    let gutter = Gutter {
-        range: ByteOffset::new(4)..start,
-        quotes: Vec::new(),
-        depth: 0,
-        item: Some(item),
-    };
+    let mut gutter = gutter_at(4, 0);
+    gutter.item = Some(item);
     assert_eq!(gutter_conceals("- a\nb", &[gutter]).count(), 0);
 }
 

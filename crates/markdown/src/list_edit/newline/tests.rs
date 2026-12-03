@@ -151,6 +151,13 @@ fn a_partly_lazy_line_in_a_quote_inside_an_item_takes_every_inner_quote() {
     ]);
 }
 
+/// A marker inside an inner quote is no fallback item: the line is a held line, so it splits in its
+/// holder and inner quote (D2 rule 2, D8).
+#[test]
+fn a_marker_inside_an_inner_quote_splits_as_a_held_line() {
+    check(&[("- a\n  > q\n  >   - |", "- a\n  > q\n  >   -\n  > |")]);
+}
+
 /// A quote that opens at the holder's text start is inside it, as one on a line below.
 #[test]
 fn a_quote_at_the_holders_text_start_continues_past_its_content_column() {

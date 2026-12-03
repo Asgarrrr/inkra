@@ -29,6 +29,19 @@ fn a_lines_holder_is_the_innermost_gutter_item_holding_it() {
     );
 }
 
+/// An item inside an inner quote counts its content past its line's leading quote part, which holds
+/// no `>` here: its inner `>` is not where its own items count from (D10, the narrowing).
+#[test]
+fn a_content_indent_counts_past_the_leading_quote_part_only() {
+    let text = "- a\n  > - b";
+    let markdown = parse(text);
+    let doc = Doc {
+        text,
+        markdown: &markdown,
+    };
+    assert_eq!(doc.content_indent(1) - doc.content_indent(0), 4);
+}
+
 /// `line` is the start of the line whose quotes the new line takes; `column` the holder's content
 /// column.
 #[test]

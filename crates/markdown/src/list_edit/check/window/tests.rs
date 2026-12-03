@@ -268,6 +268,14 @@ fn a_line_in_an_item_past_a_tab_before_its_quote_marker_does_not_end_it() {
     );
 }
 
+/// `c` leaves `b`, an item inside an inner quote, once `b` widens: the chain that holds `c` holds
+/// `b`, whose indent no command compares, and the quote inside `a` still ends no window.
+#[test]
+fn a_line_an_item_inside_an_inner_quote_holds_does_not_end_it() {
+    let text = "- a\n  > - b\n  >\n  >   c";
+    assert_eq!(agreed(text, vec![edit(9..9, " ")], Plan::default()), [3]);
+}
+
 /// Each `>`'s three columns count from the scan's end past the one before: `>>\t- a` indents its
 /// item 3 past the quote part, `> > - a` 2, so `c` leaves the item.
 #[test]

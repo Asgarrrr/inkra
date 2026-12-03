@@ -179,8 +179,9 @@ impl<'a> Line<'a> {
         )
     }
 
-    /// The empty marker the fallback reads past its quote part and leading blanks, when no item
-    /// opens on it and no code lies on it (D8).
+    /// The empty marker the fallback reads in its item part, past its quote part and leading
+    /// blanks, when no item opens on it and no code lies on it. An item part holds markers and
+    /// blanks only, so a pass that reads a quote there reads none (D8).
     fn empty_fallback(&self) -> Option<Empty> {
         // Front matter and HTML hold no markdown marker.
         let lines = self.range.start..=self.range.end;
@@ -189,7 +190,8 @@ impl<'a> Line<'a> {
         }) {
             return None;
         }
-        let fallback = Fallback::read(self.doc.text, &self.range, self.lead_end())?;
+        let fallback = Fallback::read(self.doc.text, &self.range, self.lead_end())
+            .filter(|fallback| fallback.quotes == 0)?;
         let piece = &fallback.piece;
         let end = marker_end(piece, fallback.marker);
         let rest = &piece[end..piece.len() - 1];

@@ -356,7 +356,6 @@ fn an_empty_marker_line_that_leaves_a_quote_fails_the_lines() {
         ("> - a\n> - ", 6..8),
         ("> p\n> * ", 4..6),
         ("> > p\n> > * ", 8..10),
-        ("- a\n\n  > p\n  > * ", 12..14),
         ("> a\n>\n> - ", 6..8),
     ] {
         let unquoted = candidate(vec![edit(range.clone(), "")], Plan::default());
@@ -365,6 +364,9 @@ fn an_empty_marker_line_that_leaves_a_quote_fails_the_lines() {
             "{text:?} with {range:?}"
         );
     }
+    // A marker inside an inner quote is no fallback item (D8), so the item opened there is unnamed.
+    let unquoted = candidate(vec![edit(12..14, "")], Plan::default());
+    assert_eq!(fails("- a\n\n  > p\n  > * ", &unquoted), [1]);
 }
 
 /// `2. b` joins `a`'s paragraph once the blank line goes: an expected item the result lacks, with no

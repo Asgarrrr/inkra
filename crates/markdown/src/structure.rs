@@ -270,6 +270,8 @@ pub(crate) struct Fallback {
     pub(crate) piece: String,
     /// The innermost item's marker in `piece`.
     pub(crate) marker: usize,
+    /// The quotes the pass opens.
+    pub(crate) quotes: usize,
     from: usize,
     pad: usize,
 }
@@ -281,10 +283,11 @@ impl Fallback {
         FALLBACKS.set(FALLBACKS.get() + 1);
         let pad = column_after(0, &text.as_bytes()[line.start..from]) % 4;
         let piece = format!("{:pad$}{}\n", "", &text[from..line.end]);
-        let marker = innermost_item(&piece)?;
+        let (marker, quotes) = innermost_item(&piece)?;
         Some(Self {
             piece,
             marker,
+            quotes,
             from,
             pad,
         })
@@ -296,20 +299,18 @@ impl Fallback {
     }
 }
 
-/// The marker of the innermost item one pass reads in `text`, a single line, as `parse` reads it:
-/// `text` ends with a newline.
-fn innermost_item(text: &str) -> Option<usize> {
+/// The marker of the innermost item one pass reads in `text`, a single line, as `parse` reads it,
+/// and the quotes it reads: `text` ends with a newline.
+fn innermost_item(text: &str) -> Option<(usize, usize)> {
     let mut collector = Collector::default();
     for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
         if let Event::Start(tag) = &event {
             collector.start(text, tag, &range);
         }
     }
-    collector
-        .structure
-        .items
-        .last()
-        .map(|item| item.marker.get())
+    let structure = collector.structure;
+    let marker = structure.items.last()?.marker.get();
+    Some((marker, structure.quotes.len()))
 }
 
 /// The kind of leaf block a tag opens; `None` for a container or an inline element.
