@@ -3,6 +3,7 @@
 
 use inkra_text::ByteOffset;
 
+use crate::gutters::Indent;
 use crate::items::marker_end;
 use crate::list_edit::Doc;
 use crate::spans::{line_end, line_start};
@@ -117,7 +118,7 @@ pub(super) fn code_below(text: &str, markdown: &Markdown, caret: usize) -> bool 
     let content = line
         .item()
         .or_else(|| line.holder())
-        .map_or_else(|| below.reopened().indent(), |at| doc.content_indent(at));
+        .map_or(Indent::ORIGIN, |at| doc.content_indent(at));
     let continued = markdown.structure.leaves.iter().any(|leaf| {
         leaf.range.start.get() < line.range.end && below.range.start < leaf.range.end.get()
     });

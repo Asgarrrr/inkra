@@ -11,6 +11,9 @@ use crate::parse;
 fn code_below_counts_a_split_tabs_columns_past_the_quote() {
     let text = "> a\n>\t  b";
     assert!(code_below(text, &parse(text), 3));
+    // A tab before the last `>` leaves two columns past the quote part, as indent.
+    let text = "> > a\n>\t\t>   b";
+    assert!(code_below(text, &parse(text), 5));
 }
 
 /// P0a and P0b on the lists a quote boundary keeps apart: the generator writes one quote prefix per

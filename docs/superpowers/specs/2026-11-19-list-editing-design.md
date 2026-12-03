@@ -1274,7 +1274,8 @@ frozen L3 branch's `notes.rs`, extended).
     blank lines, starts past its marker's column, inside the item it opens;
   - `paragraph_below_fallback`: `↩` on a fallback item whose paragraph goes on below its line;
   - `code_below`: `↩` leaves no text on its new line above a line that continued the caret line's
-    paragraph four columns or more past its holder's content column;
+    paragraph four columns or more past its holder's content column, or past its quote part's end
+    when no item holds it, a tab's columns past that end included;
   - `splits_unread_box`: `↩` inside a task box the parse does not read, before a heading's text;
   - `unheld_quoted_code`: `↩` at the text start of quoted code that no item holds;
   - `empty_sibling_above_blank`: `⌫` on an item whose previous sibling is an empty item above a

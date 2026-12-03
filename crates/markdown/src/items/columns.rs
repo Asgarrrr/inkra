@@ -108,6 +108,13 @@ impl Blanks<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Indent(usize);
 
+impl Indent {
+    /// Where its line's quote part ends: the same on every line. No byte need lie there, as when
+    /// the quote part ends inside a tab; the tab's other columns are indent.
+    #[cfg(test)]
+    pub(crate) const ORIGIN: Self = Self(0);
+}
+
 /// A shift: two indents differ by a signed length (D4).
 impl Sub for Indent {
     type Output = isize;
