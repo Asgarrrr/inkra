@@ -1,6 +1,6 @@
 # `Jobs` gets its own module in `inkra-vault`
 
-Date: 2026-09-30. Status: **proposed**.
+Date: 2026-09-30. Status: **built 2026-10-01** (#46).
 
 A refactor from the architecture review. Behaviour stays identical. The public
 Interface, `inkra_vault::{Job, Jobs, Serial}`, stays identical too: no caller

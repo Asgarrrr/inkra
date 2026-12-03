@@ -1,6 +1,6 @@
 # Performance batch 2: measure, then change
 
-Status: **in progress 2026-11-02.** S1 records the baseline and lands item 3.
+Status: **built 2026-11-02**, S1 to S6. S1 records the baseline and lands item 3.
 S2 corrects the item 1 probe, reverses its drop, and carries shaped lines.
 S3 carries them across a change in line count.
 S4 paints only the lines and quote bars inside the content mask.

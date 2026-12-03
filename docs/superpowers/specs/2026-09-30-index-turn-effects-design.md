@@ -1,6 +1,6 @@
 # Index turn effects: `LiveIndex` returns the whole turn's work
 
-Status: **proposed 2026-09-30.** Refactor: the index, quick open, vault
+Status: **built 2026-10-01.** Refactor: the index, quick open, vault
 search, the backlinks panel and the launch line behave as before, except that
 `IndexSync` notifies only when a reader's answer can differ (see D5).
 
