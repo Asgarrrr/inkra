@@ -9,7 +9,7 @@ use crate::TokenClass;
 use crate::scan::{Generics, Sink, drive, is_all_caps, is_word, number, skip_spaces, word_end};
 use crate::state::{LineState, Nest, Open, Prev};
 
-mod literals;
+pub(crate) mod literals;
 mod nesting;
 
 use literals::Literal;
@@ -193,7 +193,7 @@ pub(crate) fn lex(
         line,
         sink: Sink { start, out },
         state,
-        generics: Generics::with_literals(line.as_bytes(), literals::skip),
+        generics: Generics::with_literals(line.as_bytes(), literals::end),
     };
     let (at, mut open) = tokens.literal(state.open, 0, 0);
     drive(line.len(), at, |at| {

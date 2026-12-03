@@ -1352,70 +1352,54 @@ Zed's `highlights.scm` for its language, as in S3.
     one (Cost). Its cost per byte is still about 15 times prose's: every `<`
     walks the operator table. A first cut, 2026-11-16, stopped at 64 bytes,
     so a longer list was not lit.
-    - A group opened inside a list hides its bytes from the list (audit
-      HL-B2, 2026-12-03). A group is what a `(` or `[` opens after the `<`,
-      or a `{` inside one. In a group, a `;`, `{`, `}` or `>` reaches the
-      list only once the group closes, as each lexer's nesting stack reads
-      them. So the `;` of `cast::<[u8; 4]>(x)` ends no list, and `cast` is a
-      `Function`. The walk before it counted `<` and `>` only.
-    - A literal hides its bytes from every list (HL-B2 review). The walk
-      skips a string, a char literal, a lifetime or a comment whole, to the
-      end the lexer gives it. So `f::<'('>()`, `f::<';'>()` and
-      `let x: Exclude<K, "(">;` light their lists, and `x = Foo < ">";`
-      compares. A line comment, or a literal left open at the line end,
-      closes no list on its line: `f::<A // >()` stays unlit.
-    - The pairing is by test for TypeScript and by construction for Rust.
-      Rust's lexer and walk call one dispatch, `rust::literals::start`. The
-      TypeScript lexer is frozen, so `scan::script_literal` restates its
-      arms for `"`, `'`, `//` and `/*` from the scanners it shares, `quoted`
-      and the `*/` end. A property test asserts that wherever the
-      TypeScript lexer starts a string or comment token, `script_literal`
-      gives that token's end.
-    - A letter `r`, `b` or `c` costs the walk a call only at a word start
-      with a `"`, `'` or `#` after its prefix (`scan::prefix_end`, the
-      dispatch's first step). The line's pairing starts at the first `<`
-      whose look-ahead is undecided. Lexers ask in the line's order, from
-      code, so a `"` that closes a string carried from the line above opens
-      nothing.
-    - A backtick toggles an inert span (HL-B2, third round). In a template,
-      nothing acts on a list, `${…}` included; a TypeScript backtick toggles
-      the span through `script_literal`, and Rust's dispatch has no template.
-      So ``f<Record<`"`, T>>(x)`` lights `f`, and ``let x: Foo<`it's`>;``
-      opens a list. Measured against the commit before HL-B2, 300,000 fuzzed
-      lines, outside form (a) below: letting `<` and `>` act in the span was
-      worse on 124 lines, reading the span as that commit did was worse on
-      7, and the inert span on 1, of form (b).
-    - Decision: a TypeScript literal whose recognition needs the frozen
-      lexer's state is not opaque to the walk. Two forms, each pinned by a
-      test named for it:
-      - (a) A regex: telling it from a division needs the lexer's
-        look-behind (D4). In ``f<A…>(x) + /"/.test(s) + g<B…>(y)``, each
-        list 80 spaces long, the walk reads `/` as a division, the `"` opens
-        a string to the line end, and the pairing hides `g`'s list. `g` is a
-        `Function` before HL-B2 and unlit now.
-      - (b) A template nested in another template's `${…}`: the inner
-        backtick ends the walk's span. In ``x = f<`${`>(y)`}`;`` the walk
-        reads `>(y)` as code, so `f` is a `Function` now, where it was
-        unlit before HL-B2.
-      Sharing the lexer's own dispatch with the walk closes both; for
-      TypeScript, that means editing the frozen lexer.
+    - In Rust, a group opened inside a list hides its bytes from the list
+      (audit HL-B2, 2026-12-03). A group is what a `(` or `[` opens after
+      the `<`, or a `{` inside one. In a group, a `;`, `{`, `}` or `>`
+      reaches the list only once the group closes, as the lexer's nesting
+      stack reads them. So the `;` of `cast::<[u8; 4]>(x)` ends no list, and
+      `cast` is a `Function`. The walk before it counted `<` and `>` only.
+    - In Rust, a literal hides its bytes from every list. The walk skips a
+      string, a char literal, a lifetime or a comment whole, to the end the
+      lexer gives it: the lexer and the walk call one dispatch,
+      `rust::literals::start`, so they agree on every literal by
+      construction. So `f::<'('>()` and `f::<';'>()` light their lists. A
+      line comment, or a literal left open at the line end, closes no list
+      on its line, and answers without the line's pairing: `f::<A // >()`
+      stays unlit. A letter `r`, `b` or `c` costs the walk a call only at a
+      word start with a `"`, `'` or `#` after its prefix (`scan::prefix_end`,
+      the dispatch's first step).
+    - A bracket is a group only where literals are opaque: a walk that
+      cannot see a literal cannot tell the `(` of `Exclude<K, "(">` from a
+      group's. `Generics::with_literals` takes the lexer's literal function
+      and sees both; `Generics::new` sees neither, and its stack reduces to
+      the flat count of `<` and `>` from before HL-B2.
+    - TypeScript's walk is as before HL-B2 and still reads inside literals
+      and groups: the audited class stays open there. In
+      `let x: Exclude<K, ";">;` the quoted `;` ends the list, so `<` is an
+      `Operator`. Three rounds of review fuzzed a TypeScript walk that skips
+      literals, and each found lines worse than before HL-B2: a regex needs
+      the lexer's look-behind (D4), a template nested in `${…}` needs its
+      nesting, and a pairing started inside `${…}` needs the template state.
+      The frozen lexer holds that state; `docs/roadmap.md` records the fix.
+    - The line's pairing starts at the first `<` whose look-ahead is
+      undecided. Lexers ask in the line's order, from code, so a `"` that
+      closes a string carried from the line above opens nothing.
     - Deviation: the walk does not tell group kinds apart. In the
       mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
     - At the list's own level the rule is unchanged: a `{` ends the list,
       so `f::<{ N }>()` stays unlit, as an object type does, and a `)` or
-      `]` passes. A `)` or `]` passes for one reason only: the frozen
-      TypeScript test pins `(X<B) > (c)` with `<` as `Punctuation` and `>`
-      as an `Operator`. The walk must find that list closing at the `>`, so
-      the lexer opens it; the lexer's own `)` then drops it. The reason the
-      HL-02 refutation gave, that `Box<dyn Fn(u8) -> u8>` pairs, no longer
-      holds: its `(` opens a group, which its `)` closes.
+      `]` passes, as before HL-B2; the lexer's own stack then drops the list
+      at it. The reason the HL-02 refutation gave, that
+      `Box<dyn Fn(u8) -> u8>` pairs, no longer holds in Rust: its `(` opens
+      a group, which its `)` closes.
     - The look-ahead's stack is a `u64`, one bit per entry; the pairing's
       stack holds the groups beside the lists.
     - Measured for the group rule beside the parent commit on 2026-12-03,
       the two bench binaries alternated six times at load average 5 to 24,
       the minimum of each: `lex_rust_long_line` −6% to −9%, `lex` +2% to
       +5%, `lex_typescript` +5% to +9%, and the TypeScript line groups +7%
-      to +13%. The literal rule is not measured yet.
+      to +13%; TypeScript now walks as before HL-B2. The literal rule is not
+      measured yet.
 17. **JSX tag edges.** A self-closing `/ >` with spaces is one `Punctuation`,
     and a `/` not followed by `>` ends no tag. A child tag past the nesting
     room stays text: the stack could not store it, so its attributes would

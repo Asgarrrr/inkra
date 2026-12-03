@@ -1,9 +1,15 @@
-use proptest::prelude::*;
-
 use super::Generics;
-use super::literals::{Skip, script_literal};
-use crate::fixtures::tokens;
-use crate::{Language, TokenClass};
+use crate::rust::literals;
+
+/// A Rust line's walk, which sees literals and so groups.
+fn rust(bytes: &[u8]) -> Generics<'_> {
+    Generics::with_literals(bytes, literals::end)
+}
+
+/// A script line's walk, which sees no literal and so no group.
+fn blind(bytes: &[u8]) -> Generics<'_> {
+    Generics::new(bytes)
+}
 
 #[test]
 fn a_list_the_look_ahead_decides_pairs_no_line() {
@@ -14,13 +20,14 @@ fn a_list_the_look_ahead_decides_pairs_no_line() {
     }
 }
 
-/// Asserts the end of the list at `line`'s first byte, a `<`, near it and past the look-ahead.
+/// Asserts the end `walk` gives the list at `line`'s first byte, a `<`, near it and past the
+/// look-ahead.
 #[track_caller]
-fn assert_end(line: &str, end: Option<&str>) {
+fn assert_end(walk: fn(&[u8]) -> Generics<'_>, line: &str, end: Option<&str>) {
     let end = end.map(str::len);
-    assert_eq!(Generics::new(line.as_bytes()).end(0), end, "{line:?}");
+    assert_eq!(walk(line.as_bytes()).end(0), end, "{line:?}");
     let long = format!("<{}{}", " ".repeat(80), &line[1..]);
-    let generics = Generics::new(long.as_bytes());
+    let generics = walk(long.as_bytes());
     assert_eq!(generics.end(0), end.map(|end| end + 80), "{long:?}");
     assert!(generics.ends.get().is_some());
 }
@@ -43,7 +50,18 @@ fn a_group_nested_in_a_list_hides_its_bytes_from_it() {
         ("<a) > b", Some("<a) >")),
         ("<a] > b", Some("<a] >")),
     ] {
-        assert_end(line, end);
+        assert_end(rust, line, end);
+    }
+}
+
+#[test]
+fn a_walk_blind_to_literals_sees_no_group() {
+    for (line, end) in [
+        ("<\"(\", T>(x)", Some("<\"(\", T>")),
+        ("<[u8; 4]>(x)", None),
+        ("<(a > b)>; c > d", Some("<(a >")),
+    ] {
+        assert_end(blind, line, end);
     }
 }
 
@@ -60,7 +78,7 @@ fn a_literal_in_a_list_hides_its_bytes_from_it() {
         ("<\"> b", None),
         ("<a /* > b", None),
     ] {
-        assert_end(line, end);
+        assert_end(rust, line, end);
     }
 }
 
@@ -72,7 +90,7 @@ fn a_line_comment_or_a_literal_left_open_answers_without_pairing() {
         format!("<\"{pad}> b"),
         format!("<a /* {pad}> b"),
     ] {
-        let generics = Generics::new(line.as_bytes());
+        let generics = rust(line.as_bytes());
         assert_eq!(generics.end(0), None, "{line:?}");
         assert!(generics.ends.get().is_none(), "{line:?}");
     }
@@ -83,11 +101,11 @@ thread_local! {
 }
 
 /// A literal function that ends every literal where it starts, and fails a walk that loops.
-#[expect(clippy::unnecessary_wraps, reason = "a `LiteralSkip`")]
-fn stuck(_: &[u8], at: usize) -> Option<Skip> {
+#[expect(clippy::unnecessary_wraps, reason = "a `LiteralEnd`")]
+fn stuck(_: &[u8], at: usize) -> Option<usize> {
     let calls = CALLS.with(|calls| calls.replace(calls.get() + 1));
     assert!(calls < 1000, "the walk does not advance");
-    Some(Skip::To(at))
+    Some(at)
 }
 
 #[test]
@@ -109,29 +127,4 @@ fn the_line_pairing_finds_each_list_in_its_order() {
     assert_eq!(generics.end(3), Some(6));
     assert_eq!(generics.end(9), Some(12));
     assert!(generics.ends.get().is_some());
-}
-
-/// Pieces of TypeScript lines around their strings and comments. No backtick: a template's text
-/// resumes after its `${…}` at any byte, and a template is a toggle, not a skip (S4 deviation 16).
-const SCRIPT: &[&str] = &[
-    "\"", "'", "\\", "\\\"", "\\'", "/", "//", "/*", "*/", "*", "<", ">", "(", ")", "[", "]", "{",
-    "}", ";", ",", "=", ":", " ", "x", "T", "f", "b", "é", "#!", "${",
-];
-
-proptest! {
-    #[test]
-    fn a_script_string_or_comment_ends_where_the_lexer_ends_it(
-        fragments in prop::collection::vec(prop::sample::select(SCRIPT), 0..24),
-    ) {
-        let line = fragments.concat();
-        let bytes = line.as_bytes();
-        for (start, end, class) in tokens(Language::TypeScript, &line) {
-            if matches!(
-                (class, bytes[start]),
-                (TokenClass::String, b'"' | b'\'') | (TokenClass::Comment, b'/')
-            ) {
-                prop_assert_eq!(script_literal(bytes, start), Some(Skip::To(end)), "{:?} at {}", line, start);
-            }
-        }
-    }
 }

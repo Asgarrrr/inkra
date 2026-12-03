@@ -164,6 +164,7 @@ Deferred table of its own.
 | Inline images | Images need an element beside text. | — |
 | Code blocks: horizontal scroll per block, a wrap setting | The stated target after C1–C3. Its own spec. | — |
 | Code blocks: highlighting | The next step asked for; tree-sitter or syntect is that spec's choice. | — |
+| Highlighting: one literal dispatch shared by the TypeScript lexer and its generic-list walk | The owner lifts the TypeScript lexer's freeze. It closes the three forms a walk without the lexer's state gets wrong: a regex (look-behind), a template nested in `${…}`, a pairing started inside `${…}`. Rust has it since HL-B2; code highlighting spec, S4 deviation 16. | — |
 | Code blocks: copy button on hover, editing comforts (Tab, closing fence, Enter keeps indent) | Asked 2026-11-07; the button needs a per-block hover state. | — |
 
 Known limits, accepted:
