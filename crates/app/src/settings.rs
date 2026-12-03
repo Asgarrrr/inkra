@@ -85,11 +85,8 @@ fn flag(value: Option<&Value>, name: &str) -> Read<bool> {
 
 fn switches(members: &Map<String, Value>, base: &Switches, notices: &mut Vec<String>) -> Switches {
     let mut switches = BTreeMap::new();
-    for (id, on) in members {
-        let read = flag(
-            Some(on).filter(|on| !on.is_null()),
-            &format!("features.{id}"),
-        );
+    for id in members.keys() {
+        let read = flag(key(members, id), &format!("features.{id}"));
         let on = settle(read.map(|on| on.map(Some)), &base.get(id), None, notices);
         if let Some(on) = on {
             switches.insert(id.clone(), on);
@@ -173,9 +170,9 @@ pub(crate) struct SettingsStore {
     write: Option<Task<()>>,
 }
 
-fn merge<T: PartialEq>(adopted: &mut T, base: &T, read: T) {
-    if read != *base {
-        *adopted = read;
+fn merge<T: Clone + PartialEq>(adopted: &mut T, base: &T, read: &T) {
+    if read != base {
+        adopted.clone_from(read);
     }
 }
 
@@ -199,7 +196,7 @@ impl SettingsStore {
             theme,
             code_block_wrap,
             features,
-        } = read.clone();
+        } = &read;
         merge(&mut self.adopted.theme, &self.file.theme, theme);
         merge(
             &mut self.adopted.code_block_wrap,

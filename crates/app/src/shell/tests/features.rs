@@ -9,7 +9,7 @@ use gpui::{App, Focusable, Keystroke, TestAppContext, VisualTestContext, WindowH
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
-use super::themes::pick;
+use super::theme_picker::pick;
 use super::{ab_focused, editor, open, open_vault_with, tab_files};
 use crate::feature::{self, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;

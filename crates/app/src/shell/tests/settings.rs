@@ -1,5 +1,6 @@
 //! `settings.json` read under one rule: what does not read keeps what was adopted (themes spec, Data flow).
 
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
@@ -49,6 +50,40 @@ fn a_broken_settings_file_keeps_every_setting(cx: &mut TestAppContext) {
         notice.starts_with(".inkra/settings.json: line 1:"),
         "{notice}"
     );
+}
+
+/// (the pane fake has a tab, follows the system theme, code blocks wrap)
+fn with_pane(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (bool, bool, bool) {
+    let tab = window
+        .update(cx, |shell, _, _| {
+            shell.tab_of(fakes::PANE_FAKE_VIEW).is_some()
+        })
+        .unwrap();
+    let (_, system, wrap) = adopted(window, cx);
+    (tab, system, wrap)
+}
+
+/// A removed file is a missing one: it reads as the base, silently, so nothing changes.
+#[gpui::test]
+fn a_removed_file_keeps_every_setting_until_an_empty_one(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(fakes::PANE_CATALOG, &Switches::default()));
+    fs.insert_file(
+        SETTINGS,
+        r#"{"theme":"Flexoki Dark","code_block_wrap":true,"features":{"pane_fake":false}}"#,
+    );
+    visual.run_until_parked();
+    let before = with_pane(window, &mut visual);
+    assert_eq!(before, (false, false, true), "the file is adopted");
+
+    fs.remove(Path::new(SETTINGS));
+    visual.run_until_parked();
+    assert_eq!(with_pane(window, &mut visual), before);
+    assert_eq!(notice(&window, &mut visual), None);
+
+    fs.insert_file(SETTINGS, "{}");
+    visual.run_until_parked();
+    assert_eq!(with_pane(window, &mut visual), (true, true, false));
 }
 
 /// Each reload states the bad value again, in place of the last notice, never beside it.

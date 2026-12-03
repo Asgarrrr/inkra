@@ -85,6 +85,7 @@ mod tab_keys;
 mod tab_menu;
 mod tab_moves;
 mod tabs;
+mod theme_picker;
 mod themes;
 mod title_bar;
 mod trashing;

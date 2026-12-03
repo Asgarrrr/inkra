@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::mem_fs::MemFs;
 
-use super::themes::{open_theme_picker, theme_picker};
+use super::theme_picker::{open_theme_picker, theme_picker};
 use super::{AppShell, editor, open, shell_focused};
 use crate::test_support;
 use crate::theme;
