@@ -284,3 +284,30 @@ fn the_launch_installs_the_vault_theme_and_wrap_before_any_window(cx: &mut TestA
         assert!(settings::code_block_wrap(cx));
     });
 }
+
+#[gpui::test]
+fn a_launch_with_nothing_installs_the_default_theme_and_wrap(cx: &mut TestAppContext) {
+    assert_installs_the_defaults(&MemFs::new(), &Launch::Nothing { notice: None }, cx);
+}
+
+#[gpui::test]
+fn a_launch_with_one_note_installs_the_default_theme_and_wrap(cx: &mut TestAppContext) {
+    let fs = MemFs::new();
+    fs.insert_file("/n.md", "alone");
+    let note = open_argument(&fs, "/n.md".into(), None).unwrap();
+    assert_installs_the_defaults(&fs, &note, cx);
+}
+
+/// No vault reads as the defaults: the theme follows the system, here the test platform's Light.
+fn assert_installs_the_defaults(fs: &MemFs, launched: &Launch, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        settings::set_code_block_wrap(true, cx);
+        install_settings(fs, launched, cx);
+        assert!(Arc::ptr_eq(
+            theme::current(cx),
+            builtin::of(Appearance::Light)
+        ));
+        assert!(theme::follows_system(cx));
+        assert!(!settings::code_block_wrap(cx));
+    });
+}

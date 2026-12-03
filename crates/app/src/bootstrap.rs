@@ -173,17 +173,22 @@ pub(crate) fn vault_launch(root: &Path, home: Option<&Path>) -> Result<Launch, S
     }
 }
 
-/// A vault's settings, read and installed before the first window so its first frame is right;
-/// `None` with no vault.
+/// Installed before the first window so its first frame is right: a vault's settings, the defaults
+/// with no vault. Returns the vault's read, `None` with no vault.
 pub(crate) fn install_settings(fs: &dyn Fs, launched: &Launch, cx: &mut App) -> Option<Loaded> {
-    let Launch::Vault(vault, ..) = launched else {
-        return None;
+    let loaded = match launched {
+        Launch::Vault(vault, ..) => Some(futures::executor::block_on(settings::load(
+            fs,
+            vault.root(),
+            &Settings::default(),
+        ))),
+        Launch::Nothing { .. } | Launch::Note(..) => None,
     };
-    let loaded =
-        futures::executor::block_on(settings::load(fs, vault.root(), &Settings::default()));
-    theme::install(loaded.settings.theme.theme.clone(), cx);
-    settings::set_code_block_wrap(loaded.settings.code_block_wrap, cx);
-    Some(loaded)
+    let defaults = Settings::default();
+    let installed = loaded.as_ref().map_or(&defaults, |loaded| &loaded.settings);
+    theme::install(installed.theme.theme.clone(), cx);
+    settings::set_code_block_wrap(installed.code_block_wrap, cx);
+    loaded
 }
 
 /// Deliberately blocking: a failed argument should exit rather than flash an empty window.
