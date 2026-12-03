@@ -7,10 +7,14 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
 use super::features::shell_with;
 use super::notices::notice;
+use super::session_writes::wait;
+use super::tab_bar::click;
+use super::{ab_focused, open};
 use crate::feature::{Registry, fakes};
 use crate::settings::{self, Switches};
 use crate::shell::AppShell;
 use crate::theme;
+use crate::vault::AUTOSAVE_DELAY;
 
 const SETTINGS: &str = "/vault/.inkra/settings.json";
 
@@ -86,7 +90,7 @@ fn a_removed_file_keeps_every_setting_until_an_empty_one(cx: &mut TestAppContext
     assert_eq!(with_pane(window, &mut visual), (true, true, false));
 }
 
-/// Each reload states the bad value again, in place of the last notice, never beside it.
+/// A bad value read again leaves its one notice, never a second beside it.
 #[gpui::test]
 fn a_bad_value_read_twice_shows_one_notice(cx: &mut TestAppContext) {
     let (fs, window, mut visual) =
@@ -102,4 +106,57 @@ fn a_bad_value_read_twice_shows_one_notice(cx: &mut TestAppContext) {
     visual.run_until_parked();
 
     assert_eq!(notice(&window, &mut visual), Some(first));
+}
+
+const OTHER: &str = "/vault/.inkra/notes.txt";
+
+/// A reload speaks only of faults the last read did not have (themes spec, Errors).
+#[gpui::test]
+fn a_dismissed_fault_stays_dismissed_when_another_config_file_changes(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    assert!(notice(&window, &mut visual).is_some());
+    click(&mut visual, "notice-dismiss");
+
+    fs.insert_file(OTHER, "a note to self");
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
+#[gpui::test]
+fn a_save_failure_stays_when_another_config_file_changes(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    fs.make_unwritable("/vault/a.md");
+    open(&window, &mut visual, a);
+    visual.simulate_input("x");
+    wait(&mut visual, AUTOSAVE_DELAY);
+    let failed = notice(&window, &mut visual).expect("a notice");
+    assert!(failed.starts_with("Couldn't save"), "{failed}");
+
+    fs.insert_file(OTHER, "a note to self");
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), Some(failed));
+}
+
+#[gpui::test]
+fn a_fault_fixed_then_broken_again_speaks_again(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    let fault = notice(&window, &mut visual).expect("a notice");
+    click(&mut visual, "notice-dismiss");
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":true}"#);
+    visual.run_until_parked();
+
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), Some(fault));
 }

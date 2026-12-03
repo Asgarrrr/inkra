@@ -8,14 +8,15 @@ use crate::theme::{self, picker::ThemeDelegate};
 use crate::vault::{ConfigChanged, NoteStore};
 
 impl AppShell {
-    /// Merges `loaded` into the adopted settings and hands each reader its value; an equal one changes nothing.
+    /// Merges `loaded` into the adopted settings and hands each reader its value; an equal one changes
+    /// nothing, and only a fault the last read did not have shows a notice.
     pub(crate) fn adopt_settings(
         &mut self,
         loaded: Loaded,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings.adopt(loaded.settings);
+        let faults = self.settings.adopt(loaded);
         let Settings {
             theme,
             code_block_wrap,
@@ -29,8 +30,8 @@ impl AppShell {
         } else {
             theme::install(theme.theme, cx);
         }
-        if !loaded.notices.is_empty() {
-            self.show_notice(loaded.notices.join("; "), None, cx);
+        if !faults.is_empty() {
+            self.show_notice(faults.join("; "), None, cx);
         }
     }
 

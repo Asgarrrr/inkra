@@ -178,6 +178,13 @@ fn a_value_that_does_not_read_keeps_the_base() {
     }
 }
 
+fn clean(settings: Settings) -> Loaded {
+    Loaded {
+        settings,
+        notices: Vec::new(),
+    }
+}
+
 #[test]
 fn adopt_changes_only_what_the_file_changed() {
     let light = named("Flexoki Light");
@@ -189,14 +196,14 @@ fn adopt_changes_only_what_the_file_changed() {
     // As `pick` does.
     store.adopted.theme = light.clone();
 
-    store.adopt(last());
+    store.adopt(clean(last()));
     assert_eq!(store.adopted().theme, light, "a stale or broken read");
 
     let switched = Settings {
         features: switches(&[("x", true)]),
         ..last()
     };
-    store.adopt(switched.clone());
+    store.adopt(clean(switched.clone()));
     assert_eq!(store.adopted().features, switched.features);
     assert_eq!(store.adopted().theme, light, "another key's edit");
 
@@ -204,14 +211,14 @@ fn adopt_changes_only_what_the_file_changed() {
         theme: light.clone(),
         ..switched
     };
-    store.adopt(echo.clone());
+    store.adopt(clean(echo.clone()));
     assert_eq!(*store.file(), echo);
     assert_eq!(*store.adopted(), echo);
 
-    store.adopt(Settings {
+    store.adopt(clean(Settings {
         theme: Chosen::default(),
         ..echo
-    });
+    }));
     assert_eq!(store.adopted().theme, Chosen::default(), "the file's theme");
 }
 

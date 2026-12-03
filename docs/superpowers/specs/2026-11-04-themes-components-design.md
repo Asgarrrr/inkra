@@ -199,6 +199,12 @@ an outside save landing between the read and the rename (milliseconds) is replac
 | `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
 | `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 
+A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
+shows only the notices the last read did not have. A notice's text names its file, its key and
+its cause, so equal text is the same fault read again. At launch and ⌘O the last read is none, so
+every fault speaks. A fault that goes away and comes back speaks again. A dismissed notice stays
+dismissed, and another notice stays, while the files under `.inkra/` keep changing.
+
 ## Deviations from Zed
 
 - One `tokens!` macro instead of `Refineable` + an `Option<String>` content

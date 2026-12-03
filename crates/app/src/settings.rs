@@ -164,6 +164,8 @@ pub(crate) struct SettingsStore {
     file: Settings,
     /// `file`, plus a pick the file has not echoed yet.
     adopted: Settings,
+    /// The last read's notices; a notice's text names its file, key and cause, so equal text is the same fault.
+    faults: Vec<String>,
     /// Held: a newer reload drops it, so a stale one never lands.
     reload: Option<Task<()>>,
     /// The last write of the theme; the next one awaits it, so two picks land in order.
@@ -189,8 +191,13 @@ impl SettingsStore {
         self.reload = Some(task);
     }
 
-    /// A three-way merge: a value changes only where the file changed since its last read.
-    pub(crate) fn adopt(&mut self, read: Settings) {
+    /// A three-way merge: a value changes only where the file changed since its last read. Returns
+    /// the faults the last read did not have, so a fault read again is not told twice.
+    pub(crate) fn adopt(&mut self, loaded: Loaded) -> Vec<String> {
+        let Loaded {
+            settings: read,
+            notices,
+        } = loaded;
         // Destructured with no `..`: a new field does not compile until it is merged.
         let Settings {
             theme,
@@ -205,6 +212,13 @@ impl SettingsStore {
         );
         merge(&mut self.adopted.features, &self.file.features, features);
         self.file = read;
+        let new = notices
+            .iter()
+            .filter(|notice| !self.faults.contains(notice))
+            .cloned()
+            .collect();
+        self.faults = notices;
+        new
     }
 
     /// Adopts `chosen`, and writes it to `vault` after the previous write.
