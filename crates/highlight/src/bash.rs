@@ -188,38 +188,34 @@ impl Tokens<'_> {
             [b'&' | b'<' | b'>', b'>', ..] | [b'<' | b'>', b'&' | b'|', ..] => (2, Operator, prev),
             [b'&', ..] => (1, Operator, Prev::Other),
             [b'<' | b'>', ..] => (1, Operator, prev),
+            // A pattern's `(` opens nothing: the `)` after the pattern ends it either way.
+            [b'(', ..] if prev == Prev::Pattern => (1, Punctuation, Prev::Pattern),
             [b'(', ..] => {
                 let close = skip_spaces(bytes, at + 1);
-                if bytes.get(close) == Some(&b')') && !matches!(prev, Prev::Pattern | Prev::Test) {
+                if bytes.get(close) == Some(&b')') && prev != Prev::Test {
                     self.sink.push(at..at + 1, Punctuation);
                     self.sink.push(close..close + 1, Punctuation);
                     self.state.prev = Prev::Other;
                     return close + 1;
                 }
-                // A pattern's `(` opens nothing: the `)` after the pattern ends it either way.
                 let (entry, next) = match prev {
-                    Prev::Pattern => (None, Prev::Pattern),
-                    Prev::Test => (Some(Nest::TestParen), Prev::Test),
-                    _ => (Some(Nest::Paren), Prev::Other),
+                    Prev::Test => (Nest::TestParen, Prev::Test),
+                    _ => (Nest::Paren, Prev::Other),
                 };
-                if let Some(entry) = entry {
-                    self.state.push(entry);
-                }
+                self.state.push(entry);
                 (1, Punctuation, next)
             }
             _ if prev == Prev::Pattern => (1, Punctuation, Prev::Other),
+            // Only a backtick closes a backtick.
+            _ if self.state.top() == Some(Nest::Backtick) => (1, Punctuation, Prev::Command),
             _ => {
-                let (pops, next) = match self.state.top() {
-                    Some(Nest::Array { declare }) => {
-                        (true, if declare { Prev::Declare } else { Prev::Other })
-                    }
-                    Some(Nest::TestParen) => (true, Prev::Test),
-                    Some(Nest::Paren) | None => (true, Prev::Command),
-                    Some(_) => (false, Prev::Command),
+                let next = match self.state.top() {
+                    Some(Nest::Array { declare: true }) => Prev::Declare,
+                    Some(Nest::Array { declare: false }) => Prev::Other,
+                    Some(Nest::TestParen) => Prev::Test,
+                    _ => Prev::Command,
                 };
-                if pops {
-                    self.state.pop();
-                }
+                self.state.pop();
                 (1, Punctuation, next)
             }
         };
