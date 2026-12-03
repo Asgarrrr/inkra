@@ -9,7 +9,7 @@ use crate::TokenClass;
 use crate::scan::{Generics, Sink, drive, is_all_caps, is_word, number, skip_spaces, word_end};
 use crate::state::{LineState, Nest, Open, Prev};
 
-pub(crate) mod literals;
+mod literals;
 mod nesting;
 
 use literals::Literal;

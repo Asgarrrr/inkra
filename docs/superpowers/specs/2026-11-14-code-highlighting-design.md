@@ -1386,12 +1386,15 @@ Zed's `highlights.scm` for its language, as in S3.
       closes a string carried from the line above opens nothing.
     - Deviation: the walk does not tell group kinds apart. In the
       mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
-    - At the list's own level the rule is unchanged: a `{` ends the list,
-      so `f::<{ N }>()` stays unlit, as an object type does, and a `)` or
-      `]` passes, as before HL-B2; the lexer's own stack then drops the list
-      at it. The reason the HL-02 refutation gave, that
-      `Box<dyn Fn(u8) -> u8>` pairs, no longer holds in Rust: its `(` opens
-      a group, which its `)` closes.
+    - At the list's own level the walk follows the lexer's stack: a `{`
+      ends the list, so `f::<{ N }>()` stays unlit, as an object type does,
+      and so does a `)` or `]`, which drops the lists above its group before
+      popping it. So `(f::<A) > (c)` compares, where the walk before let the
+      `)` pass and lit `f`. That pass served only the frozen TypeScript pin
+      `(X<B) > (c)`; TypeScript's walk has no groups, so it keeps the pin.
+      Measured over 300,000 fuzzed Rust lines, each `<` against the lexer's
+      reading: 8,264 lists better than `cfd546c1`, none worse, and none
+      worse than before HL-B2.
     - The look-ahead's stack is a `u64`, one bit per entry; the pairing's
       stack holds the groups beside the lists.
     - Measured for the group rule beside the parent commit on 2026-12-03,

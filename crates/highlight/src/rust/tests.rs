@@ -2,10 +2,11 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
-use super::lex;
+use super::{lex, literals};
 use crate::TokenClass::{
     self, Comment, Constant, Function, Keyword, Operator, Property, Punctuation, String, Type,
 };
+use crate::scan::Generics;
 use crate::state::LineState;
 use crate::{Language, highlight};
 
@@ -434,6 +435,47 @@ fn a_literal_or_a_comment_in_a_turbofish_hides_its_bytes_from_it() {
     // prefix, so its `"` opens an escaped string.
     for text in ["f::<'(>()", "f::<\">()", "f::<A // >()", "f::<xr\"\\\">()"] {
         assert_ne!(tokens(text)[0], (0, 1, Function), "{text:?}");
+    }
+}
+
+/// The generic-list walk of a Rust line, which skips its literals.
+fn walk(line: &str) -> Generics<'_> {
+    Generics::with_literals(line.as_bytes(), literals::end)
+}
+
+#[test]
+fn a_literal_in_a_list_hides_its_bytes_from_it() {
+    for (line, end) in [
+        ("<\"(\", T>(x)", Some("<\"(\", T>")),
+        ("<'>' > b", Some("<'>' >")),
+        ("<\"\\\";\" > b", Some("<\"\\\";\" >")),
+        ("<a /* ; */ > b", Some("<a /* ; */ >")),
+        ("<\";\" ; b > c", None),
+        // A line comment, or a literal left open, closes no list on its line.
+        ("<a // > b", None),
+        ("<\"> b", None),
+        ("<a /* > b", None),
+    ] {
+        let end = end.map(str::len);
+        assert_eq!(walk(line).end(0), end, "{line:?}");
+        let long = format!("<{}{}", " ".repeat(80), &line[1..]);
+        let generics = walk(&long);
+        assert_eq!(generics.end(0), end.map(|end| end + 80), "{long:?}");
+        assert!(generics.paired(), "{long:?}");
+    }
+}
+
+#[test]
+fn a_line_comment_or_a_literal_left_open_answers_without_pairing() {
+    let pad = " ".repeat(80);
+    for line in [
+        format!("<a // {pad}> b"),
+        format!("<\"{pad}> b"),
+        format!("<a /* {pad}> b"),
+    ] {
+        let generics = walk(&line);
+        assert_eq!(generics.end(0), None, "{line:?}");
+        assert!(!generics.paired(), "{line:?}");
     }
 }
 

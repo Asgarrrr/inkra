@@ -53,7 +53,7 @@ pub(super) fn start(bytes: &[u8], at: usize) -> Option<Literal> {
 
 /// The end of the literal `start` finds at `at`, the line end when it stays open there: the
 /// generic-list walk's `scan::LiteralEnd`.
-pub(crate) fn end(bytes: &[u8], at: usize) -> Option<usize> {
+pub(super) fn end(bytes: &[u8], at: usize) -> Option<usize> {
     let end = match start(bytes, at)? {
         Literal::LineComment => bytes.len(),
         Literal::BlockComment { body } => block_comment(bytes, body, 1).0,

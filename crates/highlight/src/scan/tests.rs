@@ -1,9 +1,13 @@
 use super::Generics;
-use crate::rust::literals;
 
-/// A Rust line's walk, which sees literals and so groups.
-fn rust(bytes: &[u8]) -> Generics<'_> {
-    Generics::with_literals(bytes, literals::end)
+/// A literal function that finds none, so the walk sees groups and no literal.
+#[expect(clippy::unnecessary_wraps, reason = "a `LiteralEnd`")]
+fn no_literal(_: &[u8], _: usize) -> Option<usize> {
+    None
+}
+
+fn sighted(bytes: &[u8]) -> Generics<'_> {
+    Generics::with_literals(bytes, no_literal)
 }
 
 /// A script line's walk, which sees no literal and so no group.
@@ -46,11 +50,11 @@ fn a_group_nested_in_a_list_hides_its_bytes_from_it() {
         ("<{ N }>()", None),
         ("<A; B>", None),
         ("<a } > b", None),
-        // A closer whose group opened before the `<` passes, as it always has.
-        ("<a) > b", Some("<a) >")),
-        ("<a] > b", Some("<a] >")),
+        // A closer drops the lists above its group, as each lexer's closer does.
+        ("<a) > b", None),
+        ("<a] > b", None),
     ] {
-        assert_end(rust, line, end);
+        assert_end(sighted, line, end);
     }
 }
 
@@ -62,37 +66,6 @@ fn a_walk_blind_to_literals_sees_no_group() {
         ("<(a > b)>; c > d", Some("<(a >")),
     ] {
         assert_end(blind, line, end);
-    }
-}
-
-#[test]
-fn a_literal_in_a_list_hides_its_bytes_from_it() {
-    for (line, end) in [
-        ("<\"(\", T>(x)", Some("<\"(\", T>")),
-        ("<'>' > b", Some("<'>' >")),
-        ("<\"\\\";\" > b", Some("<\"\\\";\" >")),
-        ("<a /* ; */ > b", Some("<a /* ; */ >")),
-        ("<\";\" ; b > c", None),
-        // A line comment, or a literal left open, closes no list on its line.
-        ("<a // > b", None),
-        ("<\"> b", None),
-        ("<a /* > b", None),
-    ] {
-        assert_end(rust, line, end);
-    }
-}
-
-#[test]
-fn a_line_comment_or_a_literal_left_open_answers_without_pairing() {
-    let pad = " ".repeat(80);
-    for line in [
-        format!("<a // {pad}> b"),
-        format!("<\"{pad}> b"),
-        format!("<a /* {pad}> b"),
-    ] {
-        let generics = rust(line.as_bytes());
-        assert_eq!(generics.end(0), None, "{line:?}");
-        assert!(generics.ends.get().is_none(), "{line:?}");
     }
 }
 

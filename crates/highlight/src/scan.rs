@@ -138,13 +138,19 @@ impl<'a> Generics<'a> {
     }
 
     /// The end of the generic list whose `<` is at `open`, if it closes on the line before a `;`,
-    /// `{` or `}` outside the groups nested in it (`Angle`); the `>` of `->` and `=>` closes none.
+    /// `{` or closer outside the groups nested in it (`Angle`); the `>` of `->` and `=>` closes none.
     pub(crate) fn end(&self, open: usize) -> Option<usize> {
         if self.bytes.get(open) != Some(&b'<') {
             return None;
         }
         self.look_ahead(open)
             .unwrap_or_else(|Undecided| self.paired_end(open))
+    }
+
+    /// Whether a list asked about reached the line's pairing.
+    #[cfg(test)]
+    pub(crate) fn paired(&self) -> bool {
+        self.ends.get().is_some()
     }
 
     /// `end` from the line's pairing; kept out of line, since only long lists reach it.
@@ -174,19 +180,18 @@ impl<'a> Generics<'a> {
                         return Ok(Some(at + 1));
                     }
                 }
-                angle @ (Angle::BraceOpen | Angle::BraceClose | Angle::Semicolon) => {
+                angle @ (Angle::BraceOpen | Angle::GroupClose | Angle::Semicolon) => {
                     stack >>= stack.trailing_ones();
                     if stack == 0 {
                         return Ok(None);
                     }
                     match angle {
                         Angle::BraceOpen => stack <<= 1,
-                        Angle::BraceClose => stack >>= 1,
+                        Angle::GroupClose => stack >>= 1,
                         _ => {}
                     }
                 }
                 Angle::GroupOpen => stack <<= 1,
-                Angle::GroupClose if stack & 1 == 0 => stack >>= 1,
                 Angle::Literal(literal) => {
                     if let Some(end) = literal(self.bytes, at) {
                         if end >= self.bytes.len() {
@@ -224,24 +229,19 @@ impl<'a> Generics<'a> {
                         opens.pop();
                     }
                 }
-                angle @ (Angle::BraceOpen | Angle::BraceClose | Angle::Semicolon) => {
+                angle @ (Angle::BraceOpen | Angle::GroupClose | Angle::Semicolon) => {
                     while let Some(Some(_)) = opens.last() {
                         opens.pop();
                     }
                     match angle {
                         Angle::BraceOpen => opens.push(None),
-                        Angle::BraceClose => {
+                        Angle::GroupClose => {
                             opens.pop();
                         }
                         _ => {}
                     }
                 }
                 Angle::GroupOpen => opens.push(None),
-                Angle::GroupClose => {
-                    if opens.last() == Some(&None) {
-                        opens.pop();
-                    }
-                }
                 Angle::Literal(literal) => {
                     if let Some(end) = literal(bytes, at) {
                         walk.start = walk.start.max(end);
@@ -270,12 +270,10 @@ enum Angle {
     ListClose,
     /// `(` or `[` pushes a group.
     GroupOpen,
-    /// `)` or `]` pops the group on top, if a group is on top.
+    /// `)`, `]` or `}` drops the lists on top, then pops the group on top, as each lexer's closer.
     GroupClose,
     /// `{` drops the lists on top, then pushes a group.
     BraceOpen,
-    /// `}` drops the lists on top, then pops the group on top.
-    BraceClose,
     /// `;` drops the lists on top.
     Semicolon,
     /// A byte that can start a literal, which the walk skips whole, to the end the function gives.
@@ -289,7 +287,7 @@ fn angle(bytes: &[u8], at: usize, literal: Option<LiteralEnd>) -> Angle {
         (b'<', _) => Angle::ListOpen,
         (b'>', _) if !matches!(before(), Some(b'-' | b'=')) => Angle::ListClose,
         (b'{', _) => Angle::BraceOpen,
-        (b'}', _) => Angle::BraceClose,
+        (b'}', _) => Angle::GroupClose,
         (b';', _) => Angle::Semicolon,
         // A walk that cannot see a literal cannot tell its `(` from a group's: `<K, "(">`.
         (b'(' | b'[', Some(_)) => Angle::GroupOpen,
