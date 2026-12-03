@@ -758,12 +758,17 @@ lands at the end of that hunk's restored text. The owner accepts it (Open questi
 (`newline.rs`, `indent.rs`, `backspace.rs`), `renumber.rs`, `shift.rs` (D7) and `check.rs` (D10),
 their tests in their own files. It exports `continue_list`, `indent_items`, `outdent_items`,
 `remove_markup` and `ItemEdit`. No marker or quote grammar is written there: every marker, item and
-quote comes from the parse, the fallback or the gutter, as in `cycle.rs`. A column from a line's
-start never enters it: columns that cross lines are `Indent`s, made by `inkra-markdown`'s gutters
-from a parsed line or from a `Written` one. A raw column (`column_after`, `Content::column`,
-`content_column`) is private to `items`, so `list_edit` cannot compile one. An indent is read at a byte of its own line, past its quote part and before any
-inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
-job (`items.rs:285-290`).
+quote comes from the parse, the fallback or the gutter, as in `cycle.rs`. Columns that cross lines
+are `Indent`s, made by `inkra-markdown`'s gutters from a parsed line or from a `Written` one. A raw
+column (`column_after`, `Content::column`, `content_column`) is private to `items`, so `list_edit`
+cannot compile one. An indent is read at a byte of its own line, past its quote part and before any
+inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both.
+
+Three rules rest on convention, since a `Written` measures any text it is given. `push_str` and
+`push_marker` take only text the command writes at a line's start. `pad` takes only a count of
+columns that a shift gave. A shift, one `Indent` less another, is a number (D4), so a command passes
+it to `pad` or a hunk and never back into an `Indent`. Reading the digits and the delimiter at a
+marker found that way is `marker_end`'s job (`items.rs:285-290`).
 
 ## D10. Checked list edits
 
