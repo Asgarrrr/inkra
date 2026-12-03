@@ -2,7 +2,7 @@
 //! written line's own scan (list editing spec, Terms, D2, D9), and the scan of a line's `>`s that
 //! ends its quote part (task boxes spec, D1).
 
-use std::ops::Sub;
+use std::ops::{Range, Sub};
 
 use inkra_text::ByteOffset;
 
@@ -38,29 +38,69 @@ pub(crate) fn scan_quotes(
     depth: usize,
     mut push: impl FnMut(usize),
 ) -> (usize, QuoteEnd) {
-    let mut blanks = Blanks {
-        bytes,
-        at: 0,
-        tab_stop: 0,
-        left: 0,
-    };
-    let mut quote = QuoteEnd::NONE;
-    for _ in 0..depth {
-        let save = blanks;
-        let before = blanks.scan(3);
-        if blanks.bytes.get(blanks.at) != Some(&b'>') {
-            blanks = save;
-            break;
-        }
-        push(blanks.at);
-        blanks.at += 1;
-        let after = blanks.scan(1);
-        quote = QuoteEnd {
-            column: quote.column + before + 1 + after,
-            open: after == 0,
-        };
-    }
+    let mut blanks = Blanks::new(bytes);
+    let quote = blanks.quotes(depth, |at, _| push(at));
     (blanks.at, quote)
+}
+
+/// A line held by a gutter item, as pulldown-cmark's container walk crosses it from its start to the
+/// `>`s of the quotes inside that item's content (list editing spec, D2).
+pub(crate) struct InnerWalk {
+    pub(crate) line: Range<usize>,
+    /// Its leading quotes, `>` or not: a line that shows fewer is lazy and shows no inner `>`.
+    pub(crate) quotes: usize,
+    /// The end of the innermost marker opening on it.
+    pub(crate) marker_end: Option<usize>,
+    /// The content indent of that item, or else of the item holding it.
+    pub(crate) content: Indent,
+    /// The inner quotes open above it, which it continues before it opens any.
+    pub(crate) open: usize,
+}
+
+impl InnerWalk {
+    /// Its inner `>`s, each with the byte past its blank.
+    pub(crate) fn marks<'t>(
+        &self,
+        text: &'t str,
+    ) -> impl Iterator<Item = (usize, usize)> + use<'t> {
+        self.walk(text).map(|(at, _, end)| (at, end))
+    }
+
+    /// Its first `count` inner `>`s, written next in `written`, anew: each at the columns past the
+    /// content it stood at, in spaces, and closed by one space, so they read again at any tab stop.
+    /// Text already written past the content counts toward the first.
+    pub(crate) fn write(&self, text: &str, count: usize, written: &mut Written) {
+        let mut marks = self.walk(text).take(count).peekable();
+        let mut target = self.content;
+        while let Some((at, before, end)) = marks.next() {
+            written.pad_to(Indent(target.0 + before));
+            written.push_str(">");
+            if end > at + 1 || marks.peek().is_none() {
+                written.push_str(" ");
+            }
+            target = written.indent();
+        }
+    }
+
+    /// Its inner `>`s, each with the columns of blanks before it and the byte past its blank.
+    fn walk<'t>(&self, text: &'t str) -> impl Iterator<Item = (usize, usize, usize)> + use<'t> {
+        let (start, open) = (self.line.start, self.open);
+        let mut blanks = Blanks::new(&text.as_bytes()[self.line.clone()]);
+        let mut found = 0;
+        blanks.quotes(self.quotes, |_, _| found += 1);
+        let crossed = self.marker_end.map_or(0, |end| blanks.cross(end - start));
+        let wanted = self.content.0.saturating_sub(crossed);
+        // The walk stops at the first container the line does not continue.
+        let held = found == self.quotes && blanks.scan(wanted) == wanted;
+        held.then_some(blanks)
+            .into_iter()
+            .flat_map(move |mut blanks| {
+                (0..).map_while(move |count| {
+                    let (at, before, _) = blanks.quote(count >= open)?;
+                    Some((start + at, before, start + blanks.at))
+                })
+            })
+    }
 }
 
 /// A line's leading blanks as `LineStart` scans them
@@ -75,7 +115,64 @@ struct Blanks<'b> {
     left: usize,
 }
 
-impl Blanks<'_> {
+impl<'b> Blanks<'b> {
+    fn new(bytes: &'b [u8]) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            tab_stop: 0,
+            left: 0,
+        }
+    }
+
+    /// Takes up to `depth` `>`s, each continuing an open quote, and gives each `>` and the columns
+    /// before it to `push`. The first `>` missing leaves the blanks before it untaken.
+    fn quotes(&mut self, depth: usize, mut push: impl FnMut(usize, usize)) -> QuoteEnd {
+        let mut quote = QuoteEnd::NONE;
+        for _ in 0..depth {
+            let Some((at, before, after)) = self.quote(false) else {
+                break;
+            };
+            push(at, before);
+            quote = QuoteEnd {
+                column: quote.column + before + 1 + after,
+                open: after == 0,
+            };
+        }
+        quote
+    }
+
+    /// A `>` past up to three columns of blanks, then the one column of blank after it: the `>`, the
+    /// columns before it and the column after it. A `>` that opens a quote needs fewer than four
+    /// columns before it; one that continues an open quote is found past three, a tab's rest left
+    /// over (`pulldown-cmark-0.13.6/src/firstpass.rs:111-112`, `src/parse.rs:1516-1517`).
+    fn quote(&mut self, opens: bool) -> Option<(usize, usize, usize)> {
+        let save = *self;
+        let before = self.scan(3);
+        if self.bytes.get(self.at) != Some(&b'>') || (opens && self.left > 0) {
+            *self = save;
+            return None;
+        }
+        let at = self.at;
+        self.at += 1;
+        Some((at, before, self.scan(1)))
+    }
+
+    /// Crosses every byte before `to`, a scanned tab's columns first; returns the columns crossed.
+    fn cross(&mut self, to: usize) -> usize {
+        let mut columns = std::mem::take(&mut self.left);
+        while self.at < to {
+            if self.bytes[self.at] == b'\t' {
+                columns += 4 - (self.at - self.tab_stop) % 4;
+                self.tab_stop = self.at + 1;
+            } else {
+                columns += 1;
+            }
+            self.at += 1;
+        }
+        columns
+    }
+
     /// Takes up to `wanted` columns of blanks; returns how many it took.
     fn scan(&mut self, wanted: usize) -> usize {
         let taken = self.left.min(wanted);

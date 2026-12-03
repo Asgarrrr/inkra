@@ -163,6 +163,21 @@ fn the_quote_part_is_written_as_the_source_wrote_it() {
     ]);
 }
 
+/// An inner quote's `>`s are the ones pulldown-cmark reads, written at the columns past the content
+/// they stood at, in spaces: a code line's blanks before its `>` count toward them (D2).
+#[test]
+fn the_inner_quote_part_is_read_and_written_by_columns() {
+    check(&[
+        (
+            "- a\n\n \t> q\n \t  > r|",
+            "- a\n\n \t> q\n \t  > r\n    > |",
+        ),
+        ("- a\n\n  > q\n      > r|", "- a\n\n  > q\n      > r\n  > |"),
+        ("- a\n\n \t> q\n \t> r|", "- a\n\n \t> q\n \t> r\n    > |"),
+        ("- > q\n   > |   ```", "- > q\n   >\n   > |   ```"),
+    ]);
+}
+
 /// A marker inside an inner quote is no fallback item: the line is a held line, so it splits in its
 /// holder and inner quote (D2 rule 2, D8).
 #[test]

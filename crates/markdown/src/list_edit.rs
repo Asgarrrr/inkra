@@ -227,7 +227,7 @@ impl<'a> Line<'a> {
         if let Some(indent) = indent {
             prefix.pad_to(indent);
         }
-        prefix.push_str(&self.inner_prefix());
+        self.push_inner(&mut prefix);
         prefix
     }
 

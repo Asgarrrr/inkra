@@ -9,7 +9,7 @@ use crate::items::columns::{QuoteEnd, scan_quotes};
 use crate::spans::{first_from, line_ranges, line_start, push, to_offsets};
 use crate::{Conceal, Markdown, Span, Styles};
 
-pub(crate) use crate::items::columns::{Indent, Written};
+pub(crate) use crate::items::columns::{Indent, InnerWalk, Written};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gutter {

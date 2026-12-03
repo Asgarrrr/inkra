@@ -270,11 +270,20 @@ own.
 - **The item part.** Spaces past the written quote part to the holder's content indent (task
   boxes spec, D11: one blank slot per holding item). With no holder, none. The holder's marker
   line may show a wider quote part than the one written: its indent is copied, not its column.
-- **The inner quote part.** A quote that opens inside the holder, past its content column, holds
-  the new line too, and no gutter counts it. Its `>`s follow the item part, copied with the text
-  between them from the nearest line that shows them all, each followed by one space:
-  `- a\n\n  > q\n  > r|` gives `- a\n\n  > q\n  > r\n  > |`. A line that shows fewer is lazy, as a
-  leading quote's lazy line is. Such a line's text start lies past its inner `>`s, so rule 9 takes
+- **The inner quote part.** A quote that opens inside the holder, past its content indent, holds
+  the new line too, and no gutter counts it. A line's inner `>`s are read as pulldown-cmark's
+  container walk reads them, from the line's start: its leading quotes, its holder's content
+  indent, a split tab's rest included, then each `>` within three columns, as a leading one. A
+  `>` that opens a quote needs fewer than four columns before it; one that continues an open
+  quote may follow a tab's rest. So `- a\n\n \t> q\n \t  > r` holds `> r` as text of `q`'s
+  paragraph. The `>`s follow the item part, read from the nearest line that shows them all and
+  written anew: each at the columns past the content it stood at, in spaces, with one space after
+  it. A code line's item part may already reach past the content, toward its first `>`. Spaces
+  read the same at any tab stop; the source's bytes would not, as the written item part may end
+  at another one. `- a\n\n  > q\n  > r|` gives `- a\n\n  > q\n  > r\n  > |`. A line
+  that shows fewer is lazy, as a leading quote's lazy line is. With no holder, no quote holds
+  the new line past the item part: the quotes inside an item that opens on the line hold no line
+  under it. Such a line's text start lies past its inner `>`s, so rule 9 takes
   the plain key before them. The line an inner quote opens on still takes rule 10.
 - **A blank line** takes the quote part alone, with its trailing space trimmed: `>`. A `>` line
   keeps the quote open, and a blank line needs no indent to stay in an item.
@@ -1770,6 +1779,13 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     keeps the user's spelling: `>>a|` gives `>>a\n>> |` where it gave `> > `. A caret at the text
     start of such a line now splits where the rewritten opener was refused: about 9,600 of 5.2
     million generated cases, beside about 57,000 that change only blanks.
+  - An inner quote's `>`s were the run of `>` and blanks past the line's text start, which counted
+    a `>` four columns or more past the content, after a split tab's rest or past a line indented
+    less than the content. They are now read by pulldown-cmark's container walk, which a property
+    pins: `- a\n\n  > q\n      > r|` gives `- a\n\n  > q\n      > r\n  > |`, where it wrote
+    `      > `, which reads as text. The inner quote part is written in spaces from what the walk
+    read: `- a\n\n \t> q\n \t> r|` gives `    > ` where it gave `  > `, keeping the columns before
+    the `>`.
   - `⇧⇥` adopted a child list inside an inner quote as the outdented item's sibling list, and
     moved its markers past the quote's `>`: `- a\n  - |b\n  > 1. c` gave `- a\n- b\n> 1. c`, which
     left `c` outside the item. Adopted siblings are now gutter items only.
