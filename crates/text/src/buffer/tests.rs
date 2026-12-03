@@ -202,7 +202,7 @@ fn finalize_transaction_stops_the_next_edit_from_merging() {
 }
 
 #[test]
-fn a_seal_survives_undo_and_redo() {
+fn a_closed_step_stays_closed_across_undo_and_redo() {
     #[derive(Clone, Copy)]
     enum Step {
         Timed(u64, &'static str),
@@ -256,7 +256,7 @@ fn a_seal_survives_undo_and_redo() {
             &["a", ""],
         ),
         (
-            "sealed step redone",
+            "closed step redone",
             &[
                 Timed(0, "a"),
                 Finalize,
@@ -269,7 +269,7 @@ fn a_seal_survives_undo_and_redo() {
             &["a", ""],
         ),
         (
-            "empty step seals nothing",
+            "empty step closes nothing",
             &[Timed(0, "a"), Empty, Timed(100, "c")],
             &[""],
         ),

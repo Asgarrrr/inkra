@@ -305,7 +305,7 @@ proptest! {
     }
 
     /// The rule restated: a timed edit merges only into the step the last history change was
-    /// a timed edit to, within `GROUP_INTERVAL`; anything else that touches the history seals it.
+    /// a timed edit to, within `GROUP_INTERVAL`; anything else that touches the history closes it.
     #[test]
     fn undo_steps_follow_the_grouping_rule(ops in prop::collection::vec(group_op_strategy(), 0..40)) {
         let mut buf = Buffer::new("");
