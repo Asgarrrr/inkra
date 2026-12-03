@@ -2,9 +2,8 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use futures::channel::oneshot;
 use gpui::{App, Context, Task, prelude::*};
-use inkra_vault::{EntryId, Fs, Kind, Loaded, New, Stamp, VaultError};
+use inkra_vault::{EntryId, Fs, Kind, Loaded, New, RelPath, Stamp, VaultError};
 
 use super::NoteStore;
 use super::session::{Lifecycle, PendingSave, Writer};
@@ -68,14 +67,15 @@ impl NoteStore {
         })
     }
 
-    /// A None move means no path is safe; callers skip.
+    /// `None` while the note's `Fs::rename` runs: no path is safe; callers skip.
     pub(crate) fn path_of(&self, id: EntryId, cx: &App) -> Option<PathBuf> {
-        self.moves.resolve(id, self.vault.as_ref()?.read(cx))
+        self.renaming.resolve(id, self.vault.as_ref()?.read(cx))
     }
 
-    /// The note's path under the vault root, following a rename ahead of its rescan; the session file's name for it.
+    /// The note's path under the vault root; the session file's name for it.
     pub(crate) fn vault_path(&self, id: EntryId, cx: &App) -> Option<PathBuf> {
-        self.moves.relative(id, self.vault.as_ref()?.read(cx))
+        let entry = self.vault.as_ref()?.read(cx).entry(id)?;
+        Some(entry.path.as_path().to_path_buf())
     }
 
     /// `None`: nothing on disk is the note's. With no entry, only the file at a gone note's last path
@@ -142,6 +142,7 @@ impl NoteStore {
         })
     }
 
+    /// `true` once the file moved; the vault lists the new path from then on (quit-and-failures spec, Q7).
     pub(crate) fn rename(&mut self, id: EntryId, name: &str, cx: &mut Context<Self>) -> Task<bool> {
         if inkra_vault::check_name(name).is_some() {
             return Task::ready(false);
@@ -151,60 +152,51 @@ impl NoteStore {
         }
         let name = name.to_owned();
         let fs = Arc::clone(&self.fs);
-        let (rescanned, rescan_rx) = oneshot::channel();
-        let queued = self.queue(id, PendingSave::Write, cx, async move |this, cx| {
+        let turn = self.renaming.turn();
+        self.queue(id, PendingSave::Write, cx, async move |this, cx| {
+            let _turn = turn.lock().await;
             // Resolved here, not at issue time: an operation queued behind
             // a rename must act on the moved name.
-            let Ok(Some((from, to, begun))) = this.update(cx, |this, cx| {
+            let Ok(Some((from, to, source, target))) = this.update(cx, |this, cx| {
                 let vault = this.vault.as_ref()?.read(cx);
-                let from = this.path_of(id, cx)?;
-                let file_name = vault.entry(id)?.kind.file_name(&name);
-                let to = from.parent()?.join(file_name);
-                Some((from, to, this.moves.begin(id)))
+                let entry = vault.entry(id)?;
+                let from = entry.path.clone();
+                let to = RelPath::new(&from.as_path().with_file_name(entry.kind.file_name(&name)))?;
+                let (source, target) = (
+                    vault.root().join(from.as_path()),
+                    vault.root().join(to.as_path()),
+                );
+                this.renaming.begin(id);
+                Some((from, to, source, target))
             }) else {
                 return false;
             };
 
             let moved = cx
                 .background_spawn({
-                    let to = to.clone();
-                    async move { fs.rename(&from, &to).await }
+                    let (source, target) = (source.clone(), target.clone());
+                    async move { fs.rename(&source, &target).await }
                 })
                 .await;
 
             this.update(cx, |this, cx| {
-                if let Err(error) = moved {
-                    this.moves.fail(begun);
-                    this.fail(id, Op::Rename, Cause::Fs(error), cx);
-                    return false;
-                }
-                this.moves.moved(id, to.clone());
-                let _ = rescanned.send((to, this.rescan(cx)));
-                true
+                this.renaming.end();
+                let (moved, last) = match moved {
+                    Ok(()) => {
+                        this.renamed(id, &from, &to, cx);
+                        drop(this.rescan(cx));
+                        (true, target)
+                    }
+                    Err(error) => {
+                        this.fail(id, Op::Rename, Cause::Fs(error), cx);
+                        (false, source)
+                    }
+                };
+                this.check_renamed_note(id, last, cx);
+                moved
             })
             .unwrap_or(false)
-        });
-
-        let (done, wait) = oneshot::channel();
-        cx.spawn(async move |this, cx| {
-            let moved = queued.await;
-            let mut ok = moved;
-            if moved && let Ok((to, applied)) = rescan_rx.await {
-                let landed = applied.await.is_ok();
-                let _ = this.update(cx, |this, cx| {
-                    if landed {
-                        this.moves.settle(id, &to);
-                    }
-                    cx.notify();
-                });
-            } else if moved {
-                ok = false;
-            }
-            let _ = done.send(ok);
         })
-        .detach();
-        cx.foreground_executor()
-            .spawn(async move { wait.await == Ok(true) })
     }
 }
 

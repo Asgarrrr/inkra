@@ -1,5 +1,6 @@
 //! A clean open note follows the disk (watcher spec, F7 and F8).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AsyncApp, Context, Entity, WeakEntity, prelude::*};
@@ -22,8 +23,7 @@ impl NoteStore {
                 let before = previous.entry(id).map(|entry| entry.mtime);
                 (live.entry(id).map(|entry| entry.mtime), before)
             },
-            // A rename's `moves` entry is ahead of `previous` until its rescan lands.
-            |id| self.moves.resolve(id, previous),
+            |id| self.renaming.resolve(id, previous),
         );
         for (id, _) in swaps.iter().filter(|(_, swap)| swap.flipped) {
             cx.emit(GoneChanged(*id));
@@ -39,6 +39,26 @@ impl NoteStore {
                     Self::reload(id, this, cx).await.is_some()
                 }),
             );
+        }
+    }
+
+    /// A renamed note, which a swap during its `Fs::rename` skipped: gone at `last` if the vault lost it then.
+    pub(super) fn check_renamed_note(
+        &mut self,
+        id: EntryId,
+        last: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self
+            .vault
+            .as_ref()
+            .and_then(|vault| vault.read(cx).entry(id))
+            .map(|entry| entry.mtime);
+        let swap = self
+            .sessions
+            .update(id, |life| life.swapped(now, now, || Some(last)));
+        if swap.flipped {
+            cx.emit(GoneChanged(id));
         }
     }
 

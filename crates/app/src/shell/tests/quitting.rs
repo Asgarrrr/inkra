@@ -89,7 +89,7 @@ fn a_quit_during_a_rename_writes_after_it_at_the_new_name(cx: &mut TestAppContex
     assert_eq!(on_disk(&fs, "/vault/a.md"), None);
 }
 
-/// The session names the note's new file: the vault still lists `a.md` until the rescan lands.
+/// The session names the note's new file: the vault lists `z.md` from the rename on, before its rescan.
 #[gpui::test]
 fn a_quit_during_a_rename_rescan_saves_the_new_name_in_the_session(cx: &mut TestAppContext) {
     let (fs, window, mut visual, a, _b) = saving(cx);

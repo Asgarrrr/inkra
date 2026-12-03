@@ -37,6 +37,8 @@ next sibling, else previous (`:2993-3070`); identity survives a rename by
 inode, reconciled during the rescan (`crates/worktree/src/worktree.rs:3326-3358`),
 which `Vault::apply` already does; an explicit rescan after our own mutation
 rather than waiting on a watcher (`crates/project/src/worktree_store.rs:721-730`).
+Deviation (2026-12-03): our rename also writes itself into the vault before that
+rescan (quit-and-failures Q7); Zed's scanner refreshes the two paths before its next read.
 
 Rejected: `RelPath` semantics that let a typed name create nested directories;
 the undo manager over filesystem operations (`:2159-2181`) — Trash is the

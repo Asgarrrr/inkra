@@ -4,8 +4,8 @@
 use gpui::actions;
 
 mod events;
-mod moves;
 mod reload;
+mod renaming;
 mod save;
 mod scans;
 mod session;

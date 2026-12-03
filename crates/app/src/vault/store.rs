@@ -7,7 +7,7 @@ use gpui::{App, Context, Entity, Subscription, Task, prelude::*};
 use inkra_text::Buffer;
 use inkra_vault::{EntryId, Fs, Pending, Scans, Stamp, Vault, VaultError};
 
-use super::moves::Moves;
+use super::renaming::Renaming;
 use super::session::{Lifecycle, Location, OpenNote, PendingSave, Sessions};
 use super::{Cause, Failed, Failure, Op};
 use crate::decorations;
@@ -26,7 +26,7 @@ pub(crate) struct NoteStore {
     /// `Buffer::version` can't order writes: undo lowers it.
     next_write: u64,
     pub(super) scans: Scans,
-    pub(super) moves: Moves,
+    pub(super) renaming: Renaming,
     _watch: Option<Task<()>>,
     /// Why there is no watch; the shell takes it once, for the opening notice.
     unwatched: Option<VaultError>,
@@ -63,7 +63,7 @@ impl NoteStore {
             current: None,
             next_write: 0,
             scans: Scans::default(),
-            moves: Moves::default(),
+            renaming: Renaming::default(),
             _watch: watch,
             unwatched,
             #[cfg(test)]

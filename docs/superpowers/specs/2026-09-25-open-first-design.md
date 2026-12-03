@@ -616,8 +616,8 @@ the same machine gave a first frame of 382–518 ms (nested) and 494–501 ms
     still finds the note;
   - three requests during a held scan cost one more scan, and each `oneshot`
     resolves after it;
-  - a folder renamed during a held walk keeps its notes, then the next scan
-    moves them;
+  - a folder renamed during a held walk lists its notes at the new name from
+    the rename on; the held walk is dropped;
   - `⌘P` during the scan shows "Scanning the vault…", then results, with a
     `simulate_keystrokes` test;
   - the startup load runs one index build;

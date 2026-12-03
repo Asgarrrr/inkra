@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use futures::executor::block_on;
 use gpui::{Entity, Subscription, TestAppContext};
 use inkra_text::Buffer;
-use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{EntryId, Fs};
+use inkra_vault::mem_fs::{Gate, MemFs};
+use inkra_vault::{Departures, EntryId, Fs};
 
 use crate::buffer_events::Reloaded;
 use crate::test_support::{
@@ -503,4 +504,261 @@ async fn trashing_a_gone_note_leaves_an_unrelated_file_at_its_path(cx: &mut Test
     assert_eq!(failed.get(), 0);
     assert_eq!(on_disk(&fs).as_deref(), Some("unrelated"));
     assert_eq!(fs.trashed(Path::new(A)), None);
+}
+
+fn gone_path(notes: &Entity<NoteStore>, cx: &mut TestAppContext, id: EntryId) -> Option<PathBuf> {
+    notes.read_with(cx, |notes, _| {
+        notes.sessions.get(id)?.life.gone_path().cloned()
+    })
+}
+
+/// The walk the rename drops listed the note at its old name; the whole read finds another file there.
+#[gpui::test]
+async fn a_note_renamed_then_replaced_at_its_old_name_is_gone_at_the_new_name(
+    cx: &mut TestAppContext,
+) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    let notes = scan_notes(cx, Arc::clone(&fs) as Arc<dyn Fs>);
+    let a = entry_id(&notes, cx, "a");
+    let buffer = opened(&notes, cx, a).await;
+    cx.run_until_parked();
+    let (events, _events) = gone_events(&notes, cx);
+    let scan = fs.block_read_dir("/vault");
+
+    let renamed = notes.update(cx, |notes, cx| notes.rename(a, "z", cx));
+    cx.run_until_parked();
+    fs.remove(Path::new("/vault/z.md"));
+    fs.insert_file("/vault/a.md", "theirs");
+    scan.release();
+    cx.run_until_parked();
+
+    assert!(renamed.await);
+    assert_eq!(text(&buffer, cx), "alpha");
+    assert_eq!(*events.borrow(), [GoneChanged(a)]);
+    assert_eq!(gone_path(&notes, cx, a), Some(PathBuf::from("/vault/z.md")));
+    let [other] = ids_at(&notes, cx, "a.md")[..] else {
+        panic!("one entry at a.md");
+    };
+    assert_ne!(other, a);
+
+    edit(&buffer, cx, "X");
+    autosave(cx);
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/z.md")).as_deref(),
+        Some("Xalpha")
+    );
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
+        Some("theirs")
+    );
+}
+
+/// The swap during the rename's `Fs::rename` saw the file deleted, and skipped the note: the
+/// link's update finds it gone at its new name.
+#[gpui::test]
+async fn a_note_deleted_while_its_rename_runs_is_gone_at_the_new_name(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    let notes = scan_notes(cx, Arc::clone(&fs) as Arc<dyn Fs>);
+    let a = entry_id(&notes, cx, "a");
+    let buffer = opened(&notes, cx, a).await;
+    cx.run_until_parked();
+    let (events, _events) = gone_events(&notes, cx);
+    let link = fs.block_after_rename("/vault/a.md");
+
+    let renamed = notes.update(cx, |notes, cx| notes.rename(a, "z", cx));
+    cx.run_until_parked();
+    fs.remove(Path::new("/vault/z.md"));
+    cx.run_until_parked();
+    assert!(
+        ids_at(&notes, cx, "z.md").is_empty(),
+        "the swap saw the delete"
+    );
+    link.release();
+    cx.run_until_parked();
+
+    assert!(renamed.await);
+    assert_eq!(*events.borrow(), [GoneChanged(a)]);
+    assert_eq!(gone_path(&notes, cx, a), Some(PathBuf::from("/vault/z.md")));
+    edit(&buffer, cx, "X");
+    autosave(cx);
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/z.md")).as_deref(),
+        Some("Xalpha")
+    );
+}
+
+/// `z.md` (Y) and `a.md` (A), scanned; `z.md` deleted outside while the walk that would see it is
+/// held, so the vault's row for Y is stale; then A renamed onto `z`.
+struct Displaced {
+    fs: Arc<MemFs>,
+    notes: Entity<NoteStore>,
+    y: EntryId,
+    a: EntryId,
+    y_buffer: Option<Entity<Buffer>>,
+    /// The vault's `departures` before the rename.
+    departures: Departures,
+    scan: Gate,
+    events: Rc<RefCell<Vec<GoneChanged>>>,
+    _events: Subscription,
+}
+
+/// With A open, A is edited and autosaved while the follow-up scan is held: a save of ours in the window.
+async fn displaced(cx: &mut TestAppContext, y_open: bool, a_open: bool) -> Displaced {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/z.md", "zeta");
+    fs.insert_file("/vault/a.md", "alpha");
+    let notes = scan_notes(cx, Arc::clone(&fs) as Arc<dyn Fs>);
+    let (y, a) = (entry_id(&notes, cx, "z"), entry_id(&notes, cx, "a"));
+    let y_buffer = if y_open {
+        Some(opened(&notes, cx, y).await)
+    } else {
+        None
+    };
+    let a_buffer = if a_open {
+        Some(opened(&notes, cx, a).await)
+    } else {
+        None
+    };
+    cx.run_until_parked();
+    let (events, subscription) = gone_events(&notes, cx);
+    let scan = fs.block_read_dir("/vault");
+    fs.remove(Path::new("/vault/z.md"));
+    cx.run_until_parked();
+    let departures = notes.read_with(cx, |notes, cx| {
+        notes
+            .vault()
+            .expect("a vault")
+            .read(cx)
+            .departures()
+            .clone()
+    });
+
+    assert!(notes.update(cx, |notes, cx| notes.rename(a, "z", cx)).await);
+    if let Some(buffer) = a_buffer {
+        edit(&buffer, cx, "X");
+        autosave(cx);
+    }
+    Displaced {
+        fs,
+        notes,
+        y,
+        a,
+        y_buffer,
+        departures,
+        scan,
+        events,
+        _events: subscription,
+    }
+}
+
+#[gpui::test]
+async fn a_displaced_open_note_turns_gone_like_a_vanished_file(cx: &mut TestAppContext) {
+    let Displaced {
+        fs,
+        notes,
+        y,
+        y_buffer,
+        scan,
+        events,
+        ..
+    } = displaced(cx, true, true).await;
+    let (preserved, _conflicts) = conflicts(&notes, cx);
+
+    assert_eq!(*events.borrow(), [GoneChanged(y)], "at the rename's update");
+    assert_eq!(gone_path(&notes, cx, y), Some(PathBuf::from("/vault/z.md")));
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/z.md")).as_deref(),
+        Some("Xalpha")
+    );
+    assert_eq!(fs.read_to_string(Path::new("/vault/a.md")), None);
+    scan.release();
+    cx.run_until_parked();
+    assert!(is_gone(&notes, cx, y), "its reclaim is refused: A is open");
+
+    edit(&y_buffer.expect("Y is open"), cx, "Y");
+    autosave(cx);
+    let [copy] = &preserved.borrow()[..] else {
+        panic!("A's bytes are preserved: {:?}", preserved.borrow());
+    };
+    assert_eq!(fs.read_to_string(copy).as_deref(), Some("Xalpha"));
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/z.md")).as_deref(),
+        Some("Yzeta")
+    );
+}
+
+#[gpui::test]
+async fn a_displaced_closed_note_just_leaves(cx: &mut TestAppContext) {
+    let Displaced {
+        fs,
+        notes,
+        y,
+        departures,
+        events,
+        scan,
+        ..
+    } = displaced(cx, false, true).await;
+    let (listed, now) = notes.read_with(cx, |notes, cx| {
+        let vault = notes.vault().expect("a vault").read(cx);
+        (vault.entry(y).is_some(), vault.departures().clone())
+    });
+
+    assert!(!listed, "Y's id has no entry");
+    assert_ne!(now, departures);
+    assert!(events.borrow().is_empty(), "{:?}", events.borrow());
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/z.md")).as_deref(),
+        Some("Xalpha")
+    );
+    assert_eq!(fs.read_to_string(Path::new("/vault/a.md")), None);
+    scan.release();
+}
+
+/// F9's recorded limit: with ours closed, nothing tells the gone note the file at its path is not its own.
+#[gpui::test]
+async fn a_displaced_open_note_reclaims_the_path_when_ours_is_closed(cx: &mut TestAppContext) {
+    let Displaced {
+        fs,
+        notes,
+        y,
+        a,
+        y_buffer,
+        scan,
+        ..
+    } = displaced(cx, true, false).await;
+    let identity = block_on(fs.load(Path::new("/vault/z.md")))
+        .expect("A's file")
+        .identity;
+    scan.release();
+    cx.run_until_parked();
+
+    assert!(!is_gone(&notes, cx, y));
+    assert_eq!(ids_at(&notes, cx, "z.md"), [y]);
+    notes.read_with(cx, |notes, cx| {
+        let vault = notes.vault().expect("a vault").read(cx);
+        assert_eq!(vault.id_for(identity), Some(y), "Y holds A's inode");
+        assert!(vault.entry(a).is_none(), "A's id has no entry");
+    });
+    assert_eq!(text(&y_buffer.expect("Y is open"), cx), "alpha");
+}
+
+#[gpui::test]
+async fn trashing_a_displaced_gone_note_leaves_the_file_at_its_path(cx: &mut TestAppContext) {
+    let Displaced {
+        fs, notes, y, scan, ..
+    } = displaced(cx, true, true).await;
+    assert!(is_gone(&notes, cx, y));
+
+    assert!(notes.update(cx, |notes, cx| notes.trash(y, cx)).await);
+    scan.release();
+    cx.run_until_parked();
+
+    assert!(notes.read_with(cx, |notes, _| notes.buffer_for(y).is_none()));
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/z.md")).as_deref(),
+        Some("Xalpha")
+    );
+    assert_eq!(fs.trashed(Path::new("/vault/z.md")), None);
 }

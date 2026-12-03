@@ -143,35 +143,70 @@ with that title. A `None`, a write overtaken by a newer one, is not an error.
 
 ### Q7. A rename's new path, before its rescan lands
 
-`NoteStore.moves` holds our own rename until its rescan swaps in. `None`
-means `Fs::rename` runs and no path is safe. `Some(path)` is the new path
-while the vault still lists the old one. `NoteStore::path_of` reads `moves`
-first, then the vault. Every fs op on a note resolves its path through
-`path_of`: `write_path`, `trash_target`, a rename's source, `open_note`,
-`NoteStore::read_bytes` and `create`'s parent.
+`Fs::rename` runs on the background. Once it returns `Ok`, the rename's next
+foreground update calls `Scans::renamed`, which moves the entry, and a folder's
+subtree, to the new path. A scan running at that update was based on the old
+paths, so its walk is dropped at its swap and a scan that reads everything
+follows (open-first O2). A swap that lands between the call and the update is
+read against the old paths too: the update moves the note if that walk still
+lists it at the old path, and keeps the walk's answer otherwise. The vault is
+the one answer to "where is this note"; the store keeps no path of its own.
+Every fs op on a note resolves its path through `NoteStore::path_of`:
+`write_path`, `trash_target`, `open_note`, `NoteStore::read_bytes` and
+`create`'s parent.
 
-- **The rename's chain link ends after `Fs::rename`.** It records the new
-  path in `moves` and requests the rescan in the same turn. A write, a trash
-  or a second rename queued behind it runs at once, at the new path. The
-  autosave no longer waits for the rescan.
-- **The rename's own rescan drops the move.** A detached task waits for that
-  rescan and removes the move when it swaps in, unless a later rename
-  replaced it. The `Task<bool>` the caller gets resolves after that rescan,
-  as before. Dropping it never skips the cleanup: it mirrors `queue`'s
-  oneshot.
-- **`flush_all` skips a `None` move.** It cannot join the chain, so a note
-  whose rename runs has no safe path. Its text stays unsaved. `write` cannot
-  meet a `None` move: it runs on the chain, after the rename's link.
-- **A failed `Fs::rename` restores** the move that was there before it.
+- **A row the vault lists at the new path is stale** (`Fs::rename` refuses an
+  occupied destination). It loses its path, not its identity: its file may be
+  elsewhere, and a walk that finds the inode lists it there under its id.
+  `Scans::renamed` answers like a swap, with the state before the rename as the
+  replaced one. The store runs `after_swap` on it, F7's open-note check: an
+  open note at that row turns gone, as if a walk had found its file deleted; a
+  closed one leaves the vault. F9 then applies unchanged.
+- **The vault applies our renames in the order the disk saw them.** Every
+  rename takes one store-wide turn, `Renaming`'s `futures::lock::Mutex`, from
+  reading its paths in the vault to its update. A rename's update therefore
+  lands before the next rename's `Fs::rename` starts. Without it, a folder
+  renamed while its child's `Fs::rename` ran moved the child's old row, and the
+  child's update then found it off its old path: the vault listed the child
+  under a name the disk no longer had, and its save made a file there. Create
+  and trash do not take the turn: they write nothing into the vault, and wait
+  for a walk to learn their effect.
+- **`Renaming` holds the id whose `Fs::rename` runs.** `path_of` answers `None`
+  for it: no path is safe. The link sets it before the `await` and clears it in
+  the update after it, on success and failure alike. The turn makes it one id.
+- **A write, a trash or a second rename queued behind the rename** runs at
+  once, at the new path. The autosave does not wait for the rescan.
+- **The rename answers when its link ends.** `true` means the file moved. A
+  failed `Fs::rename` answers `false` and reports through
+  `NoteStore::fail(id, Op::Rename, ..)`.
+- **The link's update checks its own note.** A swap during the `await` skips
+  the note, whose path is not safe then. If that swap removed the note's id, the
+  update turns the note gone, at the new path on success and the old one on
+  failure, so its saves do not fail with no path.
+- **The follow-up rescan is not awaited.** It brings the vault in line with
+  the disk (an outside change, a spelling the volume normalised, a folder's
+  mtime). A failed walk is a scan failure: logged, not retried, as open-first
+  decides. The vault already lists the rename, so no path waits on that walk.
+- **`flush_all` skips the note whose rename runs.** It cannot join the chain.
+  Its text stays unsaved. `write` cannot meet that state: it runs on the chain,
+  after the rename's link.
 
 Edge cases left:
 
-- A note inside a renamed folder resolves the old folder until the swap.
-  This is unchanged: such a note was never chained to the folder's rename.
-- A failed rescan keeps the move. The next swap that lists the note does not
-  drop it; only the rename's own rescan does.
-- An external move between our rename and its rescan is handled: that rescan
-  is authoritative, and the move goes when it swaps in.
+- An outside move between our rename and the next swap: the vault says the new
+  path until a walk sees the move. A save in that window recreates the file at
+  the new path. No design closes this without a walk.
+- A note inside a folder whose `Fs::rename` runs is not on the folder's chain.
+  Its save in that window fails with `NotFound`, since `Fs::save` fails on a
+  missing folder, and the failure is reported. `NotFound` is not transient, so
+  no retry follows: the text stays unsaved in the buffer until the next edit or
+  `⌘S`, which saves at the new path.
+
+Replaced (2026-12-03, audit VAULT-05): `NoteStore.moves` held a rename's path
+until the rename's own rescan answered. "A failed rescan keeps the move. The
+next swap that lists the note does not drop it; only the rename's own rescan
+does." A failed walk then left the path forever, and a later save recreated the
+note at it after an outside move.
 
 `MemFs::block_after_rename` parks a rename after the move, the gate
 `the_quit_flush_while_the_rename_runs_writes_nothing` needs. `mem_fs.rs` ends
@@ -321,6 +356,8 @@ listing, for the `open-failed` scene and its test.
   `mem_fs/fault_tests.rs`.
 - `vault/tests/moves.rs`: the autosave, the quit flush during the rescan and
   during the rename, a trash, an open, two renames, and the dropped task.
+- Superseded by Q7 as rewritten on 2026-12-03: `moves` became `Renaming`, and
+  the rename writes into the vault (`Scans::renamed`).
 
 ## As built (S4)
 
