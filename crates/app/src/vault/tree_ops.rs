@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use futures::channel::oneshot;
 use gpui::{App, Context, Task, prelude::*};
-use inkra_vault::{EntryId, Fs, Kind, New};
+use inkra_vault::{EntryId, Fs, Kind, Loaded, New, Stamp, VaultError};
 
 use super::NoteStore;
 use super::session::{Lifecycle, PendingSave, Writer};
@@ -49,7 +49,8 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(error) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
-                    this.fail(id, Op::Trash, Cause::Fs(error), cx);
+                    let failure = this.failure(id, Op::Trash, Cause::Fs(error), cx);
+                    Self::fail(id, failure, cx);
                     cx.emit(TrashFailed(id));
                     return false;
                 }
@@ -175,7 +176,8 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(error) = moved {
                     this.moves.fail(begun);
-                    this.fail(id, Op::Rename, Cause::Fs(error), cx);
+                    let failure = this.failure(id, Op::Rename, Cause::Fs(error), cx);
+                    Self::fail(id, failure, cx);
                     return false;
                 }
                 this.moves.moved(id, to.clone());
@@ -222,14 +224,33 @@ impl TrashTarget {
             Self::LastWrite(path, writer) => {
                 let expected = writer.expected().await;
                 // A load, not a stat seam: trashing a gone note is rare and a note is small.
-                match fs.load(&path).await {
-                    Ok(loaded) if loaded.stamp == expected => fs.trash(&path).await,
-                    Ok(_) => Ok(()),
-                    Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => Ok(()),
-                    // Unknown whether the file is the note's: the trash fails, and both stay (watcher spec, F9).
-                    Err(error) => Err(error),
+                match Owner::of(fs.load(&path).await, expected) {
+                    Owner::Ours => fs.trash(&path).await,
+                    Owner::Theirs => Ok(()),
+                    Owner::Unknown(error) => Err(error),
                 }
             }
+        }
+    }
+}
+
+/// Whether the file at a gone note's last path is the note's last write (watcher spec, F9).
+enum Owner {
+    Ours,
+    /// Nothing there, or a file the note never wrote: the note closes and the file stays.
+    Theirs,
+    /// The trash fails, and the note and the file both stay.
+    Unknown(VaultError),
+}
+
+impl Owner {
+    /// The note writes only UTF-8, and its last write has the stamp its `Writer` expects.
+    fn of(loaded: inkra_vault::Result<Loaded>, expected: Stamp) -> Self {
+        match loaded {
+            Ok(loaded) if loaded.stamp == expected => Self::Ours,
+            Ok(_) | Err(VaultError::NotUtf8 { .. }) => Self::Theirs,
+            Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => Self::Theirs,
+            Err(error) => Self::Unknown(error),
         }
     }
 }

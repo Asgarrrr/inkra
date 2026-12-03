@@ -458,6 +458,29 @@ async fn trashing_a_gone_note_whose_file_cannot_be_read_fails(cx: &mut TestAppCo
     assert_eq!(fs.trashed(Path::new(A)), None);
 }
 
+/// The note writes only UTF-8, so a file that is not UTF-8 is known not to be its last write.
+#[gpui::test]
+async fn trashing_a_gone_note_leaves_a_file_that_is_not_utf8(cx: &mut TestAppContext) {
+    let (fs, notes, a, _buffer) = open_a(cx).await;
+    let (closed, _closed) = closed_events(&notes, cx);
+    let (failed, _failures) = failures(&notes, cx);
+    fs.remove(Path::new(A));
+    cx.run_until_parked();
+    let scan = fs.block_read_dir("/vault/f");
+    fs.insert_bytes(A, [0xff, 0xfe]);
+    cx.run_until_parked();
+
+    assert!(notes.update(cx, |notes, cx| notes.trash(a, cx)).await);
+    scan.release();
+    cx.run_until_parked();
+
+    assert_eq!(*closed.borrow(), [NoteClosed(a)]);
+    assert!(failed.borrow().is_empty(), "no notice");
+    assert_eq!(fs.trashed(Path::new(A)), None);
+    let left = futures::executor::block_on(fs.read_bytes(Path::new(A), u64::MAX));
+    assert_eq!(left.ok().as_deref(), Some(&[0xff, 0xfe][..]));
+}
+
 /// A file that appeared at a gone note's path is not the note's: the trash closes the note and leaves the file.
 #[gpui::test]
 async fn trashing_a_gone_note_leaves_an_unrelated_file_at_its_path(cx: &mut TestAppContext) {

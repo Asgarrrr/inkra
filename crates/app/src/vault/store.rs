@@ -154,9 +154,13 @@ impl NoteStore {
         name.map(|name| name.to_string_lossy().into_owned())
     }
 
-    /// The one way an operation on a note reports its failure: titled from the id it was queued for.
-    pub(super) fn fail(&mut self, id: EntryId, op: Op, cause: Cause, cx: &mut Context<Self>) {
-        let failure = Failure::report(op, self.title(id, cx), cause);
+    /// A failed operation on `id`, titled from the id it was queued for; building it logs it.
+    pub(super) fn failure(&self, id: EntryId, op: Op, cause: Cause, cx: &App) -> Failure {
+        Failure::report(op, self.title(id, cx), cause)
+    }
+
+    /// The one way an operation on a note reports its failure to the shell.
+    pub(super) fn fail(id: EntryId, failure: Failure, cx: &mut Context<Self>) {
         cx.emit(Failed { id, failure });
     }
 
@@ -208,8 +212,10 @@ impl NoteStore {
             {
                 Ok(landed) => landed,
                 Err(error) => {
-                    let _ =
-                        this.update(cx, |this, cx| this.fail(id, Op::Open, Cause::Fs(error), cx));
+                    let _ = this.update(cx, |this, cx| {
+                        let failure = this.failure(id, Op::Open, Cause::Fs(error), cx);
+                        Self::fail(id, failure, cx);
+                    });
                     return None;
                 }
             };

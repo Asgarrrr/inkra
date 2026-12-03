@@ -41,9 +41,11 @@ paths:
 - `Fs::save` fails on a missing folder, on every backend. Only a gone note's
   write calls `Fs::create_parents` first (F9): a present note whose folder left
   must fail, not recreate the folder beside a moved copy.
-- A failed operation on a note reports through `NoteStore::fail`, which titles
-  it from the id it was queued for and logs it (`Failure::report`); never drop
-  an fs `Result` with `.is_ok()`/`.ok()`. Never name a note from an error:
+- A failed operation on a note becomes a `Failure`, built by `Failure::report`
+  (which logs it) with the title of the id it was queued for
+  (`NoteStore::failure`), then emitted by `NoteStore::fail`; the leave's
+  `flush_all` returns its `Failure`s instead. Never drop an fs `Result` with
+  `.is_ok()`/`.ok()`. Never name a note from an error:
   `VaultError::Io.path` is diagnosis.
 - `vault` takes every `Mtime` from the filesystem, never `SystemTime::now`.
 - `read_dir` lists every file, a note (`.md`) or an asset; it hides dotfiles, temp files and

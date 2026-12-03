@@ -7,7 +7,7 @@ use inkra_vault::{Fs, New};
 
 use crate::test_support::{edit, entry_id, opened, scan_notes, two_notes};
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{Created, NoteStore};
+use crate::vault::{Cause, Created, NoteStore, Op};
 
 #[gpui::test]
 async fn an_autosave_after_a_rename_lands_before_its_rescan(cx: &mut TestAppContext) {
@@ -60,8 +60,11 @@ async fn the_quit_flush_during_a_rename_rescan_writes_the_new_name_only(cx: &mut
     assert!(renamed.await);
 }
 
+/// The unwritten text is reported as `write` reports it: the note has no path (`Cause::NoPath`).
 #[gpui::test]
-async fn the_quit_flush_while_the_rename_runs_writes_nothing(cx: &mut TestAppContext) {
+async fn the_quit_flush_while_the_rename_runs_writes_nothing_and_reports_it(
+    cx: &mut TestAppContext,
+) {
     let fs = Arc::new(MemFs::new());
     let (store, a, _b) = two_notes(cx, &fs);
     let buffer = opened(&store, cx, a).await;
@@ -70,9 +73,17 @@ async fn the_quit_flush_while_the_rename_runs_writes_nothing(cx: &mut TestAppCon
     let renamed = store.update(cx, |store, cx| store.rename(a, "z", cx));
     cx.run_until_parked();
     edit(&buffer, cx, "X");
-    let errors = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::flush_all).await;
 
-    assert!(errors.is_empty(), "{errors:?}");
+    let [failure] = &failures[..] else {
+        panic!("the unwritten note is reported: {failures:?}");
+    };
+    assert!(matches!(failure.cause(), Cause::NoPath), "{failure:?}");
+    let title = store.read_with(cx, |store, cx| store.title(a, cx));
+    assert_eq!(
+        (failure.op(), failure.title()),
+        (Op::Save, title.as_deref())
+    );
     assert_eq!(
         fs.read_to_string(Path::new("/vault/a.md")),
         None,

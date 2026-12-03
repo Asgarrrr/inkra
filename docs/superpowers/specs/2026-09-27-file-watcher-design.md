@@ -902,10 +902,13 @@ is discarded: the confirmation already says it will be lost. Details:
   last loaded. Otherwise, or with no file there, it closes the note and
   touches nothing: a file that appeared at the path meanwhile is not the
   note's. Never "trash whatever sits at the path".
-  "No file there" is a load answering `NotFound`. Any other load error
-  cannot tell whether the file is the note's, which may be its own write:
-  the trash fails like any failed trash, with its notice. The note stays
-  open and the file stays on disk (audit 2026-12-03, VAULT-04 review).
+  The step asks one question of the file at the last path: is it the
+  note's last write? Three answers (`Owner::of`). Absent (`NotFound`) or
+  not ours (another stamp, or not UTF-8, which the note never writes): the
+  note closes and the file stays. Ours: the file is trashed. Unknown (any
+  other load error, and the file may be the note's own write): the trash
+  fails like any failed trash, with its notice, and the note and the file
+  stay (audit 2026-12-03, VAULT-04 review).
   - A load, not a new `Fs` stat method: `reload` already compares a loaded
     stamp with the expected one, a trash of a gone note is rare, and a note
     is small. A second `Fs` backend owes nothing new.

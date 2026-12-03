@@ -184,7 +184,9 @@ near 400 lines and is not split here; its new test lives in
 the vault and a failed `Fs::save`. It counts the failure on
 `OpenNote.failures`, and reports it through `NoteStore::fail`, as
 `Failed { id, Failure { op: Save, .. } }`; a note with no path is
-`Cause::NoPath`.
+`Cause::NoPath`. `write` and `flush_all` take the path from `write_path`,
+which answers the path or that `Failure`, so neither skips such a note
+unreported.
 A landed write or an applied reload zeroes the count, where `saved_version`
 moves.
 
@@ -225,8 +227,9 @@ another view.
 
 - **One failure event.** A failed save, rename, open or trash is
   `Failed { id, failure }`. `Failure { op, title, cause }` is built only by
-  `Failure::report`, which logs it at `error`; the store builds it in
-  `NoteStore::fail` from the id it queued the operation for. A failed save
+  `Failure::report`, which logs it at `error`; the store titles it in
+  `NoteStore::failure` from the id it queued the operation for, and
+  `NoteStore::fail` emits it. A failed save
   logged at `warn` before; it now logs at `error` once per attempt, up to
   `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
   `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
@@ -239,8 +242,9 @@ another view.
   `Vec<Failure>`, titled by the old store when it copied the buffers.
 - **A failed trash** reads "Couldn't move “a” to the Trash: <reason>".
 - **One line, no path.** The text names the note by the `Failure`'s title,
-  for every op and for the left-behind list alike, and gives the OS reason (`reason`): "Couldn't save “a”:
-  permission denied". One function words every op (`failure_text`). A
+  for every op and for the left-behind list alike, and gives the OS reason
+  (`reason`): "Couldn't save “a”: permission denied". One function words
+  every op (`failure_text`). A
   `VaultError::Unwritten` shows its cause's reason. The line is truncated,
   never wrapped, under the gone banner and above the editor.
 - **Latest wins; two ways out.** A new failure replaces the notice. The
@@ -363,16 +367,21 @@ listing, for the `open-failed` scene and its test.
 - `vault/events.rs`: `Op`, `Cause`, `Failure` and `Failed` replace `SaveFailed`,
   `RenameFailed` and `OpenFailed`. `TrashFailed` keeps its type, its emit and its
   subscriber.
-- `vault/store.rs`: `NoteStore::fail`. `save.rs`, `tree_ops.rs` and `store.rs`
-  report through it. The trash keeps its `Result`: on `Err` it runs
-  `Lifecycle::trash_failed`, reports `Op::Trash`, then emits `TrashFailed`.
-- `vault/tree_ops.rs`: `TrashTarget::LastWrite` returns a load error that is
-  not `NotFound`, so that trash fails as any other (watcher spec, F9). This
-  supersedes the design note's `LastWrite` bullet, which closed the note.
+- `vault/store.rs`: `NoteStore::failure` titles a `Failure`, `NoteStore::fail`
+  emits it. `save.rs`, `tree_ops.rs` and `store.rs` report through them. The
+  trash keeps its `Result`: on `Err` it runs `Lifecycle::trash_failed`,
+  reports `Op::Trash`, then emits `TrashFailed`.
+- `vault/tree_ops.rs`: `Owner::of` classifies the file at a gone note's last
+  path in one `match`: ours, theirs (absent, another stamp, not UTF-8) or
+  unknown (any other load error), which fails the trash (watcher spec, F9).
+  This supersedes the design note's `LastWrite` bullet, which closed the note.
+  A stat would make `NotUtf8` impossible, but `Fs` has none; the method would
+  be `Fs::stamp(path) -> Result<Stamp>`.
 - `shell/notice.rs`: one `Failed` subscriber and `failure_text`.
 - `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
   holds one row per `Op`, and one for the leave's `flush_all`.
-- `vault/save.rs`: `flush_all` returns `Vec<Failure>`. The quit hook and
+- `vault/save.rs`: `flush_all` returns `Vec<Failure>`, a dirty note with no
+  path included (`write_path`, shared with `write`). The quit hook and
   `left_unsaved` log nothing; `left_unsaved` words the first with
   `failure_text`. `failed_path`, which titled a note from an error's path, is
   gone.

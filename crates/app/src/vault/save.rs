@@ -124,51 +124,64 @@ impl NoteStore {
                 if !note.is_dirty(cx) {
                     return None;
                 }
-                Some((
-                    self.title(id, cx),
-                    note.writer(),
-                    self.write_path(id, location, cx)?,
-                    note.snapshot(cx).0,
-                    location.folder(),
-                ))
+                Some(self.write_path(id, location, cx).map(|path| {
+                    let title = self.title(id, cx);
+                    (
+                        title,
+                        note.writer(),
+                        path,
+                        note.snapshot(cx).0,
+                        location.folder(),
+                    )
+                }))
             })
             .collect();
 
         let fs = Arc::clone(&self.fs);
-        let (titles, writes): (Vec<_>, Vec<_>) = dirty
-            .into_iter()
-            .map(|(title, writer, path, text, folder)| {
-                let seq = self.next_seq();
-                let write = cx.background_spawn(write_through(
-                    writer,
-                    Arc::clone(&fs),
-                    path,
-                    text,
-                    seq,
-                    folder,
-                ));
-                (title, write)
-            })
-            .unzip();
+        let mut failures = Vec::new();
+        let (mut titles, mut pending) = (Vec::new(), Vec::new());
+        for planned in dirty {
+            match planned {
+                Ok((title, writer, path, text, folder)) => {
+                    let seq = self.next_seq();
+                    titles.push(title);
+                    pending.push(cx.background_spawn(write_through(
+                        writer,
+                        Arc::clone(&fs),
+                        path,
+                        text,
+                        seq,
+                        folder,
+                    )));
+                }
+                Err(failure) => failures.push(failure),
+            }
+        }
 
         // `None` is a write overtaken by a newer one, not a failure.
         async move {
-            let written = futures::future::join_all(writes).await;
-            titles
-                .into_iter()
-                .zip(written)
-                .filter_map(|(title, written)| {
-                    let error = written?.err()?;
-                    Some(Failure::report(Op::Save, title, Cause::Fs(error)))
-                })
-                .collect()
+            let written = futures::future::join_all(pending).await;
+            failures.extend(
+                titles
+                    .into_iter()
+                    .zip(written)
+                    .filter_map(|(title, written)| {
+                        let error = written?.err()?;
+                        Some(Failure::report(Op::Save, title, Cause::Fs(error)))
+                    }),
+            );
+            failures
         }
     }
 
-    fn write_path(&self, id: EntryId, location: &Location, cx: &App) -> Option<PathBuf> {
+    /// Where `id`'s next write goes, or the `Failure` of a note with no path: `write` and
+    /// `flush_all` both ask here, so neither skips such a note unreported.
+    fn write_path(&self, id: EntryId, location: &Location, cx: &App) -> Result<PathBuf, Failure> {
         match location {
-            Location::Vault => self.path_of(id, cx),
-            Location::Detached(path) | Location::Gone(path) => Some(path.clone()),
+            Location::Vault => self
+                .path_of(id, cx)
+                .ok_or_else(|| self.failure(id, Op::Save, Cause::NoPath, cx)),
+            Location::Detached(path) | Location::Gone(path) => Ok(path.clone()),
         }
     }
 
@@ -178,9 +191,12 @@ impl NoteStore {
                 let life = &this.sessions.get(id)?.life;
                 let (location, note) = life.bound_at()?;
                 let (text, version) = note.unsaved(cx)?;
-                let Some(path) = this.write_path(id, location, cx) else {
-                    this.failed(id, Cause::NoPath, cx);
-                    return None;
+                let path = match this.write_path(id, location, cx) {
+                    Ok(path) => path,
+                    Err(failure) => {
+                        this.failed(id, failure, cx);
+                        return None;
+                    }
                 };
                 let (writer, folder) = (note.writer(), location.folder());
                 let fs = Arc::clone(&this.fs);
@@ -209,7 +225,8 @@ impl NoteStore {
             let saved = match written {
                 Ok(saved) => saved,
                 Err(error) => {
-                    this.failed(id, Cause::Fs(error), cx);
+                    let failure = this.failure(id, Op::Save, Cause::Fs(error), cx);
+                    this.failed(id, failure, cx);
                     return;
                 }
             };
@@ -237,18 +254,18 @@ impl NoteStore {
     }
 
     /// Retries on the note's chain while the error is transient and under `RETRY_LIMIT`.
-    fn failed(&mut self, id: EntryId, cause: Cause, cx: &mut Context<Self>) {
+    fn failed(&mut self, id: EntryId, failure: Failure, cx: &mut Context<Self>) {
         if let Some(failures) = self.sessions.note_mut(id).map(OpenNote::failed)
             && failures <= RETRY_LIMIT
-            && matches!(&cause, Cause::Fs(error) if is_transient(error))
+            && matches!(failure.cause(), Cause::Fs(error) if is_transient(error))
         {
             self.schedule_save(id, retry_delay(failures), cx);
         }
-        let kept = match &cause {
+        let kept = match failure.cause() {
             Cause::Fs(VaultError::Unwritten { preserved, .. }) => Some(preserved.clone()),
             _ => None,
         };
-        self.fail(id, Op::Save, cause, cx);
+        Self::fail(id, failure, cx);
         // Last, so the conflict notice replaces the failure's and the retry's save does not clear it.
         if let Some(path) = kept {
             cx.emit(ConflictPreserved { id, path });

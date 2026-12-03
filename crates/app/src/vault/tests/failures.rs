@@ -21,7 +21,8 @@ enum Row {
     Flushed,
 }
 
-fn report(failure: &Failure) -> Report {
+/// What a failure says: its op, its title, and its cause's io kind (`None` for `NoPath`).
+pub(super) fn report(failure: &Failure) -> Report {
     let kind = match failure.cause() {
         Cause::Fs(error) => error.io_kind(),
         Cause::NoPath => None,

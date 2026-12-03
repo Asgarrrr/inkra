@@ -20,6 +20,7 @@ impl MemFs {
             let _ = wait.await;
         }
         // `RealFs::save`'s steps, each failing at the path it touches: the copy, then the temp.
+        // `fail_next_saves` alone fires first, before any copy (quit-and-failures spec, As built).
         let temp = temp_path(path);
         self.state().injected_save_failure(path, &temp)?;
         let preserved = self.preserve(path, expected)?;
