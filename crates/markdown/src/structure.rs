@@ -7,7 +7,7 @@ use inkra_text::ByteOffset;
 use pulldown_cmark::{Event, Parser, RefDefs, Tag, TagEnd};
 
 use crate::cmark::options;
-use crate::items::{column_after, marker_start};
+use crate::items::{marker_start, tab_phase};
 use crate::parse::without_line_ending;
 use crate::spans::{line_end, line_start, to_offsets};
 
@@ -281,7 +281,7 @@ impl Fallback {
     pub(crate) fn read(text: &str, line: &Range<usize>, from: usize) -> Option<Self> {
         #[cfg(test)]
         FALLBACKS.set(FALLBACKS.get() + 1);
-        let pad = column_after(0, &text.as_bytes()[line.start..from]) % 4;
+        let pad = tab_phase(&text.as_bytes()[line.start..from]);
         let piece = format!("{:pad$}{}\n", "", &text[from..line.end]);
         let (marker, quotes) = innermost_item(&piece)?;
         Some(Self {

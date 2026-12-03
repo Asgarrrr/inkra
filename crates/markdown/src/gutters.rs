@@ -5,12 +5,11 @@ use std::ops::Range;
 
 use inkra_text::{Bias, ByteOffset, Hunk};
 
+use crate::items::columns::{QuoteEnd, scan_quotes};
 use crate::spans::{first_from, line_ranges, line_start, push, to_offsets};
 use crate::{Conceal, Markdown, Span, Styles};
 
-pub(crate) use indent::{Indent, Written};
-
-mod indent;
+pub(crate) use crate::items::columns::{Indent, Written};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gutter {
@@ -22,23 +21,7 @@ pub struct Gutter {
     pub depth: usize,
     /// The bytes past the quote part on a line a gutter item holds (D11).
     pub item: Option<ItemPart>,
-    quote: QuoteEnd,
-}
-
-/// Where pulldown-cmark's scan of a line's `>`s stops: the columns `Blanks` took plus one per
-/// `>`, counted from the line's start, so inside a tab when one splits (task boxes spec, D1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct QuoteEnd {
-    column: usize,
-    /// The last `>` took no column: a blank written right past it is the quote's.
-    open: bool,
-}
-
-impl QuoteEnd {
-    const NONE: Self = Self {
-        column: 0,
-        open: false,
-    };
+    pub(crate) quote: QuoteEnd,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,11 +69,6 @@ impl Gutter {
     #[must_use]
     pub fn quote_end(&self) -> ByteOffset {
         self.item.as_ref().map_or(self.range.end, |item| item.start)
-    }
-
-    /// Whether its last `>` took no blank, so a blank written right past it is the quote's.
-    pub(crate) fn quote_open(&self) -> bool {
-        self.quote.open
     }
 }
 
@@ -231,77 +209,6 @@ fn gutter(text: &str, line: Range<usize>, depth: usize) -> Gutter {
     gutter
 }
 
-/// The scan of up to `depth` `>`s at a line's start, each `>` given to `push`: where it stops, in
-/// bytes and as a `QuoteEnd`. Blanks count in columns as pulldown-cmark's `LineStart` counts them
-/// (D1): a `>` takes up to three columns before it, entering a tab whole
-/// (`pulldown-cmark-0.13.6/src/parse.rs:1515-1518`); a quote opens only within three
-/// (`pulldown-cmark-0.13.6/src/firstpass.rs:109-114`), where the same scan finds it. The first `>`
-/// missing makes the line lazy from there on.
-fn scan_quotes(bytes: &[u8], depth: usize, mut push: impl FnMut(usize)) -> (usize, QuoteEnd) {
-    let mut blanks = Blanks {
-        bytes,
-        at: 0,
-        tab_stop: 0,
-        left: 0,
-    };
-    let mut quote = QuoteEnd::NONE;
-    for _ in 0..depth {
-        let save = blanks;
-        let before = blanks.scan(3);
-        if blanks.bytes.get(blanks.at) != Some(&b'>') {
-            blanks = save;
-            break;
-        }
-        push(blanks.at);
-        blanks.at += 1;
-        let after = blanks.scan(1);
-        quote = QuoteEnd {
-            column: quote.column + before + 1 + after,
-            open: after == 0,
-        };
-    }
-    (blanks.at, quote)
-}
-
-/// A line's leading blanks as `LineStart` scans them
-/// (`pulldown-cmark-0.13.6/src/scanners.rs:160-187`).
-#[derive(Clone, Copy)]
-struct Blanks<'b> {
-    bytes: &'b [u8],
-    at: usize,
-    /// The byte after the last tab scanned, which lies on a tab stop.
-    tab_stop: usize,
-    /// The columns of a scanned tab not yet taken, before `at`.
-    left: usize,
-}
-
-impl Blanks<'_> {
-    /// Takes up to `wanted` columns of blanks; returns how many it took.
-    fn scan(&mut self, wanted: usize) -> usize {
-        let taken = self.left.min(wanted);
-        self.left -= taken;
-        let mut columns = wanted - taken;
-        while columns > 0 {
-            match self.bytes.get(self.at) {
-                Some(b' ') => {
-                    self.at += 1;
-                    columns -= 1;
-                }
-                Some(b'\t') => {
-                    let width = 4 - (self.at - self.tab_stop) % 4;
-                    self.at += 1;
-                    self.tab_stop = self.at;
-                    let taken = width.min(columns);
-                    columns -= taken;
-                    self.left = width - taken;
-                }
-                _ => break,
-            }
-        }
-        wanted - columns
-    }
-}
-
 /// One conceal per `>`, all with the element from the gutter's start through its last `>`, so a
 /// line's `>`s reveal together and a caret after the last one's space reveals none. An item part's
 /// conceal follows, so the two parts reveal apart: its element and marker run through its last
@@ -370,6 +277,3 @@ pub(crate) fn cut(text: &str, spans: &mut Vec<Span>, gutters: &[Gutter]) {
         push(spans, gutter, marker);
     }
 }
-
-#[cfg(test)]
-mod tests;

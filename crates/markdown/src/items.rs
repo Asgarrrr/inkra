@@ -297,8 +297,13 @@ fn digits(text: &str, marker: usize) -> Range<usize> {
     marker..marker + count
 }
 
+/// Where `bytes`, a line's start, end between two tab stops: a phase in `0..4`, not a column.
+pub(crate) fn tab_phase(bytes: &[u8]) -> usize {
+    column_after(0, bytes) % 4
+}
+
 /// The column after `bytes` from `column`, a tab stopping at the next multiple of 4 (`CommonMark` 2.2).
-pub(crate) fn column_after(column: usize, bytes: &[u8]) -> usize {
+pub(in crate::items) fn column_after(column: usize, bytes: &[u8]) -> usize {
     bytes.iter().fold(column, |column, &byte| match byte {
         b'\t' => column + 4 - column % 4,
         _ => column + 1,
@@ -318,6 +323,8 @@ fn bullet(text: &str, marker: usize) -> Option<Conceal> {
     })
 }
 
+pub(crate) mod columns;
+pub(crate) mod kind;
 mod marker;
 mod walk;
 

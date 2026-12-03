@@ -6,6 +6,7 @@ use std::ops::Range;
 use inkra_text::{ByteOffset, Hunk};
 
 use crate::gutters::{Indent, Written};
+use crate::items::kind::Kind;
 use crate::items::{Marker, marker_end};
 use crate::spans::{last_before, line_end, line_ranges, line_start, to_offsets, touches};
 use crate::structure::Fallback;
@@ -13,8 +14,6 @@ use crate::{Gutter, Markdown};
 
 pub use indent::{indent_items, outdent_items};
 pub use newline::continue_list;
-
-use kind::Kind;
 
 /// A list command's edit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -320,7 +319,6 @@ mod check;
 mod columns;
 mod indent;
 mod inner;
-mod kind;
 mod newline;
 mod plans;
 mod shift;

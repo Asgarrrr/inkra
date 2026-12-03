@@ -13,7 +13,7 @@ pub(crate) struct Marker {
     pub(crate) blanks: Range<usize>,
     pub(crate) content: Content,
     /// The column its content starts at, counted from the line's start.
-    pub(crate) content_column: usize,
+    pub(in crate::items) content_column: usize,
 }
 
 /// What follows an item's marker on its line (`CommonMark` 5.2).
@@ -81,7 +81,7 @@ impl Content {
 
     /// The column the content starts at after a marker ending at column `after`, `blanks` its
     /// first blanks: past one to four columns of them, else one column past the marker.
-    pub(crate) fn column(after: usize, blanks: &[u8]) -> usize {
+    pub(in crate::items) fn column(after: usize, blanks: &[u8]) -> usize {
         match column_after(after, blanks) - after {
             columns @ 1..=4 => after + columns,
             _ => after + 1,
