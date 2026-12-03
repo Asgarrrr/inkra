@@ -157,7 +157,9 @@ and clears itself when the `revision` changes.
 Colours are `#rgb`, `#rrggbb` or `#rrggbbaa`. `settings.json` is
 `{ "theme": "Solarized" }`; a missing key or `"system"` follows the system.
 Writing it reads the file as a `serde_json::Value`, sets `theme`, and writes it
-back with `Fs::replace`, so keys this version does not know survive.
+back with `Fs::replace_bytes` (`settings::write_theme`), so keys this version
+does not know survive. A file the read refuses is left alone. There is no conflict check:
+an outside save landing between the read and the rename (milliseconds) is replaced.
 
 ## Data flow
 
@@ -166,6 +168,11 @@ back with `Fs::replace`, so keys this version does not know survive.
   is named, only that theme's file, then installs the resolved theme. The first
   frame is in the right theme: no flash. A missing or broken file falls back to
   the system theme, and the error reaches the notice once the window is open.
+- **One rule.** `settings.rs` owns `settings.json`. A value that reads is taken; an absent
+  key is its default; a value that is present but does not read (the file, a key's type)
+  reads as the base, with one notice. The base is the file's last read, so on reload the
+  adopted value stays; at launch and ⌘O the base is the defaults. A missing file reads as
+  the base, silently: Zed's watcher keeps the last content when the file is deleted.
 - **System appearance.** With no choice, `observe_window_appearance` switches
   between Flexoki dark and light.
 - **`ThemeStore`** (entity) holds the theme list (built-ins, plus the vault's,
@@ -189,7 +196,8 @@ back with `Fs::replace`, so keys this version does not know survive.
 | `appearance` missing or not `light`/`dark` | file skipped; notice names the line |
 | unknown key, invalid colour, `colors` not an object | key skipped, base value kept; notice lists the keys |
 | named theme not found | system theme; notice |
-| `settings.json` write fails | theme applied for the session; notice, via the save path's retry |
+| `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
+| `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 
 ## Deviations from Zed
 
@@ -201,6 +209,7 @@ back with `Fs::replace`, so keys this version does not know survive.
 - Themes are per vault, not per user (D2).
 - The system appearance is observed, not read once (Zed's `SystemAppearance`
   is a snapshot).
+- One owner with three typed fields, no registered setting types.
 
 ## As built
 
@@ -215,7 +224,10 @@ The code (merged 2026-11-05, #94 and #88–#93, then #100) differs from the text
 - `parse_color` is stricter than `Rgba::try_from`.
 - Several notices join with "; ".
 - A root `Rescan` also reloads the config.
-- `ThemeStore` is a plain struct on `AppShell`, not an entity. It owns the choice: `pick` drops a reload in flight and chains the write after the previous one.
+- `SettingsStore` (`settings.rs`) is a plain struct on `AppShell`. It holds the file's last
+  read and the adopted settings. A reload changes a field only where the file changed (a
+  three-way merge), so a pick stays until the file states another theme. `theme::store`
+  resolves a `Choice` and knows no settings file.
 - `builtin::all()` is the one table of built-in names; `Choice` holds `"system"`.
 
 ## Assumption

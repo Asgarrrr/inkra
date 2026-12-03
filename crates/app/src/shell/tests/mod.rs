@@ -73,6 +73,7 @@ mod restore_lands;
 mod restore_refused;
 mod separators;
 mod session_writes;
+mod settings;
 mod sidebar_assets;
 mod sidebar_selection;
 mod split_close;

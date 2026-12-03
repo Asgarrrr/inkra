@@ -20,10 +20,10 @@ use crate::last_vault;
 use crate::restore::{
     self, Opened, SavedFileTab, SavedGroup, SavedMember, SavedTab, SavedWindow, Session,
 };
-use crate::settings::Switches;
+use crate::settings::{self, Loaded, Settings, Switches};
 use crate::shell::{AppShell, Left, couldnt_open};
 use crate::sidebar::title_of;
-use crate::theme::{self, store::Resolved};
+use crate::theme;
 use crate::timeline::{Step, Timeline};
 use crate::ui::Assets;
 use crate::vault::NoteStore;
@@ -173,6 +173,19 @@ pub(crate) fn vault_launch(root: &Path, home: Option<&Path>) -> Result<Launch, S
     }
 }
 
+/// A vault's settings, read and installed before the first window so its first frame is right;
+/// `None` with no vault.
+pub(crate) fn install_settings(fs: &dyn Fs, launched: &Launch, cx: &mut App) -> Option<Loaded> {
+    let Launch::Vault(vault, ..) = launched else {
+        return None;
+    };
+    let loaded =
+        futures::executor::block_on(settings::load(fs, vault.root(), &Settings::default()));
+    theme::install(loaded.settings.theme.theme.clone(), cx);
+    theme::set_code_block_wrap(loaded.settings.code_block_wrap, cx);
+    Some(loaded)
+}
+
 /// Deliberately blocking: a failed argument should exit rather than flash an empty window.
 fn launch(home: Option<&Path>) -> Result<Launch, String> {
     // `args_os`, not `args`: the latter panics on a non-UTF-8 path.
@@ -285,17 +298,12 @@ pub fn run() {
             cx.set_global(Timeline::new(started));
         }
 
-        let resolved = match &launched {
-            Launch::Vault(vault, ..) => {
-                futures::executor::block_on(theme::store::load(&RealFs, vault.root()))
-            }
-            Launch::Nothing { .. } | Launch::Note(..) => Resolved::default(),
-        };
-        theme::install(resolved.theme.clone(), cx);
-        theme::set_code_block_wrap(resolved.code_block_wrap, cx);
+        let loaded = install_settings(&RealFs, &launched, cx);
         let features = Registry::new(
             BUILTIN,
-            resolved.features.as_ref().unwrap_or(&Switches::default()),
+            loaded
+                .as_ref()
+                .map_or(&Switches::default(), |loaded| &loaded.settings.features),
         );
         let fs: Arc<dyn Fs> = Arc::new(RealFs);
         let opened = read_session(&fs, &launched, cx);
@@ -328,7 +336,9 @@ pub fn run() {
                     cx.activate(true);
                     // Marks the first draw's start, ~4.5 ms before its present: any later hook waits on AppKit.
                     window.on_next_frame(|_, cx| Timeline::mark(Step::FirstFrame, cx));
-                    view.adopt_theme(resolved, cx);
+                    if let Some(loaded) = loaded {
+                        view.adopt_settings(loaded, window, cx);
+                    }
                     view.remember_vault(cx);
                 });
                 if let Err(err) = focused {

@@ -135,13 +135,13 @@ fn restart_with_backlinks_disabled_restores_without_it(cx: &mut TestAppContext) 
     let fs = vault();
     save_docks(&fs, backlinks_left());
     fs.insert_file(SETTINGS, r#"{"features":{"backlinks":false}}"#);
-    let switches = block_on(settings::read(
+    let switches = block_on(settings::load(
         &*fs,
-        Path::new("/vault/.inkra"),
-        &mut Vec::new(),
+        Path::new("/vault"),
+        &settings::Settings::default(),
     ))
-    .features
-    .unwrap_or_default();
+    .settings
+    .features;
     let launched = Launch::Vault(Vault::new(Path::new("/vault")), Some(SESSION.into()), None);
 
     let (window, mut cx) = launch_as(cx, &fs, launched, Registry::new(BUILTIN, &switches));

@@ -3,15 +3,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{Bounds, TestAppContext, point, px, size};
+use inkra_vault::Vault;
 use inkra_vault::mem_fs::MemFs;
 
 use super::{
-    Launch, WINDOW_SIZE, open_argument, placement, remembered, seed_session_in, vault_launch,
-    vault_root,
+    Launch, WINDOW_SIZE, install_settings, open_argument, placement, remembered, seed_session_in,
+    vault_launch, vault_root,
 };
 use crate::app_files::{cache_file, last_vault_file, session_file};
 use crate::last_vault;
 use crate::restore::{self, SavedFileTab, SavedGroup, SavedMember, SavedTab, SavedWindow};
+use crate::theme::{self, Appearance, builtin};
 
 /// One vault, one session file: the key hashes these bytes, so compare bytes, not `Path`'s components.
 #[test]
@@ -255,5 +257,29 @@ fn a_saved_window_opens_on_its_display_and_one_gone_or_off_its_display_centres(
         let off = SavedWindow { x: 2000., ..saved };
         assert_eq!(placement(Some(&off), cx), centred);
         assert_eq!(placement(None, cx), centred);
+    });
+}
+
+/// The first frame draws in the vault's theme and wrap: both are installed before any window opens.
+#[gpui::test]
+fn the_launch_installs_the_vault_theme_and_wrap_before_any_window(cx: &mut TestAppContext) {
+    let fs = MemFs::new();
+    fs.insert_file(
+        "/v/.inkra/settings.json",
+        r#"{"theme":"Flexoki Light","code_block_wrap":true}"#,
+    );
+    let launched = Launch::Vault(Vault::new(Path::new("/v")), None, None);
+
+    let loaded = cx.update(|cx| install_settings(&fs, &launched, cx));
+
+    assert!(loaded.is_some());
+    assert!(cx.windows().is_empty());
+    cx.update(|cx| {
+        assert!(Arc::ptr_eq(
+            theme::current(cx),
+            builtin::of(Appearance::Light)
+        ));
+        assert!(!theme::follows_system(cx));
+        assert!(theme::code_block_wrap(cx));
     });
 }

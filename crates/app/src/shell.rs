@@ -9,6 +9,7 @@ use crate::editor::EditorView;
 use crate::feature::Registry;
 use crate::pane::{CORE_PANES, sides};
 use crate::restore::Opened;
+use crate::settings::SettingsStore;
 use crate::sidebar::{Cursor, NewFolder, NewNote};
 use crate::theme::{self, store::ThemeStore};
 use crate::vault::{GoneChanged, NoteClosed, NoteStore, Save, TrashFailed};
@@ -115,6 +116,7 @@ pub(crate) struct AppShell {
     /// Painted under everything where the window has no blur: an off-screen shot.
     backdrop: Option<Rgba>,
     themes: ThemeStore,
+    settings: SettingsStore,
     features: Registry,
 }
 
@@ -223,6 +225,7 @@ impl AppShell {
             notice: unwatched.as_ref().map(Notice::unwatched),
             backdrop: None,
             themes: ThemeStore::default(),
+            settings: SettingsStore::default(),
             features,
         };
         if cfg!(debug_assertions) {

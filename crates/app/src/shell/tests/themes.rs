@@ -8,12 +8,10 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::{no_vault, open_vault, shell_focused};
 use crate::picker::PickerDelegate as _;
+use crate::settings::{Loaded, Settings, load};
 use crate::shell::AppShell;
 use crate::theme::picker::ThemeDelegate;
-use crate::theme::{
-    self, Appearance, Theme, builtin,
-    store::{list, load},
-};
+use crate::theme::{self, Appearance, Theme, builtin, store::list};
 
 const SETTINGS: &str = "/vault/.inkra/settings.json";
 const SOLAR: &str = "/vault/.inkra/themes/solar.json";
@@ -25,14 +23,19 @@ fn a_missing_theme_shows_a_notice(cx: &mut TestAppContext) {
     fs.insert_file(SETTINGS, r#"{"theme":"Gone"}"#);
     let (window, _sidebar, _notes) = open_vault(cx, Arc::clone(&fs) as Arc<dyn Fs>);
 
-    let resolved = block_on(load(&*fs, Path::new("/vault")));
+    let loaded = launch_load(&fs);
     let notice = window
-        .update(cx, |shell, _, cx| {
-            shell.adopt_theme(resolved, cx);
+        .update(cx, |shell, window, cx| {
+            shell.adopt_settings(loaded, window, cx);
             shell.notice.as_ref().map(|notice| notice.text.to_string())
         })
         .unwrap();
     assert_eq!(notice.as_deref(), Some(r#"theme "Gone" not found"#));
+}
+
+/// The settings as the launch reads them.
+fn launch_load(fs: &MemFs) -> Loaded {
+    block_on(load(fs, Path::new("/vault"), &Settings::default()))
 }
 
 fn solar(accent: &str) -> String {
@@ -46,9 +49,11 @@ fn open_solar(cx: &mut TestAppContext) -> (Arc<MemFs>, WindowHandle<AppShell>) {
     fs.insert_file(SETTINGS, r#"{"theme":"solar"}"#);
     fs.insert_file(SOLAR, solar("#111111"));
     let (window, _sidebar, _notes) = open_vault(cx, Arc::clone(&fs) as Arc<dyn Fs>);
-    let resolved = block_on(load(&*fs, Path::new("/vault")));
+    let loaded = launch_load(&fs);
     window
-        .update(cx, |shell, _, cx| shell.adopt_theme(resolved, cx))
+        .update(cx, |shell, window, cx| {
+            shell.adopt_settings(loaded, window, cx);
+        })
         .unwrap();
     cx.run_until_parked();
     (fs, window)
@@ -66,9 +71,7 @@ fn an_edit_to_the_active_theme_reloads_it(cx: &mut TestAppContext) {
     fs.insert_file(SOLAR, solar("#222222"));
     cx.run_until_parked();
 
-    let edited = block_on(load(&*fs, Path::new("/vault")))
-        .theme
-        .expect("solar");
+    let edited = launch_load(&fs).settings.theme.theme.expect("solar");
     assert_ne!(*edited, *before);
     assert_eq!(*current(cx), *edited);
 }
@@ -257,15 +260,47 @@ fn an_unwritable_settings_file_keeps_the_theme(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_broken_file_after_a_pick_keeps_the_picked_theme(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = solar_vault(cx, "{}");
+    fs.make_unwritable(SETTINGS);
+    pick_solar(window, &mut visual);
+
+    fs.insert_file(SETTINGS, "{");
+    visual.run_until_parked();
+
+    assert_eq!(*current(&mut visual), *solar_theme(&fs));
+}
+
+#[gpui::test]
+fn a_failed_pick_survives_a_reload_of_another_key(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = solar_vault(cx, "{}");
+    fs.make_unwritable(SETTINGS);
+    pick_solar(window, &mut visual);
+
+    fs.insert_file(SETTINGS, r#"{"features":{"quick_open":false}}"#);
+    visual.run_until_parked();
+
+    assert_eq!(*current(&mut visual), *solar_theme(&fs));
+    let quick_open = window
+        .update(&mut visual, |shell, _, _| {
+            shell.key_context().contains("quick_open")
+        })
+        .unwrap();
+    assert!(!quick_open, "the switch applies");
+}
+
+#[gpui::test]
 fn a_reload_under_the_open_picker_is_what_escape_restores(cx: &mut TestAppContext) {
     let fs = Arc::new(MemFs::new());
     fs.insert_file("/vault/a.md", "alpha");
     fs.insert_file(SETTINGS, r#"{"theme":"solar"}"#);
     fs.insert_file(SOLAR, solar("#111111"));
     let (window, _notes, mut visual) = shell_focused(cx, &fs);
-    let resolved = block_on(load(&*fs, Path::new("/vault")));
+    let loaded = launch_load(&fs);
     window
-        .update(&mut visual, |shell, _, cx| shell.adopt_theme(resolved, cx))
+        .update(&mut visual, |shell, window, cx| {
+            shell.adopt_settings(loaded, window, cx);
+        })
         .unwrap();
     open_theme_picker(&mut visual);
     visual.simulate_keystrokes("up");
@@ -276,9 +311,7 @@ fn a_reload_under_the_open_picker_is_what_escape_restores(cx: &mut TestAppContex
     visual.simulate_keystrokes("escape");
     visual.run_until_parked();
 
-    let edited = block_on(load(&*fs, Path::new("/vault")))
-        .theme
-        .expect("solar");
+    let edited = launch_load(&fs).settings.theme.theme.expect("solar");
     assert_eq!(*current(&mut visual), *edited);
 }
 
@@ -313,10 +346,13 @@ fn a_pick_beats_a_reload_in_flight(cx: &mut TestAppContext) {
     let reload = fs.block_read_bytes(SETTINGS);
     fs.insert_file(SETTINGS, r#"{"theme":"Flexoki Dark"}"#);
     visual.run_until_parked();
-    let _write = fs.block_read_bytes(SETTINGS);
+    let write = fs.block_read_bytes(SETTINGS);
 
     pick("solar", window, &mut visual);
     reload.release();
+    visual.run_until_parked();
+    // The reload read the theme key before the pick: its theme shows until the pick's echo.
+    write.release();
     visual.run_until_parked();
 
     assert_eq!(*current(&mut visual), *solar_theme(&fs));
