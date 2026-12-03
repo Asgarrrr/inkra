@@ -1197,7 +1197,9 @@ mapped to D5's classes by the 2026-11-11 spec's capture table.
    pushes a `Paren`, and a `(` inside a test pushes a `TestParen`. The entry
    gives the look-behind after its `)`. Two `(` push nothing: `f()` closes on
    the spot, and a case pattern's `(` has no `)` of its own, because the `)`
-   after a pattern ends the pattern with or without it.
+   after a pattern ends the pattern with or without it. Past the stack's 16
+   entries, a line lexes as commands. There a `)` pops the unknown top, as in
+   JavaScript and CSS, so the stack unwinds back into a known mode.
 6. **Bash strings light simple parameters only.** In a double-quoted string
    and an unquoted heredoc body, `$name`, `${…}`, `$1` and the special
    parameters are lit; `$(…)`, `$((…))` and backticks stay `String`. A

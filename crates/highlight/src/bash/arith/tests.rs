@@ -189,6 +189,31 @@ fn strings_and_braced_parameters_open_no_command_inside_arithmetic() {
 }
 
 #[test]
+fn arithmetic_nested_past_the_stack_unwinds_for_the_next_lines() {
+    for depth in [15, 16] {
+        let text = format!(
+            "echo $(( {}1{} )) a\n\necho $(( b + 1 ))",
+            "(".repeat(depth),
+            ")".repeat(depth)
+        );
+        let mut expected = vec![("echo", Function), ("$((", Punctuation)];
+        expected.extend(std::iter::repeat_n(("(", Punctuation), depth));
+        expected.push(("1", Constant));
+        expected.extend(std::iter::repeat_n((")", Punctuation), depth));
+        expected.extend([
+            ("))", Punctuation),
+            ("a", String),
+            ("echo", Function),
+            ("$((", Punctuation),
+            ("+", Operator),
+            ("1", Constant),
+            ("))", Punctuation),
+        ]);
+        check(&text, &expected);
+    }
+}
+
+#[test]
 fn a_dollar_that_starts_no_parameter_stays_plain_in_arithmetic() {
     check(
         "echo $(( 1 + $ ))",

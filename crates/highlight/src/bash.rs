@@ -214,8 +214,8 @@ impl Tokens<'_> {
                         (true, if declare { Prev::Declare } else { Prev::Other })
                     }
                     Some(Nest::TestParen) => (true, Prev::Test),
-                    Some(Nest::Paren) => (true, Prev::Command),
-                    _ => (false, Prev::Command),
+                    Some(Nest::Paren) | None => (true, Prev::Command),
+                    Some(_) => (false, Prev::Command),
                 };
                 if pops {
                     self.state.pop();
