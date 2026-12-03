@@ -10,7 +10,7 @@ use gpui::{App, Context, Task, prelude::*};
 use inkra_vault::{EntryId, VaultError};
 
 use super::session::{Location, OpenNote, PendingSave, write_through};
-use super::{Cause, ConflictPreserved, NoteSaved, NoteStore, Op};
+use super::{Cause, ConflictPreserved, Failure, NoteSaved, NoteStore, Op};
 
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(30);
@@ -107,12 +107,12 @@ impl NoteStore {
         })
     }
 
-    /// Copies buffers out synchronously: shutdown holds the `AppCell`
+    /// Copies buffers and titles out synchronously: shutdown holds the `AppCell`
     /// borrowed, so a later borrow here would panic.
     pub(crate) fn flush_all(
         &mut self,
         cx: &mut Context<Self>,
-    ) -> impl Future<Output = Vec<VaultError>> + use<> {
+    ) -> impl Future<Output = Vec<Failure>> + use<> {
         let dirty: Vec<_> = self
             .sessions
             .live()
@@ -125,6 +125,7 @@ impl NoteStore {
                     return None;
                 }
                 Some((
+                    self.title(id, cx),
                     note.writer(),
                     self.write_path(id, location, cx)?,
                     note.snapshot(cx).0,
@@ -134,28 +135,32 @@ impl NoteStore {
             .collect();
 
         let fs = Arc::clone(&self.fs);
-        let writes: Vec<_> = dirty
+        let (titles, writes): (Vec<_>, Vec<_>) = dirty
             .into_iter()
-            .map(|(writer, path, text, folder)| {
+            .map(|(title, writer, path, text, folder)| {
                 let seq = self.next_seq();
-                cx.background_spawn(write_through(
+                let write = cx.background_spawn(write_through(
                     writer,
                     Arc::clone(&fs),
                     path,
                     text,
                     seq,
                     folder,
-                ))
+                ));
+                (title, write)
             })
-            .collect();
+            .unzip();
 
         // `None` is a write overtaken by a newer one, not a failure.
         async move {
-            futures::future::join_all(writes)
-                .await
+            let written = futures::future::join_all(writes).await;
+            titles
                 .into_iter()
-                .flatten()
-                .filter_map(Result::err)
+                .zip(written)
+                .filter_map(|(title, written)| {
+                    let error = written?.err()?;
+                    Some(Failure::report(Op::Save, title, Cause::Fs(error)))
+                })
                 .collect()
         }
     }

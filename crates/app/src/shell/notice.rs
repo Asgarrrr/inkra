@@ -77,19 +77,10 @@ impl AppShell {
         cx.notify();
     }
 
-    /// Tells the first failed write of the shell this one replaced, by file name: that note left with it.
-    pub(super) fn left_unsaved(&mut self, errors: &[VaultError], cx: &mut Context<Self>) {
-        for error in errors {
-            log::error!("save left behind: {error}");
-        }
-        if let Some(first) = errors.first() {
-            let stem = failed_path(first).file_stem().unwrap_or_default();
-            let text = format!(
-                "Couldn't save “{}”: {}",
-                stem.to_string_lossy(),
-                reason(first)
-            );
-            self.show_notice(text, None, cx);
+    /// Tells the first failed write of the shell this one replaced, titled by its store: that note left with it.
+    pub(super) fn left_unsaved(&mut self, failures: &[Failure], cx: &mut Context<Self>) {
+        if let Some(first) = failures.first() {
+            self.show_notice(failure_text(first), None, cx);
         }
     }
 
@@ -151,14 +142,6 @@ fn failure_text(failure: &Failure) -> String {
     match failure.cause() {
         Cause::Fs(error) => format!("{what}: {}", reason(error)),
         Cause::NoPath => format!("{what}: its file is no longer in the vault."),
-    }
-}
-
-/// The note a failed write was for, under an `Unwritten`'s preserving save.
-fn failed_path(error: &VaultError) -> &Path {
-    match error {
-        VaultError::Io { path, .. } | VaultError::NotUtf8 { path } => path,
-        VaultError::Unwritten { source, .. } => failed_path(source),
     }
 }
 

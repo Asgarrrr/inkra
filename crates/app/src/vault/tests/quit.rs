@@ -1,15 +1,16 @@
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::TestAppContext;
 use inkra_text::ByteOffset;
+use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{Fs, VaultError};
 
 use crate::test_support::{edit, entry_id, opened, scan_notes, two_notes};
-use crate::vault::NoteStore;
 use crate::vault::store::AUTOSAVE_DELAY;
+use crate::vault::{Cause, NoteStore, Op};
 
 use super::open_shell;
 
@@ -143,12 +144,18 @@ async fn the_quit_flush_reports_each_failed_write(cx: &mut TestAppContext) {
     }
     fs.make_unwritable("/vault/a.md");
 
-    let errors = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::flush_all).await;
 
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        matches!(&errors[0], VaultError::Io { path, .. } if path == Path::new("/vault/a.md")),
-        "{errors:?}"
+    let [failure] = &failures[..] else {
+        panic!("one failed write: {failures:?}");
+    };
+    let kind = match failure.cause() {
+        Cause::Fs(error) => error.io_kind(),
+        Cause::NoPath => None,
+    };
+    assert_eq!(
+        (failure.op(), failure.title(), kind),
+        (Op::Save, Some("a"), Some(ErrorKind::PermissionDenied))
     );
     assert_eq!(
         fs.read_to_string(Path::new("/vault/b.md")).as_deref(),

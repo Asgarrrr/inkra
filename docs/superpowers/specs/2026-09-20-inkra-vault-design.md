@@ -601,6 +601,10 @@ pub enum VaultError {
 }
 ```
 
+`Io.path` is the path the failing call touched, which may be a temp, a conflict
+copy or a folder. It is for the log. The subject of an operation is its
+caller's; the app carries it in `Failure`.
+
 `OutsideRoot` was drafted here as a third variant and is not built. Nothing
 constructs it: `RelPath::new` rejects `..` and absolute paths by returning
 `None`, and the scan skips what it cannot make relative. A variant no code

@@ -682,8 +682,9 @@ verified each finding against `cee05c8b`. What changed:
 - Step 5's `flush_all` is not only detached: it is kept as `Left`, handed to the new shell, and
   joined by that shell's settle. A quit right after a switch then waits on the writes the old
   shell left (`a_quit_right_after_a_switch_waits_for_the_left_writes`). A failed left write
-  reaches the new shell's notice through `left_unsaved`, named by file stem: its note left with
-  the old store. `Left::then` chains the old shell's own `Left`, so it holds every replaced
+  reaches the new shell's notice through `left_unsaved` as a `Failure`. The old store titled it
+  when `flush_all` copied the buffer, because its note left with that store. A detached note
+  reads as its tab does, “a.md”. `Left::then` chains the old shell's own `Left`, so it holds every replaced
   shell's pending writes: a second switch past `QUIT_WAIT` drops none
   (`a_quit_after_two_switches_waits_for_the_first_left_writes`).
 - That test uses `detached` on `/notes/a.md`, not a vault at `/a`.

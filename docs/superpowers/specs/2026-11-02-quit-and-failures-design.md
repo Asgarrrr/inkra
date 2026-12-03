@@ -121,8 +121,8 @@ prompt is open does nothing.
 ### Q6. The logger: the `log` facade, filtered by target, stderr
 
 `logger.rs` holds the process's only `log::Log`. `run` installs it first.
-`NoteStore`'s `on_app_quit` logs each write `flush_all` reports as failed
-(`log::error!("quit flush: …")`): a Dock quit has no window left to ask in.
+`flush_all` reports each failed write as a `Failure`, which logs itself at `error`
+(`Failure::report`): a Dock quit has no window left to ask in.
 
 - **The `log` facade**, which gpui already uses: gpui's own errors reach
   the same stderr.
@@ -137,9 +137,9 @@ prompt is open does nothing.
 - **One line, never a panic:** `LEVEL target: message`, written with
   `writeln!` and its error ignored. `eprintln!` panics on a closed stderr.
 
-`flush_all` keeps its synchronous copy (Q2). Its future joins the background
-writes and collects each `Err`. A `None`, a write overtaken by a newer one, is
-not an error.
+`flush_all` keeps its synchronous copy (Q2), which takes each note's title too.
+Its future joins the background writes and reports each `Err` as a `Failure`
+with that title. A `None`, a write overtaken by a newer one, is not an error.
 
 ### Q7. A rename's new path, before its rescan lands
 
@@ -233,9 +233,13 @@ another view.
   in older specs, are this event with that op. `TrashFailed` stays: it is the
   trash's outcome for the tabs, beside `NoteClosed`; its log line and its
   notice come from `Failed`.
+- **The note is the caller's, never the error's.** `VaultError::Io.path` is the
+  path the failing call touched (a temp, a conflict copy, a folder): diagnosis
+  for the log. No reader titles a note from it. The leave's `flush_all` returns
+  `Vec<Failure>`, titled by the old store when it copied the buffers.
 - **A failed trash** reads "Couldn't move “a” to the Trash: <reason>".
 - **One line, no path.** The text names the note by the `Failure`'s title,
-  for every op, and gives the OS reason (`reason`): "Couldn't save “a”:
+  for every op and for the left-behind list alike, and gives the OS reason (`reason`): "Couldn't save “a”:
   permission denied". One function words every op (`failure_text`). A
   `VaultError::Unwritten` shows its cause's reason. The line is truncated,
   never wrapped, under the gone banner and above the editor.
@@ -354,7 +358,7 @@ listing, for the `open-failed` scene and its test.
 - Sites outside the contract's list that call `create` and now unwrap its
   result: `vault/tests/scans.rs`.
 
-## As built (audit 2026-12-03, VAULT-04)
+## As built (audit 2026-12-03, VAULT-B1 and VAULT-04)
 
 - `vault/events.rs`: `Op`, `Cause`, `Failure` and `Failed` replace `SaveFailed`,
   `RenameFailed` and `OpenFailed`. `TrashFailed` keeps its type, its emit and its
@@ -367,7 +371,17 @@ listing, for the `open-failed` scene and its test.
   supersedes the design note's `LastWrite` bullet, which closed the note.
 - `shell/notice.rs`: one `Failed` subscriber and `failure_text`.
 - `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
-  holds one row per `Op`.
+  holds one row per `Op`, and one for the leave's `flush_all`.
+- `vault/save.rs`: `flush_all` returns `Vec<Failure>`. The quit hook and
+  `left_unsaved` log nothing; `left_unsaved` words the first with
+  `failure_text`. `failed_path`, which titled a note from an error's path, is
+  gone.
+- `inkra-vault`: `VaultError::Io.path` documents that it is diagnosis.
+  `MemFs::save_text` follows `RealFs::save`'s steps: a conflicting save into a
+  read-only folder fails at the conflict copy, and a failed temp write at the
+  temp. `fail_next_saves` still fires before the conflict check, so on a
+  conflicting save it preserves nothing, where `RealFs`'s failed temp write
+  would preserve first.
 - Deviation from Zed: Zed's initiator awaits the operation and owns its subject.
   Our operations run on the note's chain with no initiator, so the store attaches
   the subject to the event.

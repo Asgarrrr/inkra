@@ -68,12 +68,11 @@ impl NoteStore {
             unwatched,
             #[cfg(test)]
             held_reload: None,
+            // Each failed write logged itself (`Failure::report`): a Dock quit has no window to ask in.
             _quit: cx.on_app_quit(|store, cx| {
                 let flush = store.flush_all(cx);
                 async move {
-                    for error in flush.await {
-                        log::error!("quit flush: {error}");
-                    }
+                    flush.await;
                 }
             }),
         };

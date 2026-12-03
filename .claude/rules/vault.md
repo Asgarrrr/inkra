@@ -43,7 +43,8 @@ paths:
   must fail, not recreate the folder beside a moved copy.
 - A failed operation on a note reports through `NoteStore::fail`, which titles
   it from the id it was queued for and logs it (`Failure::report`); never drop
-  an fs `Result` with `.is_ok()`/`.ok()`.
+  an fs `Result` with `.is_ok()`/`.ok()`. Never name a note from an error:
+  `VaultError::Io.path` is diagnosis.
 - `vault` takes every `Mtime` from the filesystem, never `SystemTime::now`.
 - `read_dir` lists every file, a note (`.md`) or an asset; it hides dotfiles, temp files and
   symlinks. Two tests touch a real disk: `vault/tests/real_fs.rs` tests `RealFs`, and
