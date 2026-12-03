@@ -227,9 +227,9 @@ another view.
 
 - **One failure event.** A failed save, rename, open or trash is
   `Failed { id, failure }`. `Failure { op, title, cause }` is built only by
-  `Failure::report`, which logs it at `error`; the store titles it in
-  `NoteStore::failure` from the id it queued the operation for, and
-  `NoteStore::fail` emits it. A failed save
+  `Failure::report`, which logs it at `error`. `NoteStore::fail(id, op,
+  cause)` titles it from the id it emits for, so a title and an id cannot
+  disagree; `flush_all` builds through the same `NoteStore::failure`. A failed save
   logged at `warn` before; it now logs at `error` once per attempt, up to
   `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
   `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
@@ -367,8 +367,10 @@ listing, for the `open-failed` scene and its test.
 - `vault/events.rs`: `Op`, `Cause`, `Failure` and `Failed` replace `SaveFailed`,
   `RenameFailed` and `OpenFailed`. `TrashFailed` keeps its type, its emit and its
   subscriber.
-- `vault/store.rs`: `NoteStore::failure` titles a `Failure`, `NoteStore::fail`
-  emits it. `save.rs`, `tree_ops.rs` and `store.rs` report through them. The
+- `vault/store.rs`: `NoteStore::fail(id, op, cause)` titles a `Failure` from
+  `id` and emits it; `save.rs`, `tree_ops.rs` and `store.rs` report through it.
+  Only `flush_all`, which returns its failures, calls the builder,
+  `NoteStore::failure`, directly. The
   trash keeps its `Result`: on `Err` it runs `Lifecycle::trash_failed`,
   reports `Op::Trash`, then emits `TrashFailed`.
 - `vault/tree_ops.rs`: `Owner::of` classifies the file at a gone note's last
@@ -381,7 +383,8 @@ listing, for the `open-failed` scene and its test.
 - `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
   holds one row per `Op`, and one for the leave's `flush_all`.
 - `vault/save.rs`: `flush_all` returns `Vec<Failure>`, a dirty note with no
-  path included (`write_path`, shared with `write`). The quit hook and
+  path included (`write_path` answers its `Cause::NoPath`, shared with
+  `write`). The quit hook and
   `left_unsaved` log nothing; `left_unsaved` words the first with
   `failure_text`. `failed_path`, which titled a note from an error's path, is
   gone.

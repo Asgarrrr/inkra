@@ -160,7 +160,8 @@ impl NoteStore {
     }
 
     /// The one way an operation on a note reports its failure to the shell.
-    pub(super) fn fail(id: EntryId, failure: Failure, cx: &mut Context<Self>) {
+    pub(super) fn fail(&self, id: EntryId, op: Op, cause: Cause, cx: &mut Context<Self>) {
+        let failure = self.failure(id, op, cause, cx);
         cx.emit(Failed { id, failure });
     }
 
@@ -213,8 +214,7 @@ impl NoteStore {
                 Ok(landed) => landed,
                 Err(error) => {
                     let _ = this.update(cx, |this, cx| {
-                        let failure = this.failure(id, Op::Open, Cause::Fs(error), cx);
-                        Self::fail(id, failure, cx);
+                        this.fail(id, Op::Open, Cause::Fs(error), cx);
                     });
                     return None;
                 }

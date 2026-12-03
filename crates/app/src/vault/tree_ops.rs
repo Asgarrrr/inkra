@@ -49,8 +49,7 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(error) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
-                    let failure = this.failure(id, Op::Trash, Cause::Fs(error), cx);
-                    Self::fail(id, failure, cx);
+                    this.fail(id, Op::Trash, Cause::Fs(error), cx);
                     cx.emit(TrashFailed(id));
                     return false;
                 }
@@ -176,8 +175,7 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(error) = moved {
                     this.moves.fail(begun);
-                    let failure = this.failure(id, Op::Rename, Cause::Fs(error), cx);
-                    Self::fail(id, failure, cx);
+                    this.fail(id, Op::Rename, Cause::Fs(error), cx);
                     return false;
                 }
                 this.moves.moved(id, to.clone());

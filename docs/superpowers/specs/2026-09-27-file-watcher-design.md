@@ -909,6 +909,9 @@ is discarded: the confirmation already says it will be lost. Details:
   other load error, and the file may be the note's own write): the trash
   fails like any failed trash, with its notice, and the note and the file
   stay (audit 2026-12-03, VAULT-04 review).
+  Gap: a folder at the path (`IsADirectory`) or a parent that is not a
+  folder (`NotADirectory`) proves the file absent but reads as unknown,
+  because `MemFs::load` answers `NotFound` there and no test can pin them.
   - A load, not a new `Fs` stat method: `reload` already compares a loaded
     stamp with the expected one, a trash of a gone note is rare, and a note
     is small. A second `Fs` backend owes nothing new.

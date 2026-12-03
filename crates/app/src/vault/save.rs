@@ -124,16 +124,20 @@ impl NoteStore {
                 if !note.is_dirty(cx) {
                     return None;
                 }
-                Some(self.write_path(id, location, cx).map(|path| {
-                    let title = self.title(id, cx);
-                    (
-                        title,
-                        note.writer(),
-                        path,
-                        note.snapshot(cx).0,
-                        location.folder(),
-                    )
-                }))
+                Some(
+                    self.write_path(id, location, cx)
+                        .map(|path| {
+                            let title = self.title(id, cx);
+                            (
+                                title,
+                                note.writer(),
+                                path,
+                                note.snapshot(cx).0,
+                                location.folder(),
+                            )
+                        })
+                        .map_err(|cause| self.failure(id, Op::Save, cause, cx)),
+                )
             })
             .collect();
 
@@ -174,13 +178,11 @@ impl NoteStore {
         }
     }
 
-    /// Where `id`'s next write goes, or the `Failure` of a note with no path: `write` and
-    /// `flush_all` both ask here, so neither skips such a note unreported.
-    fn write_path(&self, id: EntryId, location: &Location, cx: &App) -> Result<PathBuf, Failure> {
+    /// Where `id`'s next write goes, or why it has none: `write` and `flush_all` both ask
+    /// here, so neither skips a note with no path unreported.
+    fn write_path(&self, id: EntryId, location: &Location, cx: &App) -> Result<PathBuf, Cause> {
         match location {
-            Location::Vault => self
-                .path_of(id, cx)
-                .ok_or_else(|| self.failure(id, Op::Save, Cause::NoPath, cx)),
+            Location::Vault => self.path_of(id, cx).ok_or(Cause::NoPath),
             Location::Detached(path) | Location::Gone(path) => Ok(path.clone()),
         }
     }
@@ -193,8 +195,8 @@ impl NoteStore {
                 let (text, version) = note.unsaved(cx)?;
                 let path = match this.write_path(id, location, cx) {
                     Ok(path) => path,
-                    Err(failure) => {
-                        this.failed(id, failure, cx);
+                    Err(cause) => {
+                        this.failed(id, cause, cx);
                         return None;
                     }
                 };
@@ -225,8 +227,7 @@ impl NoteStore {
             let saved = match written {
                 Ok(saved) => saved,
                 Err(error) => {
-                    let failure = this.failure(id, Op::Save, Cause::Fs(error), cx);
-                    this.failed(id, failure, cx);
+                    this.failed(id, Cause::Fs(error), cx);
                     return;
                 }
             };
@@ -254,18 +255,18 @@ impl NoteStore {
     }
 
     /// Retries on the note's chain while the error is transient and under `RETRY_LIMIT`.
-    fn failed(&mut self, id: EntryId, failure: Failure, cx: &mut Context<Self>) {
+    fn failed(&mut self, id: EntryId, cause: Cause, cx: &mut Context<Self>) {
         if let Some(failures) = self.sessions.note_mut(id).map(OpenNote::failed)
             && failures <= RETRY_LIMIT
-            && matches!(failure.cause(), Cause::Fs(error) if is_transient(error))
+            && matches!(&cause, Cause::Fs(error) if is_transient(error))
         {
             self.schedule_save(id, retry_delay(failures), cx);
         }
-        let kept = match failure.cause() {
+        let kept = match &cause {
             Cause::Fs(VaultError::Unwritten { preserved, .. }) => Some(preserved.clone()),
             _ => None,
         };
-        Self::fail(id, failure, cx);
+        self.fail(id, Op::Save, cause, cx);
         // Last, so the conflict notice replaces the failure's and the retry's save does not clear it.
         if let Some(path) = kept {
             cx.emit(ConflictPreserved { id, path });
