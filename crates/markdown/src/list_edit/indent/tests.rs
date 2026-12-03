@@ -251,6 +251,13 @@ fn shift_tab_cuts_inside_a_tab_by_spaces() {
     shift_tab(&[("> - a\n>   - b|\n>  lazy", "> - a\n> - b|\n> lazy")]);
 }
 
+/// Guard: a cut into the tab after a `>` keeps the columns of that tab the quote left, so the
+/// marker lands on its target, one column past the quote here.
+#[test]
+fn shift_tab_cutting_into_a_split_tab_keeps_the_columns_the_quote_left() {
+    shift_tab(&[(">  - a\n>\t  - b|", ">  - a\n>  - b|")]);
+}
+
 #[test]
 fn shift_tab_on_a_top_level_item_writes_nothing() {
     for case in ["- a|", "1. a\n2. b|", "> - a|", "- - a|"] {

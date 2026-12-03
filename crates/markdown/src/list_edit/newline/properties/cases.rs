@@ -2,6 +2,16 @@
 //! above a fallback line (list editing spec, Tests).
 
 use super::commits;
+use super::skips::code_below;
+use crate::parse;
+
+/// Guard: the columns of a tab past its `>` that the quote leaves are indent, so `b` lies four
+/// columns past the quote part and turns into code once `a`'s paragraph ends.
+#[test]
+fn code_below_counts_a_split_tabs_columns_past_the_quote() {
+    let text = "> a\n>\t  b";
+    assert!(code_below(text, &parse(text), 3));
+}
 
 /// P0a and P0b on the lists a quote boundary keeps apart: the generator writes one quote prefix per
 /// note, so it rarely reaches them.
