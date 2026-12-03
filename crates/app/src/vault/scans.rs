@@ -145,7 +145,8 @@ impl NoteStore {
         cx: &mut Context<Self>,
     ) -> bool {
         match swapped.replaced {
-            Ok(previous) => {
+            Ok(None) => false,
+            Ok(Some(previous)) => {
                 self.check_open_notes(vault, &previous, cx);
                 // The replaced state may be the last owner of 50,000 entries: freeing them is foreground time.
                 cx.background_spawn(async move { drop(previous) }).detach();

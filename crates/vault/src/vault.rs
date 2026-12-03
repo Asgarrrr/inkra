@@ -13,6 +13,7 @@ mod identity;
 mod names;
 mod order;
 mod reclaim;
+mod rename;
 mod walk;
 
 pub use departures::Departures;

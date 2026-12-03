@@ -271,6 +271,9 @@ elsewhere in the same walk (renamed away) mints a fresh id.
   A re-key therefore records, when it is queued, whether the live vault
   already mapped its inode to the note; such an in-place re-key replays as an
   ordinary `reidentify`, the save's mtime winning as it does outside a scan.
+- Our own rename never reaches it against a base that lacks the rename: a walk
+  whose base predates one is dropped (open-first O2, 2026-12-03). Its "previous
+  entry" is always the one the live vault lists.
 - A walk says how much it answers for in one field, `Walk::reach`: `Partial`,
   `Whole` or `Incomplete`, so "whole and failed" cannot be written. `Whole` is
   set only by a walk from the root. `applied` forgets the identities of
@@ -806,6 +809,11 @@ entry holds that save's mtime.
   `shared.md`; A is renamed in the app onto `shared.md`; A is deleted
   outside. A file then appears at `shared.md`. The lower id reclaims it; the
   other finds that id in `open`, refuses, and stays gone.
+
+**A displaced note's save (2026-12-03).** Our rename onto a path the vault
+still lists for another note's stale row takes that row's path, not its id
+(open-first O2). A save by the displaced note into the file now held by
+another note untracks that note; `main` reaches the same state.
 
 **Writing a gone note.**
 

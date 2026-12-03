@@ -1,7 +1,9 @@
-//! The scan worker's rules: serial scans, coalesced requests, re-keys replayed at the swap (open-first spec, O2).
+//! The scan worker's rules: serial scans, coalesced requests, re-keys replayed at the swap, our own
+//! rename dropping a walk based before it (open-first spec, O2).
 
 use futures::channel::oneshot;
 
+use crate::RelPath;
 use crate::fs::{FileIdentity, Result, Stamp, VaultError};
 use crate::vault::{EntryId, Vault};
 use crate::watch::Pending;
@@ -25,8 +27,22 @@ struct Session {
     answers: Vec<oneshot::Sender<()>>,
     /// The scan after this one, which starts once this one has swapped.
     next: Next,
-    /// Re-keys since the running scan took its base, replayed at its swap.
-    rekeys: Vec<Rekey>,
+    base: Base,
+}
+
+/// Whether the running scan's base still lists the live vault's paths.
+enum Base {
+    /// Re-keys since the base was taken, replayed at the swap (O2).
+    Current(Vec<Rekey>),
+    /// Our rename changed the live vault's paths after the base was taken: the walk's result is
+    /// dropped at the swap, and a re-key applies to the live vault at once.
+    Stale,
+}
+
+impl Default for Base {
+    fn default() -> Self {
+        Self::Current(Vec::new())
+    }
 }
 
 /// What a scan reads and who waits for it: only a request waits, and a request reads everything.
@@ -56,8 +72,9 @@ struct Rekey {
 pub struct Swapped {
     /// The live vault changed: the caller notifies its observers.
     pub notify: bool,
-    /// The state the result replaced, for the open-note check; the walk's error if it failed.
-    pub replaced: Result<Vault>,
+    /// The state the change replaced, for the open-note check; `None` when nothing was replaced (a
+    /// stale base's walk was dropped, or a rename found nothing to move); the walk's error if it failed.
+    pub replaced: Result<Option<Vault>>,
 }
 
 impl Scans {
@@ -99,7 +116,8 @@ impl Scans {
         None
     }
 
-    /// After every save: applied to `live` now, or recorded while a scan runs. Whether `live` changed.
+    /// After every save: recorded while a scan whose base is current runs, else applied to `live`
+    /// now. Whether `live` changed.
     pub fn reidentify(
         &mut self,
         live: &mut Vault,
@@ -107,16 +125,52 @@ impl Scans {
         identity: FileIdentity,
         stamp: Stamp,
     ) -> bool {
-        let Some(session) = &mut self.running else {
+        let Some(Session {
+            base: Base::Current(rekeys),
+            ..
+        }) = &mut self.running
+        else {
             return live.reidentify(id, identity, stamp);
         };
-        session.rekeys.push(Rekey {
+        rekeys.push(Rekey {
             id,
             identity,
             stamp,
             in_place: live.id_for(identity) == Some(id),
         });
         false
+    }
+
+    /// Our own rename, in the foreground update after `Fs::rename` returned `Ok`: applied to
+    /// `live`, after the saves a running scan recorded, in the order they happened; that scan's
+    /// base goes stale. Answered as a swap, so the caller runs the same open-note check:
+    /// `replaced` is the state before the rename, `Ok(None)` when it moved nothing.
+    pub fn renamed(
+        &mut self,
+        live: &mut Vault,
+        id: EntryId,
+        from: &RelPath,
+        to: &RelPath,
+    ) -> Swapped {
+        // Built on a clone that replaces `live` only if the rename moved: else the re-keys stay recorded.
+        let mut next = live.clone();
+        if let Some(Session {
+            base: Base::Current(rekeys),
+            ..
+        }) = &self.running
+        {
+            apply_rekeys(&mut next, rekeys);
+        }
+        if !next.renamed(id, from, to) {
+            return DROPPED;
+        }
+        if let Some(session) = &mut self.running {
+            session.base = Base::Stale;
+        }
+        Swapped {
+            notify: true,
+            replaced: Ok(Some(std::mem::replace(live, next))),
+        }
     }
 
     /// Swaps the root pass in and returns the full pass, based on the result, in the same call.
@@ -126,14 +180,18 @@ impl Scans {
         listed: Listed,
         claims: &Claims,
     ) -> (Swapped, Scan) {
-        let rekeys = self
+        // Taken, so the full pass's base is current again (scan-session spec, invariant 6).
+        let base = self
             .running
             .as_mut()
-            .map(|session| std::mem::take(&mut session.rekeys))
+            .map(|session| std::mem::take(&mut session.base))
             .unwrap_or_default();
-        let (swapped, seed) = match listed.result {
-            Ok((next, listing)) => (replace(live, next, true, rekeys, claims), Some(listing)),
-            Err(error) => (fail(live, rekeys, error), None),
+        let (swapped, seed) = match (base, listed.result) {
+            (Base::Stale, _) => (DROPPED, None),
+            (Base::Current(rekeys), Ok((next, listing))) => {
+                (replace(live, next, true, rekeys, claims), Some(listing))
+            }
+            (Base::Current(rekeys), Err(error)) => (fail(live, &rekeys, error), None),
         };
         // Taken in the call that swaps: no re-key falls between the root pass and the full pass's base.
         (swapped, Scan::full(live.clone(), listed.read, seed))
@@ -149,22 +207,34 @@ impl Scans {
         let Session {
             answers,
             next,
-            rekeys,
+            base,
         } = self.running.take().unwrap_or_default();
+        let rekeys = match base {
+            Base::Current(rekeys) => rekeys,
+            // A scan that starts after this one's waiters asked answers them, as `request` promises.
+            Base::Stale => {
+                let mut waiting = match next {
+                    Next::Rescan(waiting) => waiting,
+                    Next::Batch(_) => Vec::new(),
+                };
+                waiting.extend(answers);
+                return (DROPPED, Some(self.begin(Next::Rescan(waiting), live)));
+            }
+        };
         let (swapped, incomplete) = match scanned.result {
             Ok(walked) => (
                 replace(live, walked.vault, walked.changed, rekeys, claims),
                 walked.incomplete,
             ),
             Err(error) => {
-                let mut swapped = fail(live, rekeys, error);
+                let mut swapped = fail(live, &rekeys, error);
                 // O8: the index builds on what is known, so quick open never waits forever.
                 swapped.notify |= !live.is_scanned();
                 live.mark_scanned();
                 (swapped, false)
             }
         };
-        if swapped.replaced.is_ok() {
+        if matches!(swapped.replaced, Ok(Some(_))) {
             for answer in answers {
                 let _ = answer.send(());
             }
@@ -205,20 +275,31 @@ fn replace(
     }
     Swapped {
         notify,
-        replaced: Ok(std::mem::replace(live, next)),
+        replaced: Ok(Some(std::mem::replace(live, next))),
     }
 }
 
+/// Nothing replaced the live vault: a walk based before our rename, or a rename that moved nothing.
+const DROPPED: Swapped = Swapped {
+    notify: false,
+    replaced: Ok(None),
+};
+
 /// The walk failed: its re-keys apply to the live vault, which its base, dropped with the walk, no longer shares.
-fn fail(live: &mut Vault, rekeys: Vec<Rekey>, error: VaultError) -> Swapped {
+fn fail(live: &mut Vault, rekeys: &[Rekey], error: VaultError) -> Swapped {
+    Swapped {
+        notify: apply_rekeys(live, rekeys),
+        replaced: Err(error),
+    }
+}
+
+/// Recorded re-keys, applied to the live vault in record order; whether an id moved.
+fn apply_rekeys(live: &mut Vault, rekeys: &[Rekey]) -> bool {
     let mut notify = false;
     for rekey in rekeys {
         notify |= live.reidentify(rekey.id, rekey.identity, rekey.stamp);
     }
-    Swapped {
-        notify,
-        replaced: Err(error),
-    }
+    notify
 }
 
 #[cfg(test)]
@@ -232,3 +313,6 @@ mod swap_tests;
 
 #[cfg(test)]
 mod history_tests;
+
+#[cfg(test)]
+mod rename_tests;
