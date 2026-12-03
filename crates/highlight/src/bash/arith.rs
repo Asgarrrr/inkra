@@ -33,7 +33,7 @@ impl Tokens<'_> {
                 (2, Some(Punctuation))
             }
             b')' => {
-                if top != Some(Nest::Arith) {
+                if top == Some(Nest::ArithParen) {
                     self.state.pop();
                 }
                 (1, Some(Punctuation))
