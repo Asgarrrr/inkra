@@ -256,8 +256,11 @@ colours appear as the feature publishes.
 ### D11. The budget
 
 The keystroke budget is shared and measured, not enforced, as registry D11
-does for activations. Each listener call and each open function is timed. One
-over 2 ms logs a line with the feature id and the layer.
+does for activations. Each listener call is timed against the keystroke
+budget: one that returns more than 2 ms after its call logs a line with the
+feature id and the layer. Each open function is timed against the deadline of
+D8, not the keystroke budget: it may run until then, and one that returns after
+it logs the same line.
 
 The gates are count tests and one measurement:
 
@@ -365,9 +368,10 @@ Each slice ends green on `./scripts/check.sh`.
    shape count. Render the scene.
 4. **Edits and late publishes.** `on_text_change`, `TextChange::Edited`,
    publish at an old mark, `Lost` on overflow, the switch off and on, catalog
-   order. The 2 ms log.
+   order. A listener call's 2 ms log.
 5. **Open with colours.** `LayerDecl::open`, the open task's step, the shared
-   deadline, the seed handover, the activation that comes after a landing.
+   deadline and the log of an open that returns after it, the seed handover,
+   the activation that comes after a landing.
    The keystroke measurement and the shift bench.
 
 ## Deviations from Zed and CodeMirror 6
