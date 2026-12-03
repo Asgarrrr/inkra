@@ -1192,7 +1192,12 @@ mapped to D5's classes by the 2026-11-11 spec's capture table.
    closes on its own `)`. The innermost entry gives the mode: arithmetic under
    `Arith` or `ArithParen`, commands otherwise. `$((`, `$(` and a backtick open
    in both modes, so a command inside arithmetic lexes as a command (audit
-   HL-B1).
+   HL-B1). The mode is right only if each `)` pops the entry its own `(`
+   pushed. So every `(` that a later `)` closes pushes an entry. A subshell
+   pushes a `Paren`, and a `(` inside a test pushes a `TestParen`. The entry
+   gives the look-behind after its `)`. Two `(` push nothing: `f()` closes on
+   the spot, and a case pattern's `(` has no `)` of its own, because the `)`
+   after a pattern ends the pattern with or without it.
 6. **Bash strings light simple parameters only.** In a double-quoted string
    and an unquoted heredoc body, `$name`, `${…}`, `$1` and the special
    parameters are lit; `$(…)`, `$((…))` and backticks stay `String`. A

@@ -196,30 +196,30 @@ impl Tokens<'_> {
                     self.state.prev = Prev::Other;
                     return close + 1;
                 }
-                (
-                    1,
-                    Punctuation,
-                    if matches!(prev, Prev::Pattern | Prev::Test) {
-                        prev
-                    } else {
-                        Prev::Other
-                    },
-                )
-            }
-            _ => {
-                let next = match (prev, self.state.top()) {
-                    (Prev::Pattern, _) => Prev::Other,
-                    (_, Some(Nest::Array { declare })) => {
-                        self.state.pop();
-                        if declare { Prev::Declare } else { Prev::Other }
-                    }
-                    (_, Some(Nest::Paren)) => {
-                        self.state.pop();
-                        Prev::Command
-                    }
-                    (Prev::Test, _) => Prev::Test,
-                    _ => Prev::Command,
+                // A pattern's `(` opens nothing: the `)` after the pattern ends it either way.
+                let (entry, next) = match prev {
+                    Prev::Pattern => (None, Prev::Pattern),
+                    Prev::Test => (Some(Nest::TestParen), Prev::Test),
+                    _ => (Some(Nest::Paren), Prev::Other),
                 };
+                if let Some(entry) = entry {
+                    self.state.push(entry);
+                }
+                (1, Punctuation, next)
+            }
+            _ if prev == Prev::Pattern => (1, Punctuation, Prev::Other),
+            _ => {
+                let (pops, next) = match self.state.top() {
+                    Some(Nest::Array { declare }) => {
+                        (true, if declare { Prev::Declare } else { Prev::Other })
+                    }
+                    Some(Nest::TestParen) => (true, Prev::Test),
+                    Some(Nest::Paren) => (true, Prev::Command),
+                    _ => (false, Prev::Command),
+                };
+                if pops {
+                    self.state.pop();
+                }
                 (1, Punctuation, next)
             }
         };
