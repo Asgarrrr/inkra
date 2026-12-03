@@ -10,7 +10,7 @@ pub const GROUP_INTERVAL: Duration = Duration::from_millis(300);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Edit {
     /// Monotonic across the buffer's life; `Buffer::version` is the id of the last applied edit.
-    /// Lives on the edit, not the `Transaction`: `close` merges by extending the open step's edits in place.
+    /// Lives on the edit, not the `Transaction`: `record` merges by extending the open step's edits in place.
     id: Version,
     at: ByteOffset,
     pub(super) removed: String,
@@ -127,11 +127,11 @@ impl Buffer {
         };
         let result = f(&mut txn);
         let edits = txn.edits;
-        self.close(now, edits);
+        self.record(now, edits);
         result
     }
 
-    fn close(&mut self, now: Option<Instant>, edits: Vec<Edit>) {
+    fn record(&mut self, now: Option<Instant>, edits: Vec<Edit>) {
         if edits.is_empty() {
             return;
         }

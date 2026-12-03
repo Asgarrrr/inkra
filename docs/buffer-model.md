@@ -53,18 +53,21 @@ A `Transaction` is a group of edits that undo and redo as one step.
 
 ### Grouping
 
-`transact` makes one sealed step. `transact_at(now, …)` merges into the newest step
+`transact` makes one closed step. `transact_at(now, …)` merges into the newest step
 when that step is open and the two fall within `GROUP_INTERVAL` (300 ms, matching
 Zed's default), so a typing run undoes as a unit rather than one step per character.
 A step is open only while it is the newest step and the last change to the history
 was a timed edit to it: the buffer holds it in `open`, outside the undo stack, and
-every step on a stack is sealed. `finalize_transaction` closes the open step; so does
-any new step, an undo, or a redo. A seal therefore survives undo and redo.
+every step on a stack is closed. `finalize_transaction` closes the open step; so does
+any new step, an undo, or a redo. A closed step therefore stays closed through undo
+and redo.
 
 Zed keeps a `suppress_grouping` flag and both stamps on every history entry and
 groups backwards after each transaction (`text.rs:288-304`). Our transaction is one
 synchronous closure and only the newest step can grow, so one slot replaces the
-per-entry state. Unlike Zed, a redone step does not absorb the typing after it.
+per-entry state. Unlike Zed, a redone step does not absorb the typing after it: its
+stamp predates the undo, so a merge would time the window from an edit the user
+undid, and one `⌘Z` would remove more than was just typed.
 
 `text` never reads a clock. The caller supplies `now`. A buffer that calls
 `Instant::now()` internally needs a `cfg(test)` override to be testable, and a

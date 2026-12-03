@@ -106,14 +106,15 @@ Everything in this repo — docs, comments, commits, identifiers — is English.
 
 - Offsets are `ByteOffset`, `Utf16Offset` and, in layout, `DisplayOffset`;
   never mix them, never add a char offset. Move and delete by grapheme.
-- Mutate a buffer only inside `Buffer::transact_at`, through its `Txn`. A
-  one-step gesture (paste, cut, `apply_diff`) uses `Buffer::transact` instead:
-  it merges with neither neighbour and is a no-op when it edits nothing.
-  `finalize_transaction` is only for sealing without an edit.
-  Only the newest step can grow, and only until anything else touches the history:
-  an undo, a redo, a `transact` or `finalize_transaction` seals it for good.
-  Exception: a tab switch's, an open's, a back's capture, or a group switch's pin, calls it
-  on the note left even with no edit, so typing on both sides of `⌃Tab` is two undo steps (tabs spec, A3).
+- Mutate a buffer only inside `Buffer::transact_at`, through its `Txn`; an edit
+  within `GROUP_INTERVAL` of the open step joins it. A one-step gesture (paste,
+  cut, `apply_diff`) uses `Buffer::transact` instead: one closed step that merges
+  with neither neighbour, and a no-op when it edits nothing. Only the open step
+  can grow: the newest step, while the last change to the history was a timed
+  edit to it. A `transact` that edits, an undo, a redo or `finalize_transaction`
+  closes it for good. A tab switch's, an open's or a back's capture, and a group
+  switch's pin, call `finalize_transaction` on the note left even with no edit,
+  so typing on both sides of `⌃Tab` is two undo steps (tabs spec, A3).
 - `Buffer` assumes LF: text entering from outside (load, paste) goes through
   `inkra_vault::normalize_line_endings`.
 - Only `app` reads a clock; `text` and `editor` take the `Instant` as an argument.

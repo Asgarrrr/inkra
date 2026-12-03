@@ -200,7 +200,7 @@ never be merged into; every mutation we have takes `now` and goes through
 edit *and* again after it.
 Superseded: `cut`, `paste` and `apply_diff` now edit through `Buffer::transact`, which needs no seal.
 `grouping_blocked` is gone: the open step lives in `Buffer::open` and every step on
-the undo stack is sealed (`docs/buffer-model.md`, Grouping).
+the undo stack is closed (`docs/buffer-model.md`, Grouping).
 
 **An empty clipboard must change nothing — and `Some("")` is empty.**
 `item.text()` returns `Option<String>` (`gpui/src/platform.rs:3188`), but a

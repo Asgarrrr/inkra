@@ -21,7 +21,6 @@ use utf16::utf16_len;
 pub struct Buffer {
     text: String,
     undo_stack: Vec<Transaction>,
-    /// The newest step while it may still grow; every step on a stack is sealed.
     open: Option<Open>,
     redo_stack: Vec<Transaction>,
     next_edit_id: u64,

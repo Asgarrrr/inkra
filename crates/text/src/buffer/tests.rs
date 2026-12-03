@@ -441,7 +441,7 @@ fn a_mark_from_the_future_panics() {
     let _ = Buffer::new("").edits_since(edited.edit_mark());
 }
 
-/// Regression pin: `close` merges by extending the previous transaction, so its id must live
+/// Regression pin: `record` merges by extending the previous transaction, so its id must live
 /// on the edit, not the transaction — else a merged edit would report "saved" over unsaved text.
 #[test]
 fn version_moves_when_an_edit_merges_into_the_previous_transaction() {
