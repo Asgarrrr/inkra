@@ -210,11 +210,13 @@ pub(super) fn outdent_run(
         .below()
         .take_while(|line| line.range.start < end);
     moves.lines(rest, by);
-    // Its siblings below, or a child list of the parent right below it (amendment 3).
+    // Its siblings below, or a child list of the parent right below it (amendment 3); a list
+    // inside a quote that opens in the parent moves with the rest, as its lines do.
     let below = items.partition_point(|item| item.marker.get() < items[last].end.get());
     let adopted = items.get(below).is_some_and(|item| {
         let line = line_start(doc.text, item.marker.get());
         item.parent() == Some(parent)
+            && doc.is_gutter_item(below)
             && (item.list() == items[last].list() || !doc.line_at(line - 1).is_blank())
     });
     if adopted {

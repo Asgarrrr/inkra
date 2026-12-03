@@ -307,6 +307,13 @@ fn shift_tab_on_a_marker_inside_an_inner_quote_outdents_its_holder() {
     )]);
 }
 
+/// A list inside a quote that opens in the parent is not adopted: its markers stand past an inner
+/// `>`, so it moves with the rest of the block (D4).
+#[test]
+fn shift_tab_leaves_a_list_inside_an_inner_quote_in_the_block() {
+    shift_tab(&[("- a\n  - |b\n  > 1. c", "- a\n- |b\n  > 1. c")]);
+}
+
 /// A nested marker the pass reads past the item part's first marker stays a fallback item
 /// (decision D8-N).
 #[test]

@@ -496,6 +496,9 @@ source.
   - their blocks take the width shift to the new parent's content column (D7);
   - an ordered run of them renumbers from `1`, since a list that starts past `1` cannot interrupt
     the new parent's paragraph. `- a\n  1. b\n  2. c` with `⇧⇥` on `b` gives `- a\n- b\n  1. c`.
+  - a list whose markers stand past an inner `>` is no adopted sibling: the quote opens in the
+    parent, so its lines move with the rest of the block. `- a\n  - b\n  > 1. c` with `⇧⇥` on `b`
+    gives `- a\n- b\n  > 1. c`.
 - A top-level item does not move, and `⇧⇥` writes nothing. Leaving the list is `⌫`'s job (D5).
 - An item on its parent's marker line, as `b` in `- - b`, does not move, and nor does a run that
   starts on such a line (L2 amendment 1, owner decision 2 of 2026-11-25).
@@ -1766,6 +1769,9 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     keeps the user's spelling: `>>a|` gives `>>a\n>> |` where it gave `> > `. A caret at the text
     start of such a line now splits where the rewritten opener was refused: about 9,600 of 5.2
     million generated cases, beside about 57,000 that change only blanks.
+  - `⇧⇥` adopted a child list inside an inner quote as the outdented item's sibling list, and
+    moved its markers past the quote's `>`: `- a\n  - |b\n  > 1. c` gave `- a\n- b\n> 1. c`, which
+    left `c` outside the item. Adopted siblings are now gutter items only.
 
 ## Deviations
 
