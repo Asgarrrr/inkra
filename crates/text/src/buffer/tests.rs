@@ -202,6 +202,108 @@ fn finalize_transaction_stops_the_next_edit_from_merging() {
 }
 
 #[test]
+fn a_seal_survives_undo_and_redo() {
+    #[derive(Clone, Copy)]
+    enum Step {
+        Timed(u64, &'static str),
+        Untimed(&'static str),
+        Finalize,
+        Undo,
+        Redo,
+        Empty,
+    }
+    use Step::{Empty, Finalize, Redo, Timed, Undo, Untimed};
+
+    let rows: &[(&str, &[Step], &[&str])] = &[
+        (
+            "paste below",
+            &[Timed(0, "a"), Untimed("P"), Undo, Timed(150, "c")],
+            &["a", ""],
+        ),
+        (
+            "finalize below",
+            &[
+                Timed(0, "a"),
+                Finalize,
+                Timed(50, "b"),
+                Undo,
+                Timed(150, "c"),
+            ],
+            &["a", ""],
+        ),
+        (
+            "tab-switch shape",
+            &[Timed(0, "a"), Finalize, Timed(50, "c")],
+            &["a", ""],
+        ),
+        (
+            "two undos",
+            &[
+                Timed(0, "a"),
+                Finalize,
+                Timed(50, "b"),
+                Finalize,
+                Timed(60, "d"),
+                Undo,
+                Undo,
+                Timed(150, "c"),
+            ],
+            &["a", ""],
+        ),
+        (
+            "undo, redo, type",
+            &[Timed(0, "a"), Undo, Redo, Timed(100, "c")],
+            &["a", ""],
+        ),
+        (
+            "sealed step redone",
+            &[
+                Timed(0, "a"),
+                Finalize,
+                Timed(50, "b"),
+                Undo,
+                Undo,
+                Redo,
+                Timed(150, "c"),
+            ],
+            &["a", ""],
+        ),
+        (
+            "empty step seals nothing",
+            &[Timed(0, "a"), Empty, Timed(100, "c")],
+            &[""],
+        ),
+        ("run still merges", &[Timed(0, "a"), Timed(100, "c")], &[""]),
+    ];
+
+    let t = Instant::now();
+    for (row, steps, after_each_undo) in rows {
+        let mut buf = Buffer::new("");
+        for step in *steps {
+            match *step {
+                Timed(ms, text) => {
+                    let end = buf.len();
+                    buf.transact_at(t + Duration::from_millis(ms), |buf| buf.insert(end, text));
+                }
+                Untimed(text) => {
+                    let end = buf.len();
+                    buf.transact(|buf| buf.insert(end, text));
+                }
+                Finalize => buf.finalize_transaction(),
+                Undo => assert!(buf.undo().is_some(), "{row}: nothing to undo"),
+                Redo => assert!(buf.redo().is_some(), "{row}: nothing to redo"),
+                Empty => buf.transact(|_| {}),
+            }
+        }
+        for expected in *after_each_undo {
+            buf.undo();
+            assert_eq!(buf.text(), *expected, "{row}");
+        }
+        assert!(buf.undo().is_none(), "{row}: a step is left over");
+    }
+}
+
+#[test]
 fn an_ungrouped_transaction_never_absorbs_a_later_one() {
     let mut buf = Buffer::new("");
     buf.transact(|buf| buf.insert(at(0), "a"));
@@ -353,12 +455,13 @@ fn version_moves_when_an_edit_merges_into_the_previous_transaction() {
     });
 
     assert_eq!(buffer.text(), "abcxy");
-    assert_eq!(buffer.undo_stack.len(), 1, "the edits must have merged");
     assert_ne!(
         buffer.version(),
         saved,
         "a merged edit still changes the text, so the version must move"
     );
+    buffer.undo();
+    assert_eq!(buffer.text(), "abc", "the edits must have merged");
 }
 
 #[test]

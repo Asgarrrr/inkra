@@ -10,7 +10,7 @@ pub const GROUP_INTERVAL: Duration = Duration::from_millis(300);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Edit {
     /// Monotonic across the buffer's life; `Buffer::version` is the id of the last applied edit.
-    /// Lives on the edit, not the `Transaction`: `close` merges by extending `previous.edits` in place.
+    /// Lives on the edit, not the `Transaction`: `close` merges by extending the open step's edits in place.
     id: Version,
     at: ByteOffset,
     pub(super) removed: String,
@@ -35,7 +35,12 @@ impl Edit {
 #[derive(Debug)]
 pub(super) struct Transaction {
     pub(super) edits: Vec<Edit>,
-    last_edit_at: Option<Instant>,
+}
+
+/// The newest step while it may still grow; the only holder of a merge stamp.
+pub(super) struct Open {
+    step: Transaction,
+    last_edit_at: Instant,
 }
 
 /// An edit stamp: two equal versions mean the same text, and no version orders another.
@@ -57,8 +62,10 @@ pub struct Version(u64);
 impl Buffer {
     #[must_use]
     pub fn version(&self) -> Version {
-        self.undo_stack
-            .last()
+        self.open
+            .as_ref()
+            .map(|open| &open.step)
+            .or(self.undo_stack.last())
             .and_then(|transaction| transaction.edits.last())
             .map_or(Version::default(), |edit| edit.id)
     }
@@ -106,8 +113,11 @@ impl Buffer {
         self.transact_inner(Some(now), f)
     }
 
+    /// Closes the open step: the next edit starts a new one.
     pub fn finalize_transaction(&mut self) {
-        self.grouping_blocked = true;
+        if let Some(open) = self.open.take() {
+            self.undo_stack.push(open.step);
+        }
     }
 
     fn transact_inner<R>(&mut self, now: Option<Instant>, f: impl FnOnce(&mut Txn<'_>) -> R) -> R {
@@ -127,22 +137,20 @@ impl Buffer {
         }
         self.redo_stack.clear();
 
-        if let Some(now) = now
-            && !self.grouping_blocked
-            && let Some(previous) = self.undo_stack.last_mut()
-            && let Some(previous_at) = previous.last_edit_at
-            && now.saturating_duration_since(previous_at) < GROUP_INTERVAL
+        if let (Some(now), Some(open)) = (now, self.open.as_mut())
+            && now.saturating_duration_since(open.last_edit_at) < GROUP_INTERVAL
         {
-            previous.edits.extend(edits);
-            previous.last_edit_at = Some(now);
+            open.step.edits.extend(edits);
+            open.last_edit_at = now;
             return;
         }
 
-        self.grouping_blocked = false;
-        self.undo_stack.push(Transaction {
-            edits,
-            last_edit_at: now,
-        });
+        self.finalize_transaction();
+        let step = Transaction { edits };
+        match now {
+            Some(last_edit_at) => self.open = Some(Open { step, last_edit_at }),
+            None => self.undo_stack.push(step),
+        }
     }
 
     /// The one editing primitive: `None` when the edit changes nothing.
@@ -178,7 +186,11 @@ impl Buffer {
     }
 
     pub fn undo(&mut self) -> Option<Range<ByteOffset>> {
-        let transaction = self.undo_stack.pop()?;
+        let transaction = self
+            .open
+            .take()
+            .map(|open| open.step)
+            .or_else(|| self.undo_stack.pop())?;
         let mut affected = None;
         for edit in transaction.edits.iter().rev() {
             affected = Some(self.apply(&edit.inverted()));
@@ -189,6 +201,8 @@ impl Buffer {
 
     pub fn redo(&mut self) -> Option<Range<ByteOffset>> {
         let transaction = self.redo_stack.pop()?;
+        // Every edit clears the redo stack and only an edit opens a step.
+        debug_assert!(self.open.is_none(), "a step is open beside a redo");
         let mut affected = None;
         for edit in &transaction.edits {
             affected = Some(self.apply(edit));

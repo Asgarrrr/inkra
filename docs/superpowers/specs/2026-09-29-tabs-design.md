@@ -177,6 +177,7 @@ stays the note on screen.
 typing on both sides of `⌃Tab` on the same note is two undo steps. This is an
 exception to CLAUDE.md's "neither side when it edits nothing", written there.
 The undo stack is per note, shared by the tabs showing it.
+The seal outlives an undo of the steps typed after the switch (audit CORE-12).
 
 A switch drops an IME composition and keeps the composed text, as `rebind`
 does today and as Zed does on blur. A test pins it.

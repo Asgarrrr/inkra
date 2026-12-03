@@ -110,6 +110,8 @@ Everything in this repo — docs, comments, commits, identifiers — is English.
   one-step gesture (paste, cut, `apply_diff`) uses `Buffer::transact` instead:
   it merges with neither neighbour and is a no-op when it edits nothing.
   `finalize_transaction` is only for sealing without an edit.
+  Only the newest step can grow, and only until anything else touches the history:
+  an undo, a redo, a `transact` or `finalize_transaction` seals it for good.
   Exception: a tab switch's, an open's, a back's capture, or a group switch's pin, calls it
   on the note left even with no edit, so typing on both sides of `⌃Tab` is two undo steps (tabs spec, A3).
 - `Buffer` assumes LF: text entering from outside (load, paste) goes through

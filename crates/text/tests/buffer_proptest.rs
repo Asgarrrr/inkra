@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use inkra_text::{Buffer, ByteOffset, Splice, Utf16Offset, Version, diff};
+use inkra_text::{Buffer, ByteOffset, GROUP_INTERVAL, Splice, Utf16Offset, Version, diff};
 use proptest::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -49,6 +49,29 @@ fn op_strategy() -> impl Strategy<Value = Op> {
             .prop_map(|(a, b, first, second)| Op::InsertTwiceInTransaction(a, b, first, second)),
         1 => Just(Op::Undo),
         1 => Just(Op::Redo),
+    ]
+}
+
+#[derive(Debug, Clone)]
+enum GroupOp {
+    Timed(u64, usize, String),
+    Untimed(usize, String),
+    Finalize,
+    Undo,
+    Redo,
+    EmptyTimed(u64),
+}
+
+/// Delays straddle `GROUP_INTERVAL` so a timed edit both merges and starts a step.
+fn group_op_strategy() -> impl Strategy<Value = GroupOp> {
+    prop_oneof![
+        4 => (0u64..600, any::<usize>(), text_strategy())
+            .prop_map(|(delay, at, text)| GroupOp::Timed(delay, at, text)),
+        1 => (any::<usize>(), text_strategy()).prop_map(|(at, text)| GroupOp::Untimed(at, text)),
+        1 => Just(GroupOp::Finalize),
+        2 => Just(GroupOp::Undo),
+        1 => Just(GroupOp::Redo),
+        1 => (0u64..600).prop_map(GroupOp::EmptyTimed),
     ]
 }
 
@@ -278,6 +301,65 @@ proptest! {
                 seen
             );
             seen.push(buf.version());
+        }
+    }
+
+    /// The rule restated: a timed edit merges only into the step the last history change was
+    /// a timed edit to, within `GROUP_INTERVAL`; anything else that touches the history seals it.
+    #[test]
+    fn undo_steps_follow_the_grouping_rule(ops in prop::collection::vec(group_op_strategy(), 0..40)) {
+        let mut buf = Buffer::new("");
+        let mut model = String::new();
+        let mut model_undo: Vec<String> = Vec::new();
+        let mut model_redo: Vec<String> = Vec::new();
+        let mut open_at: Option<Instant> = None;
+        let mut now = Instant::now();
+
+        for op in ops {
+            match op {
+                GroupOp::Timed(delay, at, text) => {
+                    now += Duration::from_millis(delay);
+                    let at = boundary(&model, at);
+                    if open_at.is_none_or(|open_at| now.duration_since(open_at) >= GROUP_INTERVAL) {
+                        model_undo.push(model.clone());
+                    }
+                    model_redo.clear();
+                    open_at = Some(now);
+                    buf.transact_at(now, |buf| buf.insert(ByteOffset::new(at), &text));
+                    model.insert_str(at, &text);
+                }
+                GroupOp::Untimed(at, text) => {
+                    let at = boundary(&model, at);
+                    model_undo.push(model.clone());
+                    model_redo.clear();
+                    open_at = None;
+                    buf.transact(|buf| buf.insert(ByteOffset::new(at), &text));
+                    model.insert_str(at, &text);
+                }
+                GroupOp::Finalize => {
+                    open_at = None;
+                    buf.finalize_transaction();
+                }
+                GroupOp::Undo => {
+                    prop_assert_eq!(buf.undo().is_some(), !model_undo.is_empty());
+                    if let Some(previous) = model_undo.pop() {
+                        model_redo.push(std::mem::replace(&mut model, previous));
+                        open_at = None;
+                    }
+                }
+                GroupOp::Redo => {
+                    prop_assert_eq!(buf.redo().is_some(), !model_redo.is_empty());
+                    if let Some(next) = model_redo.pop() {
+                        model_undo.push(std::mem::replace(&mut model, next));
+                        open_at = None;
+                    }
+                }
+                GroupOp::EmptyTimed(delay) => {
+                    now += Duration::from_millis(delay);
+                    buf.transact_at(now, |_| {});
+                }
+            }
+            prop_assert_eq!(buf.text(), model.as_str());
         }
     }
 

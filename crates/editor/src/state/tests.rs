@@ -351,7 +351,7 @@ fn a_paste_merges_with_the_typing_on_neither_side() {
 
     state.insert(&mut buffer, start, "a");
     state.paste(&mut buffer, &span("Z"));
-    state.insert(&mut buffer, start + inkra_text::GROUP_INTERVAL, "b");
+    state.insert(&mut buffer, start + inkra_text::GROUP_INTERVAL / 2, "b");
     assert_eq!(buffer.text(), "aZb");
 
     assert!(state.undo(&mut buffer));
@@ -368,7 +368,7 @@ fn a_cut_merges_with_the_typing_on_neither_side() {
     state.insert(&mut buffer, start, "a");
     state.move_(&buffer, LogicalMovement::Left, true, no_snap);
     state.cut(&mut buffer);
-    state.insert(&mut buffer, start + inkra_text::GROUP_INTERVAL, "b");
+    state.insert(&mut buffer, start + inkra_text::GROUP_INTERVAL / 2, "b");
     assert_eq!(buffer.text(), "xyb");
 
     assert!(state.undo(&mut buffer));

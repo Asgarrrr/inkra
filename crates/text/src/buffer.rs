@@ -12,8 +12,8 @@ mod lines;
 mod log;
 mod utf16;
 
-use history::Transaction;
 pub use history::{GROUP_INTERVAL, Txn, Version};
+use history::{Open, Transaction};
 use log::SpliceLog;
 pub use log::{EditMark, Splice};
 use utf16::utf16_len;
@@ -21,8 +21,9 @@ use utf16::utf16_len;
 pub struct Buffer {
     text: String,
     undo_stack: Vec<Transaction>,
+    /// The newest step while it may still grow; every step on a stack is sealed.
+    open: Option<Open>,
     redo_stack: Vec<Transaction>,
-    grouping_blocked: bool,
     next_edit_id: u64,
     /// Every anchor ever created, `None` once forgotten; slots are never reused.
     anchors: Vec<Option<AnchorState>>,
@@ -40,8 +41,8 @@ impl Buffer {
         Self {
             text: text.into(),
             undo_stack: Vec::new(),
+            open: None,
             redo_stack: Vec::new(),
-            grouping_blocked: false,
             next_edit_id: 1,
             anchors: Vec::new(),
             utf16: Cell::new((ByteOffset::default(), Utf16Offset::default())),
