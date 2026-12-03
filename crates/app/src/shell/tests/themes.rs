@@ -382,22 +382,33 @@ pub(super) fn pick(name: &str, window: WindowHandle<AppShell>, cx: &mut VisualTe
     cx.run_until_parked();
 }
 
+/// The race the merge accepts (settings design): an outside edit read before a pick lands after it.
 #[gpui::test]
-fn a_pick_beats_a_reload_in_flight(cx: &mut TestAppContext) {
+fn an_edit_read_before_a_pick_shows_until_the_picks_echo(cx: &mut TestAppContext) {
     let (fs, window, mut visual) = solar_vault(cx, "{}");
     let reload = fs.block_read_bytes(SETTINGS);
     fs.insert_file(SETTINGS, r#"{"theme":"Flexoki Dark"}"#);
     visual.run_until_parked();
     let write = fs.block_read_bytes(SETTINGS);
+    let solar = solar_theme(&fs);
 
     pick("solar", window, &mut visual);
+    assert_eq!(*current(&mut visual), *solar, "the pick shows at once");
+
     reload.release();
     visual.run_until_parked();
-    // The reload read the theme key before the pick: its theme shows until the pick's echo.
+    assert!(
+        Arc::ptr_eq(&current(&mut visual), builtin::of(Appearance::Dark)),
+        "the edit shows once its reload lands"
+    );
+
     write.release();
     visual.run_until_parked();
-
-    assert_eq!(*current(&mut visual), *solar_theme(&fs));
+    assert_eq!(
+        *current(&mut visual),
+        *solar,
+        "the pick is back after its echo"
+    );
 }
 
 #[gpui::test]
