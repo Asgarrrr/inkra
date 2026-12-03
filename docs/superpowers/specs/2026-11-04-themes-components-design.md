@@ -169,8 +169,8 @@ an outside save landing between the read and the rename (milliseconds) is replac
   frame is in the right theme: no flash. A missing or broken file falls back to
   the system theme, and the error reaches the notice once the window is open.
 - **One rule.** `settings.rs` owns `settings.json`. A value that reads is taken; an absent
-  key is its default; a value that is present but does not read (the file, a key's type)
-  reads as the base, with one notice. The base is the file's last read, so on reload the
+  key is its default; a value that is present but does not read (the file, a key's type, a
+  theme name, a theme file) reads as the base, with one notice. The base is the file's last read, so on reload the
   adopted value stays; at launch and ⌘O the base is the defaults. A missing file reads as
   the base, silently: Zed's watcher keeps the last content when the file is deleted.
 - **System appearance.** With no choice, `observe_window_appearance` switches
@@ -181,9 +181,9 @@ an outside save landing between the read and the rename (milliseconds) is replac
 - **Hot reload.** `inkra_vault::Watch::changed` drops every dotted path today.
   It returns `Changed::Config(path)` for a path under `<root>/.inkra/` that is
   not a temporary file. The existing consumer (`app/src/vault/watch.rs`) routes
-  it to `ThemeStore`: no second watcher. A change to the active theme's file or
-  to `settings.json` reloads and applies. The echo of our own write reloads
-  identical content, which `apply` ignores.
+  it to the shell's `SettingsStore`. Any change under `.inkra/` reloads
+  `settings.json` and the theme it names; equal values change nothing. The echo of our own
+  write reloads identical content, which `apply` ignores.
 - **Picker.** `PickerDelegate` gains `selected_changed(ix, cx)`, empty by
   default. `ThemeDelegate` previews there (`apply` without writing), restores
   the previous theme on `Dismissed`, and applies and writes on confirm.
@@ -192,10 +192,10 @@ an outside save landing between the read and the rename (milliseconds) is replac
 
 | Case | Effect |
 |---|---|
-| JSON syntax error | file skipped; notice `theme "x.json": line 4: …` |
-| `appearance` missing or not `light`/`dark` | file skipped; notice names the line |
+| JSON syntax error | at launch, file skipped (system theme); on reload, the adopted theme kept; notice `theme "x.json": line 4: …` |
+| `appearance` missing or not `light`/`dark` | at launch, file skipped (system theme); on reload, the adopted theme kept; notice names the line |
 | unknown key, invalid colour, `colors` not an object | key skipped, base value kept; notice lists the keys |
-| named theme not found | system theme; notice |
+| named theme not found | at launch, system theme; on reload, the adopted theme kept; notice |
 | `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
 | `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 
@@ -209,7 +209,8 @@ an outside save landing between the read and the rename (milliseconds) is replac
 - Themes are per vault, not per user (D2).
 - The system appearance is observed, not read once (Zed's `SystemAppearance`
   is a snapshot).
-- One owner with three typed fields, no registered setting types.
+- One owner with three typed fields, no registered setting types; an unknown theme name
+  keeps the adopted theme on reload, where Zed falls back to its default theme.
 
 ## As built
 

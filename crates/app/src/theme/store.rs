@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{SharedString, Task};
-use inkra_vault::{CONFIG_DIR, Fs, RelPath, VaultError};
+use inkra_vault::{CONFIG_DIR, Fs, VaultError};
 
 pub(crate) use super::file::describe;
 use super::{Theme, builtin, file};
@@ -57,22 +57,6 @@ impl ThemeStore {
     }
 }
 
-/// Whether a change at `path` can change what `choice` resolves to.
-pub(crate) fn concerns(choice: &Choice, path: &RelPath) -> bool {
-    let config = Path::new(CONFIG_DIR);
-    let path = path.as_path();
-    if path == config || path == config.join("settings.json") {
-        return true;
-    }
-    match choice {
-        Choice::Named(name) if builtin::named(name).is_none() => {
-            let themes = config.join("themes");
-            path == themes || path == themes.join(format!("{name}.json"))
-        }
-        Choice::System | Choice::Named(_) => false,
-    }
-}
-
 /// A vault can come from anywhere, and the first read runs before the window.
 pub(crate) const MAX_CONFIG_BYTES: u64 = 1 << 20;
 
@@ -83,7 +67,7 @@ pub(crate) async fn read_text(fs: &dyn Fs, path: &Path) -> inkra_vault::Result<S
     })
 }
 
-/// The theme `choice` names: a built-in, else a file in `.inkra/themes/`; one not found follows the system.
+/// The theme `choice` names: a built-in, else a file in `.inkra/themes/`; `Err` says why none reads.
 pub(crate) async fn resolve(
     fs: &dyn Fs,
     root: &Path,
@@ -95,45 +79,33 @@ pub(crate) async fn resolve(
     };
     let chosen = |theme| Chosen {
         choice: choice.clone(),
-        theme,
+        theme: Some(theme),
     };
     if let Some(theme) = builtin::named(name) {
-        return Ok(chosen(Some(theme.clone())));
+        return Ok(chosen(theme.clone()));
     }
     let not_found = || format!("theme \"{name}\" not found");
     // A name is a stem in `themes/`, never a path out of it.
     if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
-        notices.push(not_found());
-        return Ok(chosen(None));
+        return Err(not_found());
     }
     let path = root
         .join(CONFIG_DIR)
         .join("themes")
         .join(format!("{name}.json"));
-    let text = match read_text(fs, &path).await {
-        Ok(text) => text,
-        Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => {
-            notices.push(not_found());
-            return Ok(chosen(None));
+    let text = read_text(fs, &path).await.map_err(|error| {
+        if error.io_kind() == Some(ErrorKind::NotFound) {
+            not_found()
+        } else {
+            error.to_string()
         }
-        Err(error) => {
-            notices.push(error.to_string());
-            return Ok(chosen(None));
-        }
-    };
+    })?;
     let label = format!("theme \"{name}.json\"");
-    match file::parse(&text) {
-        Ok(parsed) => {
-            if !parsed.skipped.is_empty() {
-                notices.push(format!("{label}: skipped {}", parsed.skipped.join(", ")));
-            }
-            Ok(chosen(Some(Arc::new(parsed.theme))))
-        }
-        Err(error) => {
-            notices.push(file::describe(&label, &error));
-            Ok(chosen(None))
-        }
+    let parsed = file::parse(&text).map_err(|error| file::describe(&label, &error))?;
+    if !parsed.skipped.is_empty() {
+        notices.push(format!("{label}: skipped {}", parsed.skipped.join(", ")));
     }
+    Ok(chosen(Arc::new(parsed.theme)))
 }
 
 /// The vault's parsable themes by stem, sorted; a built-in's name, `system` and a broken file are left out.

@@ -90,15 +90,57 @@ fn an_identical_echo_keeps_the_theme(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_edit_to_another_theme_loads_nothing(cx: &mut TestAppContext) {
+fn an_edit_to_another_theme_reloads_and_changes_nothing(cx: &mut TestAppContext) {
     let (fs, _window) = open_solar(cx);
-    let loads = || (fs.reads(Path::new(SOLAR)), fs.reads(Path::new(SETTINGS)));
-    let before = loads();
+    let before = current(cx);
+    let loads = fs.reads(Path::new(SETTINGS));
 
     fs.insert_file("/vault/.inkra/themes/other.json", solar("#333333"));
     cx.run_until_parked();
 
-    assert_eq!(loads(), before);
+    assert_eq!(fs.reads(Path::new(SETTINGS)), loads + 1);
+    assert!(Arc::ptr_eq(&current(cx), &before));
+}
+
+#[gpui::test]
+fn a_half_typed_theme_name_keeps_the_theme(cx: &mut TestAppContext) {
+    let (fs, window) = open_solar(cx);
+    let before = current(cx);
+
+    fs.insert_file(SETTINGS, r#"{"theme":"Flexo"}"#);
+    cx.run_until_parked();
+
+    assert!(Arc::ptr_eq(&current(cx), &before));
+    let notice = window
+        .update(cx, |shell, _, _| {
+            shell.notice.as_ref().map(|notice| notice.text.to_string())
+        })
+        .unwrap();
+    assert_eq!(notice.as_deref(), Some(r#"theme "Flexo" not found"#));
+}
+
+#[gpui::test]
+fn a_half_saved_theme_file_keeps_its_colours(cx: &mut TestAppContext) {
+    let (fs, _window) = open_solar(cx);
+    let before = current(cx);
+
+    fs.insert_file(SOLAR, r#"{"appearance":"da"#);
+    cx.run_until_parked();
+
+    assert!(Arc::ptr_eq(&current(cx), &before));
+}
+
+#[gpui::test]
+fn a_theme_file_created_after_its_name_applies(cx: &mut TestAppContext) {
+    let (fs, _window) = open_solar(cx);
+
+    fs.insert_file(SETTINGS, r#"{"theme":"new"}"#);
+    cx.run_until_parked();
+    fs.insert_file("/vault/.inkra/themes/new.json", solar("#444444"));
+    cx.run_until_parked();
+
+    let new = launch_load(&fs).settings.theme.theme.expect("new");
+    assert_eq!(*current(cx), *new);
 }
 
 #[gpui::test]

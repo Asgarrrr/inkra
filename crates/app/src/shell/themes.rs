@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Context, SharedString, Window};
-use inkra_vault::{Fs, RelPath};
+use inkra_vault::Fs;
 
 use super::AppShell;
 use crate::settings::{self, Loaded, Settings};
@@ -41,17 +41,8 @@ impl AppShell {
         }
     }
 
-    /// Our own write's echo reloads equal colours, which `install` ignores.
-    pub(super) fn config_changed(
-        &mut self,
-        paths: &[RelPath],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let choice = &self.settings.adopted().theme.choice;
-        if !paths.iter().any(|path| store::concerns(choice, path)) {
-            return;
-        }
+    /// Every change under `.inkra/` reloads; our own write's echo reloads equal colours, which `install` ignores.
+    pub(super) fn config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((fs, root)) = self.vault_root(cx) else {
             return;
         };

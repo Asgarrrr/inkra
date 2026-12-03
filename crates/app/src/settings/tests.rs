@@ -87,6 +87,11 @@ fn a_value_that_does_not_read_keeps_the_base() {
     unreadable.make_unreadable(SETTINGS);
     let not_utf8 = vault(None);
     not_utf8.insert_bytes(SETTINGS, vec![b'{', 0xff, b'}']);
+    let solar = |theme: &str| {
+        let fs = with(r#"{"theme":"solar"}"#);
+        fs.insert_file("/v/.inkra/themes/solar.json", theme);
+        fs
+    };
     // Each row: from the defaults (the launch), then from `last()` (a reload).
     let rows = [
         ("{", with("{"), kept(), 1),
@@ -136,6 +141,24 @@ fn a_value_that_does_not_read_keeps_the_base() {
             with(r#"{"theme":null}"#),
             [Settings::default(), Settings::default()],
             0,
+        ),
+        (
+            "a theme not found",
+            with(r#"{"theme":"Flexo"}"#),
+            [Settings::default(), theme_only(dark())],
+            1,
+        ),
+        (
+            "a half-saved theme file",
+            solar(r#"{"appearance":"da"#),
+            [Settings::default(), theme_only(dark())],
+            1,
+        ),
+        (
+            "a theme file with no appearance",
+            solar(r##"{"colors":{"accent":"#ff0000"}}"##),
+            [Settings::default(), theme_only(dark())],
+            1,
         ),
     ];
     for (row, fs, expected, notices) in rows {

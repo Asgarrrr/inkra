@@ -66,8 +66,8 @@ impl AppShell {
         cx.subscribe_in(
             notes,
             window,
-            |shell, _notes, event: &ConfigChanged, window, cx| {
-                shell.config_changed(&event.0, window, cx);
+            |shell, _notes, _: &ConfigChanged, window, cx| {
+                shell.config_changed(window, cx);
             },
         )
         .detach();
