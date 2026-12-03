@@ -151,6 +151,18 @@ fn a_partly_lazy_line_in_a_quote_inside_an_item_takes_every_inner_quote() {
     ]);
 }
 
+/// The new line's quote part is the source's bytes through its last `>`, each `>` with the columns
+/// it took there, a split tab's included; an open last `>` takes a space (D2).
+#[test]
+fn the_quote_part_is_written_as_the_source_wrote_it() {
+    check(&[
+        (">\n \t> > |q", ">\n \t> >\n \t> > |q"),
+        ("> > a\n\t> > b|", "> > a\n\t> > b\n\t> > |"),
+        ("> > a\n>\t\t> b|", "> > a\n>\t\t> b\n>\t\t>|"),
+        (">>a|", ">>a\n>> |"),
+    ]);
+}
+
 /// A marker inside an inner quote is no fallback item: the line is a held line, so it splits in its
 /// holder and inner quote (D2 rule 2, D8).
 #[test]

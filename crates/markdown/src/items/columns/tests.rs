@@ -84,3 +84,65 @@ proptest! {
         prop_assert_eq!(held, indent >= content, "{:?}", text);
     }
 }
+
+/// A `>` as a continued line writes it: up to three columns of blanks before it, any blank after.
+fn continued_quote() -> impl Strategy<Value = String> {
+    let before = prop::sample::select(vec!["", " ", "  ", "   ", "\t", " \t", "  \t"]);
+    let after = prop::sample::select(vec!["", " ", "\t", "\t\t", " \t", "  "]);
+    (before, after).prop_map(|(before, after)| format!("{before}>{after}"))
+}
+
+/// The blockquotes holding `y`, and whether an indented code block holds it.
+fn reading_of_y(text: &str) -> (usize, bool) {
+    let y = text.rfind('y').expect("a y");
+    let (mut depth, mut code, mut found) = (0usize, false, None);
+    for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::BlockQuote(_)) => depth += 1,
+            Event::End(pulldown_cmark::TagEnd::BlockQuote(_)) => depth -= 1,
+            Event::Start(Tag::CodeBlock(pulldown_cmark::CodeBlockKind::Indented)) => code = true,
+            Event::End(pulldown_cmark::TagEnd::CodeBlock) => code = false,
+            Event::Text(_) if range.contains(&y) => found = Some((depth, code)),
+            _ => {}
+        }
+    }
+    found.expect("y is text")
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 4096,
+        max_global_rejects: 65536,
+        ..ProptestConfig::default()
+    })]
+
+    /// The quote part `↩` writes, copied from a source line's bytes through its `depth`th `>` and
+    /// closed by a space when that `>` had no blank there, rescans as `depth` closed quotes at the
+    /// source's quote end; and pulldown-cmark reads it as that many quotes, with the indent past
+    /// it that `Written::indent` gives.
+    #[test]
+    fn a_written_quote_part_reads_as_its_source(
+        quotes in prop::collection::vec(continued_quote(), 1..=3),
+        depth in 1usize..=3,
+    ) {
+        let open = quotes.len();
+        prop_assume!(depth <= open);
+        let source = quotes.concat();
+        let text = format!("{} q\n{source}x", ">".repeat(open));
+        let markdown = parse(&text);
+        let gutter = gutter_on(&markdown, open + 3);
+        prop_assume!(gutter.quotes.len() == open);
+        let written = super::Written::quotes(Some(gutter), &text, depth);
+        let mut count = 0;
+        let (end, quote) = super::scan_quotes(written.text.as_bytes(), depth, |_| count += 1);
+        prop_assert_eq!((count, end, quote.open), (depth, written.text.len(), false), "{:?}", written.text);
+        let (_, at_source) = super::scan_quotes(source.as_bytes(), depth, |_| {});
+        prop_assert_eq!(quote.column, at_source.column + usize::from(at_source.open));
+        let indent = written.indent() - super::Indent(0);
+        for k in 0..=4 {
+            let probe = format!("{text}\n{}\n{}{}y", ">".repeat(depth), written.text, " ".repeat(k));
+            let read = reading_of_y(&probe);
+            prop_assert_eq!(read, (depth, indent + k.cast_signed() >= 4), "{:?} k={}", probe, k);
+        }
+    }
+}

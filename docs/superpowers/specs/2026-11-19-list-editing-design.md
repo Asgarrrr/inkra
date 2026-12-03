@@ -259,12 +259,14 @@ line it starts: the bytes that keep that line inside every container that holds 
 `Line::container_prefix(indent)`. No rule writes a quote marker or an indent of its
 own.
 
-- **The quote part.** One `>` per leading quote that holds the new line, outermost first, each
-  followed by the one blank it takes: a space, unless a split tab before it left that column.
-  The written line's quote end comes from the scan the parse makes, run on what is written. The
-  `>`s are copied from the nearest line at or above that shows all of
-  them: the caret's line, or its holder's marker line. A lazy line shows fewer, so it is never the
-  source.
+- **The quote part.** The source line's bytes from its start through the `>` of the innermost
+  leading quote that holds the new line, then a space when that `>` took no blank there. A prefix
+  of a line scans as the line did, so every `>` keeps the columns it took, a split tab's included,
+  and the quote part is written as the user wrote it: `>>a|` gives `>>a\n>> |`. Rebuilding it `>`
+  by `>` moved the tab stops of the tabs after a changed blank (History). The written line's quote
+  end comes from the scan the parse makes, run on what is written. The source is the nearest line
+  at or above that shows all of the `>`s: the caret's line, or its holder's marker line. A lazy
+  line shows fewer, so it is never the source.
 - **The item part.** Spaces past the written quote part to the holder's content indent (task
   boxes spec, D11: one blank slot per holding item). With no holder, none. The holder's marker
   line may show a wider quote part than the one written: its indent is copied, not its column.
@@ -1757,6 +1759,13 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     `>   10. a\n>   11. |\n  >       a`.
   - A cut inside a tab past a `>` writes the quote's blank even when no column of indent is left,
     so an over-cut line reads `> b`, where it read `>b`.
+  - The quote part `↩` writes is the source line's bytes through its last holding `>`, closed by a
+    space when that `>` took no blank, not a `>` and a space per quote. Rebuilt, a changed blank
+    moved the stops of the tabs after it: `>\n \t> > |q` refused, and `> > a\n>\t\t> b|` wrote
+    `> \t>`, which reads open. A property against pulldown-cmark pins the copy. The quote part
+    keeps the user's spelling: `>>a|` gives `>>a\n>> |` where it gave `> > `. A caret at the text
+    start of such a line now splits where the rewritten opener was refused: about 9,600 of 5.2
+    million generated cases, beside about 57,000 that change only blanks.
 
 ## Deviations
 

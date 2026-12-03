@@ -168,46 +168,37 @@ pub(crate) struct Written {
 }
 
 impl Written {
-    /// `source`'s first `depth` `>`s, each after the blanks before it there, and each followed by the
-    /// one blank it takes: a space, unless the scan finds it took a split tab's column before it.
+    /// `source`'s bytes through its `depth`th `>`, then a space when that `>` has no blank there.
+    /// A prefix of a line scans as the line did, so every `>` keeps the columns it took.
     pub(crate) fn quotes(source: Option<&Gutter>, text: &str, depth: usize) -> Self {
-        let mut written = Self::reopened(None, text);
-        let Some(source) = source else {
-            return written;
-        };
-        let mut from = source.range.start.get();
-        for (count, quote) in (1..).zip(&source.quotes[..depth]) {
-            written.text.push_str(&text[from..quote.get()]);
-            written.text.push('>');
-            written.quote = scan_quotes(written.text.as_bytes(), count, |_| {}).1;
-            if written.quote.open {
-                written.push_str(" ");
-            }
-            from = quote.get() + 1;
-            from += usize::from(matches!(text.as_bytes().get(from), Some(b' ' | b'\t')));
+        let mut written = Self::through(source, text, depth);
+        if written.quote.open {
+            written.text.push(' ');
+            written.quote = written.scan(depth);
         }
         written
     }
 
-    /// `line`'s bytes through its last `>`, with its quote end. When that `>` took a blank byte past
-    /// it, which the copy leaves out, the column it took goes back and the quote is open again.
+    /// `line`'s bytes through its last `>`, as they scan: open when that `>`'s blank lies past it.
     pub(crate) fn reopened(line: Option<&Gutter>, text: &str) -> Self {
-        let Some((gutter, last)) = line.and_then(|gutter| Some((gutter, gutter.quotes.last()?)))
-        else {
-            return Self {
-                text: String::new(),
-                quote: QuoteEnd::NONE,
-            };
+        Self::through(line, text, line.map_or(0, |gutter| gutter.quotes.len()))
+    }
+
+    /// `line`'s bytes through its `depth`th `>`, with the quote end their own scan reads.
+    fn through(line: Option<&Gutter>, text: &str, depth: usize) -> Self {
+        let text = line.zip(depth.checked_sub(1)).map_or("", |(gutter, last)| {
+            &text[gutter.range.start.get()..=gutter.quotes[last].get()]
+        });
+        let mut written = Self {
+            text: text.to_owned(),
+            quote: QuoteEnd::NONE,
         };
-        let end = last.get() + 1;
-        let taken = usize::from(gutter.quote_end().get() > end);
-        Self {
-            text: text[gutter.range.start.get()..end].to_owned(),
-            quote: QuoteEnd {
-                column: gutter.quote.column - taken,
-                open: gutter.quote.open || taken == 1,
-            },
-        }
+        written.quote = written.scan(depth);
+        written
+    }
+
+    fn scan(&self, depth: usize) -> QuoteEnd {
+        scan_quotes(self.text.as_bytes(), depth, |_| {}).1
     }
 
     /// `text` written next; a blank right past an open quote is the quote's.
