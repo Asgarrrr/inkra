@@ -20,7 +20,9 @@ Status: **S1 to S6 built 2026-11-02.**
 
 1. **Offset types name positions; counts and lengths stay `usize`.** An offset
    plus a length is an offset. Two offsets differ by a length. Two positions do
-   not add.
+   not add. `Indent` (`inkra-markdown`) names a column past a line's quote part,
+   opaque outside `gutters.rs`; columns from the line's start stay `usize` and
+   never cross lines.
 2. **The gpui protocol keeps `Range<usize>`.** `EntityInputHandler` speaks
    UTF-16 positions as `usize`, so `text_input.rs` converts at that boundary
    and nowhere else.

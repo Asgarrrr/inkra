@@ -1,0 +1,23 @@
+# List editing spec, D9: a column that crosses lines is an `Indent`, made by the gutters; a column
+# from a line's start compares within one line only, so `list_edit` and its tests form none.
+id: list-edit-columns
+language: Rust
+severity: error
+message: "a column from the line's start in `list_edit`; compare `Indent`s"
+files:
+  - crates/markdown/src/list_edit/**/*.rs
+  - crates/markdown/src/list_edit.rs
+rule:
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        regex: '^(.*::)?column_after$'
+    - kind: call_expression
+      has:
+        field: function
+        regex: '^(.*::)?Content::column$'
+    - kind: field_expression
+      has:
+        field: field
+        regex: '^content_column$'

@@ -74,17 +74,17 @@ pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: 
     let goes_on = markdown.structure.leaves.iter().any(|leaf| {
         leaf.range.start.get() <= empty.marker && below.range.end < leaf.range.end.get()
     });
-    // An empty item's content starts one past its marker (`CommonMark` 5.2).
-    let mut content = below.column(marker_end(text, empty.marker)) + 1;
+    // An empty item's content starts one past its marker (`CommonMark` 5.2), so past its end.
+    let mut end = below.indent(marker_end(text, empty.marker));
     // Each fallback line of a run below opens once the first does, and holds what follows it.
     for next in below.below().filter(|next| !next.is_blank()) {
-        if goes_on && next.is_lazy() || next.column(next.lead_end()) >= content {
+        if goes_on && next.is_lazy() || next.indent(next.lead_end()) > end {
             return true;
         }
         let Some(more) = next.empty_fallback().filter(|_| next.item().is_none()) else {
             return false;
         };
-        content = next.column(marker_end(text, more.marker)) + 1;
+        end = next.indent(marker_end(text, more.marker));
     }
     false
 }
@@ -113,14 +113,15 @@ pub(super) fn code_below(text: &str, markdown: &Markdown, caret: usize) -> bool 
     let Some(below) = line.below().next().filter(|_| line.is_blank_past(caret)) else {
         return false;
     };
-    let column = line
+    // With no item, the content starts at the quote part's end, indent 0.
+    let content = line
         .item()
         .or_else(|| line.holder())
-        .map_or(0, |at| doc.content_column(at));
+        .map_or_else(|| below.reopened().indent(), |at| doc.content_indent(at));
     let continued = markdown.structure.leaves.iter().any(|leaf| {
         leaf.range.start.get() < line.range.end && below.range.start < leaf.range.end.get()
     });
-    continued && !below.is_blank() && below.column(below.lead_end()) >= column + 4
+    continued && !below.is_blank() && below.indent(below.lead_end()) - content >= 4
 }
 
 /// Whether the caret lies inside a task box the parse does not read, as before the text of a

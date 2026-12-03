@@ -189,7 +189,7 @@ pub enum ItemMarker {
     pulldown-cmark opens a quote only where that same scan finds it, so `gutter` makes one scan per
     `>`, continued or opening.
   - `gutter` keeps where its scan stops, as `QuoteEnd`: the columns taken plus one per `>`.
-    `list_edit` reads the same scan; no other `>` grammar exists.
+    `list_edit` and a written line's `Written` read the same scan; no other `>` grammar exists.
   - Before T6c1, `gutter` counted only spaces. So on `> \t> - [ ] a` it found one `>` of the two
     that pulldown-cmark nests, and `> \t> a` showed one bar for two levels.
 - **One line.** pulldown-cmark reads a checkbox only on its item's marker line. It scans the task

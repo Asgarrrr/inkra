@@ -2,17 +2,17 @@
 //! D3, D8).
 
 use std::iter;
-use std::num::NonZeroUsize;
 use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Candidate, Plan, first_holding};
 use super::indent::{outdent_fallback, outdent_run};
-use super::shift::{Moves, shifted};
+use super::shift::Moves;
 use super::{Doc, Kind, Line, ListEdit, blanks, hunk, plans};
 use crate::Markdown;
-use crate::items::{Content, Marker, column_after};
+use crate::gutters::Indent;
+use crate::items::Content;
 use crate::spans::{line_start, touches};
 
 /// The edit `↩` makes at `caret`, or `None` for the plain `\n`: no rule applies, or no candidate
@@ -32,9 +32,9 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     let candidate = if line.in_code() {
         // A code line keeps its blanks before its leaf text start.
         let gutter = line.gutter?;
-        let held = holder.map_or(0, |at| doc.content_column(at));
-        let column = held.max(line.column(gutter.range.end.get()));
-        split(&line, caret, column)
+        let lead = line.indent(gutter.range.end.get());
+        let indent = holder.map_or(lead, |at| doc.content_indent(at).max(lead));
+        split(&line, caret, Some(indent))
     } else if let Some(empty) = line.empty_fallback() {
         // Its line is a marker line: before its text start, the plain key (rule 9).
         if caret < empty.text_start {
@@ -51,7 +51,7 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
         let plan = plans::outdented_fallback(doc, holder, marker);
         candidate(hunks, empty.text_start, plan)
     } else if let Some(at) = holder {
-        split(&line, caret, doc.content_column(at))
+        split(&line, caret, Some(doc.content_indent(at)))
     } else {
         let gutter = line.gutter?;
         match gutter.quotes.last() {
@@ -61,7 +61,7 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
                 let plan = plans::exited(&line, &hunks);
                 candidate(hunks, line.range.end, plan)
             }
-            _ => split(&line, caret, 0),
+            _ => split(&line, caret, None),
         }
     };
     first_holding(doc, [candidate])
@@ -100,7 +100,9 @@ fn on_marker_line(line: &Line<'_>, item: usize, caret: usize) -> Option<ListEdit
     let doc = line.doc;
     let typed_end = line.typed_end(caret);
     let candidate = if opens_code(line) {
-        let prefix = line.container_prefix(doc.content_column(item));
+        let prefix = line
+            .container_prefix(Some(doc.content_indent(item)))
+            .into_string();
         let hunks = vec![hunk(typed_end..caret, format!("\n{prefix}"))];
         candidate(hunks, caret, Plan::default())
     } else if typed_end > line.text_start()
@@ -148,8 +150,8 @@ fn continued(line: &Line<'_>, item: usize, cut: Range<usize>) -> Candidate {
     let empty = line.is_blank_past(cut.end);
     let cut = cut.start..cut.end + blanks(&doc.text[cut.end..line.range.end]);
     let sibling = continuation(line, item, 1);
-    let column = sibling.content_column;
-    let shift = NonZeroUsize::new(column.saturating_sub(doc.content_column(item)));
+    let content = sibling.content;
+    let shift = content - doc.content_indent(item);
     let mut held = line.held(item);
     let first = held.next();
     // An item begins with one blank line at most, so an empty new one goes past them.
@@ -162,13 +164,17 @@ fn continued(line: &Line<'_>, item: usize, cut: Range<usize>) -> Candidate {
     let inserted = hunk(landing..landing, format!("\n{}", sibling.line));
     let mut hunks: Vec<_> = gone.into_iter().chain([inserted]).collect();
     // An empty new line opens no paragraph for a lazy line right below to continue.
-    let lazy = |held: &Line<'_>| held.lazy_prefix(column).filter(|_| empty);
-    let moved = first.and_then(|held| lazy(&held).or_else(|| shift.map(|by| shifted(&held, by))));
-    hunks.extend(moved);
+    let lazy = first
+        .as_ref()
+        .and_then(|held| held.lazy_prefix(Some(content)).filter(|_| empty));
+    let mut moves = Moves::default();
     // Only a shift moves the lines past the first, so only a shift reads them (D7).
-    if let Some(by) = shift {
-        hunks.extend(held.map(|held| shifted(&held, by)));
-    }
+    moves.lines(
+        first.filter(|_| lazy.is_none()).into_iter().chain(held),
+        shift,
+    );
+    hunks.extend(lazy);
+    hunks.extend(moves.hunks(doc));
     let marker = plans::written_at(&hunks, written) + 1 + sibling.marker;
     candidate(hunks, landing, plans::continued(doc, item, marker))
 }
@@ -205,28 +211,24 @@ fn above(line: &Line<'_>, written: &str) -> Hunk {
     hunk(at..at, format!("{}{}", &written[same..], &written[..same]))
 }
 
-/// A sibling's marker line: its text, where its marker starts in it, and the column its content
-/// starts at.
+/// A sibling's marker line: its text, where its marker starts in it, and its content's indent.
 struct Continuation {
     line: String,
     marker: usize,
-    content_column: usize,
+    content: Indent,
 }
 
 /// The marker line of a sibling of item `item`, numbered `step` past it (D2, rule 6).
 fn continuation(line: &Line<'_>, item: usize, step: u64) -> Continuation {
-    let Doc { text, markdown } = line.doc;
-    let at = markdown.structure.items[item].marker.get();
-    let mut out = line.container_prefix(line.column(at));
+    let doc = line.doc;
+    let at = doc.markdown.structure.items[item].marker.get();
+    let mut out = line.container_prefix(Some(doc.marker_indent(item)));
     let written = out.len();
-    let marker = Marker::at(text, line.range.start, at);
-    out.push_str(&Kind::at(text, at).nth(step));
-    let blanks = match &marker.content {
-        Content::Blanks(blanks) => &text[blanks.clone()],
+    let blanks = match doc.marker(item).content {
+        Content::Blanks(blanks) => &doc.text[blanks],
         Content::Empty | Content::Indented => " ",
     };
-    let content_column = Content::column(column_after(0, out.as_bytes()), blanks.as_bytes());
-    out.push_str(blanks);
+    let content = out.push_marker(&Kind::at(doc.text, at).nth(step), blanks);
     let task = line
         .gutter
         .and_then(|gutter| gutter.item.as_ref())
@@ -235,17 +237,17 @@ fn continuation(line: &Line<'_>, item: usize, step: u64) -> Continuation {
         out.push_str("[ ] ");
     }
     Continuation {
-        line: out,
+        line: out.into_string(),
         marker: written,
-        content_column,
+        content,
     }
 }
 
-/// `\n` and the container prefix to `column`, in place of the blanks before `caret` (D2, rules 2
+/// `\n` and the container prefix to `indent`, in place of the blanks before `caret` (D2, rules 2
 /// and 8). It changes no item.
-fn split(line: &Line<'_>, caret: usize, column: usize) -> Candidate {
+fn split(line: &Line<'_>, caret: usize, indent: Option<Indent>) -> Candidate {
     let typed_end = line.typed_end(caret);
-    let prefix = line.container_prefix(column);
+    let prefix = line.container_prefix(indent).into_string();
     // Not the line's own quote part, as `blank_above` copies: a lazy line shows fewer `>` than it
     // is in.
     let (start, left) = if typed_end == line.quoted_start() {
@@ -257,7 +259,7 @@ fn split(line: &Line<'_>, caret: usize, column: usize) -> Candidate {
         .below()
         .next()
         .filter(|_| line.is_blank_past(caret))
-        .and_then(|below| below.lazy_prefix(column));
+        .and_then(|below| below.lazy_prefix(indent));
     let written = format!("{left}\n{prefix}");
     // The quote part it writes back stays: a rewritten opener would be a lost quote (D10).
     let same = common_prefix(&line.doc.text[start..caret], &written);

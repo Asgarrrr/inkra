@@ -246,6 +246,20 @@ fn a_wider_marker_shifts_the_lines_it_takes() {
     ]);
 }
 
+/// Lines compare by their indents past their own quote parts: a marker line's wider quote part
+/// moves no line, and a written line's own quote part sets its sibling's content (D2, D7).
+#[test]
+fn indents_count_past_each_lines_own_quote_part() {
+    check(&[
+        ("   > - a\n>   b|", "   > - a\n>   b\n>   |"),
+        ("   > - a|\n>   b", "   > - a\n   > - |\n>   b"),
+        (">- a|\n>   b", ">- a\n> - |\n>   b"),
+        (">-\ta|\n>    b", ">-\ta\n> -\t|\n>   b"),
+        (">- - a|", ">- - a\n>   - |"),
+        (">   10. a|\n  > a", ">   10. a\n>   11. |\n  >       a"),
+    ]);
+}
+
 /// Each `↩` is one hunk unless it moves lines that change, so `⌘Z` puts the caret back (D9).
 #[test]
 fn a_continuation_with_nothing_to_shift_is_one_hunk() {

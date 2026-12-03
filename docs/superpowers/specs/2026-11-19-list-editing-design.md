@@ -62,6 +62,9 @@ start**, **atom**, **fallback**. It adds:
 - **quote part**: the gutter's bytes from the line's start through its last `>` and the blank it
   takes (`Gutter::quote_end`). Where it ends in columns is `QuoteEnd`: the columns the scan took
   plus one per `>`, which can end inside a tab that splits between the quote and the item.
+- **indent**: a column counted past its line's quote part (`Indent`). pulldown-cmark counts a
+  gutter item's indent from there, so two lines compare by indents, never by columns from the
+  line's start. A line the command writes has its own quote part, scanned as written (`Written`).
 - **empty marker line**: a marker line with only blanks past its text start. Its item is an empty
   item when it holds no other line.
 - **container prefix**: what follows every `\n` a command inserts: the quote part and the item part
@@ -127,6 +130,10 @@ frame would show as a dropped second key.
 ### Zed
 
 Zed reads lists by line prefix, from the language config, not from a parse.
+
+Zed continues a list by matching prefixes past leading whitespace (`editor/src/input.rs:2678`) and
+reads no container. Inkra keeps pulldown-cmark's containers, because D10 checks each edit against
+the parse.
 
 - The markdown config lists the prefixes: `unordered_list = ["- ", "* ", "+ "]`, `ordered_list`
   with the pattern `(\d+)\. ` and the format `{1}. `, and `task_list` with the prefixes `- [ ] `,
@@ -249,15 +256,18 @@ by rule.
 **The invariant.** Every `\n` a command inserts is followed by the **container prefix** of the
 line it starts: the bytes that keep that line inside every container that holds it. Rules 2, 3, 6,
 7 and 8, the lazy-line indent and D5's moved lines all take their inserted text from one function,
-`Line::container_prefix(column)`. No rule writes a quote marker or an indent of its
+`Line::container_prefix(indent)`. No rule writes a quote marker or an indent of its
 own.
 
 - **The quote part.** One `>` per leading quote that holds the new line, outermost first, each
-  followed by one space. The `>`s are copied from the nearest line at or above that shows all of
+  followed by the one blank it takes: a space, unless a split tab before it left that column.
+  The written line's quote end comes from the scan the parse makes, run on what is written. The
+  `>`s are copied from the nearest line at or above that shows all of
   them: the caret's line, or its holder's marker line. A lazy line shows fewer, so it is never the
   source.
-- **The item part.** Spaces from the quote part's end to the holder's content column (task boxes
-  spec, D11: one blank slot per holding item). With no holder, none.
+- **The item part.** Spaces past the written quote part to the holder's content indent (task
+  boxes spec, D11: one blank slot per holding item). With no holder, none. The holder's marker
+  line may show a wider quote part than the one written: its indent is copied, not its column.
 - **The inner quote part.** A quote that opens inside the holder, past its content column, holds
   the new line too, and no gutter counts it. Its `>`s follow the item part, copied with the text
   between them from the nearest line that shows them all, each followed by one space:
@@ -651,7 +661,7 @@ commands still read the marker:
 - A fallback item's holder is the line's holder (D1), and its marker column is its own.
 - `↩` treats it as an empty item (D3): nested under a holder, it outdents; with none, it leaves the
   list. `- p\n  - |` gives `- p\n- |`, and the heading is gone.
-- `⇧⇥` outdents it to its holder's marker column, with the holder's kind (D4), and the rest of
+- `⇧⇥` outdents it to its holder's marker indent, with the holder's kind (D4), and the rest of
   the holder's block takes the width shift to its content column (D7). With no holder it writes
   nothing.
 - `⌫` deletes its line (D5, rule 1).
@@ -733,9 +743,11 @@ lands at the end of that hunk's restored text. The owner accepts it (Open questi
 `inkra-markdown` gains `crates/markdown/src/list_edit.rs`, with one submodule per command
 (`newline.rs`, `indent.rs`, `backspace.rs`), `renumber.rs`, `shift.rs` (D7) and `check.rs` (D10),
 their tests in their own files. It exports `continue_list`, `indent_items`, `outdent_items`,
-`remove_markup` and `ItemEdit`. No
-marker grammar is written there: every marker, item and quote comes from the parse or the fallback,
-as in `cycle.rs`. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
+`remove_markup` and `ItemEdit`. No marker or quote grammar is written there: every marker, item and
+quote comes from the parse, the fallback or the gutter, as in `cycle.rs`. A column from a line's
+start never enters it: columns that cross lines are `Indent`s, made by `inkra-markdown`'s gutters
+from a parsed line or from a `Written` one; `.ast-grep/rules/list-edit-columns.yml` keeps
+`column_after` out. Reading the digits and the delimiter at a marker found that way is `marker_end`'s
 job (`items.rs:285-290`).
 
 ## D10. Checked list edits
@@ -1729,11 +1741,22 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
 
 - **The quote part's end, kept once (MD-01, MD-03).** `gutter()` computed the column where the
   quote scan stops and kept only bytes. `list_edit` re-derived it in `quote_scan`, which drifted
-  once (the partial tab). `Gutter` now keeps `QuoteEnd`, from the one scan `scan_quotes`. Fixed on
-  the way: `⇧⇥` on a marker inside an inner quote, which made a second top-level quote. The
-  fallback now reads only a line's item part; nested fallback markers stay fallback items (D8-N).
-  The judge reads the same rule, so `- a\n\n  > p\n  > * ` with its `> ` deleted now fails
+  once (the partial tab), and elsewhere compared columns from the line's start across lines, or
+  against a line it wrote. `Gutter` now keeps `QuoteEnd`, from the one scan `scan_quotes`;
+  `Indent` is the one column that crosses lines; `Written` scans what a command writes. Fixed on
+  the way: the prefix's pad under a wider quote part, `is_lazy` and the sibling's shift across two
+  quote parts, and `⇧⇥` on a marker inside an inner quote, which made a second top-level quote.
+  The fallback now reads only a line's item part; nested fallback markers stay fallback items
+  (D8-N). The judge reads the same rule, so `- a\n\n  > p\n  > * ` with its `> ` deleted now fails
   condition 1, an unnamed item where no fallback stood, where it failed condition 3.
+  - A sibling's shift may now be negative, as a tab after the new marker reads anew:
+    `>-\ta|\n>    b` gives `>-\ta\n> -\t|\n>   b`. Marker moves take a target indent, so `⇥` and
+    `⇧⇥` land every item of a run on it, misaligned siblings included.
+  - Two refusals of Known limits are gone, as their prefixes now count past their own quote part:
+    `>- - a|` gives `>- - a\n>   - |`, and `>   10. a|\n  > a` gives
+    `>   10. a\n>   11. |\n  >       a`.
+  - A cut inside a tab past a `>` writes the quote's blank even when no column of indent is left,
+    so an over-cut line reads `> b`, where it read `>b`.
 
 ## Deviations
 
@@ -1812,9 +1835,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
     (`fallback_opens_above_held`). A held line that continued it starts a paragraph of its own in
     the same holder, with its leaf kind and its containers kept, so `- a\n  b|\n  * \n  c` commits.
   - P0b does not measure prefixes the generator never writes, so their refusals are no measured
-    dead keys: `>` with no space after it, `>- - a|`; a quote opener indented by two spaces,
-    `>   10. a|\n  > a`; continuation text that looks like a marker, `1. a|\n   10. a`. These
-    refuse; they never commit a wrong structure.
+    dead keys: continuation text that looks like a marker, `1. a|\n   10. a`. It refuses; it never
+    commits a wrong structure.
   - `↩` on a fallback item whose paragraph goes on below its line ends that paragraph, so a line
     below can turn into code or leave its holder: `para\n* |\n    x`, `- a\n  * |\nlazy`
     (`paragraph_below_fallback`).

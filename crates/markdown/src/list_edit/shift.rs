@@ -12,7 +12,7 @@ use crate::spans::line_end;
 
 /// `by` spaces at the end of `line`'s leading blanks past its quote part: there, no tab after them
 /// takes them into its own columns. A `>` with no blank past it takes one more, as its own.
-pub(super) fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
+fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
     let at = line.lead_end();
     let absorbed = usize::from(line.gutter.is_some_and(Gutter::quote_open));
     hunk(at..at, " ".repeat(by.get() + absorbed))
@@ -23,17 +23,20 @@ pub(super) fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
 /// from the last `>`, whose tab splits its columns between the quote and the item (D4).
 fn cut(line: &Line<'_>, by: usize) -> Option<Hunk> {
     let (from, end) = (line.quote_end(), line.lead_end());
-    let target = line.column(end).saturating_sub(by);
+    let lead = line.indent(end);
+    let by = by.cast_signed();
     let base = line.trimmed_quote_end();
-    if target >= line.column(from) {
-        if let Some(at) = (from..=end).find(|&at| line.column(at) == target) {
+    if lead - line.indent(from) >= by {
+        if let Some(at) = (from..=end).find(|&at| lead - line.indent(at) == by) {
             return (at < end).then(|| hunk(at..end, String::new()));
         }
     } else if line.doc.text.as_bytes()[base..from] != *b"\t" {
         return (from < end).then(|| hunk(from..end, String::new()));
     }
-    let target = target.max(line.column(base));
-    Some(hunk(base..end, " ".repeat(target - line.column(base))))
+    let mut written = line.reopened();
+    written.pad(usize::try_from(lead - written.indent() - by).unwrap_or(0));
+    let text = written.into_string().split_off(base - line.range.start);
+    Some(hunk(base..end, text))
 }
 
 /// The columns each line moves by and the markers a command rewrites, written as hunks in order.

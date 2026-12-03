@@ -8,6 +8,10 @@ use inkra_text::{Bias, ByteOffset, Hunk};
 use crate::spans::{first_from, line_ranges, line_start, push, to_offsets};
 use crate::{Conceal, Markdown, Span, Styles};
 
+pub(crate) use indent::{Indent, Written};
+
+mod indent;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gutter {
     /// From the line's start through its quote part, then its item part; empty on a lazy line.
@@ -42,7 +46,7 @@ pub struct ItemPart {
     /// Where it starts: past the quote part's last `>` and its blank, or the line's start.
     pub start: ByteOffset,
     /// Its blank slots: one per column of each gutter item holding the line whose marker stands
-    /// on an earlier line (D11).
+    /// on an earlier line (D11). Slots, not an `Indent`.
     pub indent: usize,
     /// Where `Markdown::width_keys` holds the width key of each number slot on the line, blank or
     /// marked, in slot order; empty under no ordered list (D1, D3).
@@ -82,11 +86,6 @@ impl Gutter {
     #[must_use]
     pub fn quote_end(&self) -> ByteOffset {
         self.item.as_ref().map_or(self.range.end, |item| item.start)
-    }
-
-    /// The column its quote part ends at, counted from the line's start.
-    pub(crate) fn quote_column(&self) -> usize {
-        self.quote.column
     }
 
     /// Whether its last `>` took no blank, so a blank written right past it is the quote's.

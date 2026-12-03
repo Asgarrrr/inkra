@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
-use crate::items::{Marker, column_after, marker_end};
+use crate::gutters::{Indent, Written};
+use crate::items::{Marker, marker_end};
 use crate::spans::{last_before, line_end, line_ranges, line_start, to_offsets, touches};
 use crate::structure::Fallback;
 use crate::{Gutter, Markdown};
@@ -67,24 +68,10 @@ impl<'a> Doc<'a> {
             .is_some_and(|gutter| marker < gutter.range.end)
     }
 
-    /// The column where item `at`'s content starts on its marker line (`CommonMark` 5.2).
-    fn content_column(self, at: usize) -> usize {
-        self.marker(at).content_column
-    }
-
     /// Item `at`'s marker as `CommonMark` reads it.
     fn marker(self, at: usize) -> Marker {
         let marker = self.markdown.structure.items[at].marker.get();
         Marker::at(self.text, line_start(self.text, marker), marker)
-    }
-
-    /// The column of item `at`'s marker, counted from its line's start.
-    fn marker_column(self, at: usize) -> usize {
-        let marker = self.markdown.structure.items[at].marker.get();
-        column_after(
-            0,
-            &self.text.as_bytes()[line_start(self.text, marker)..marker],
-        )
     }
 
     /// The nearest item above `at` in its list, found by walking from the item before it up
@@ -223,12 +210,11 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// What follows a `\n` that starts a line in its quotes: their `>`s, then spaces to `column`,
-    /// then the `>`s of the quotes inside its holder that hold it (D2).
-    fn container_prefix(&self, column: usize) -> String {
+    /// What follows a `\n` that starts a line in its quotes: their `>`s, then spaces to `indent`, its
+    /// holder's, then the `>`s of the quotes inside its holder that hold it (D2).
+    fn container_prefix(&self, indent: Option<Indent>) -> Written {
         let Doc { text, markdown } = self.doc;
         let line = self.range.start;
-        let mut prefix = String::new();
         let depth = self.gutter.map_or(0, |gutter| gutter.depth);
         let at = markdown
             .gutters
@@ -238,17 +224,10 @@ impl<'a> Line<'a> {
             .iter()
             .rev()
             .find(|gutter| gutter.quotes.len() >= depth);
-        if let Some(source) = source {
-            let mut from = source.range.start.get();
-            for quote in &source.quotes[..depth] {
-                prefix.push_str(&text[from..quote.get()]);
-                prefix.push_str("> ");
-                from = quote.get() + 1;
-                from += usize::from(text.as_bytes().get(from).is_some_and(|&b| is_blank(b)));
-            }
+        let mut prefix = Written::quotes(source, text, depth);
+        if let Some(indent) = indent {
+            prefix.pad_to(indent);
         }
-        let written = column_after(0, prefix.as_bytes());
-        prefix.extend(std::iter::repeat_n(' ', column.saturating_sub(written)));
         prefix.push_str(&self.inner_prefix());
         prefix
     }
@@ -279,11 +258,6 @@ impl<'a> Line<'a> {
         from + blanks(&self.doc.text[from..self.range.end])
     }
 
-    /// The column of `at`, a byte on the line, counted from its start.
-    fn column(&self, at: usize) -> usize {
-        column_after(0, &self.doc.text.as_bytes()[self.range.start..at])
-    }
-
     /// Whether it has only blanks past its quote part.
     fn is_blank(&self) -> bool {
         self.is_blank_past(self.quote_end())
@@ -305,8 +279,8 @@ impl<'a> Line<'a> {
     }
 
     /// Whether it continues the paragraph above only by laziness: no item opens on it, and it
-    /// shows fewer `>` than it is in, past its quote part or its item part, or starts left of its
-    /// holder's content column.
+    /// shows fewer `>` than it is in, past its quote part or its item part, or is indented less than
+    /// its holder's content.
     fn is_lazy(&self) -> bool {
         let gutter = self.gutter;
         let marked = gutter
@@ -318,14 +292,14 @@ impl<'a> Line<'a> {
                 || self.inner_markers().count() < self.inner_quotes()
                 || self
                     .holder()
-                    .is_some_and(|at| self.column(self.lead_end()) < self.doc.content_column(at)))
+                    .is_some_and(|at| self.indent(self.lead_end()) < self.doc.content_indent(at)))
     }
 
-    /// Its container prefix to `column` in place of its leading blanks and the inner `>`s it shows,
+    /// Its container prefix to `indent` in place of its leading blanks and the inner `>`s it shows,
     /// when it is lazy, which a blank line above would end (D2, rules 2, 6 and 8).
-    fn lazy_prefix(&self, column: usize) -> Option<Hunk> {
+    fn lazy_prefix(&self, indent: Option<Indent>) -> Option<Hunk> {
         self.is_lazy().then(|| {
-            let prefix = self.container_prefix(column);
+            let prefix = self.container_prefix(indent).into_string();
             let from = self.quoted_start().max(self.lead_end());
             let end = from + blanks(&self.doc.text[from..self.range.end]);
             hunk(self.range.start..end, prefix)

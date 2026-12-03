@@ -157,11 +157,9 @@ fn a_known_limit_that_refuses_takes_the_plain_key() {
     check(&[("- a|# h", "- a\n- |# h")]);
 }
 
-/// Prefixes the generator never writes, so P0b does not measure them: `>` with no space, a quote
-/// opener indented by two, continuation text that looks like a marker. Each refuses (Known limits).
+/// Continuation text that looks like a marker, which the generator never writes, so P0b does not
+/// measure it, refuses (Known limits).
 #[test]
 fn a_prefix_the_generator_never_writes_takes_the_plain_key() {
-    for case in [">- - a|", ">   10. a|\n  > a", "1. a|\n   10. a"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
+    assert_eq!(enter("1. a|\n   10. a"), None);
 }
