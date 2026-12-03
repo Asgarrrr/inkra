@@ -10,6 +10,7 @@ use inkra_vault::mem_fs::MemFs;
 use super::themes::{SETTINGS, SOLAR, current, launch_load, solar};
 use super::{no_vault, shell_focused};
 use crate::picker::PickerDelegate as _;
+use crate::settings;
 use crate::shell::AppShell;
 use crate::theme::picker::ThemeDelegate;
 use crate::theme::{self, Appearance, Theme, builtin, store::list};
@@ -262,4 +263,44 @@ fn two_quick_picks_write_the_last(cx: &mut TestAppContext) {
     let written = fs.read_to_string(Path::new(SETTINGS)).expect("settings");
     let settings: serde_json::Value = serde_json::from_str(&written).expect("JSON");
     assert_eq!(settings["theme"], "solar");
+    assert_eq!(
+        *current(&mut visual),
+        *solar_theme(&fs),
+        "the last pick shows"
+    );
+}
+
+/// The base of a reload is the file's last read, not the adopted settings: `{}` matches it.
+#[gpui::test]
+fn a_failed_pick_survives_a_broken_file_and_its_repair(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = solar_vault(cx, "{}");
+    fs.make_unwritable(SETTINGS);
+    pick_solar(window, &mut visual);
+
+    fs.insert_file(SETTINGS, "{");
+    visual.run_until_parked();
+    fs.insert_file(SETTINGS, "{}");
+    visual.run_until_parked();
+
+    assert_eq!(*current(&mut visual), *solar_theme(&fs));
+}
+
+#[gpui::test]
+fn a_reload_while_a_pick_is_written_keeps_the_pick(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = solar_vault(cx, "{}");
+    let write = fs.block_replace(SETTINGS);
+    let solar = solar_theme(&fs);
+
+    pick("solar", window, &mut visual);
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":true}"#);
+    visual.run_until_parked();
+    assert_eq!(*current(&mut visual), *solar, "the pick stays");
+    assert!(
+        visual.update(|_, cx| settings::code_block_wrap(cx)),
+        "the edit applies"
+    );
+
+    write.release();
+    visual.run_until_parked();
+    assert_eq!(*current(&mut visual), *solar, "after the pick's echo");
 }

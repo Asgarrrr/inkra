@@ -15,6 +15,7 @@ use super::{detached, no_vault, open, showing, vault_names};
 use crate::app_files::{last_vault_file, session_file};
 use crate::bootstrap::{Home, seed_session_in};
 use crate::last_vault;
+use crate::settings;
 use crate::shell::AppShell;
 use crate::shell::leave::{Leave, QUIT_WAIT};
 use crate::test_support;
@@ -480,6 +481,35 @@ fn the_new_vault_adopts_its_theme(cx: &mut TestAppContext) {
 
     let installed = visual.update(|_, cx| theme::current(cx).clone());
     assert!(Arc::ptr_eq(&installed, builtin::of(Appearance::Dark)));
+}
+
+/// The base at ⌘O is the defaults, never the left vault's settings.
+#[gpui::test]
+fn a_vault_without_settings_opens_on_the_defaults(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(Home("/home".into())));
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    fs.insert_file(
+        "/vault/.inkra/settings.json",
+        r#"{"theme":"Flexoki Dark","code_block_wrap":true}"#,
+    );
+    fs.insert_file("/other/c.md", "gamma");
+    let (_window, mut visual) = no_vault(cx, &fs);
+    cmd_o(&mut visual);
+    choose(&mut visual, "/vault");
+    assert!(visual.update(|_, cx| settings::code_block_wrap(cx)));
+
+    cmd_o(&mut visual);
+    choose(&mut visual, "/other");
+
+    visual.update(|_, cx| {
+        assert!(Arc::ptr_eq(
+            theme::current(cx),
+            builtin::of(Appearance::Light)
+        ));
+        assert!(theme::follows_system(cx));
+        assert!(!settings::code_block_wrap(cx));
+    });
 }
 
 #[gpui::test]
