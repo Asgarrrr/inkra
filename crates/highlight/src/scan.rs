@@ -287,11 +287,10 @@ fn angle(bytes: &[u8], at: usize, literal: Option<LiteralEnd>) -> Angle {
         (b'<', _) => Angle::ListOpen,
         (b'>', _) if !matches!(before(), Some(b'-' | b'=')) => Angle::ListClose,
         (b'{', _) => Angle::BraceOpen,
-        (b'}', _) => Angle::GroupClose,
         (b';', _) => Angle::Semicolon,
         // A walk that cannot see a literal cannot tell its `(` from a group's: `<K, "(">`.
         (b'(' | b'[', Some(_)) => Angle::GroupOpen,
-        (b')' | b']', Some(_)) => Angle::GroupClose,
+        (b'}', _) | (b')' | b']', Some(_)) => Angle::GroupClose,
         (b'"' | b'\'' | b'/', Some(literal)) => Angle::Literal(literal),
         (b'r' | b'b' | b'c', Some(literal))
             if prefix_end(bytes, at).is_some() && !before().is_some_and(is_word) =>

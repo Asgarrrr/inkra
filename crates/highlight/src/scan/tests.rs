@@ -1,7 +1,6 @@
 use super::Generics;
 
 /// A literal function that finds none, so the walk sees groups and no literal.
-#[expect(clippy::unnecessary_wraps, reason = "a `LiteralEnd`")]
 fn no_literal(_: &[u8], _: usize) -> Option<usize> {
     None
 }
