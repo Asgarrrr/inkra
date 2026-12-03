@@ -2,8 +2,7 @@
 
 Nothing here is scheduled. Each item was taken out of a shipped plan on
 purpose, and each carries the **trigger** that makes it worth doing. An item
-with no trigger fired is code without a reason. The PR that ships an item
-strikes its row here.
+with no trigger fired is code without a reason.
 
 Sizes are estimates for one person at this repo's verification bar: proptest
 over edit sequences in `text`, one `simulate_keystrokes` test per binding,
