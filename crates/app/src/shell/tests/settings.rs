@@ -50,3 +50,21 @@ fn a_broken_settings_file_keeps_every_setting(cx: &mut TestAppContext) {
         "{notice}"
     );
 }
+
+/// Each reload states the bad value again, in place of the last notice, never beside it.
+#[gpui::test]
+fn a_bad_value_read_twice_shows_one_notice(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    let first = notice(&window, &mut visual).expect("a notice");
+    assert_eq!(first.matches("code_block_wrap").count(), 1, "{first}");
+
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3,"theme":"Flexoki Dark"}"#);
+    visual.run_until_parked();
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3,"theme":"Flexoki Light"}"#);
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), Some(first));
+}
