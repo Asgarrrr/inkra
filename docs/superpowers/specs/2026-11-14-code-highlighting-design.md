@@ -1352,6 +1352,21 @@ Zed's `highlights.scm` for its language, as in S3.
     one (Cost). Its cost per byte is still about 15 times prose's: every `<`
     walks the operator table. A first cut, 2026-11-16, stopped at 64 bytes,
     so a longer list was not lit.
+    - A bracket opened inside a list hides its bytes from the list (audit
+      HL-B2, 2026-12-03). Inside a `(` or `[` opened after the `<`, and a
+      `{` inside one, a `;`, `{`, `}` or `>` reaches the list only once the
+      bracket closes, as each lexer's nesting stack reads them. So the `;`
+      of `cast::<[u8; 4]>(x)` ends no list, and `cast` is a `Function`. The
+      walk before it counted `<` and `>` only.
+    - At the list's own level the rule is unchanged. A `)` or `]` passes,
+      so `(X<B) > (c)` lights as before, and a `{` ends the list, so
+      `f::<{ N }>()` stays unlit, as an object type does. The look-ahead's
+      stack is a `u64`, one bit per entry; the pairing's stack holds the
+      brackets beside the lists.
+    - Measured beside the parent commit on 2026-12-03, the two bench binaries
+      alternated six times at load average 5 to 24, the minimum of each:
+      `lex_rust_long_line` −6% to −9%, `lex` +2% to +5%, `lex_typescript`
+      +5% to +9%, and the TypeScript line groups +7% to +13%.
 17. **JSX tag edges.** A self-closing `/ >` with spaces is one `Punctuation`,
     and a `/` not followed by `>` ends no tag. A child tag past the nesting
     room stays text: the stack could not store it, so its attributes would

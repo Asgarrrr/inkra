@@ -104,6 +104,8 @@ pub(crate) fn dotted_end(bytes: &[u8], at: usize) -> usize {
 
 /// Longer than a generic list written by hand, so most lines never pair the whole line.
 const LOOK_AHEAD: usize = 64;
+// The look-ahead's stack is one `u64`, a bit per byte at most.
+const _: () = assert!(LOOK_AHEAD <= u64::BITS as usize);
 
 /// Where a line's generic lists close. A list that a short look-ahead leaves open is found in a
 /// pairing of the whole line, made once, so the line lexes in linear time.
@@ -121,7 +123,7 @@ impl<'a> Generics<'a> {
     }
 
     /// The end of the generic list whose `<` is at `open`, if it closes on the line before a `;`,
-    /// `{` or `}`; the `>` of `->` and `=>` closes none.
+    /// `{` or `}` outside the brackets nested in it (`Angle`); the `>` of `->` and `=>` closes none.
     pub(crate) fn end(&self, open: usize) -> Option<usize> {
         if self.bytes.get(open) != Some(&b'<') {
             return None;
@@ -141,19 +143,33 @@ impl<'a> Generics<'a> {
 
     /// `end` from the `LOOK_AHEAD` bytes from `open`, when they decide it.
     fn look_ahead(&self, open: usize) -> Result<Option<usize>, Undecided> {
-        let mut depth = 0_usize;
+        // The walk's stack, top at bit 0, a set bit a list and a clear one a bracket. `open`'s list
+        // is its highest set bit, so the stack is empty once that list pops.
+        let mut stack = 1_u64;
         let limit = open + LOOK_AHEAD;
-        for at in open..self.bytes.len().min(limit) {
+        for at in open + 1..self.bytes.len().min(limit) {
             match angle(self.bytes, at) {
-                Angle::Open => depth += 1,
-                Angle::Close => {
-                    depth -= 1;
-                    if depth == 0 {
+                Angle::Open => stack = stack << 1 | 1,
+                Angle::Bracket => stack <<= 1,
+                Angle::Close if stack & 1 == 1 => {
+                    stack >>= 1;
+                    if stack == 0 {
                         return Ok(Some(at + 1));
                     }
                 }
-                Angle::Stop => return Ok(None),
-                Angle::Other => {}
+                Angle::Shut if stack & 1 == 0 => stack >>= 1,
+                angle @ (Angle::Brace | Angle::ShutBrace | Angle::Stop) => {
+                    stack = stack.checked_shr(stack.trailing_ones()).unwrap_or(0);
+                    if stack == 0 {
+                        return Ok(None);
+                    }
+                    match angle {
+                        Angle::Brace => stack <<= 1,
+                        Angle::ShutBrace => stack >>= 1,
+                        _ => {}
+                    }
+                }
+                _ => {}
             }
         }
         if self.bytes.len() <= limit {
@@ -167,11 +183,22 @@ impl<'a> Generics<'a> {
 /// The look-ahead reached its limit with the list still open.
 struct Undecided;
 
-/// What the byte at `at` does to the generic lists open before it.
+/// What the byte at `at` does to a stack of generic lists and the brackets nested in them. A
+/// bracket hides its bytes from the lists below it, so `[u8; 4]`'s `;` ends no list.
 enum Angle {
+    /// `<` pushes a list.
     Open,
+    /// `>` closes the list on top, if a list is on top.
     Close,
-    /// Closes none and ends them all: a `;`, `{` or `}`.
+    /// `(` or `[` pushes a bracket.
+    Bracket,
+    /// `{` drops the lists on top, then pushes a bracket.
+    Brace,
+    /// `)` or `]` pops the bracket on top, if a bracket is on top.
+    Shut,
+    /// `}` drops the lists on top, then pops the bracket on top.
+    ShutBrace,
+    /// `;` drops the lists on top.
     Stop,
     Other,
 }
@@ -186,7 +213,11 @@ fn angle(bytes: &[u8], at: usize) -> Angle {
         {
             Angle::Close
         }
-        b';' | b'{' | b'}' => Angle::Stop,
+        b'(' | b'[' => Angle::Bracket,
+        b'{' => Angle::Brace,
+        b')' | b']' => Angle::Shut,
+        b'}' => Angle::ShutBrace,
+        b';' => Angle::Stop,
         _ => Angle::Other,
     }
 }
@@ -194,20 +225,38 @@ fn angle(bytes: &[u8], at: usize) -> Angle {
 /// Every `<` whose list closes, with its end, as `(open, end)` in the line's order.
 fn pair(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut ends = Vec::new();
-    // Indices into `ends` of the lists still open.
-    let mut opens = Vec::new();
+    // The open lists, as indices into `ends`, and brackets, as `None`.
+    let mut opens: Vec<Option<usize>> = Vec::new();
     for at in 0..bytes.len() {
         match angle(bytes, at) {
             Angle::Open => {
-                opens.push(ends.len());
+                opens.push(Some(ends.len()));
                 ends.push((at, None));
             }
+            Angle::Bracket => opens.push(None),
             Angle::Close => {
-                if let Some(index) = opens.pop() {
+                if let Some(&Some(index)) = opens.last() {
                     ends[index].1 = Some(at + 1);
+                    opens.pop();
                 }
             }
-            Angle::Stop => opens.clear(),
+            Angle::Shut => {
+                if opens.last() == Some(&None) {
+                    opens.pop();
+                }
+            }
+            angle @ (Angle::Brace | Angle::ShutBrace | Angle::Stop) => {
+                while let Some(Some(_)) = opens.last() {
+                    opens.pop();
+                }
+                match angle {
+                    Angle::Brace => opens.push(None),
+                    Angle::ShutBrace => {
+                        opens.pop();
+                    }
+                    _ => {}
+                }
+            }
             Angle::Other => {}
         }
     }

@@ -396,6 +396,24 @@ fn every_other_token_resets_the_look_behind() {
 }
 
 #[test]
+fn a_name_before_a_turbofish_holding_brackets_is_a_function() {
+    for (text, name) in [
+        ("let v = cast::<[u8; 4]>(x);", "cast"),
+        ("x.into::<(A, [B; 2])>()", "into"),
+        ("f::<fn(A) -> [B; 2]>()", "f"),
+        ("f::<[[u8; 2]; 3]>()", "f"),
+    ] {
+        let at = text.find(name).unwrap();
+        assert!(
+            tokens(text).contains(&(at, at + name.len(), Function)),
+            "{text:?}"
+        );
+    }
+    // A `{` on the list's level drops it, in the lexer's stack too, so `f` is no call.
+    assert_eq!(tokens("f::<{ N }>()")[0], (1, 3, Punctuation));
+}
+
+#[test]
 fn a_turbofish_closes_at_any_distance_on_its_line() {
     let line = format!("f::<{}>()", "A".repeat(4096));
     assert_eq!(
