@@ -156,8 +156,8 @@ can read. So the representation can be swapped — for a CRDT, if collaborative
 editing is ever built — without touching a call site. It is deliberately not
 `Ord`: the handle is creation order, not document order, and comparing two
 anchors means resolving both first. It also carries no buffer identity, so
-resolving one against a *different* `Buffer` is silently wrong rather than a
-panic. Every open note has its own `Buffer`, so ownership holds the risk: a
+resolving one against a *different* `Buffer` panics only when its slot is not
+live there; otherwise it is silently wrong, an unrelated offset. Every open note has its own `Buffer`, so ownership holds the risk: a
 `ParkedView` owns its buffer, and its anchors resolve only there.
 
 Slots are never reused. `forget` tombstones one, and resolving a tombstoned
