@@ -93,6 +93,17 @@ pub(crate) fn quoted(
     None
 }
 
+/// The end of the string prefix at `at`, `r`, `b`, `c`, `br` or `cr`, when a `"`, `'` or `#`
+/// follows it.
+pub(crate) fn prefix_end(bytes: &[u8], at: usize) -> Option<usize> {
+    let end = match bytes[at..] {
+        [b'b' | b'c', b'r', ..] => at + 2,
+        [b'r' | b'b' | b'c', ..] => at + 1,
+        _ => return None,
+    };
+    matches!(bytes.get(end), Some(b'"' | b'\'' | b'#')).then_some(end)
+}
+
 /// The end of `word(.word)*` from the word at `at`.
 pub(crate) fn dotted_end(bytes: &[u8], at: usize) -> usize {
     let mut end = word_end(bytes, at);

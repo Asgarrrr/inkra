@@ -12,6 +12,8 @@ use crate::state::{LineState, Nest, Open, Prev};
 mod literals;
 mod nesting;
 
+use literals::Literal;
+
 /// `Self`, `true`, `false`, `union` and `macro_rules` are not keywords here.
 const KEYWORDS: [&str; 35] = [
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
@@ -77,7 +79,7 @@ impl Tokens<'_> {
 
     /// A char literal or a lifetime at the `'` at `quote`, as one token from `token`.
     fn quote(&mut self, token: usize, quote: usize) -> (usize, Open) {
-        let (end, class) = literals::quote(self.line, quote);
+        let (end, class) = literals::quote(self.line.as_bytes(), quote);
         self.push(token..end, class);
         self.state.prev = Prev::Other;
         (end, Open::Nothing)
@@ -86,15 +88,22 @@ impl Tokens<'_> {
     /// Lexes what starts at `at`, with nothing open there.
     fn step(&mut self, at: usize) -> (usize, Open) {
         let bytes = self.line.as_bytes();
-        let next = bytes.get(at + 1).copied();
+        if let Some(literal) = literals::start(bytes, at) {
+            return match literal {
+                Literal::LineComment => {
+                    self.push(at..bytes.len(), TokenClass::Comment);
+                    (bytes.len(), Open::Nothing)
+                }
+                Literal::BlockComment { body } => {
+                    self.literal(Open::BlockComment { depth: 1 }, at, body)
+                }
+                Literal::Str { raw_hashes, body } => {
+                    self.literal(Open::Str { raw_hashes }, at, body)
+                }
+                Literal::Quote { quote } => self.quote(at, quote),
+            };
+        }
         match bytes[at] {
-            b'/' if next == Some(b'/') => {
-                self.push(at..bytes.len(), TokenClass::Comment);
-                (bytes.len(), Open::Nothing)
-            }
-            b'/' if next == Some(b'*') => self.literal(Open::BlockComment { depth: 1 }, at, at + 2),
-            b'"' => self.literal(Open::Str { raw_hashes: None }, at, at + 1),
-            b'\'' => self.quote(at, at),
             byte if byte.is_ascii_digit() => {
                 let end = number(bytes, at);
                 self.push(at..end, TokenClass::Constant);
@@ -107,27 +116,11 @@ impl Tokens<'_> {
         }
     }
 
-    /// A word at `at`: a literal's prefix or an identifier.
+    /// A word at `at` that opens no literal: an identifier, raw after `r#`.
     fn word(&mut self, at: usize) -> (usize, Open) {
         let bytes = self.line.as_bytes();
         let end = word_end(bytes, at);
-        let word = &self.line[at..end];
-        let after = bytes.get(end).copied();
-        if matches!(word, "r" | "br" | "cr")
-            && let Some((body, hashes)) = literals::raw_open(bytes, end)
-        {
-            self.literal(
-                Open::Str {
-                    raw_hashes: Some(hashes),
-                },
-                at,
-                body,
-            )
-        } else if matches!(word, "b" | "c") && after == Some(b'"') {
-            self.literal(Open::Str { raw_hashes: None }, at, end + 1)
-        } else if word == "b" && after == Some(b'\'') {
-            self.quote(at, end)
-        } else if word == "r" && after == Some(b'#') {
+        if &bytes[at..end] == b"r" && bytes.get(end) == Some(&b'#') {
             (
                 self.identifier(at, end + 1..word_end(bytes, end + 1)),
                 Open::Nothing,
