@@ -159,6 +159,13 @@ fn tab_shifts_the_lines_of_a_marker_that_widens() {
     ]);
 }
 
+/// A tab after the marker reads from where the moved marker lands, past the blank the moved line
+/// writes after an open `>` (D7).
+#[test]
+fn tab_reads_a_tab_after_the_marker_past_a_quote_it_closes() {
+    tab(&[(">-\ta\n>-\tb|\n>    c", ">-\ta\n>    -\tb|\n>       c")]);
+}
+
 #[test]
 fn tab_off_a_list_touches_no_item() {
     for case in [
