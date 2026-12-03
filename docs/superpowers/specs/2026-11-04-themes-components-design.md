@@ -1,6 +1,6 @@
 # Themes and components: semantic tokens, `ui` colours, vault themes
 
-Status: **approved 2026-11-04** in a brainstorm; not built.
+Status: **built 2026-11-05**, S1 to S6b (`b7fe33e4` to `95d6247e`). Approved 2026-11-04 in a brainstorm.
 
 ## Why
 
