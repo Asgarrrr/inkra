@@ -466,14 +466,14 @@ ancestor only. Consecutive siblings among the given items form a **run**.
 **`⇥` on a run.** The run's first item needs a previous sibling, in its own list, which becomes the
 run's parent.
 
-- The shift is that sibling's content column less the first item's marker column, each counted
-  past its own line's quote part, as pulldown-cmark counts an item's indent (D10, the narrowing).
-  So `> * a\n > * b` gives `> * a\n >   * b`, and `>>- a\n> > - b` gives `>>- a\n> >   - b`, though
-  their quote parts end at other columns. So the run's markers land on the new parent's content
-  column, which `CommonMark` reads as a child (5.2): `- a\n- b` gives `- a\n  - b`, and
-  `10. a\n11. b` gives `10. a\n    1. b`.
-- The edit inserts that many spaces on every line of every block in the run, after the line's
-  quote part. A blank line takes none, so no line gets trailing blanks. A lazy line takes them too
+- **The target.** The run's markers land on that sibling's content indent: its content column
+  counted past its own line's quote part, as pulldown-cmark counts an item's indent (D10, the
+  narrowing). Each item's shift is the target less its own marker indent, so a misaligned sibling
+  lands on the target too. So `> * a\n > * b` gives `> * a\n >   * b`, and `>>- a\n> > - b` gives
+  `>>- a\n> >   - b`, though their quote parts end at other columns. `CommonMark` reads each moved
+  item as a child (5.2): `- a\n- b` gives `- a\n  - b`, and `10. a\n11. b` gives `10. a\n    1. b`.
+- The edit moves every line of an item's block by that item's shift, after the line's quote
+  part. A blank line takes none, so no line gets trailing blanks. A lazy line takes them too
   and stays a continuation. A held code line takes them too, so the code stays in the item.
 - **The marker kind.** When the new parent already has children, each moved marker takes the kind
   of its last child, so the run joins that list: a bullet takes its byte, a number takes the last
@@ -493,11 +493,11 @@ run's parent.
 **`⇧⇥` on a run.** The run's items need a parent; they become its siblings, right after it in the
 source.
 
-- The shift is the first item's marker column less the parent's marker column, each counted past
-  its own line's quote part, as for `⇥`. The edit removes
-  that many columns of blanks from the start of every line of the run's blocks, after the quote
-  part. A line with fewer leading blanks, such as a lazy line, loses all it has. When the cut falls
-  inside a tab, that line's leading blanks are first rewritten as spaces.
+- **The target** is the parent's marker indent. Each item of the run lands there; its shift is its
+  marker indent less the target. The edit removes that many columns of blanks from the start of
+  every line of its block, after the quote part. A line with fewer leading blanks, such as a lazy
+  line, loses all it has. When the cut falls inside a tab, that line's leading blanks are first
+  rewritten as spaces.
 - **The marker kind.** Each outdented marker takes the parent's kind: the parent's bullet byte, or
   the parent's number plus one, then counting up.
 - **The adopted siblings.** The siblings after the run stay in place in the source, and become the
@@ -672,11 +672,11 @@ commands still read the marker:
   `↩` splits it (D2, rule 2). `- p\n  - a\n    > q\n    >   - |` with `⇧⇥` gives
   `- p\n- a\n  > q\n  >   - |`; with a top-level holder, as in `- a\n  >   - |`, it writes
   nothing. So an item inside an inner quote is never moved on its own, as History records.
-- A fallback item's holder is the line's holder (D1), and its marker column is its own.
+- A fallback item's holder is the line's holder (D1), and its marker indent is its own.
 - `↩` treats it as an empty item (D3): nested under a holder, it outdents; with none, it leaves the
   list. `- p\n  - |` gives `- p\n- |`, and the heading is gone.
 - `⇧⇥` outdents it to its holder's marker indent, with the holder's kind (D4), and the rest of
-  the holder's block takes the width shift to its content column (D7). With no holder it writes
+  the holder's block takes the width shift to its content indent (D7). With no holder it writes
   nothing.
 - `⌫` deletes its line (D5, rule 1).
 - `⇥` writes nothing (D4).
@@ -1787,11 +1787,20 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     `      > `, which reads as text. The inner quote part is written in spaces from what the walk
     read: `- a\n\n \t> q\n \t> r|` gives `    > ` where it gave `  > `, keeping the columns before
     the `>`.
+  - `⇥` and `⇧⇥` on a line whose fallback pass reads a quote, with no holder, found no caret item
+    and answered an edit with no hunks, so `⇥` did nothing. They now answer none: `⇥` types the
+    plain tab, which D4's "Off a list" gives a line with no caret item, so `b\n|\t> 1.` gives
+    `b\n\t|\t> 1.`. About 720 of 5.2 million generated cases, half for each key.
+  - `code_below`, a skip of the `↩` properties, counted a quote part's end from its bytes, so a tab
+    before the last `>` hid the indent that made code: `> > a\n>\t\t>   b`. It now counts from
+    the quote part's end, `Indent::ORIGIN`, a test-only value.
   - `.ast-grep/rules/list-edit-columns.yml` is gone: a raw column is private to `items`, so the
     rule could match no code that compiles.
   - `⇧⇥` adopted a child list inside an inner quote as the outdented item's sibling list, and
     moved its markers past the quote's `>`: `- a\n  - |b\n  > 1. c` gave `- a\n- b\n> 1. c`, which
     left `c` outside the item. Adopted siblings are now gutter items only.
+  - An indent read past an inner `>`, or at a byte off its line, returned a value; `Markdown::indent`
+    and `Line::indent` now panic there (D9).
 
 ## Deviations
 
@@ -1883,11 +1892,20 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
     alone: `- [| ] b c\n  - ` (`splits_unread_box`).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
+- From S2b: a tab before the last `>` can leave columns past the quote part that no copy of the
+  line's bytes removes, so an item there cannot reach its parent's marker indent:
+  `>>- a\n>\t\t>- b|` with `⇧⇥` writes nothing, on base and S2 alike.
 
 **Remaining.** The judge passes these, since the structure holds.
 
 - The transient heading (D8): the judge's one exemption, accepted by decision 3 of 2026-11-19
   (Risks).
+  `↩` can make one from a lazy line it moves under the new item: `- a|\nb\n  -` gives
+  `- a\n- \n  b\n  -`, where `b` and the fallback line read as a heading until the item gets text.
+- One that breaks the structure: the judge reads indented and fenced code as one leaf kind, so a
+  split in the blanks before indented code that leaves its rest under four columns opens a fence:
+  `>     |  ```` gives `>\n>   ````. Where a line below would change kind, the judge refuses.
+  Splitting `Code` into two kinds in the parse closes it; base and S2 commit it too.
 - Quoted indented code that no item holds loses its code indent under rule 2: the parse records a
   leaf text start only while a list is open (task boxes spec, D11), so `>     x|` gives
   `>     x\n> |`, a paragraph line after the code. The new line is blank, which the judge does not
