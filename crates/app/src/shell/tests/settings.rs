@@ -7,7 +7,7 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use super::features::shell_with;
 use super::notices::notice;
 use crate::feature::{Registry, fakes};
-use crate::settings::Switches;
+use crate::settings::{self, Switches};
 use crate::shell::AppShell;
 use crate::theme;
 
@@ -18,7 +18,8 @@ fn adopted(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (bool,
     let ping = window
         .update(cx, |shell, _, _| shell.key_context().contains("ping_fake"))
         .unwrap();
-    let (system, wrap) = cx.update(|_, cx| (theme::follows_system(cx), theme::code_block_wrap(cx)));
+    let (system, wrap) =
+        cx.update(|_, cx| (theme::follows_system(cx), settings::code_block_wrap(cx)));
     (ping, system, wrap)
 }
 

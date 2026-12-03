@@ -182,7 +182,7 @@ pub(crate) fn install_settings(fs: &dyn Fs, launched: &Launch, cx: &mut App) -> 
     let loaded =
         futures::executor::block_on(settings::load(fs, vault.root(), &Settings::default()));
     theme::install(loaded.settings.theme.theme.clone(), cx);
-    theme::set_code_block_wrap(loaded.settings.code_block_wrap, cx);
+    settings::set_code_block_wrap(loaded.settings.code_block_wrap, cx);
     Some(loaded)
 }
 

@@ -13,6 +13,7 @@ use super::{
 use crate::app_files::{cache_file, last_vault_file, session_file};
 use crate::last_vault;
 use crate::restore::{self, SavedFileTab, SavedGroup, SavedMember, SavedTab, SavedWindow};
+use crate::settings;
 use crate::theme::{self, Appearance, builtin};
 
 /// One vault, one session file: the key hashes these bytes, so compare bytes, not `Path`'s components.
@@ -280,6 +281,6 @@ fn the_launch_installs_the_vault_theme_and_wrap_before_any_window(cx: &mut TestA
             builtin::of(Appearance::Light)
         ));
         assert!(!theme::follows_system(cx));
-        assert!(theme::code_block_wrap(cx));
+        assert!(settings::code_block_wrap(cx));
     });
 }

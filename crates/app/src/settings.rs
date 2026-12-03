@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Context, Task};
+use gpui::{App, AppContext as _, Context, Global, Task};
 use inkra_vault::{CONFIG_DIR, Fs};
 use serde_json::{Map, Value};
 
@@ -236,6 +236,25 @@ impl SettingsStore {
             }
         }));
     }
+}
+
+/// Whether a code block wraps at the column rather than scrolling; `settings.json` sets it.
+struct CodeBlockWrap(bool);
+
+impl Global for CodeBlockWrap {}
+
+/// Off unless set, so a test needs no setup.
+pub(crate) fn code_block_wrap(cx: &App) -> bool {
+    cx.try_global::<CodeBlockWrap>().is_some_and(|wrap| wrap.0)
+}
+
+/// Redraws every window, and only on a change: the layouts shape differently.
+pub(crate) fn set_code_block_wrap(wrap: bool, cx: &mut App) {
+    if code_block_wrap(cx) == wrap {
+        return;
+    }
+    cx.set_global(CodeBlockWrap(wrap));
+    cx.refresh_windows();
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{SharedString, Task};
+use gpui::SharedString;
 use inkra_vault::{CONFIG_DIR, Fs, VaultError};
 
 pub(crate) use super::file::describe;
@@ -43,18 +43,6 @@ impl Choice {
 pub(crate) struct Chosen {
     pub(crate) choice: Choice,
     pub(crate) theme: Option<Arc<Theme>>,
-}
-
-/// The vault's themes, listed before the picker opens.
-#[derive(Default)]
-pub(crate) struct ThemeStore {
-    listing: Option<Task<()>>,
-}
-
-impl ThemeStore {
-    pub(crate) fn listing(&mut self, task: Task<()>) {
-        self.listing = Some(task);
-    }
 }
 
 /// A vault can come from anywhere, and the first read runs before the window.
