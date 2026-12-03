@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -7,7 +8,7 @@ use inkra_vault::{EntryId, Fs, Kind, New};
 
 use super::NoteStore;
 use super::session::{Lifecycle, PendingSave, Writer};
-use super::{NoteClosed, RenameFailed, TrashFailed};
+use super::{Cause, NoteClosed, Op, TrashFailed};
 
 /// What a create did. `Refused` made nothing on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,16 +39,17 @@ impl NoteStore {
                 return false;
             };
             let removed = match target {
-                Some(target) => cx
-                    .background_spawn(async move { target.trash(&*fs).await })
-                    .await
-                    .is_ok(),
-                None => true,
+                Some(target) => {
+                    cx.background_spawn(async move { target.trash(&*fs).await })
+                        .await
+                }
+                None => Ok(()),
             };
 
             this.update(cx, |this, cx| {
-                if !removed {
+                if let Err(error) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
+                    this.fail(id, Op::Trash, Cause::Fs(error), cx);
                     cx.emit(TrashFailed(id));
                     return false;
                 }
@@ -173,7 +175,7 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(error) = moved {
                     this.moves.fail(begun);
-                    cx.emit(RenameFailed { id, error });
+                    this.fail(id, Op::Rename, Cause::Fs(error), cx);
                     return false;
                 }
                 this.moves.moved(id, to.clone());
@@ -222,7 +224,13 @@ impl TrashTarget {
                 // A load, not a stat seam: trashing a gone note is rare and a note is small.
                 match fs.load(&path).await {
                     Ok(loaded) if loaded.stamp == expected => fs.trash(&path).await,
-                    _ => Ok(()),
+                    Ok(_) => Ok(()),
+                    Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => Ok(()),
+                    // Unknown whether the file is the note's: close, touch nothing (watcher spec, F9).
+                    Err(error) => {
+                        log::warn!("gone note's file not trashed: {error}");
+                        Ok(())
+                    }
                 }
             }
         }

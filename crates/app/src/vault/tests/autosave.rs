@@ -8,9 +8,9 @@ use inkra_text::ByteOffset;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
-use crate::test_support::detached_store;
+use crate::test_support::{detached_store, failures};
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{ConflictPreserved, NoteSaved, NoteStore, SaveFailed};
+use crate::vault::{ConflictPreserved, NoteSaved, NoteStore, Op};
 
 use super::open_shell;
 
@@ -287,7 +287,7 @@ fn a_keystroke_after_cmd_s_does_not_cancel_the_write_it_asked_for(cx: &mut TestA
     );
 }
 
-/// `SaveFailed` is the only report of a failed write; nothing else can
+/// `Failed` is the only report of a failed write; nothing else can
 /// fail one, so this is what keeps the emit under test.
 #[gpui::test]
 fn a_failed_write_reports_it_and_leaves_the_note_dirty(cx: &mut TestAppContext) {
@@ -296,20 +296,17 @@ fn a_failed_write_reports_it_and_leaves_the_note_dirty(cx: &mut TestAppContext) 
     fs.make_unwritable("/vault/a.md");
 
     let (mut visual, notes) = open_shell(cx, Arc::clone(&fs) as Arc<dyn Fs>);
-
-    let failures = Arc::new(AtomicUsize::new(0));
-    let _guard = cx.update(|cx| {
-        let failures = Arc::clone(&failures);
-        cx.subscribe(&notes, move |_, _: &SaveFailed, _| {
-            failures.fetch_add(1, Ordering::SeqCst);
-        })
-    });
+    let (failed, _guard) = failures(&notes, cx);
 
     visual.simulate_input("X");
     cx.executor().advance_clock(AUTOSAVE_DELAY);
     cx.run_until_parked();
 
-    assert_eq!(failures.load(Ordering::SeqCst), 1, "the write failed once");
+    assert_eq!(
+        *failed.borrow(),
+        [(EntryId::DETACHED, Op::Save)],
+        "the write failed once"
+    );
     assert_eq!(
         fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
         Some("before")

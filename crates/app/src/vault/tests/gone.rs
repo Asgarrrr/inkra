@@ -11,9 +11,11 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use crate::buffer_events::Reloaded;
-use crate::test_support::{conflicts, edit, entry_id, index_sync, named, opened, scan_notes};
+use crate::test_support::{
+    conflicts, edit, entry_id, failures, index_sync, named, opened, scan_notes,
+};
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{GoneChanged, NoteClosed, NoteStore, SaveFailed, TrashFailed};
+use crate::vault::{GoneChanged, NoteClosed, NoteStore, Op, TrashFailed};
 
 const A: &str = "/vault/f/a.md";
 
@@ -166,13 +168,7 @@ async fn typing_in_a_gone_note_recreates_it_at_its_last_path(cx: &mut TestAppCon
 #[gpui::test]
 async fn a_present_note_whose_folder_left_fails_its_save_until_it_is_gone(cx: &mut TestAppContext) {
     let (fs, notes, a, buffer) = open_a(cx).await;
-    let failed = Rc::new(Cell::new(0));
-    let _failures = cx.update(|cx| {
-        let failed = Rc::clone(&failed);
-        cx.subscribe(&notes, move |_, _: &SaveFailed, _| {
-            failed.set(failed.get() + 1);
-        })
-    });
+    let (failed, _failures) = failures(&notes, cx);
     edit(&buffer, cx, "X");
     let scan = fs.block_read_dir("/vault");
     fs.remove(Path::new("/vault/f"));
@@ -180,7 +176,7 @@ async fn a_present_note_whose_folder_left_fails_its_save_until_it_is_gone(cx: &m
 
     autosave(cx);
     assert!(!is_gone(&notes, cx, a), "the swap is held");
-    assert_eq!(failed.get(), 1);
+    assert_eq!(*failed.borrow(), [(a, Op::Save)]);
     assert!(futures::executor::block_on(fs.check_dir(Path::new("/vault/f"))).is_err());
     assert_eq!(on_disk(&fs), None);
 

@@ -17,14 +17,61 @@ pub(crate) struct NoteSaved {
 
 impl EventEmitter<NoteSaved> for NoteStore {}
 
-/// A write failed; `error` is `None` when the note has no path in the vault.
-#[derive(Debug)]
-pub(crate) struct SaveFailed {
-    pub(crate) id: EntryId,
-    pub(crate) error: Option<VaultError>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Op {
+    Save,
+    Rename,
+    Open,
+    Trash,
 }
 
-impl EventEmitter<SaveFailed> for NoteStore {}
+/// Why an operation failed. Not a `Result` error: `VaultError` stays the one error enum.
+#[derive(Debug)]
+pub(crate) enum Cause {
+    Fs(VaultError),
+    /// The note has no path in the vault: a write after its entry left.
+    NoPath,
+}
+
+/// A failed operation on a note, titled by the store that queued it; building one logs it.
+#[derive(Debug)]
+pub(crate) struct Failure {
+    op: Op,
+    title: Option<String>,
+    cause: Cause,
+}
+
+impl Failure {
+    pub(super) fn report(op: Op, title: Option<String>, cause: Cause) -> Self {
+        let named = title.as_deref().unwrap_or("Untitled");
+        match &cause {
+            Cause::Fs(error) => log::error!("{op:?} “{named}”: {error}"),
+            Cause::NoPath => log::error!("{op:?} “{named}”: no path in the vault"),
+        }
+        Self { op, title, cause }
+    }
+
+    pub(crate) fn op(&self) -> Op {
+        self.op
+    }
+
+    pub(crate) fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    pub(crate) fn cause(&self) -> &Cause {
+        &self.cause
+    }
+}
+
+/// A save, a rename, an open or a trash failed (quit-and-failures spec, Q9).
+#[derive(Debug)]
+pub(crate) struct Failed {
+    pub(crate) id: EntryId,
+    pub(crate) failure: Failure,
+}
+
+impl EventEmitter<Failed> for NoteStore {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConflictPreserved {
@@ -45,23 +92,6 @@ impl EventEmitter<NoteClosed> for NoteStore {}
 pub(crate) struct TrashFailed(pub(crate) EntryId);
 
 impl EventEmitter<TrashFailed> for NoteStore {}
-
-#[derive(Debug)]
-pub(crate) struct RenameFailed {
-    pub(crate) id: EntryId,
-    pub(crate) error: VaultError,
-}
-
-impl EventEmitter<RenameFailed> for NoteStore {}
-
-/// A note's load failed; the tab stays as it was.
-#[derive(Debug)]
-pub(crate) struct OpenFailed {
-    pub(crate) id: EntryId,
-    pub(crate) error: VaultError,
-}
-
-impl EventEmitter<OpenFailed> for NoteStore {}
 
 /// The note's file left the vault, or came back (watcher spec, F9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

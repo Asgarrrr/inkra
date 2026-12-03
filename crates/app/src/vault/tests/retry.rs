@@ -1,17 +1,16 @@
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use gpui::{Entity, Subscription, TestAppContext};
+use gpui::{Entity, TestAppContext};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
-use crate::test_support::{conflicts, edit, opened, two_notes};
+use crate::test_support::{conflicts, edit, failures, opened, two_notes};
 use crate::vault::save::{RETRY_LIMIT, retry_delay};
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{NoteStore, SaveFailed};
+use crate::vault::{NoteStore, Op};
 
 const A: &str = "/vault/a.md";
 
@@ -26,20 +25,6 @@ fn save_failed(notes: &Entity<NoteStore>, cx: &mut TestAppContext, id: EntryId) 
 fn advance(cx: &mut TestAppContext, by: Duration) {
     cx.executor().advance_clock(by);
     cx.run_until_parked();
-}
-
-fn failures(
-    notes: &Entity<NoteStore>,
-    cx: &mut TestAppContext,
-) -> (Arc<AtomicUsize>, Subscription) {
-    let count = Arc::new(AtomicUsize::new(0));
-    let subscription = cx.update(|cx| {
-        let count = Arc::clone(&count);
-        cx.subscribe(notes, move |_, _: &SaveFailed, _| {
-            count.fetch_add(1, Ordering::SeqCst);
-        })
-    });
-    (count, subscription)
 }
 
 #[gpui::test]
@@ -111,10 +96,12 @@ async fn a_failing_note_stops_retrying_after_the_limit(cx: &mut TestAppContext) 
     let (failed, _failures) = failures(&notes, cx);
     fs.fail_next_saves(A, 1 + RETRY_LIMIT, ErrorKind::Interrupted);
 
+    let saves_failed = vec![(a, Op::Save); 1 + RETRY_LIMIT as usize];
+
     edit(&buffer, cx, "X");
     advance(cx, AUTOSAVE_DELAY);
     advance(cx, Duration::from_mins(10));
-    assert_eq!(failed.load(Ordering::SeqCst), 1 + RETRY_LIMIT as usize);
+    assert_eq!(*failed.borrow(), saves_failed);
     assert_eq!(a_text(&fs).as_deref(), Some("alpha"), "the retries stopped");
     assert!(save_failed(&notes, cx, a));
 
@@ -125,7 +112,7 @@ async fn a_failing_note_stops_retrying_after_the_limit(cx: &mut TestAppContext) 
         Some("YXalpha"),
         "an edit still saves"
     );
-    assert_eq!(failed.load(Ordering::SeqCst), 1 + RETRY_LIMIT as usize);
+    assert_eq!(*failed.borrow(), saves_failed);
 }
 
 #[gpui::test]

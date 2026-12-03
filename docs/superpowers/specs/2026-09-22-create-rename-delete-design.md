@@ -334,7 +334,10 @@ clears `current` when it matched, and emits:
 pub(crate) struct NoteClosed(pub(crate) EntryId);
 ```
 
-On failure it clears `trashing` and emits `TrashFailed`. Success-ordered, not
+On failure it restores the note (`Lifecycle::trash_failed`), reports
+`Failure { op: Trash, cause }` through `NoteStore::fail` (a log line and the
+notice "Couldn't move “a” to the Trash: <reason>"), and emits `TrashFailed`,
+which rebinds a `Trashing` tab. Success-ordered, not
 optimistic: an optimistic close that then failed would leave the editor blank
 and the buffer unreachable, which is worse than the `SaveFailed` path, where
 the note at least stays visibly dirty.

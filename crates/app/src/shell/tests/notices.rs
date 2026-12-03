@@ -99,6 +99,34 @@ async fn a_failed_rename_shows_a_notice(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn a_failed_trash_shows_a_notice_with_the_note_and_the_reason(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, b) = ab_focused(cx);
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    open(&window, &mut visual, a);
+    fs.make_untrashable("/vault/a.md");
+    fs.make_untrashable("/vault/b.md");
+
+    let trashed = notes.update(&mut visual, |notes, cx| notes.trash(a, cx));
+    visual.run_until_parked();
+    assert!(!trashed.await);
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some("Couldn't move “a” to the Trash: permission denied")
+    );
+
+    let trashed = notes.update(&mut visual, |notes, cx| notes.trash(b, cx));
+    visual.run_until_parked();
+    assert!(!trashed.await);
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some("Couldn't move “b” to the Trash: permission denied"),
+        "a note never opened reports too"
+    );
+}
+
+#[gpui::test]
 fn a_preserved_conflict_shows_a_notice_naming_the_copy(cx: &mut TestAppContext) {
     let (fs, window, mut visual, a, _b) = ab_focused(cx);
     let notes = window

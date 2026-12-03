@@ -7,9 +7,9 @@ use gpui::{App, Context, Entity, Subscription, Task, prelude::*};
 use inkra_text::Buffer;
 use inkra_vault::{EntryId, Fs, Pending, Scans, Stamp, Vault, VaultError};
 
-use super::OpenFailed;
 use super::moves::Moves;
 use super::session::{Lifecycle, Location, OpenNote, PendingSave, Sessions};
+use super::{Cause, Failed, Failure, Op};
 use crate::decorations;
 
 /// A file's path and what reading it returned.
@@ -155,6 +155,12 @@ impl NoteStore {
         name.map(|name| name.to_string_lossy().into_owned())
     }
 
+    /// The one way an operation on a note reports its failure: titled from the id it was queued for.
+    pub(super) fn fail(&mut self, id: EntryId, op: Op, cause: Cause, cx: &mut Context<Self>) {
+        let failure = Failure::report(op, self.title(id, cx), cause);
+        cx.emit(Failed { id, failure });
+    }
+
     /// Whether `id` has a session: a note open, gone or detached, which leaves only on `NoteClosed`.
     pub(crate) fn holds(&self, id: EntryId) -> bool {
         self.sessions.get(id).is_some()
@@ -203,7 +209,8 @@ impl NoteStore {
             {
                 Ok(landed) => landed,
                 Err(error) => {
-                    let _ = this.update(cx, |_, cx| cx.emit(OpenFailed { id, error }));
+                    let _ =
+                        this.update(cx, |this, cx| this.fail(id, Op::Open, Cause::Fs(error), cx));
                     return None;
                 }
             };

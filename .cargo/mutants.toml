@@ -216,5 +216,9 @@ exclude_re = [
     # Matched by column. Equivalent. It moves a tab-led quote part's end by 4 columns. Two items
     # whose indents differ by 4 hold no line that starts the same leaf at the same column: past the
     # narrower one's content that line is indented code, or a continuation that starts no leaf.
-    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:40: replace \\+ with - in quote_part_end$"
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:40: replace \\+ with - in quote_part_end$",
+    # Matched by column. Unobservable. A gone note's load error closes the note and trashes nothing
+    # either way: the not-found guard only decides whether a line is logged, and no test reads the log.
+    "^crates/app/src/vault/tree_ops\\.rs:[0-9]+:35: replace match guard error\\.io_kind\\(\\) == Some\\(ErrorKind::NotFound\\) with (true|false) in TrashTarget::trash$",
+    "^crates/app/src/vault/tree_ops\\.rs:[0-9]+:51: replace == with != in TrashTarget::trash$"
 ]

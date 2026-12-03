@@ -180,9 +180,11 @@ near 400 lines and is not split here; its new test lives in
 
 ### Q8. A failed save: the failed dot, transient retries, one conflict copy
 
-`NoteStore::failed` handles both `SaveFailed` emits in `write`: a note with
-no path in the vault (`error: None`) and a failed `Fs::save`. It logs the
-error, counts it on `OpenNote.failures`, and emits `SaveFailed { id, error }`.
+`NoteStore::failed` handles both failures in `write`: a note with no path in
+the vault and a failed `Fs::save`. It counts the failure on
+`OpenNote.failures`, and reports it through `NoteStore::fail`, as
+`Failed { id, Failure { op: Save, .. } }`; a note with no path is
+`Cause::NoPath`.
 A landed write or an applied reload zeroes the count, where `saved_version`
 moves.
 
@@ -221,16 +223,24 @@ surface. The store reports a failure as an event; the shell subscribes
 (detached, as its other subscriptions) and words it. A view never holds
 another view.
 
-- **Five events.** `SaveFailed`, `RenameFailed`, `OpenFailed` and
-  `ConflictPreserved` each set the notice. `NoteSaved` clears it.
-  `RenameFailed` carries its `VaultError`. `OpenFailed` is new: `open_note`
-  no longer drops a load error with `.ok()?`.
-- **One line, no path.** The text names the note by its title and gives the
-  OS reason (`reason`): "Couldn't save “a”: permission denied". A
+- **One failure event.** A failed save, rename, open or trash is
+  `Failed { id, failure }`. `Failure { op, title, cause }` is built only by
+  `Failure::report`, which logs it at `error`; the store builds it in
+  `NoteStore::fail` from the id it queued the operation for. A failed save
+  logged at `warn` before; it now logs at `error` once per attempt, up to
+  `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
+  `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
+  in older specs, are this event with that op. `TrashFailed` stays: it is the
+  trash's outcome for the tabs, beside `NoteClosed`; its log line and its
+  notice come from `Failed`.
+- **A failed trash** reads "Couldn't move “a” to the Trash: <reason>".
+- **One line, no path.** The text names the note by the `Failure`'s title,
+  for every op, and gives the OS reason (`reason`): "Couldn't save “a”:
+  permission denied". One function words every op (`failure_text`). A
   `VaultError::Unwritten` shows its cause's reason. The line is truncated,
   never wrapped, under the gone banner and above the editor.
 - **Latest wins; two ways out.** A new failure replaces the notice. The
-  dismiss button (`IconButton`) clears it. A `SaveFailed` notice also clears
+  dismiss button (`IconButton`) clears it. A failed save's notice also clears
   when a write of that note lands (`Notice.cleared_by_save`). Other notices
   have no such note, so a later save leaves them. `write` emits `NoteSaved`
   before `ConflictPreserved`, so a conflict notice survives its own write.
@@ -343,3 +353,20 @@ listing, for the `open-failed` scene and its test.
 - `shot/stage.rs`, `shot/scenes/failures.rs`: `unwatched` and `create-refused`.
 - Sites outside the contract's list that call `create` and now unwrap its
   result: `vault/tests/scans.rs`.
+
+## As built (audit 2026-12-03, VAULT-04)
+
+- `vault/events.rs`: `Op`, `Cause`, `Failure` and `Failed` replace `SaveFailed`,
+  `RenameFailed` and `OpenFailed`. `TrashFailed` keeps its type, its emit and its
+  subscriber.
+- `vault/store.rs`: `NoteStore::fail`. `save.rs`, `tree_ops.rs` and `store.rs`
+  report through it. The trash keeps its `Result`: on `Err` it runs
+  `Lifecycle::trash_failed`, reports `Op::Trash`, then emits `TrashFailed`.
+- `vault/tree_ops.rs`: `TrashTarget::LastWrite` logs a load error that is not
+  `NotFound` (watcher spec, F9).
+- `shell/notice.rs`: one `Failed` subscriber and `failure_text`.
+- `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
+  holds one row per `Op`.
+- Deviation from Zed: Zed's initiator awaits the operation and owns its subject.
+  Our operations run on the note's chain with no initiator, so the store attaches
+  the subject to the event.
