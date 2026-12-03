@@ -1782,9 +1782,11 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     space when that `>` took no blank, not a `>` and a space per quote. Rebuilt, a changed blank
     moved the stops of the tabs after it: `>\n \t> > |q` refused, and `> > a\n>\t\t> b|` wrote
     `> \t>`, which reads open. A property against pulldown-cmark pins the copy. The quote part
-    keeps the user's spelling: `>>a|` gives `>>a\n>> |` where it gave `> > `. A caret at the text
-    start of such a line now splits where the rewritten opener was refused: about 9,600 of 5.2
-    million generated cases, beside about 57,000 that change only blanks.
+    keeps the user's spelling: `>>a|` gives `>>a\n>> |` where it gave `> > `. Against S2, on 5.2
+    million generated cases: about 9,700 `↩` refusals now split, 200 of them into the two gaps
+    under Known limits; about 7,000 carets at a marker line's text start now get rule 7's empty
+    sibling, as `>>- |a` gives `>> - \n>>- a`; about 50,000 edits change only blanks; about 300
+    edits become refusals (Known limits).
   - An inner quote's `>`s were the run of `>` and blanks past the line's text start, which counted
     a `>` four columns or more past the content, after a split tab's rest or past a line indented
     less than the content. They are now read by pulldown-cmark's container walk, which a property
@@ -1897,9 +1899,13 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
     alone: `- [| ] b c\n  - ` (`splits_unread_box`).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
-- From S2b: a tab before the last `>` can leave columns past the quote part that no copy of the
-  line's bytes removes, so an item there cannot reach its parent's marker indent:
-  `>>- a\n>\t\t>- b|` with `⇧⇥` writes nothing, on base and S2 alike.
+- From S2 and S2b: a tab before the last `>` can leave columns past the quote part that no copy of
+  the line's bytes removes, and a written prefix can move the stop of a tab in the text after it.
+  Where the edit would then change a leaf's kind, the judge refuses. `>>- a\n>\t\t>- b|` with `⇧⇥`
+  writes nothing, as on base and S2. `>>a\n>\t\t>    |   a` with `↩` takes the plain key, where
+  base wrote `> \t>` and kept the paragraph. A caret in the blanks a continuation line has past
+  its content indent refuses for the same reason: `>2. a\n  >  |     code`. About 3,700 `↩` cases
+  in 5.2 million generated ones edit on base and refuse here, 3,500 of them since S2.
 
 **Remaining.** The judge passes these, since the structure holds.
 
