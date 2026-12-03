@@ -903,8 +903,9 @@ is discarded: the confirmation already says it will be lost. Details:
   touches nothing: a file that appeared at the path meanwhile is not the
   note's. Never "trash whatever sits at the path".
   "No file there" is a load answering `NotFound`. Any other load error
-  cannot tell whether the file is the note's; the step logs it and closes
-  the same way, never trashing what it could not check.
+  cannot tell whether the file is the note's, which may be its own write:
+  the trash fails like any failed trash, with its notice. The note stays
+  open and the file stays on disk (audit 2026-12-03, VAULT-04 review).
   - A load, not a new `Fs` stat method: `reload` already compares a loaded
     stamp with the expected one, a trash of a gone note is rare, and a note
     is small. A second `Fs` backend owes nothing new.

@@ -339,7 +339,7 @@ On failure it restores the note (`Lifecycle::trash_failed`), reports
 notice "Couldn't move “a” to the Trash: <reason>"), and emits `TrashFailed`,
 which rebinds a `Trashing` tab. Success-ordered, not
 optimistic: an optimistic close that then failed would leave the editor blank
-and the buffer unreachable, which is worse than the `SaveFailed` path, where
+and the buffer unreachable, which is worse than a failed save, where
 the note at least stays visibly dirty.
 
 `AppShell` subscribes to `NoteClosed` and sets `self.editor = None`, falling

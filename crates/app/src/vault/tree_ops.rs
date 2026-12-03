@@ -226,11 +226,8 @@ impl TrashTarget {
                     Ok(loaded) if loaded.stamp == expected => fs.trash(&path).await,
                     Ok(_) => Ok(()),
                     Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => Ok(()),
-                    // Unknown whether the file is the note's: close, touch nothing (watcher spec, F9).
-                    Err(error) => {
-                        log::warn!("gone note's file not trashed: {error}");
-                        Ok(())
-                    }
+                    // Unknown whether the file is the note's: the trash fails, and both stay (watcher spec, F9).
+                    Err(error) => Err(error),
                 }
             }
         }

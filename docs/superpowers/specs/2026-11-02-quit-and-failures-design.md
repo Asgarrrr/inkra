@@ -362,8 +362,9 @@ listing, for the `open-failed` scene and its test.
 - `vault/store.rs`: `NoteStore::fail`. `save.rs`, `tree_ops.rs` and `store.rs`
   report through it. The trash keeps its `Result`: on `Err` it runs
   `Lifecycle::trash_failed`, reports `Op::Trash`, then emits `TrashFailed`.
-- `vault/tree_ops.rs`: `TrashTarget::LastWrite` logs a load error that is not
-  `NotFound` (watcher spec, F9).
+- `vault/tree_ops.rs`: `TrashTarget::LastWrite` returns a load error that is
+  not `NotFound`, so that trash fails as any other (watcher spec, F9). This
+  supersedes the design note's `LastWrite` bullet, which closed the note.
 - `shell/notice.rs`: one `Failed` subscriber and `failure_text`.
 - `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
   holds one row per `Op`.

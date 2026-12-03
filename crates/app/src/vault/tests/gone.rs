@@ -343,6 +343,7 @@ enum Edited {
 async fn trashing_a_gone_note_closes_it(cx: &mut TestAppContext, edited: Edited) {
     let (fs, notes, a, buffer) = open_a(cx).await;
     let (closed, _closed) = closed_events(&notes, cx);
+    let (failed, _failures) = failures(&notes, cx);
     fs.remove(Path::new(A));
     cx.run_until_parked();
     if let Edited::Dirty = edited {
@@ -355,6 +356,7 @@ async fn trashing_a_gone_note_closes_it(cx: &mut TestAppContext, edited: Edited)
     assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_none()));
     assert_eq!(notes.read_with(cx, |notes, _| notes.current()), None);
     assert_eq!(*closed.borrow(), [NoteClosed(a)]);
+    assert!(failed.borrow().is_empty(), "no file there is no failure");
     assert_eq!(on_disk(&fs), None);
     assert_eq!(fs.trashed(Path::new(A)), None);
 }
@@ -429,6 +431,31 @@ async fn trashing_a_gone_note_trashes_the_file_its_own_save_recreated(cx: &mut T
     assert_eq!(failed.get(), 0);
     assert_eq!(on_disk(&fs), None);
     assert_eq!(fs.trashed(Path::new(A)).as_deref(), Some("Xalpha"));
+}
+
+/// A load that fails cannot tell whether the file is the note's: the trash fails, and the note and the file stay.
+#[gpui::test]
+async fn trashing_a_gone_note_whose_file_cannot_be_read_fails(cx: &mut TestAppContext) {
+    let (fs, notes, a, buffer) = open_a(cx).await;
+    let (closed, _closed) = closed_events(&notes, cx);
+    let (trash_failed, _trash_failures) = trash_failures(&notes, cx);
+    let (failed, _failures) = failures(&notes, cx);
+    fs.remove(Path::new(A));
+    cx.run_until_parked();
+    let _scan = fs.block_read_dir("/vault/f");
+    edit(&buffer, cx, "X");
+    autosave(cx);
+    fs.make_unreadable(A);
+
+    assert!(!notes.update(cx, |notes, cx| notes.trash(a, cx)).await);
+    cx.run_until_parked();
+
+    assert_eq!(*failed.borrow(), [(a, Op::Trash)]);
+    assert_eq!(trash_failed.get(), 1);
+    assert!(closed.borrow().is_empty(), "the note stays open");
+    assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_some()));
+    assert_eq!(on_disk(&fs).as_deref(), Some("Xalpha"));
+    assert_eq!(fs.trashed(Path::new(A)), None);
 }
 
 /// A file that appeared at a gone note's path is not the note's: the trash closes the note and leaves the file.
