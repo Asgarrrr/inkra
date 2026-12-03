@@ -83,6 +83,7 @@ thread_local! {
 }
 
 /// A literal function that ends every literal where it starts, and fails a walk that loops.
+#[expect(clippy::unnecessary_wraps, reason = "a `LiteralSkip`")]
 fn stuck(_: &[u8], at: usize) -> Option<Skip> {
     let calls = CALLS.with(|calls| calls.replace(calls.get() + 1));
     assert!(calls < 1000, "the walk does not advance");

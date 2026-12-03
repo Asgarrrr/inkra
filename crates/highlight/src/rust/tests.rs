@@ -431,8 +431,14 @@ fn a_literal_or_a_comment_in_a_turbofish_hides_its_bytes_from_it() {
         assert_eq!(tokens(text)[0], (0, 1, Function), "{text:?}");
     }
     // A literal left open, or a line comment, closes no list on its line; the `r` of `xr` is no
-    // prefix, so its `"` opens an escaped string.
-    for text in ["f::<'(>()", "f::<\">()", "f::<A // >()", "f::<xr\"\\\">()"] {
+    // prefix, so its `"` opens an escaped string; a backtick opens no template in Rust.
+    for text in [
+        "f::<'(>()",
+        "f::<\">()",
+        "f::<A // >()",
+        "f::<xr\"\\\">()",
+        "f::<`;`>()",
+    ] {
         assert_ne!(tokens(text)[0], (0, 1, Function), "{text:?}");
     }
 }

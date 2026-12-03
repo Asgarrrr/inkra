@@ -163,8 +163,9 @@ impl<'a> Generics<'a> {
         let mut stack = 1_u64;
         let mut template = false;
         let limit = open + LOOK_AHEAD;
-        let mut at = open + 1;
-        while at < self.bytes.len().min(limit) {
+        // A range, so every step is past the one before whatever a literal function answers.
+        let mut walk = open + 1..self.bytes.len().min(limit);
+        while let Some(at) = walk.next() {
             match angle(self.bytes, at) {
                 Angle::Backtick => template ^= self.toggles(at),
                 _ if template => {}
@@ -193,13 +194,11 @@ impl<'a> Generics<'a> {
                         if end >= self.bytes.len() {
                             return Ok(None);
                         }
-                        at = end.max(at + 1);
-                        continue;
+                        walk.start = walk.start.max(end);
                     }
                 }
                 _ => {}
             }
-            at += 1;
         }
         if self.bytes.len() <= limit {
             Ok(None)
@@ -215,8 +214,8 @@ impl<'a> Generics<'a> {
         // The open lists, as indices into `ends`, and groups, as `None`.
         let mut opens: Vec<Option<usize>> = Vec::new();
         let mut template = false;
-        let mut at = from;
-        while at < bytes.len() {
+        let mut walk = from..bytes.len();
+        while let Some(at) = walk.next() {
             match angle(bytes, at) {
                 Angle::Backtick => template ^= self.toggles(at),
                 _ if template => {}
@@ -250,13 +249,11 @@ impl<'a> Generics<'a> {
                 }
                 Angle::Literal => {
                     if let Some(Skip::To(end)) = (self.literal)(bytes, at) {
-                        at = end.max(at + 1);
-                        continue;
+                        walk.start = walk.start.max(end);
                     }
                 }
                 Angle::Other => {}
             }
-            at += 1;
         }
         // Open ones dropped, so a line of lists that never close searches an empty table.
         ends.into_iter()
