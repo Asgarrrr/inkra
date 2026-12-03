@@ -51,6 +51,18 @@ pub(super) fn start(bytes: &[u8], at: usize) -> Option<Literal> {
     Some(literal)
 }
 
+/// The end of the literal `start` finds at `at`, the line end when it stays open there: the
+/// generic-list walk's `scan::LiteralEnd`.
+pub(super) fn end(bytes: &[u8], at: usize) -> Option<usize> {
+    let end = match start(bytes, at)? {
+        Literal::LineComment => bytes.len(),
+        Literal::BlockComment { body } => block_comment(bytes, body, 1).0,
+        Literal::Str { raw_hashes, body } => string(bytes, body, raw_hashes).0,
+        Literal::Quote { quote: at } => quote(bytes, at).0,
+    };
+    Some(end)
+}
+
 /// Scans a block comment open at `depth` from `at`: the end of its closer, or the line end with
 /// what stays open.
 pub(super) fn block_comment(bytes: &[u8], mut at: usize, mut depth: u8) -> (usize, Open) {

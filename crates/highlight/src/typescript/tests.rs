@@ -989,6 +989,33 @@ fn a_return_type_closed_or_cut_leaves_values_after_it() {
 }
 
 #[test]
+fn a_string_or_a_comment_in_a_generic_list_hides_its_bytes_from_it() {
+    for text in [
+        "let x: Exclude<K, \"(\">;",
+        "type T = Foo<\"(\", B>;",
+        "let y: Exclude<K, \";\">;",
+        "let z: Foo<A /* ( */>;",
+    ] {
+        assert_eq!(class_at(text, "<"), Some(Punctuation), "{text:?}");
+    }
+    for text in ["f<Record<\"(\", T>>(x)", "f<Record<';', T>>(x)"] {
+        assert_eq!(class_at(text, "f"), Some(Function), "{text:?}");
+    }
+    assert_eq!(class_at("x = Foo < \">\";", "<"), Some(Operator));
+}
+
+#[test]
+fn a_bracket_in_a_generic_list_hides_its_bytes_and_a_paren_on_its_level_passes() {
+    for text in [
+        "useState<[{ a: number }]>(x)",
+        "f<(a: { x: T }) => void>(y)",
+    ] {
+        assert_eq!(class_at(text, "<"), Some(Punctuation), "{text:?}");
+    }
+    assert_eq!(class_at("x = Foo < (a > b);", "<"), Some(Operator));
+}
+
+#[test]
 fn a_ternary_a_call_and_a_constructor_keep_their_values() {
     // A `)` that closes no parameter list: `b` stays plain and `/` divides.
     let tokens_of = |text: &str| tokens(TypeScript, text);

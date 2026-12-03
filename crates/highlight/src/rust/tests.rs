@@ -411,6 +411,36 @@ fn a_name_before_a_turbofish_holding_brackets_is_a_function() {
     }
     // A `{` on the list's level drops it, in the lexer's stack too, so `f` is no call.
     assert_eq!(tokens("f::<{ N }>()")[0], (1, 3, Punctuation));
+    for text in ["cast::<[u8; 4>(x)", "cast::<[u8;"] {
+        assert!(!tokens(text).contains(&(0, 4, Function)), "{text:?}");
+    }
+}
+
+#[test]
+fn a_literal_or_a_comment_in_a_turbofish_hides_its_bytes_from_it() {
+    for text in [
+        "f::<'('>()",
+        "f::<A /* ( */>()",
+        "f::<'>'>()",
+        "f::<';'>()",
+        "f::<b'('>()",
+        "f::<\";\">()",
+        "f::<r#\">\"#>()",
+    ] {
+        assert_eq!(tokens(text)[0], (0, 1, Function), "{text:?}");
+    }
+    // A literal left open, or a line comment, closes no list on its line.
+    for text in ["f::<'(>()", "f::<\">()", "f::<A // >()"] {
+        assert_ne!(tokens(text)[0], (0, 1, Function), "{text:?}");
+    }
+}
+
+#[test]
+fn a_long_turbofish_after_a_string_closed_from_the_line_above_is_a_call() {
+    // The second line's `"` closes a string; read as an opener, it would hide the list.
+    let text = format!("\"a\nb\" + f::<A{}>()", " ".repeat(80));
+    let f = text.find('f').unwrap();
+    assert!(tokens(&text).contains(&(f, f + 1, Function)), "{text:?}");
 }
 
 #[test]

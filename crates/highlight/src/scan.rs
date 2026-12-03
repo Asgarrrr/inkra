@@ -115,26 +115,37 @@ pub(crate) fn dotted_end(bytes: &[u8], at: usize) -> usize {
 
 /// Longer than a generic list written by hand, so most lines never pair the whole line.
 const LOOK_AHEAD: usize = 64;
-// The look-ahead's stack is one `u64`, a bit per byte at most.
+// The look-ahead's stack is one `u64`, a bit per byte at most, so it never shifts by 64.
 const _: () = assert!(LOOK_AHEAD <= u64::BITS as usize);
 
+/// The end of the literal or comment a lexer starts at `at`, the line end when it stays open
+/// there, or `None` when none starts there.
+pub(crate) type LiteralEnd = fn(&[u8], usize) -> Option<usize>;
+
 /// Where a line's generic lists close. A list that a short look-ahead leaves open is found in a
-/// pairing of the whole line, made once, so the line lexes in linear time.
+/// pairing of the line, made once, so the line lexes in linear time.
 pub(crate) struct Generics<'a> {
     bytes: &'a [u8],
+    literal: LiteralEnd,
     ends: OnceCell<Vec<(usize, usize)>>,
 }
 
 impl<'a> Generics<'a> {
+    /// A line of a script lexer, whose literals `script_literal` ends.
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self::with_literals(bytes, script_literal)
+    }
+
+    pub(crate) fn with_literals(bytes: &'a [u8], literal: LiteralEnd) -> Self {
         Self {
             bytes,
+            literal,
             ends: OnceCell::new(),
         }
     }
 
     /// The end of the generic list whose `<` is at `open`, if it closes on the line before a `;`,
-    /// `{` or `}` outside the brackets nested in it (`Angle`); the `>` of `->` and `=>` closes none.
+    /// `{` or `}` outside the groups nested in it (`Angle`); the `>` of `->` and `=>` closes none.
     pub(crate) fn end(&self, open: usize) -> Option<usize> {
         if self.bytes.get(open) != Some(&b'<') {
             return None;
@@ -143,45 +154,54 @@ impl<'a> Generics<'a> {
             .unwrap_or_else(|Undecided| self.paired_end(open))
     }
 
-    /// `end` from the whole line's pairing; kept out of line, since only long lists reach it.
+    /// `end` from the line's pairing; kept out of line, since only long lists reach it.
     #[cold]
     #[inline(never)]
     fn paired_end(&self, open: usize) -> Option<usize> {
-        let ends = self.ends.get_or_init(|| pair(self.bytes));
+        // Lexers ask in the line's order, so the pairing starts at code, never inside a literal.
+        let ends = self.ends.get_or_init(|| self.pair(open));
         let index = ends.binary_search_by_key(&open, |&(open, _)| open).ok()?;
         Some(ends[index].1)
     }
 
     /// `end` from the `LOOK_AHEAD` bytes from `open`, when they decide it.
     fn look_ahead(&self, open: usize) -> Result<Option<usize>, Undecided> {
-        // The walk's stack, top at bit 0, a set bit a list and a clear one a bracket. `open`'s list
+        // The walk's stack, top at bit 0, a set bit a list and a clear one a group. `open`'s list
         // is its highest set bit, so the stack is empty once that list pops.
         let mut stack = 1_u64;
         let limit = open + LOOK_AHEAD;
-        for at in open + 1..self.bytes.len().min(limit) {
+        let mut at = open + 1;
+        while at < self.bytes.len().min(limit) {
             match angle(self.bytes, at) {
-                Angle::Open => stack = stack << 1 | 1,
-                Angle::Bracket => stack <<= 1,
-                Angle::Close if stack & 1 == 1 => {
+                Angle::ListOpen => stack = stack << 1 | 1,
+                Angle::GroupOpen => stack <<= 1,
+                Angle::ListClose if stack & 1 == 1 => {
                     stack >>= 1;
                     if stack == 0 {
                         return Ok(Some(at + 1));
                     }
                 }
-                Angle::Shut if stack & 1 == 0 => stack >>= 1,
-                angle @ (Angle::Brace | Angle::ShutBrace | Angle::Stop) => {
-                    stack = stack.checked_shr(stack.trailing_ones()).unwrap_or(0);
+                Angle::GroupClose if stack & 1 == 0 => stack >>= 1,
+                angle @ (Angle::BraceOpen | Angle::BraceClose | Angle::Semicolon) => {
+                    stack >>= stack.trailing_ones();
                     if stack == 0 {
                         return Ok(None);
                     }
                     match angle {
-                        Angle::Brace => stack <<= 1,
-                        Angle::ShutBrace => stack >>= 1,
+                        Angle::BraceOpen => stack <<= 1,
+                        Angle::BraceClose => stack >>= 1,
                         _ => {}
+                    }
+                }
+                Angle::Literal => {
+                    if let Some(end) = (self.literal)(self.bytes, at) {
+                        at = end;
+                        continue;
                     }
                 }
                 _ => {}
             }
+            at += 1;
         }
         if self.bytes.len() <= limit {
             Ok(None)
@@ -189,92 +209,123 @@ impl<'a> Generics<'a> {
             Err(Undecided)
         }
     }
+
+    /// Every `<` from `from` whose list closes, with its end, as `(open, end)` in the line's order.
+    fn pair(&self, from: usize) -> Vec<(usize, usize)> {
+        let bytes = self.bytes;
+        let mut ends = Vec::new();
+        // The open lists, as indices into `ends`, and groups, as `None`.
+        let mut opens: Vec<Option<usize>> = Vec::new();
+        let mut at = from;
+        while at < bytes.len() {
+            match angle(bytes, at) {
+                Angle::ListOpen => {
+                    opens.push(Some(ends.len()));
+                    ends.push((at, None));
+                }
+                Angle::GroupOpen => opens.push(None),
+                Angle::ListClose => {
+                    if let Some(&Some(index)) = opens.last() {
+                        ends[index].1 = Some(at + 1);
+                        opens.pop();
+                    }
+                }
+                Angle::GroupClose => {
+                    if opens.last() == Some(&None) {
+                        opens.pop();
+                    }
+                }
+                angle @ (Angle::BraceOpen | Angle::BraceClose | Angle::Semicolon) => {
+                    while let Some(Some(_)) = opens.last() {
+                        opens.pop();
+                    }
+                    match angle {
+                        Angle::BraceOpen => opens.push(None),
+                        Angle::BraceClose => {
+                            opens.pop();
+                        }
+                        _ => {}
+                    }
+                }
+                Angle::Literal => {
+                    if let Some(end) = (self.literal)(bytes, at) {
+                        at = end;
+                        continue;
+                    }
+                }
+                Angle::Other => {}
+            }
+            at += 1;
+        }
+        // Open ones dropped, so a line of lists that never close searches an empty table.
+        ends.into_iter()
+            .filter_map(|(open, end)| Some((open, end?)))
+            .collect()
+    }
 }
 
 /// The look-ahead reached its limit with the list still open.
 struct Undecided;
 
-/// What the byte at `at` does to a stack of generic lists and the brackets nested in them. A
-/// bracket hides its bytes from the lists below it, so `[u8; 4]`'s `;` ends no list.
+/// What the byte at `at` does to a stack of generic lists and the groups nested in them. A group
+/// hides its bytes from the lists below it, so `[u8; 4]`'s `;` ends no list, and a literal hides
+/// its bytes from every list.
 enum Angle {
     /// `<` pushes a list.
-    Open,
-    /// `>` closes the list on top, if a list is on top.
-    Close,
-    /// `(` or `[` pushes a bracket.
-    Bracket,
-    /// `{` drops the lists on top, then pushes a bracket.
-    Brace,
-    /// `)` or `]` pops the bracket on top, if a bracket is on top.
-    Shut,
-    /// `}` drops the lists on top, then pops the bracket on top.
-    ShutBrace,
+    ListOpen,
+    /// `>` pops the list on top, if a list is on top.
+    ListClose,
+    /// `(` or `[` pushes a group.
+    GroupOpen,
+    /// `)` or `]` pops the group on top, if a group is on top.
+    GroupClose,
+    /// `{` drops the lists on top, then pushes a group.
+    BraceOpen,
+    /// `}` drops the lists on top, then pops the group on top.
+    BraceClose,
     /// `;` drops the lists on top.
-    Stop,
+    Semicolon,
+    /// A byte that can start a literal, which the walk then skips whole.
+    Literal,
     Other,
 }
 
 fn angle(bytes: &[u8], at: usize) -> Angle {
+    let before = || at.checked_sub(1).map(|before| bytes[before]);
     match bytes[at] {
-        b'<' => Angle::Open,
-        b'>' if !matches!(
-            at.checked_sub(1).map(|before| bytes[before]),
-            Some(b'-' | b'=')
-        ) =>
-        {
-            Angle::Close
+        b'<' => Angle::ListOpen,
+        b'>' if !matches!(before(), Some(b'-' | b'=')) => Angle::ListClose,
+        b'(' | b'[' => Angle::GroupOpen,
+        b')' | b']' => Angle::GroupClose,
+        b'{' => Angle::BraceOpen,
+        b'}' => Angle::BraceClose,
+        b';' => Angle::Semicolon,
+        b'"' | b'\'' | b'/' => Angle::Literal,
+        b'r' | b'b' | b'c' if prefix_end(bytes, at).is_some() && !before().is_some_and(is_word) => {
+            Angle::Literal
         }
-        b'(' | b'[' => Angle::Bracket,
-        b'{' => Angle::Brace,
-        b')' | b']' => Angle::Shut,
-        b'}' => Angle::ShutBrace,
-        b';' => Angle::Stop,
         _ => Angle::Other,
     }
 }
 
-/// Every `<` whose list closes, with its end, as `(open, end)` in the line's order.
-fn pair(bytes: &[u8]) -> Vec<(usize, usize)> {
-    let mut ends = Vec::new();
-    // The open lists, as indices into `ends`, and brackets, as `None`.
-    let mut opens: Vec<Option<usize>> = Vec::new();
-    for at in 0..bytes.len() {
-        match angle(bytes, at) {
-            Angle::Open => {
-                opens.push(Some(ends.len()));
-                ends.push((at, None));
-            }
-            Angle::Bracket => opens.push(None),
-            Angle::Close => {
-                if let Some(&Some(index)) = opens.last() {
-                    ends[index].1 = Some(at + 1);
-                    opens.pop();
-                }
-            }
-            Angle::Shut => {
-                if opens.last() == Some(&None) {
-                    opens.pop();
-                }
-            }
-            angle @ (Angle::Brace | Angle::ShutBrace | Angle::Stop) => {
-                while let Some(Some(_)) = opens.last() {
-                    opens.pop();
-                }
-                match angle {
-                    Angle::Brace => opens.push(None),
-                    Angle::ShutBrace => {
-                        opens.pop();
-                    }
-                    _ => {}
-                }
-            }
-            Angle::Other => {}
-        }
-    }
-    // Open ones dropped, so a line of lists that never close searches an empty table.
-    ends.into_iter()
-        .filter_map(|(open, end)| Some((open, end?)))
-        .collect()
+/// The end of the string or comment a script lexer starts at `at`, as `LiteralEnd`; a template or
+/// a regex is not one (code highlighting spec, S4 deviation 16).
+pub(crate) fn script_literal(bytes: &[u8], at: usize) -> Option<usize> {
+    let end = match (bytes[at], bytes.get(at + 1)) {
+        (b'"' | b'\'', _) => quoted(bytes, at + 1, bytes[at], false, true),
+        (b'/', Some(b'/')) => return Some(bytes.len()),
+        (b'/', Some(b'*')) => closer_end(bytes, at + 2, b"*/"),
+        _ => return None,
+    };
+    Some(end.unwrap_or(bytes.len()))
+}
+
+/// The end of the first `closer` from `at`, if the line holds one.
+fn closer_end(bytes: &[u8], at: usize, closer: &[u8]) -> Option<usize> {
+    bytes[at..]
+        .windows(closer.len())
+        .position(|window| window == closer)
+        .map(|len| at + len + closer.len())
 }
 
 /// Scans a comment that ends at `closer` and does not nest, from `at` as one `Comment` from
@@ -286,10 +337,7 @@ pub(crate) fn block_comment(
     at: usize,
     closer: &[u8],
 ) -> (usize, Open) {
-    let close = bytes[at..]
-        .windows(closer.len())
-        .position(|window| window == closer)
-        .map(|len| at + len + closer.len());
+    let close = closer_end(bytes, at, closer);
     sink.push(token..close.unwrap_or(bytes.len()), TokenClass::Comment);
     match close {
         Some(end) => (end, Open::Nothing),

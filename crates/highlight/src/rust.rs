@@ -193,7 +193,7 @@ pub(crate) fn lex(
         line,
         sink: Sink { start, out },
         state,
-        generics: Generics::new(line.as_bytes()),
+        generics: Generics::with_literals(line.as_bytes(), literals::end),
     };
     let (at, mut open) = tokens.literal(state.open, 0, 0);
     drive(line.len(), at, |at| {
