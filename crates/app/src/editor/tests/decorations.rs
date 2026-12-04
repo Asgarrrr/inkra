@@ -246,7 +246,7 @@ fn a_run_that_cancels_keeps_the_colours_and_the_undo_below_it(cx: &mut TestAppCo
     let buffer = window
         .update(&mut visual, |view, _, _| view.input.buffer().clone())
         .unwrap();
-    visual.update(|_, cx| fakes::declare_todo(cx));
+    visual.update(|_, cx| fakes::install_todo(cx));
     buffer.update(&mut visual, |buffer, cx| {
         buffer.transact(|buffer| buffer.insert(at(0), "!"));
         cx.notify();
