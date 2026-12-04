@@ -10,7 +10,7 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{Begun, FeatureIx, Registry, Slot, Switched, over_budget};
+use crate::feature::{Begun, FeatureIx, Registry, Switched, over_budget};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -74,17 +74,10 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A palette opened before the switch went off.
-        if matches!(self.features.slot(feature), Slot::Off) {
-            return;
-        }
         if let Some(begun) = self.features.begin(feature) {
             self.activate(begun, window, cx);
         }
-        let Some(handler) = self.features.handler(feature, action.type_id()) else {
-            let id = self.features.manifest(feature).id;
-            let name = action.build().name();
-            log::warn!("feature {} has no handler for {name}", id.name());
+        let Some(handler) = self.features.handler(feature, action) else {
             return;
         };
         self.timed(feature, window, cx, |mut fcx| handler(&mut fcx));

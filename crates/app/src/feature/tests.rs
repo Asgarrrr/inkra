@@ -11,8 +11,9 @@ use super::fakes::{
     CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, PANE_FAKE_VIEW,
     PingFake, TODO_CATALOG,
 };
+use super::registry::Slot;
 use super::{
-    BUILTIN, Catalog, CommandDecl, FeatureHandle, FeatureId, Manifest, Registry, Slot, Switched,
+    BUILTIN, Catalog, CommandDecl, FeatureHandle, FeatureId, Manifest, Registry, Switched,
 };
 use crate::decorations::{LayerDecl, LayerId};
 use crate::pane::{PaneButton, PaneDecl, UnitAction};

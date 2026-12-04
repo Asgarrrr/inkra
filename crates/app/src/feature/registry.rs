@@ -7,7 +7,7 @@ use gpui::{AnyEntity, Subscription};
 use inkra_layout::ViewId;
 
 use super::{BUILTIN, Catalog, Manifest};
-use crate::pane::PaneDecl;
+use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::shell::FeatureCx;
 
@@ -204,16 +204,23 @@ impl Registry {
         &self.slots[feature.0]
     }
 
-    /// `None` unless the feature is active and handles `action`.
-    pub(crate) fn handler(&self, feature: FeatureIx, action: TypeId) -> Option<Rc<Handler>> {
+    /// `None` unless the feature is active and handles `action`. Silent for an off feature, whose
+    /// command a palette opened before the switch can still run; logged for an active one.
+    pub(crate) fn handler(&self, feature: FeatureIx, action: UnitAction) -> Option<Rc<Handler>> {
         let Slot::Active(handle) = self.slot(feature) else {
             return None;
         };
-        handle
+        let handler = handle
             .handlers
             .iter()
-            .find(|(type_id, _)| *type_id == action)
-            .map(|(_, handler)| handler.clone())
+            .find(|(type_id, _)| *type_id == action.type_id())
+            .map(|(_, handler)| handler.clone());
+        if handler.is_none() {
+            let name = action.build().name();
+            let id = self.manifest(feature).id;
+            log::warn!("feature {} has no handler for {name}", id.name());
+        }
+        handler
     }
 }
 
