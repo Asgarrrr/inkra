@@ -63,6 +63,10 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   clock check runs clippy a second time on library code below `app`, with
   `scripts/clippy/below-app/clippy.toml` as `CLIPPY_CONF_DIR`: `--lib --bins` leaves tests and
   benches out, so they may time themselves. A disk read through a crate neither config lists still passes.
+  In `app`, `no-wall-clock-for-input` fails `Instant::now`, `SystemTime::now` and `.elapsed()` outside
+  the files it lists, which bound or measure CPU work; input reads the executor clock. It is ast-grep's,
+  not clippy's: an `#[expect]` at a listed site would go unfulfilled in the main clippy pass, and
+  `app`'s tests read the wall clock. So an alias, or a new read in a listed file, still passes.
   `file-wide-expect` fails a `#![expect]`, or a `#[expect]` on a `mod`, `impl` or `trait`, of a
   denied lint: either covers every later line. `no-print-below-app` bans `print!`, `eprint!` and their `ln` forms and `process::exit`
   outside `app` and build scripts; `app` prints on purpose (`timeline`, `vault_search`) and exits at launch.
