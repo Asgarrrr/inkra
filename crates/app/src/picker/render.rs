@@ -35,7 +35,7 @@ impl<D: PickerDelegate> Picker<D> {
                     .child(
                         div()
                             .whitespace_nowrap()
-                            .child(self.delegate.render_row(ix, selected, cx)),
+                            .child(self.delegate.render_row(ix, cx)),
                     )
                     .into_any_element()
             })

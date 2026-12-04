@@ -256,7 +256,7 @@ impl PickerDelegate for QuickOpenDelegate {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, cx: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement {
         let theme = theme::current(cx);
         self.list.rows.get(ix).map_or_else(
             || div().into_any_element(),

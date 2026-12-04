@@ -309,7 +309,7 @@ impl PickerDelegate for VaultSearchDelegate {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, cx: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement {
         match self.results.rows.get(ix) {
             Some(Row::Header(header)) => render::header(header, ix > 0, cx),
             Some(Row::Hit(hit)) => render::hit(hit, self.results.digits, theme::current(cx)),

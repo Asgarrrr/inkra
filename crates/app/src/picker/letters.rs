@@ -118,7 +118,7 @@ impl<const KIND: u8> PickerDelegate for Letters<KIND> {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, _: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, _: &mut Context<Picker<Self>>) -> AnyElement {
         div()
             .h(self.row_height())
             .child(self.rows.get(ix).copied().unwrap_or_default())
