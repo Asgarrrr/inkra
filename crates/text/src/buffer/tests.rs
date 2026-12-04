@@ -303,6 +303,296 @@ fn a_closed_step_stays_closed_across_undo_and_redo() {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Change {
+    Timed(u64, usize, usize, &'static str),
+    Untimed(&'static [(usize, usize, &'static str)]),
+    Finalize,
+    Undo,
+}
+
+/// "ab" plus one closed step that typed "c".
+fn abc() -> Buffer {
+    let mut buf = Buffer::new("ab");
+    buf.transact(|buf| buf.insert(at(2), "c"));
+    buf
+}
+
+fn apply(buf: &mut Buffer, changes: &[Change]) {
+    let t = Instant::now();
+    for change in changes {
+        match *change {
+            Change::Timed(ms, start, end, text) => {
+                buf.transact_at(t + Duration::from_millis(ms), |buf| {
+                    buf.replace(at(start)..at(end), text);
+                });
+            }
+            Change::Untimed(edits) => buf.transact(|buf| {
+                for &(start, end, text) in edits {
+                    buf.replace(at(start)..at(end), text);
+                }
+            }),
+            Change::Finalize => buf.finalize_transaction(),
+            Change::Undo => assert!(buf.undo().is_some()),
+        }
+    }
+}
+
+#[test]
+fn a_step_that_changes_nothing_is_no_undo_step() {
+    use Change::{Finalize, Timed, Untimed};
+
+    let rows: &[(&str, &[Change], &[&str])] = &[
+        (
+            "a transact that inserts then deletes",
+            &[Untimed(&[(0, 0, "x"), (0, 1, "")])],
+            &["ab"],
+        ),
+        (
+            "a replace by the same text",
+            &[Untimed(&[(0, 1, "a")])],
+            &["ab"],
+        ),
+        (
+            "a typed key erased in its run",
+            &[Timed(0, 3, 3, "x"), Timed(50, 3, 4, "")],
+            &["ab"],
+        ),
+        (
+            "a deleted key retyped in its run",
+            &[Timed(0, 2, 3, ""), Timed(50, 2, 2, "c")],
+            &["ab"],
+        ),
+        (
+            "a grapheme typed in two keys, erased in one",
+            &[
+                Timed(0, 3, 3, "e"),
+                Timed(50, 4, 4, "\u{301}"),
+                Timed(100, 3, 6, ""),
+            ],
+            &["ab"],
+        ),
+        (
+            "a run that cancels and goes on",
+            &[
+                Timed(0, 3, 3, "x"),
+                Timed(50, 3, 4, ""),
+                Timed(100, 3, 3, "y"),
+            ],
+            &["abc", "ab"],
+        ),
+        (
+            "a closed step erased by the next one",
+            &[Timed(0, 3, 3, "x"), Finalize, Timed(50, 3, 4, "")],
+            &["abcx", "abc", "ab"],
+        ),
+        (
+            "a transact that changes nothing does not split a run",
+            &[
+                Timed(0, 3, 3, "a"),
+                Untimed(&[(3, 4, "a")]),
+                Timed(100, 4, 4, "b"),
+            ],
+            &["abc", "ab"],
+        ),
+        (
+            "a run that cancels after a seal",
+            &[
+                Timed(0, 3, 3, "x"),
+                Finalize,
+                Timed(50, 4, 4, "y"),
+                Timed(100, 4, 5, ""),
+            ],
+            &["abc", "ab"],
+        ),
+    ];
+
+    for (row, changes, after_each_undo) in rows {
+        let mut buf = abc();
+        apply(&mut buf, changes);
+        for expected in *after_each_undo {
+            assert!(buf.undo().is_some(), "{row}: nothing to undo");
+            assert_eq!(buf.text(), *expected, "{row}");
+        }
+        assert!(buf.undo().is_none(), "{row}: a step is left over");
+    }
+}
+
+#[test]
+fn a_step_that_changes_nothing_keeps_the_version() {
+    use Change::{Timed, Untimed};
+
+    for (row, changes) in [
+        ("transact", &[Untimed(&[(0, 0, "x"), (0, 1, "")])][..]),
+        ("run", &[Timed(0, 3, 3, "x"), Timed(50, 3, 4, "")][..]),
+    ] {
+        let mut buf = abc();
+        let before = buf.version();
+        apply(&mut buf, changes);
+        assert_eq!(buf.text(), "abc", "{row}");
+        assert_eq!(buf.version(), before, "{row}");
+    }
+}
+
+#[test]
+fn a_transact_that_changes_nothing_keeps_the_redo_stack() {
+    let mut buf = abc();
+    apply(
+        &mut buf,
+        &[Change::Undo, Change::Untimed(&[(0, 0, "x"), (0, 1, "")])],
+    );
+    assert!(buf.redo().is_some());
+    assert_eq!(buf.text(), "abc");
+}
+
+#[test]
+fn keys_that_never_bring_the_run_level_compare_nothing() {
+    let mut buf = abc();
+    let before = hull::compared_count();
+    let keys: Vec<Change> = (0..20)
+        .map(|key| Change::Timed(10 * key, 3, 3, "x"))
+        .collect();
+    apply(&mut buf, &keys);
+    apply(&mut buf, &[Change::Timed(300, 3, 4, "")]);
+
+    assert_eq!(hull::compared_count() - before, 0);
+}
+
+#[test]
+fn a_key_that_brings_the_run_back_to_its_text_compares_the_hull_once_and_drops_the_step() {
+    let mut buf = Buffer::new("abcd");
+    let before = hull::compared_count();
+    apply(
+        &mut buf,
+        &[Change::Timed(0, 1, 3, ""), Change::Timed(50, 1, 1, "bc")],
+    );
+
+    assert_eq!(hull::compared_count() - before, 2);
+    assert_eq!(buf.undo(), None);
+}
+
+#[test]
+fn a_select_all_step_copies_none_of_the_text_it_replaced() {
+    let mut buf = Buffer::new("abcdefgh");
+    let before = hull::copied_count();
+    apply(
+        &mut buf,
+        &[
+            Change::Timed(0, 0, 8, "x"),
+            Change::Timed(50, 1, 1, "y"),
+            Change::Untimed(&[(0, 2, "")]),
+        ],
+    );
+
+    assert_eq!(hull::copied_count() - before, 0);
+    assert_eq!(buf.text(), "");
+}
+
+#[test]
+fn a_key_at_either_end_of_a_run_copies_nothing() {
+    let mut buf = Buffer::new("ab");
+    let before = hull::copied_count();
+    apply(
+        &mut buf,
+        &[
+            Change::Timed(0, 1, 2, "x"),
+            Change::Timed(10, 1, 1, "y"),
+            Change::Timed(20, 3, 3, "z"),
+        ],
+    );
+
+    assert_eq!(hull::copied_count() - before, 0);
+    assert_eq!(buf.text(), "ayxz");
+}
+
+#[test]
+fn a_backspace_run_into_old_text_copies_each_erased_byte_once() {
+    let mut buf = Buffer::new("abcdefgh");
+    let before = hull::copied_count();
+    apply(
+        &mut buf,
+        &[
+            Change::Timed(0, 7, 8, ""),
+            Change::Timed(10, 6, 7, ""),
+            Change::Timed(20, 5, 6, ""),
+            Change::Timed(30, 4, 5, ""),
+            Change::Timed(40, 3, 4, ""),
+        ],
+    );
+
+    assert_eq!(hull::copied_count() - before, 5);
+    assert_eq!(buf.text(), "abc");
+}
+
+/// The step's splice ends past the shorter text the erase leaves.
+#[test]
+fn an_erase_over_a_run_and_text_on_both_sides_folds_into_one_step() {
+    let mut buf = Buffer::new("abcd");
+    apply(
+        &mut buf,
+        &[Change::Timed(0, 2, 2, "xyz"), Change::Timed(50, 1, 7, "")],
+    );
+
+    assert_eq!(buf.text(), "a");
+    assert!(buf.undo().is_some());
+    assert_eq!(buf.text(), "abcd");
+    assert!(buf.undo().is_none());
+}
+
+/// `⌫` at the end, then a key and `⌫` at the start, alternating in one run: the step's edits grow,
+/// its splice does not.
+#[test]
+fn a_level_key_compares_the_hull_however_many_edits_the_step_holds() {
+    let mut buf = Buffer::new("abcdefgh");
+    let t = Instant::now();
+    let mut ms = 0;
+    let mut key = |buf: &mut Buffer, f: &dyn Fn(&mut Txn<'_>)| {
+        ms += 50;
+        buf.transact_at(t + Duration::from_millis(ms), f);
+    };
+    key(&mut buf, &|txn| txn.delete(at(7)..at(8)));
+    let mut compared = Vec::new();
+    for _ in 0..200 {
+        let before = hull::compared_count();
+        key(&mut buf, &|txn| txn.insert(at(0), "x"));
+        compared.push(hull::compared_count() - before);
+        key(&mut buf, &|txn| txn.delete(at(0)..at(1)));
+    }
+
+    assert_eq!((compared[0], compared[199]), (8, 8));
+    assert_eq!(buf.text(), "abcdefg");
+}
+
+/// A save holds the version of `abcx`; once the step drops, `abcy` must not reach it again.
+#[test]
+fn a_version_dropped_with_its_step_is_never_minted_again() {
+    let mut buf = abc();
+    apply(&mut buf, &[Change::Timed(0, 3, 3, "x")]);
+    let typed = buf.version();
+    apply(
+        &mut buf,
+        &[Change::Timed(50, 3, 4, ""), Change::Timed(100, 3, 3, "y")],
+    );
+
+    assert_eq!(buf.text(), "abcy");
+    assert_ne!(buf.version(), typed);
+}
+
+#[test]
+fn a_dropped_step_leaves_its_splices_in_the_log() {
+    let mut buf = abc();
+    let mark = buf.edit_mark();
+    apply(
+        &mut buf,
+        &[Change::Timed(0, 3, 3, "x"), Change::Timed(50, 3, 4, "")],
+    );
+    assert_eq!(buf.edits_since(mark).map(Iterator::count), Some(2));
+
+    assert!(buf.undo().is_some());
+    assert_eq!(buf.text(), "ab");
+    assert_eq!(buf.edits_since(mark).map(Iterator::count), Some(3));
+}
+
 #[test]
 fn an_ungrouped_transaction_never_absorbs_a_later_one() {
     let mut buf = Buffer::new("");

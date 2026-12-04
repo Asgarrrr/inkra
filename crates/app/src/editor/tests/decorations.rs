@@ -239,6 +239,35 @@ fn a_keystroke_shifts_the_colours_and_leaves_typed_text_plain(cx: &mut TestAppCo
     );
 }
 
+/// The dropped step keeps its splices in the log the layer follows, and undo reaches the step below.
+#[gpui::test]
+fn a_run_that_cancels_keeps_the_colours_and_the_undo_below_it(cx: &mut TestAppContext) {
+    let (window, mut visual) = dispatching(cx, "a TODO b\n");
+    let buffer = window
+        .update(&mut visual, |view, _, _| view.input.buffer().clone())
+        .unwrap();
+    visual.update(|_, cx| fakes::declare_todo(cx));
+    buffer.update(&mut visual, |buffer, cx| {
+        buffer.transact(|buffer| buffer.insert(at(0), "!"));
+        cx.notify();
+    });
+    publish_warning(&buffer, 3..7, &mut visual);
+
+    visual.simulate_keystrokes("cmd-up right right right");
+    visual.simulate_input("x");
+    visual.simulate_keystrokes("backspace");
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(3, false), (4, true), (2, false)]
+    );
+
+    visual.simulate_keystrokes("cmd-z");
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+}
+
 #[gpui::test]
 fn the_later_layer_in_the_catalog_wins_whatever_the_publish_order(cx: &mut TestAppContext) {
     static LATER: LayerDecl = LayerDecl {

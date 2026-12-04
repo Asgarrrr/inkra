@@ -171,6 +171,22 @@ fn typing_on_both_sides_of_a_switch_is_two_undo_steps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_run_that_cancels_after_a_switch_leaves_the_typing_before_it_to_undo(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx, a, _b) = ab_focused(cx);
+    open(&window, &mut cx, a);
+    cx.simulate_keystrokes("cmd-t");
+    open(&window, &mut cx, a);
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("ctrl-tab");
+    cx.simulate_input("y");
+    cx.simulate_keystrokes("backspace");
+
+    cx.simulate_keystrokes("cmd-z");
+
+    assert_eq!(text_of(&window, &mut cx, a), "alpha");
+}
+
+#[gpui::test]
 fn a_switch_drops_a_composition_and_keeps_its_text(cx: &mut TestAppContext) {
     let (_fs, window, mut cx, a, _b) = ab_focused(cx);
     open(&window, &mut cx, a);

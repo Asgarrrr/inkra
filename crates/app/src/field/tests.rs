@@ -219,6 +219,21 @@ fn a_key_that_changes_nothing_emits_no_edited(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_replacement_by_the_same_text_emits_no_edited(cx: &mut TestAppContext) {
+    let (view, mut visual) = field(cx, "plan");
+    let (edits, _guard) = watch_edits(&view, cx);
+
+    visual.update(|window, cx| {
+        view.update(cx, |field, cx| {
+            field.replace_text_in_range(Some(0..4), "plan", window, cx);
+        });
+    });
+
+    assert_eq!(text(&view, cx), "plan");
+    assert_eq!(edits.get(), 0);
+}
+
+#[gpui::test]
 fn delete_removes_the_character_after_the_caret(cx: &mut TestAppContext) {
     let (view, mut visual) = field(cx, "plan");
     visual.simulate_keystrokes("left delete");

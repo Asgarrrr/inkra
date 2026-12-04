@@ -5,3 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 6590eb31a534f168ded0649b95c36ef8d68cace593a3df0843d2219938397b75 # shrinks to ops = [Timed(0, 0, "A"), Untimed(0, "A"), Undo, Timed(0, 0, "a"), Undo]
+cc 2254b9dfb16885d3cdc8911ed3dac0aec95dc2ed1aa1c41a1fb3b7898a9168bd # shrinks to ops = [InsertThenDeleteInTransaction(0, "a"), Undo]
+cc e7d7b5453ebc4197b74d36fb0a5b712a0cc861ef4a574a1e89f37aac2f0a145c # shrinks to ops = [Timed(0, 0, "e\u{301}"), Timed(300, 0, "a"), Undo, Timed(0, 0, "a"), Undo, Timed(0, 5031011874492288235, "café"), TimedErase(0)]

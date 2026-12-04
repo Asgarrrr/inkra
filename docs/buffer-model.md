@@ -97,6 +97,51 @@ type that behaves differently under test than in production is exactly where
 bugs hide. Zed takes the override approach (`text.rs:226-230`); we took the
 injection one.
 
+### A step changes the text
+
+A step exists only while its net effect changes the text. A transaction whose edits
+leave the text as they found it records nothing, as an empty one does. It closes no
+step either: `a` at t0, a `transact` that replaces `a` by `a` at t0+50 ms, and `b` at
+t0+100 ms make one step `ab`. An open step
+that comes back to the text it started from drops, so typing `x` then `⌫` in one run
+leaves no step. The editor restores no selection on undo (see "The range undo and redo
+return"), so a step that changed no text would undo into nothing visible. Zed keeps
+such a step (`end_transaction` pops an entry only when it holds no edit,
+`text.rs:263-286`) because its undo restores the selections from before the step
+(`editor.rs:8016-8027`).
+
+Redo follows one rule: a change of the text clears the redo stack, and a transaction
+that changes nothing clears nothing. A run that cancels has already cleared redo with
+its first key, which did change the text.
+
+An open transaction (`Txn`) and the open step each hold a `Hull`: their edits, composed
+into one splice, with the text that splice replaced (`before`). The edits and `before` live
+in one value, so no check reads one step's `before` against another step's edits. Each edit
+folds into it as `Splice::then` folds lengths. An
+edit inside the splice changes nothing of `before`. An edit that reaches past either end
+adds the bytes it newly covers: no earlier edit of the step touched them, so they are
+old text. The step changes nothing when `before` equals the text the splice inserted. The
+lengths decide first, in O(1); only a level splice is compared, once, and the compare
+stops at the first byte that differs. No check replays an edit, so its cost does not
+grow with the step's edits.
+
+Until an edit reaches past the splice, `before` is the first edit's removed text, read
+where the edit keeps it. The first edit that reaches past copies it into the hull once,
+and the copy grows from there. A transaction folds its own edits the same way, and the
+step folds the transaction's hull. So a one-edit transaction copies nothing, and no
+byte is copied twice, except when a transaction whose own hull made a copy joins an open step.
+
+The copy lives only on the open step, and goes when the step closes or drops. A typing
+run holds none. A `⌫` run into old text holds the bytes it erased: 10,000 `⌫` hold
+about 10 KB. Select-all then type holds the note once, in the first edit. A run that
+types at one end of a note and, within `GROUP_INTERVAL`, at the other holds the note:
+its first far edit copies the gap. Measured 2026-12-04 on a 512 KB note, release build,
+paired with the commit before the rule: a plain key costs 38–47 ns against 33–41 ns; a
+`⌫` into old text 42–52 ns against 32–40 ns; select-all then delete, or then a key,
+7–8 µs, as before; the first far edit about 15 µs against 8–10 µs. A `transact` with an
+edit at each end of the note, as a reload diff with hunks at both ends, copies the gap
+even when its lengths differ: 9–10 µs against 0.04–0.08 µs.
+
 ### Re-entrancy
 
 Re-entrancy is unrepresentable. A `Txn` derefs to `&Buffer` and never to
@@ -124,9 +169,12 @@ Before the `Txn`, a depth counter joined nested transactions, and `undo` and
 
 ### Version
 
-`Buffer::version` returns a `Version`: the id of the last edit on the undo
-stack. Equal versions mean equal text. A `Version` has no `Ord`: an undo moves
+`Buffer::version` returns a `Version`: the id of the newest step's last edit.
+Equal versions mean equal text. A `Version` has no `Ord`: an undo moves
 the version back to an older id, so a smaller version can name the newer text.
+A step that drops moves it back the same way, to the step below, whose text is the
+text again. Every edit mints a fresh id, a dropped one too, and no id is minted
+twice, so a version a save recorded never names a later text.
 
 ### The range undo and redo return
 

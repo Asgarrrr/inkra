@@ -9,6 +9,7 @@ enum Op {
     Delete(usize, usize),
     ReplaceInTransaction(usize, usize, String),
     InsertTwiceInTransaction(usize, usize, String, String),
+    InsertThenDeleteInTransaction(usize, String),
     Undo,
     Redo,
 }
@@ -47,6 +48,7 @@ fn op_strategy() -> impl Strategy<Value = Op> {
             .prop_map(|(a, b, text)| Op::ReplaceInTransaction(a, b, text)),
         2 => (any::<usize>(), any::<usize>(), text_strategy(), text_strategy())
             .prop_map(|(a, b, first, second)| Op::InsertTwiceInTransaction(a, b, first, second)),
+        1 => (any::<usize>(), text_strategy()).prop_map(|(at, text)| Op::InsertThenDeleteInTransaction(at, text)),
         1 => Just(Op::Undo),
         1 => Just(Op::Redo),
     ]
@@ -55,19 +57,29 @@ fn op_strategy() -> impl Strategy<Value = Op> {
 #[derive(Debug, Clone)]
 enum GroupOp {
     Timed(u64, usize, String),
+    /// A backspace at the end of the last timed insert.
+    TimedErase(u64),
     Untimed(usize, String),
+    UntimedCancel(usize, String),
     Finalize,
     Undo,
     Redo,
     EmptyTimed(u64),
 }
 
+/// Mostly one short key, so a run that types and erases comes back to its text.
+fn key_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![3 => "[ab]", 1 => text_strategy()]
+}
+
 /// Delays straddle `GROUP_INTERVAL` so a timed edit both merges and starts a step.
 fn group_op_strategy() -> impl Strategy<Value = GroupOp> {
     prop_oneof![
-        4 => (0u64..600, any::<usize>(), text_strategy())
+        4 => (0u64..600, any::<usize>(), key_strategy())
             .prop_map(|(delay, at, text)| GroupOp::Timed(delay, at, text)),
+        3 => (0u64..600).prop_map(GroupOp::TimedErase),
         1 => (any::<usize>(), text_strategy()).prop_map(|(at, text)| GroupOp::Untimed(at, text)),
+        1 => (any::<usize>(), text_strategy()).prop_map(|(at, text)| GroupOp::UntimedCancel(at, text)),
         1 => Just(GroupOp::Finalize),
         2 => Just(GroupOp::Undo),
         1 => Just(GroupOp::Redo),
@@ -138,6 +150,7 @@ fn apply(buf: &mut Buffer, op: Op) {
                 buf.insert(ByteOffset::new(second_at), &second);
             });
         }
+        Op::InsertThenDeleteInTransaction(at, text) => insert_then_delete(buf, at, &text),
         Op::Undo => {
             buf.undo();
         }
@@ -145,6 +158,74 @@ fn apply(buf: &mut Buffer, op: Op) {
             buf.redo();
         }
     }
+}
+
+fn insert_then_delete(buf: &mut Buffer, at: usize, text: &str) {
+    let at = ByteOffset::new(boundary(buf.text(), at));
+    buf.transact(|buf| {
+        buf.insert(at, text);
+        buf.delete(at..at + text.len());
+    });
+}
+
+/// The undo rule in its plainest form: a step is the text before it, kept only when the text after
+/// differs; a timed edit joins the open step within `GROUP_INTERVAL`.
+#[derive(Default)]
+struct History {
+    text: String,
+    undo: Vec<String>,
+    redo: Vec<String>,
+    open_at: Option<Instant>,
+}
+
+impl History {
+    fn transact(&mut self, now: Option<Instant>, after: String) {
+        if after == self.text {
+            return;
+        }
+        self.redo.clear();
+        let joins = now
+            .zip(self.open_at)
+            .is_some_and(|(now, open_at)| now.duration_since(open_at) < GROUP_INTERVAL);
+        if !joins {
+            self.undo.push(std::mem::take(&mut self.text));
+        }
+        self.text = after;
+        self.open_at = now;
+        if self.open_at.is_some() && self.undo.last() == Some(&self.text) {
+            self.undo.pop();
+            self.open_at = None;
+        }
+    }
+
+    fn undo(&mut self) -> bool {
+        let Some(previous) = self.undo.pop() else {
+            return false;
+        };
+        self.redo.push(std::mem::replace(&mut self.text, previous));
+        self.open_at = None;
+        true
+    }
+
+    fn redo(&mut self) -> bool {
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        self.undo.push(std::mem::replace(&mut self.text, next));
+        self.open_at = None;
+        true
+    }
+}
+
+fn check_versions(observations: &[(Version, String)]) -> Result<(), TestCaseError> {
+    for (i, (version_i, text_i)) in observations.iter().enumerate() {
+        for (version_j, text_j) in observations.iter().skip(i + 1) {
+            if version_i == version_j {
+                prop_assert_eq!(text_i, text_j, "{:?} names two texts", version_i);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_line_index(buf: &Buffer) -> Result<(), TestCaseError> {
@@ -187,95 +268,59 @@ proptest! {
     #[test]
     fn buffer_matches_reference_model(ops in prop::collection::vec(op_strategy(), 0..30)) {
         let mut buf = Buffer::new("");
-        let mut model = String::new();
-        let mut model_undo: Vec<String> = Vec::new();
-        let mut model_redo: Vec<String> = Vec::new();
-        let mut observations: Vec<(Version, String)> = Vec::new();
+        let mut model = History::default();
+        let mut observations: Vec<(Version, String)> = vec![(buf.version(), String::new())];
 
         for op in ops {
+            let mut after = model.text.clone();
             match op {
                 Op::Insert(at, text) => {
-                    let at = boundary(&model, at);
-                    model_undo.push(model.clone());
-                    model_redo.clear();
+                    let at = boundary(&after, at);
                     buf.transact(|buf| buf.insert(ByteOffset::new(at), &text));
-                    model.insert_str(at, &text);
+                    after.insert_str(at, &text);
                 }
                 Op::Delete(start, end) => {
-                    let (start, end) = ordered_boundaries(&model, start, end);
-                    if start == end {
-                        continue;
-                    }
-                    model_undo.push(model.clone());
-                    model_redo.clear();
+                    let (start, end) = ordered_boundaries(&after, start, end);
                     buf.transact(|buf| buf.delete(ByteOffset::new(start)..ByteOffset::new(end)));
-                    model.replace_range(start..end, "");
+                    after.replace_range(start..end, "");
                 }
                 Op::ReplaceInTransaction(start, end, text) => {
-                    let (start, end) = ordered_boundaries(&model, start, end);
-                    model_undo.push(model.clone());
-                    model_redo.clear();
+                    let (start, end) = ordered_boundaries(&after, start, end);
                     buf.transact(|buf| {
                         buf.delete(ByteOffset::new(start)..ByteOffset::new(end));
                         buf.insert(ByteOffset::new(start), &text);
                     });
-                    model.replace_range(start..end, &text);
+                    after.replace_range(start..end, &text);
                 }
                 Op::InsertTwiceInTransaction(first_at, second_at, first, second) => {
-                    let first_at = boundary(&model, first_at);
-                    model_undo.push(model.clone());
-                    model_redo.clear();
-
-                    let mut expected = model.clone();
-                    expected.insert_str(first_at, &first);
-                    let second_at = boundary(&expected, second_at);
-                    expected.insert_str(second_at, &second);
-
+                    let first_at = boundary(&after, first_at);
+                    after.insert_str(first_at, &first);
+                    let second_at = boundary(&after, second_at);
+                    after.insert_str(second_at, &second);
                     buf.transact(|buf| {
                         buf.insert(ByteOffset::new(first_at), &first);
                         buf.insert(ByteOffset::new(second_at), &second);
                     });
-                    model = expected;
                 }
+                Op::InsertThenDeleteInTransaction(at, text) => insert_then_delete(&mut buf, at, &text),
                 Op::Undo => {
-                    let undone = buf.undo().is_some();
-                    match model_undo.pop() {
-                        Some(previous) => {
-                            prop_assert!(undone, "model had undo history but Buffer::undo() returned None");
-                            model_redo.push(std::mem::replace(&mut model, previous));
-                        }
-                        None => {
-                            prop_assert!(!undone, "model had no undo history but Buffer::undo() returned Some");
-                        }
-                    }
+                    prop_assert_eq!(buf.undo().is_some(), model.undo(), "undo");
+                    after.clone_from(&model.text);
                 }
                 Op::Redo => {
-                    let redone = buf.redo().is_some();
-                    match model_redo.pop() {
-                        Some(next) => {
-                            prop_assert!(redone, "model had redo history but Buffer::redo() returned None");
-                            model_undo.push(std::mem::replace(&mut model, next));
-                        }
-                        None => {
-                            prop_assert!(!redone, "model had no redo history but Buffer::redo() returned Some");
-                        }
-                    }
+                    prop_assert_eq!(buf.redo().is_some(), model.redo(), "redo");
+                    after.clone_from(&model.text);
                 }
             }
+            model.transact(None, after);
 
-            prop_assert_eq!(buf.text(), model.as_str());
+            prop_assert_eq!(buf.text(), model.text.as_str());
             observations.push((buf.version(), buf.text().to_owned()));
         }
 
         // Equal versions imply equal text; the converse doesn't hold — undo then retype reaches
-        // the same text at a new version. The merge case is covered separately, below.
-        for (i, (version_i, text_i)) in observations.iter().enumerate() {
-            for (version_j, text_j) in observations.iter().skip(i + 1) {
-                if version_i == version_j {
-                    prop_assert_eq!(text_i, text_j);
-                }
-            }
-        }
+        // the same text at a new version.
+        check_versions(&observations)?;
     }
 
     /// Delays straddle `GROUP_INTERVAL` so both the merging and non-merging branch of `close` run.
@@ -306,61 +351,72 @@ proptest! {
 
     /// The rule restated: a timed edit merges only into the step the last history change was
     /// a timed edit to, within `GROUP_INTERVAL`; anything else that touches the history closes it.
+    /// A step that leaves the text as it found it is none, and its version names that text.
     #[test]
     fn undo_steps_follow_the_grouping_rule(ops in prop::collection::vec(group_op_strategy(), 0..40)) {
         let mut buf = Buffer::new("");
-        let mut model = String::new();
-        let mut model_undo: Vec<String> = Vec::new();
-        let mut model_redo: Vec<String> = Vec::new();
-        let mut open_at: Option<Instant> = None;
+        let mut model = History::default();
+        let mut observations: Vec<(Version, String)> = vec![(buf.version(), String::new())];
         let mut now = Instant::now();
+        let mut caret = 0;
 
         for op in ops {
+            let mut after = model.text.clone();
+            let mut at_time = None;
             match op {
                 GroupOp::Timed(delay, at, text) => {
                     now += Duration::from_millis(delay);
-                    let at = boundary(&model, at);
-                    if open_at.is_none_or(|open_at| now.duration_since(open_at) >= GROUP_INTERVAL) {
-                        model_undo.push(model.clone());
-                    }
-                    model_redo.clear();
-                    open_at = Some(now);
+                    at_time = Some(now);
+                    let at = boundary(&after, at);
                     buf.transact_at(now, |buf| buf.insert(ByteOffset::new(at), &text));
-                    model.insert_str(at, &text);
+                    after.insert_str(at, &text);
+                    caret = at + text.len();
+                }
+                GroupOp::TimedErase(delay) => {
+                    now += Duration::from_millis(delay);
+                    at_time = Some(now);
+                    let end = ByteOffset::new(boundary(&after, caret.min(after.len())));
+                    let start = buf.previous_grapheme(end);
+                    buf.transact_at(now, |buf| buf.delete(start..end));
+                    after.replace_range(start.get()..end.get(), "");
+                    caret = start.get();
                 }
                 GroupOp::Untimed(at, text) => {
-                    let at = boundary(&model, at);
-                    model_undo.push(model.clone());
-                    model_redo.clear();
-                    open_at = None;
+                    let at = boundary(&after, at);
                     buf.transact(|buf| buf.insert(ByteOffset::new(at), &text));
-                    model.insert_str(at, &text);
+                    after.insert_str(at, &text);
                 }
+                GroupOp::UntimedCancel(at, text) => insert_then_delete(&mut buf, at, &text),
                 GroupOp::Finalize => {
-                    open_at = None;
+                    model.open_at = None;
                     buf.finalize_transaction();
                 }
                 GroupOp::Undo => {
-                    prop_assert_eq!(buf.undo().is_some(), !model_undo.is_empty());
-                    if let Some(previous) = model_undo.pop() {
-                        model_redo.push(std::mem::replace(&mut model, previous));
-                        open_at = None;
-                    }
+                    prop_assert_eq!(buf.undo().is_some(), model.undo(), "undo");
+                    after.clone_from(&model.text);
                 }
                 GroupOp::Redo => {
-                    prop_assert_eq!(buf.redo().is_some(), !model_redo.is_empty());
-                    if let Some(next) = model_redo.pop() {
-                        model_undo.push(std::mem::replace(&mut model, next));
-                        open_at = None;
-                    }
+                    prop_assert_eq!(buf.redo().is_some(), model.redo(), "redo");
+                    after.clone_from(&model.text);
                 }
                 GroupOp::EmptyTimed(delay) => {
                     now += Duration::from_millis(delay);
                     buf.transact_at(now, |_| {});
                 }
             }
-            prop_assert_eq!(buf.text(), model.as_str());
+            model.transact(at_time, after);
+
+            prop_assert_eq!(buf.text(), model.text.as_str());
+            observations.push((buf.version(), buf.text().to_owned()));
         }
+
+        // Every step left changes the text both ways.
+        while buf.undo().is_some() {
+            prop_assert!(model.undo());
+            prop_assert_eq!(buf.text(), model.text.as_str());
+        }
+        prop_assert!(model.undo.is_empty());
+        check_versions(&observations)?;
     }
 
     #[test]
