@@ -1,14 +1,19 @@
 use std::hint::black_box;
+use std::path::Path;
 
+use futures::executor::block_on;
 use gpui::KeyBindingContextPredicate;
+use inkra_vault::mem_fs::MemFs;
 
 use super::fakes::{
     CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, TODO_CATALOG,
 };
-use super::{BUILTIN, Catalog, CommandDecl, FeatureId, Manifest, Registry};
+use super::{
+    BUILTIN, Catalog, CommandDecl, FeatureHandle, FeatureId, Manifest, Registry, Slot, Switched,
+};
 use crate::decorations::{LayerDecl, LayerId};
 use crate::pane::{PaneDecl, UnitAction};
-use crate::settings::Switches;
+use crate::settings::{self, Settings, Switches};
 use crate::shell::FILES_PANE;
 
 /// Every catalog a shell is built from.
@@ -181,4 +186,36 @@ fn a_feature_with_layers_waiting_for_a_command_is_refused() {
         layers: layers(&[marks]),
         ..manifest("marker")
     }]);
+}
+
+/// The switches `features` sets, as `settings.json` holds them.
+fn switches(features: &str) -> Switches {
+    let fs = MemFs::new();
+    let json = format!(r#"{{"features":{features}}}"#);
+    fs.insert_file("/vault/.inkra/settings.json", json);
+    let loaded = block_on(settings::load(&fs, Path::new("/vault"), &Settings::default()));
+    loaded.settings.features
+}
+
+#[test]
+fn apply_says_which_way_each_feature_switched() {
+    let mut registry = Registry::new(&TODO_CATALOG, &Switches::default());
+    let [(ping, _), (todo, _)] = registry.enabled().collect::<Vec<_>>()[..] else {
+        panic!("both fakes start on");
+    };
+    *registry.slot_mut(ping) = Slot::Active(FeatureHandle::default());
+    let off = switches(r#"{"ping_fake":false,"todo_fake":false}"#);
+
+    let switched = registry.apply(&off);
+    assert!(
+        matches!(&switched[..], [Switched::Off(a, Some(_)), Switched::Off(b, None)] if (*a, *b) == (ping, todo)),
+        "the active one hands its handle back"
+    );
+    assert!(registry.apply(&off).is_empty());
+
+    let switched = registry.apply(&switches(r#"{"todo_fake":true}"#));
+    assert!(
+        matches!(&switched[..], [Switched::On(a), Switched::On(b)] if (*a, *b) == (ping, todo))
+    );
+    assert!(registry.apply(&Switches::default()).is_empty());
 }
