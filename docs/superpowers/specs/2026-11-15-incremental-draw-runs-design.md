@@ -668,14 +668,14 @@ in one sitting:
 
 S1a deviations from this spec:
 
-1. `changed(old, new, edit)` takes one `Splice`, the hull of every splice since
+1. `changed(old, new, edit)` takes one `Splice`, the composed splice of every splice since
    the previous layout, and never answers `None`. The coarse form reads only
    the edit's start, the end of the removed bytes and the shift after them,
-   and the hull gives all three.
+   and the composed splice gives all three.
 2. `Splice::map(offset, bias)` ships in S1a, not S2. The old marked range must
-   map into the new text (D5.4), and the hull is a `Splice`.
-3. The splices compose into the hull through `inkra_highlight::dirty`, which
-   already composes them. The dirty lines are the hull's lines; growing each
+   map into the new text (D5.4), and the composed splice is a `Splice`.
+3. `inkra_highlight::dirty` makes the composed splice: it already composes
+   the splices. The dirty lines are the composed splice's lines; growing each
    splice separately would give the same lines or fewer, for more code.
 4. A margin change rebuilds the whole note, even where `is_shaped_from` keeps
    the layout because no line reads the margin. Carrying across it would need
@@ -688,8 +688,8 @@ S1a deviations from this spec:
    stale colours and the colours-on cases would time the wrong work.
 7. A selection change rebuilds the whole note only when a conceal on a clean
    line flips activity, where S1a said any touched-conceal change does.
-   Comparing the touched sets through the hull is unsound: an old selection
-   inside the removed bytes maps onto the hull's edge, and two elements
+   Comparing the touched sets through the composed splice is unsound: an old selection
+   inside the removed bytes maps onto the composed splice's edge, and two elements
    collapse into one. A flip on a dirty line costs nothing, since the line is
    rebuilt.
 8. A line with no gutter passes no geometry on, which replaces D7's seed. The
@@ -704,7 +704,7 @@ S1a deviations from this spec:
    pass 400 lines. The colours variant of the keystroke test is S1b's.
 
 Architecture run 5 replaces deviation 3: `Splice::compose` in `inkra-text`
-composes the splices into the hull, and `inkra_highlight::dirty` is gone. It
+composes the splices into one composed splice, and `inkra_highlight::dirty` is gone. It
 derives the removed length from the splices' net length delta, where `carry`
 read the old length from the previous layout's last line.
 
@@ -864,7 +864,7 @@ keystroke now rebuilds its line, not the whole block.
 `replace` compares the marks of each change of a batch, clipped to its mapped
 range, before and after, by common prefix and common suffix. Its answer runs
 from the first to the last mark left between them, on either side. `publish`
-returns the hull of these answers. The batch's answer can hold a mark that a
+returns the span of these answers. The batch's answer can hold a mark that a
 later change of the batch put back: each change is compared alone. Before S3,
 `replace` stopped comparing after the first change of a batch; it now compares
 every change, which costs one more collect of the change's marks inside
@@ -887,7 +887,7 @@ The `inkra-editor` proptests check two properties. Every byte whose style
 changed lies inside the range, for a removal or a chunk, late or not. And for
 a publish at the buffer's edit mark, the range runs from the first to the last
 mark inside the chunk that is in one list and not the other. That second
-property fails when the range widens to the chunk. A batch answers the hull of
+property fails when the range widens to the chunk. A batch answers the span of
 its changes published one at a time.
 
 S3 deviations from this spec:
