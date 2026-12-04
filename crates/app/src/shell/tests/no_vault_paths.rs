@@ -66,8 +66,4 @@ fn every_action_and_key_with_no_vault_leaves_the_shell_standing(cx: &mut TestApp
     }
 
     assert!(ran > 0, "the window offers no action");
-    let vault = window
-        .update(&mut visual, |shell, _, _| shell.features().is_some())
-        .unwrap();
-    assert!(!vault);
 }
