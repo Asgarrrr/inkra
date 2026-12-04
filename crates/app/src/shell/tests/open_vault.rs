@@ -726,9 +726,9 @@ fn an_open_ends_the_launch_timeline(cx: &mut TestAppContext) {
     cmd_o(&mut visual);
     choose(&mut visual, "/other");
 
-    assert_ne!(
+    assert_eq!(
         vault_root(&window, &mut visual).as_deref(),
-        Some(Path::new("/vault"))
+        Some(Path::new("/other"))
     );
     assert!(!visual.update(|_, cx| cx.has_global::<Timeline>()));
 }
