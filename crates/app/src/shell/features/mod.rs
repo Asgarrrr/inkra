@@ -50,7 +50,7 @@ impl Call {
     }
 }
 
-/// Only the door makes one, so a pane's hooks run only through `call_pane` (registry spec, D11).
+/// Proof a pane hook's call came through the door: only `call_pane` makes one (registry spec, D11).
 pub(crate) struct Door(());
 
 impl EventEmitter<NoteShown> for AppShell {}
@@ -148,12 +148,10 @@ impl AppShell {
         Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
-    /// `view`'s pane hears `shown`.
     pub(super) fn call_shown(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
         self.call_pane(view, Call::Shown, PaneEntry::shown, window, cx);
     }
 
-    /// `view`'s pane hears `hidden`.
     pub(super) fn call_hidden(
         &mut self,
         view: ViewId,
