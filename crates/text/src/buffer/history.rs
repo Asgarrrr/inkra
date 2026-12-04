@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::offset::ByteOffset;
 
-use super::Buffer;
+use super::{Buffer, Splice};
 
 pub const GROUP_INTERVAL: Duration = Duration::from_millis(300);
 
@@ -30,6 +30,55 @@ impl Edit {
     fn range_after(&self) -> Range<ByteOffset> {
         self.at..self.at + self.inserted.len()
     }
+
+    fn splice(&self) -> Splice {
+        Splice {
+            at: self.at,
+            removed_len: self.removed.len(),
+            inserted_len: self.inserted.len(),
+        }
+    }
+}
+
+/// Bytes some edits removed and inserted, summed: while the two differ, the edits changed the text.
+#[derive(Debug, Clone, Copy, Default)]
+struct Sizes {
+    removed: usize,
+    inserted: usize,
+}
+
+impl Sizes {
+    fn of(edits: &[Edit]) -> Self {
+        edits.iter().fold(Self::default(), |sizes, edit| Self {
+            removed: sizes.removed + edit.removed.len(),
+            inserted: sizes.inserted + edit.inserted.len(),
+        })
+    }
+
+    fn plus(self, other: Self) -> Self {
+        Self {
+            removed: self.removed + other.removed,
+            inserted: self.inserted + other.inserted,
+        }
+    }
+}
+
+/// Whether `edits`, which left the text as `text`, found it as it is: O(1) unless they removed as
+/// many bytes as they inserted, then a replay over the bytes they touched.
+fn changes_nothing(text: &str, edits: &[Edit], sizes: Sizes) -> bool {
+    if sizes.removed != sizes.inserted {
+        return false;
+    }
+    let Some(hull) = Splice::compose(edits.iter().map(Edit::splice)) else {
+        return true;
+    };
+    let after = &text[hull.at.get()..(hull.at + hull.inserted_len).get()];
+    let mut before = after.to_owned();
+    for edit in edits.iter().rev() {
+        let at = edit.at - hull.at;
+        before.replace_range(at..at + edit.inserted.len(), &edit.removed);
+    }
+    before == after
 }
 
 #[derive(Debug)]
@@ -41,6 +90,7 @@ pub(super) struct Transaction {
 pub(super) struct Open {
     step: Transaction,
     last_edit_at: Instant,
+    sizes: Sizes,
 }
 
 /// An edit stamp: two equal versions mean the same text, and no version orders another.
@@ -131,8 +181,11 @@ impl Buffer {
         result
     }
 
+    /// A step exists only while it changes the text: a transaction that changes nothing records
+    /// nothing, and an open step that comes back to its text drops, its version with it.
     fn record(&mut self, now: Option<Instant>, edits: Vec<Edit>) {
-        if edits.is_empty() {
+        let sizes = Sizes::of(&edits);
+        if changes_nothing(&self.text, &edits, sizes) {
             return;
         }
         self.redo_stack.clear();
@@ -142,13 +195,23 @@ impl Buffer {
         {
             open.step.edits.extend(edits);
             open.last_edit_at = now;
+            open.sizes = open.sizes.plus(sizes);
+            if changes_nothing(&self.text, &open.step.edits, open.sizes) {
+                self.open = None;
+            }
             return;
         }
 
         self.finalize_transaction();
         let step = Transaction { edits };
         match now {
-            Some(last_edit_at) => self.open = Some(Open { step, last_edit_at }),
+            Some(last_edit_at) => {
+                self.open = Some(Open {
+                    step,
+                    last_edit_at,
+                    sizes,
+                });
+            }
             None => self.undo_stack.push(step),
         }
     }
