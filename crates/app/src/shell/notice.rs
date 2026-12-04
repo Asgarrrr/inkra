@@ -36,7 +36,7 @@ impl AppShell {
     /// All detached, as the shell's other subscriptions: the store reports, the shell words it.
     pub(super) fn watch_failures(notes: &Entity<NoteStore>, cx: &mut Context<Self>) {
         cx.subscribe(notes, |shell, _notes, event: &Failed, cx| {
-            let cleared_by_save = (event.failure.op() == Op::Save).then_some(event.id);
+            let cleared_by_save = event.failure.ends_on_a_save().then_some(event.id);
             shell.show_notice(failure_text(&event.failure), cleared_by_save, cx);
         })
         .detach();

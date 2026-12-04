@@ -314,7 +314,9 @@ another view.
   never wrapped, under the gone banner and above the editor.
 - **Latest wins; two ways out.** A new failure replaces the notice. The
   dismiss button (`IconButton`) clears it. A failed save's notice also clears
-  when a write of that note lands (`Notice.cleared_by_save`). Other notices
+  when a write of that note lands (`Notice.cleared_by_save`). So does a trash
+  refused for unsaved changes (`Cause::Unsaved`): the landed write makes it
+  untrue (`Failure::ends_on_a_save`). Other notices
   have no such note, so a later save leaves them. `write` emits `NoteSaved`
   before `ConflictPreserved`, so a conflict notice survives its own write.
 - **Deviation from Zed.** Zed stacks workspace toasts. A note app reports

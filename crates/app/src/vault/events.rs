@@ -65,6 +65,11 @@ impl Failure {
     pub(crate) fn cause(&self) -> &Cause {
         &self.cause
     }
+
+    /// A landed save of the note makes the failure untrue: the save itself failed, or unsaved text refused the op.
+    pub(crate) fn ends_on_a_save(&self) -> bool {
+        self.op == Op::Save || matches!(self.cause, Cause::Unsaved)
+    }
 }
 
 /// A save, a rename, an open or a trash failed (quit-and-failures spec, Q9); a failed trash's only
