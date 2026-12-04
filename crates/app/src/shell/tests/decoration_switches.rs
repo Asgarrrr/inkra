@@ -11,6 +11,7 @@ use super::splits::{close, split};
 use super::{at, editor, open};
 use crate::decorations;
 use crate::feature::Registry;
+use crate::feature::fakes::wiring::{COUNT_CATALOG, COUNT_FAKE_VIEW, COUNT_LAYER};
 use crate::feature::fakes::{self, TODO_CATALOG};
 use crate::open::Open;
 use crate::settings::Switches;
@@ -30,6 +31,31 @@ fn switching_off_removes_the_colours_and_on_restores_them(cx: &mut TestAppContex
         warning_runs(window, &mut visual),
         [(2, false), (4, true), (3, false), (4, true)]
     );
+}
+
+/// The count fake's pane returns alone into the shown right dock, so its feature activates inside
+/// the layout change, while its layer is still off (deviation 18): its new listener hears the note
+/// once and colours it again.
+#[gpui::test]
+fn a_feature_woken_by_its_returning_pane_colours_the_note_again(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = opened(cx, &COUNT_CATALOG, "a TODO b\n");
+    let coloured = [(2, false), (4, true), (2, false)];
+    let pane_shown = |visual: &mut VisualTestContext| {
+        window
+            .update(visual, |shell, _, _| shell.is_visible(COUNT_FAKE_VIEW))
+            .unwrap()
+    };
+    assert!(pane_shown(&mut visual));
+    assert_eq!(warning_runs(window, &mut visual), coloured);
+    switch(&fs, "count_fake", false, &mut visual);
+    assert_eq!(warning_runs(window, &mut visual), [(8, false)]);
+    fakes::heard_on(COUNT_LAYER);
+
+    switch(&fs, "count_fake", true, &mut visual);
+
+    assert!(pane_shown(&mut visual));
+    assert_eq!(fakes::heard_on(COUNT_LAYER), ["opened"]);
+    assert_eq!(warning_runs(window, &mut visual), coloured);
 }
 
 /// The publish computed after `x` is typed outlives the switch off, which drops it (D10).
