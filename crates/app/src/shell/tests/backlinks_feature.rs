@@ -15,7 +15,7 @@ use super::dragging::drag;
 use super::pane_features::{SETTINGS, right_dock, switch};
 use super::restore_lands::{backlinks_left, launch_as, save_docks, vault};
 use super::session_writes::SESSION;
-use super::splits::{centre, check_layout};
+use super::splits::{centre, check_layout, close};
 use super::tab_bar::click;
 use super::{keys, open, shell_focused};
 use crate::backlinks::{BACKLINKS, BacklinksPanel};
@@ -205,6 +205,50 @@ fn hidden_backlinks_rebuild_zero_times_then_once_on_show(cx: &mut TestAppContext
 
     assert_eq!(rebuilds(&mut cx), before + 1);
     assert_eq!(sources(&window, &mut cx), ["a", "c"]);
+}
+
+#[gpui::test]
+fn reopening_the_shown_note_rebuilds_backlinks_zero_times(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx) = linked_shell(cx);
+    open_named(&window, &mut cx, "b");
+    let rebuilds =
+        |cx: &mut VisualTestContext| panel(&window, cx).read_with(cx, |p, _| p.rebuilds());
+    let before = rebuilds(&mut cx);
+
+    open_named(&window, &mut cx, "b");
+    open_named(&window, &mut cx, "b");
+
+    assert_eq!(rebuilds(&mut cx), before);
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+}
+
+#[gpui::test]
+fn moving_between_groups_showing_one_note_rebuilds_backlinks_zero_times(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx) = linked_shell(cx);
+    open_named(&window, &mut cx, "b");
+    keys(&mut cx, "cmd-k right");
+    let rebuilds =
+        |cx: &mut VisualTestContext| panel(&window, cx).read_with(cx, |p, _| p.rebuilds());
+    let before = rebuilds(&mut cx);
+
+    keys(&mut cx, "cmd-k cmd-left");
+    keys(&mut cx, "cmd-k cmd-right");
+    keys(&mut cx, "cmd-k cmd-left");
+
+    assert_eq!(rebuilds(&mut cx), before);
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+    close(&mut cx);
+}
+
+#[gpui::test]
+fn reloading_the_shown_note_lists_its_new_self_link(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = linked_shell(cx);
+    open_named(&window, &mut cx, "b");
+
+    fs.insert_file("/vault/b.md", "beta [[b]]");
+    cx.run_until_parked();
+
+    assert_eq!(sources(&window, &mut cx), ["a", "b"]);
 }
 
 #[gpui::test]
