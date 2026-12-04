@@ -489,6 +489,23 @@ fn a_select_all_step_copies_none_of_the_text_it_replaced() {
 }
 
 #[test]
+fn a_key_at_either_end_of_a_run_copies_nothing() {
+    let mut buf = Buffer::new("ab");
+    let before = hull::copied_count();
+    apply(
+        &mut buf,
+        &[
+            Change::Timed(0, 1, 2, "x"),
+            Change::Timed(10, 1, 1, "y"),
+            Change::Timed(20, 3, 3, "z"),
+        ],
+    );
+
+    assert_eq!(hull::copied_count() - before, 0);
+    assert_eq!(buf.text(), "ayxz");
+}
+
+#[test]
 fn a_backspace_run_into_old_text_copies_each_erased_byte_once() {
     let mut buf = Buffer::new("abcdefgh");
     let before = hull::copied_count();
