@@ -12,6 +12,7 @@ use crate::scan::{Sink, drive, skip_spaces};
 use crate::state::{LineState, Nest, Open, Prev};
 
 mod arith;
+mod cond;
 mod expand;
 mod heredoc;
 
