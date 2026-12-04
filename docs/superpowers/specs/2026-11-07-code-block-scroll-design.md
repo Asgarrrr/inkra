@@ -1,6 +1,6 @@
 # Code blocks: a horizontal scroll per block
 
-Status: **draft 2026-11-07, revised after red and blue teams**, for review. Builds on
+Status: **built 2026-11-07** (`98b4acfd`), after red and blue teams. Builds on
 `2026-11-07-code-blocks-design.md` (C1–C3, #162) and replaces its decision 5
 ("Lines wrap at the column").
 

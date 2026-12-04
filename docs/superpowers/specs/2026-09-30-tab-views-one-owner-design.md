@@ -1,8 +1,8 @@
 # Tab views: an inactive tab holds its own parked view
 
-Status: **draft, reviewed** (2026-09-30), red/blue folded in (see "Review").
+Status: **built 2026-10-01.** Reviewed 2026-09-30, red/blue folded in (see "Review").
 Refreshed 2026-10-01 against `arch/no-vault-tabs` (restore-tabs #47 and
-no-vault-mode landed). A refactor: behaviour stays identical. Unblocked.
+no-vault-mode landed). A refactor: behaviour stays identical.
 
 ## Problem
 

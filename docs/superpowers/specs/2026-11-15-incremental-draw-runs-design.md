@@ -1,6 +1,6 @@
 # Incremental layout: rebuild only the lines an edit changes
 
-Status: **proposed** 2026-11-15, amended after red-team review the same day.
+Status: **built 2026-11-16**, S0 to S4. Proposed 2026-11-15, amended after red-team review the same day.
 Builds on the perf batch (`2026-11-02-perf-batch-design.md`, S2 and S3 carry
 shapes), soft wrap (`2026-09-23-soft-wrap-design.md`, D2 and D6), the
 decoration layer (`2026-11-13-decoration-layer-design.md`, D7 and D11) and

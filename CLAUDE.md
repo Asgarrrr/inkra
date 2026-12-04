@@ -149,6 +149,8 @@ Read the spec before changing its area:
   indented blocks: fence conceals, `CodeBlock`, `CODE_BLOCK`, the background, the label
 - `docs/superpowers/specs/2026-11-07-code-block-scroll-design.md` — a code block's
   horizontal scroll; replaces decision 5 of the code-blocks spec
+- `docs/superpowers/specs/2026-11-13-decoration-layer-design.md` — how a feature colours the
+  text: marks over markdown, their shift through edits, chunked publishes, a note opened coloured
 - `docs/superpowers/specs/2026-11-14-code-highlighting-design.md` — highlighting
   in code blocks: our own lexers in `inkra-highlight`, token classes, the `syntax` layer,
   large blocks; `2026-11-11-code-highlighting-design.md` is the superseded tree-sitter pick
@@ -239,6 +241,8 @@ Read the spec before changing its area:
   and docks, L1–L7, the title row from the top groups, the gestures, session v2
 - `docs/superpowers/specs/2026-11-04-themes-components-design.md` — semantic tokens, `GlobalTheme`, `ui::Color` and `Label`,
   vault themes in `.inkra/`, `settings.json`, hot reload, the theme picker
+- `docs/superpowers/specs/2026-11-12-feature-registry-design.md` — features: the `Manifest`,
+  `Activation` and `FeatureCx`, the pane contract, the switch per vault, the disable transaction
 - `docs/superpowers/specs/2026-09-21-clipboard-design.md` — copy, cut, paste
 - `docs/superpowers/specs/2026-09-21-autosave-design.md` and
   `2026-09-21-conflict-detection-design.md` — the save path

@@ -21,7 +21,8 @@ impl Buffer {
     }
 
     /// # Panics
-    /// If `anchor` has been forgotten, or was created by another buffer.
+    /// If `anchor` has been forgotten. An anchor carries no buffer identity: one from another buffer
+    /// panics only when its slot is not live here, and otherwise resolves to an unrelated offset.
     #[must_use]
     pub fn resolve(&self, anchor: Anchor) -> ByteOffset {
         let Some(state) = self.anchors.get(anchor.0).and_then(Option::as_ref) else {
@@ -33,7 +34,8 @@ impl Buffer {
     /// Drops an anchor; the slot is tombstoned, never reused, so a stale handle can't silently resolve to a new one.
     ///
     /// # Panics
-    /// If `anchor` was already forgotten, or was created by another buffer.
+    /// If `anchor` was already forgotten. An anchor from another buffer panics only when its slot is
+    /// not live here, and otherwise tombstones an unrelated anchor.
     pub fn forget(&mut self, anchor: Anchor) {
         let state = self.anchors.get_mut(anchor.0).and_then(Option::take);
         assert!(

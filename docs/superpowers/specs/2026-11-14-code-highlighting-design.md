@@ -1,6 +1,6 @@
 # Code highlighting: our own lexers on the decoration layer
 
-Status: **proposed** 2026-11-14; D10 rewritten and deviations 10 to 12 added
+Status: **built 2026-11-16**, S1a to S4. Proposed 2026-11-14; D10 rewritten and deviations 10 to 12 added
 for S2 on 2026-11-15. Replaces the engine choice of
 `2026-11-11-code-highlighting-design.md` (tree-sitter), which stays as the
 measured evidence for the fallback (D14). Builds on the decoration layer

@@ -30,6 +30,28 @@ it sub-linear without touching `app`.
 `from_utf16` snaps forward when an offset lands inside a surrogate pair, so a
 platform probing an arbitrary position never yields a split character.
 
+### The UTF-16 checkpoint
+
+`Buffer` keeps the last conversion's answer as a checkpoint, one
+`(ByteOffset, Utf16Offset)` pair. `to_utf16` and `from_utf16` walk from it,
+forward or backward, and leave it at their answer. A conversion costs the
+distance from the previous one, not the distance from byte 0. A range
+conversion leaves the checkpoint at its start and walks to its end from there.
+
+The platform's input protocol asks near the caret after each keystroke, so
+that distance is short. A query far from the previous one still walks the gap,
+at most the whole text.
+
+`splice` is the one text mutation, so the checkpoint follows every edit, as
+the anchors do. The shift costs O(edit). Invariant: its byte is a char boundary,
+and its UTF-16 position counts the text before that byte. The checkpoint is a
+`Cell`, so `Buffer` is not `Sync`. No caller shares a `Buffer` across threads.
+
+The performance batch added it (`2026-11-02-perf-batch-design.md`, item 4).
+`buffer_utf16_after_insert` measures the round trip after one keystroke near
+the end. At 100k lines it fell from 3.71 ms to 21.8 µs, and the insert itself
+is the residual.
+
 ## Editing
 
 Every edit happens inside `transact` or `transact_at`. The closure gets a
@@ -134,15 +156,16 @@ can read. So the representation can be swapped — for a CRDT, if collaborative
 editing is ever built — without touching a call site. It is deliberately not
 `Ord`: the handle is creation order, not document order, and comparing two
 anchors means resolving both first. It also carries no buffer identity, so
-resolving one against a *different* `Buffer` is silently wrong rather than a
-panic. Every open note has its own `Buffer`, so ownership holds the risk: a
+resolving one against a *different* `Buffer` panics only when its slot is not
+live there; otherwise it is silently wrong, an unrelated offset. Every open note has its own `Buffer`, so ownership holds the risk: a
 `ParkedView` owns its buffer, and its anchors resolve only there.
 
 Slots are never reused. `forget` tombstones one, and resolving a tombstoned
 handle panics — the caller-bug contract. Reuse without a generation counter
 turns that panic into a confident answer about somebody else's anchor. The
 price is that each edit walks every slot ever created rather than every live
-one: the same "fine for a note" trade as the O(n) offset conversion below.
+one. That is fine for a note: at 3000 tombstones, the walk adds about 0.7 µs
+per edit (`2026-11-02-perf-batch-design.md`, item 6).
 
 ### What an anchor does not survive
 
@@ -182,7 +205,7 @@ makes the cursor look back through the whole run.
 
 Decisions made with reasons, so they are not relitigated from scratch:
 
-- **Rope.** Not yet. `String` plus O(n) offset conversion has no measured
+- **Rope.** Not yet. A `String` with a UTF-16 checkpoint has no measured
   problem at the sizes handled so far — a note, not a repository. The trigger
   is a measured one: a real vault, a real file. When it fires: `ropey` is the
   leading candidate,
@@ -198,7 +221,3 @@ Decisions made with reasons, so they are not relitigated from scratch:
   lines from it. One copy holds at most `TASK_BYTES` (32 KiB) of blocks, or
   one block of at most `BLOCK_LIMIT` (256 KiB), so it never triggers the rope
   alone.
-- **Caching offset conversion** short of a rope. Rejected. A cached last
-  `(byte, utf16)` pair only helps sequential typing, already the cheap case,
-  and does nothing for select-all, click-into-middle, or protocol queries at
-  arbitrary points — while adding an invalidation invariant to maintain.

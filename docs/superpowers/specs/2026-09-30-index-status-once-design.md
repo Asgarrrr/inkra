@@ -1,6 +1,6 @@
 # The index status, answered once
 
-Status: **proposed 2026-09-30.** Refactor: quick open, vault search and the
+Status: **built 2026-10-01.** Refactor: quick open, vault search and the
 backlinks panel say the same words at the same moments as before.
 
 ## Problem

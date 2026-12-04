@@ -1,6 +1,6 @@
 # No vault, expressed once
 
-Status: **proposed 2026-09-30, refreshed 2026-10-01** against
+Status: **built 2026-10-01**, after a refresh against
 `arch/no-vault-tabs` at `240b442` (restore-tabs #47, index-status-once and
 index-turn-effects landed). Refactor plus one behaviour fix: `⌘N` with no
 vault open no longer opens a name field that can create nothing.

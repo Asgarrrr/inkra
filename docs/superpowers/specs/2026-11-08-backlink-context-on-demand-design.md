@@ -1,6 +1,7 @@
 # Backlink context read on demand, compact links
 
-Status: **draft 2026-11-08, revision 3**, after two red/blue passes and three
+Status: **built 2026-11-11**: slice 1 on 2026-11-09, slices 2a and 2b on
+2026-11-11. Revision 3 of 2026-11-08, after two red/blue passes and three
 research passes (prior art, duplicated bytes, allocators). Builds on
 `2026-11-06-persisted-index-design.md` (P8, P10 to P12: racy stamps, the
 readers, `stale`, the text cache) and `2026-09-24-links-and-backlinks-design.md`.

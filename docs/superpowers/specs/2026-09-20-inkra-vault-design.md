@@ -1,6 +1,6 @@
 # inkra-vault: open, list, save
 
-Status: designed (2026-09-20), not implemented. Revised after red/blue team
+Status: **built 2026-09-21.** Revised after red/blue team
 review — the first draft was found **not implementable**, with three critical
 defects. Section "What the review changed" records them, because the corrected
 design only makes sense against the version it replaces.
