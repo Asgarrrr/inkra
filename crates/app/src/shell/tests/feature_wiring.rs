@@ -55,16 +55,14 @@ fn wake(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
     woke
 }
 
-/// Whether the hold fake is dormant, and whether its pane has an entry.
-fn hold_state(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (bool, bool) {
+/// Whether the hold fake's pane has an entry, so its dock draws its body.
+fn has_entry(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
     window
         .update(cx, |shell, _, _| {
-            let dormant = shell.features.dormant_owner(HOLD_FAKE_VIEW).is_some();
-            let entry = shell
+            shell
                 .panes
                 .as_ref()
-                .is_some_and(|panes| panes.entries.contains_key(&HOLD_FAKE_VIEW));
-            (dormant, entry)
+                .is_some_and(|panes| panes.entries.contains_key(&HOLD_FAKE_VIEW))
         })
         .unwrap()
 }
@@ -75,7 +73,7 @@ fn a_panic_in_activate_leaves_the_feature_dormant_and_holding_nothing(cx: &mut T
     wiring::set_panic(true);
     assert!(!wake(window, &mut visual));
 
-    assert_eq!(hold_state(window, &mut visual), (true, false));
+    assert!(!has_entry(window, &mut visual));
     assert_eq!(wiring::held_alive(), [false]);
 
     wiring::set_panic(false);
@@ -83,7 +81,7 @@ fn a_panic_in_activate_leaves_the_feature_dormant_and_holding_nothing(cx: &mut T
         wake(window, &mut visual),
         "still dormant, so it activates again"
     );
-    assert_eq!(hold_state(window, &mut visual), (false, true));
+    assert!(has_entry(window, &mut visual));
     open(&window, &mut visual, b);
     assert_eq!(wiring::held_alive(), [false, true]);
     assert_eq!(

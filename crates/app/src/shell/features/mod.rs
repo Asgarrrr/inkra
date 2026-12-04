@@ -10,7 +10,7 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{FeatureIx, Registry, Slot, Switched, over_budget};
+use crate::feature::{Begun, FeatureIx, Registry, Slot, Switched, over_budget};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -55,14 +55,15 @@ impl AppShell {
 
     /// Activates the dormant feature whose pane `view` is, once that pane shows (spec D6).
     pub(super) fn wake_pane(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(feature) = self.features.dormant_owner(view) {
-            self.activate(feature, window, cx);
+        let owner = self.features.owner(view);
+        if let Some(begun) = owner.and_then(|feature| self.features.begin(feature)) {
+            self.activate(begun, window, cx);
         }
     }
 
     fn activate_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for feature in self.features.due() {
-            self.activate(feature, window, cx);
+        for begun in self.features.due() {
+            self.activate(begun, window, cx);
         }
     }
 
@@ -73,11 +74,12 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.features.slot(feature) {
-            // A palette opened before the switch went off.
-            Slot::Off => return,
-            Slot::Dormant => self.activate(feature, window, cx),
-            Slot::Active(_) => {}
+        // A palette opened before the switch went off.
+        if matches!(self.features.slot(feature), Slot::Off) {
+            return;
+        }
+        if let Some(begun) = self.features.begin(feature) {
+            self.activate(begun, window, cx);
         }
         let Some(handler) = self.features.handler(feature, action.type_id()) else {
             let id = self.features.manifest(feature).id;
@@ -88,11 +90,9 @@ impl AppShell {
         self.with_feature(feature, window, cx, |mut fcx| handler(&mut fcx));
     }
 
-    /// A dormant feature only: its slot stays dormant until `finish` stores what it wired.
-    fn activate(&mut self, feature: FeatureIx, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(begun) = self.features.begin(feature) else {
-            return;
-        };
+    /// Its slot stays dormant until `finish` stores what it wired.
+    fn activate(&mut self, begun: Begun, window: &mut Window, cx: &mut Context<Self>) {
+        let feature = begun.feature();
         let manifest = self.features.manifest(feature);
         let wired = self.timed(feature, window, cx, |fcx| {
             let mut activation = Activation::begin(fcx, manifest);
