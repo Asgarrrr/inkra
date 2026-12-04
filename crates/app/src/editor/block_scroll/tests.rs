@@ -63,6 +63,20 @@ fn rows() -> Vec<(&'static str, Vec<Event>)> {
             }],
         ),
         (
+            "a mouse wheel tick ends a trackpad gesture's lock within the gap",
+            vec![
+                precise(ms(0), Started, xy(10., 0.), Some(xy(10., 0.))),
+                Event {
+                    after: ms(5),
+                    phase: Moved,
+                    precise: false,
+                    delta: xy(0., 3.),
+                    passes: Some(xy(0., 3.)),
+                },
+                precise(ms(10), Moved, xy(0., 3.), Some(xy(0., 3.))),
+            ],
+        ),
+        (
             "a gesture that starts sideways drops its y",
             vec![precise(ms(0), Started, xy(10., 3.), Some(xy(10., 0.)))],
         ),
