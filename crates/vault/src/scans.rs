@@ -315,4 +315,7 @@ mod swap_tests;
 mod history_tests;
 
 #[cfg(test)]
+mod rename_history_tests;
+
+#[cfg(test)]
 mod rename_tests;
