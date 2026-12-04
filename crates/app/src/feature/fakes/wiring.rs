@@ -1,5 +1,6 @@
 //! Test features for what a feature wires and opens: one whose wiring nothing else holds, one that
-//! wires what its manifest does not declare, and one that opens a picker.
+//! wires what its manifest does not declare, one that wires its manifest's items a set number of
+//! times, and one that opens a picker.
 
 use std::cell::{Cell, RefCell};
 
@@ -7,6 +8,7 @@ use gpui::{Entity, EventEmitter, WeakEntity, actions};
 use inkra_layout::{Side, ViewId};
 
 use super::{InputPane, PANE_FAKE, PANE_FAKE_DECL, PING_FAKE, PingFake, TODO_LAYER, todo_listener};
+use crate::decorations::{LayerDecl, LayerId};
 use crate::feature::{Catalog, CommandDecl, FeatureId, Manifest};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::picker::Dismissed;
@@ -16,6 +18,7 @@ use crate::ui::IconName;
 
 actions!(hold_fake, [MoveHoldFakeToOtherDock]);
 actions!(pick_fake, [PickFake]);
+actions!(count_fake, [CountFake, MoveCountFakeToOtherDock]);
 
 thread_local! {
     static HELD: RefCell<Vec<WeakEntity<Held>>> = const { RefCell::new(Vec::new()) };
@@ -23,6 +26,7 @@ thread_local! {
     static RUNG: Cell<usize> = const { Cell::new(0) };
     static PANIC: Cell<bool> = const { Cell::new(false) };
     static FOREIGN: Cell<Foreign> = const { Cell::new(Foreign::Command) };
+    static TIMES: Cell<Times> = const { Cell::new(ONCE) };
 }
 
 /// An entity that only `HOLD_FAKE`'s handle holds; `HOLD_FAKE` hears each `Rang` it emits.
@@ -74,6 +78,46 @@ pub(crate) static FOREIGN_FAKE: Manifest = Manifest {
     activate: activate_foreign,
 };
 
+/// How many times `COUNT_FAKE` wires each item its manifest declares.
+#[derive(Clone, Copy)]
+pub(crate) struct Times {
+    pub(crate) commands: usize,
+    pub(crate) panes: usize,
+    pub(crate) layers: usize,
+}
+
+pub(crate) const ONCE: Times = Times {
+    commands: 1,
+    panes: 1,
+    layers: 1,
+};
+
+pub(crate) const COUNT_LAYER: LayerId = LayerId::new(FeatureId::new("count_fake"), "marks");
+
+static COUNT_FAKE_DECL: PaneDecl = PaneDecl {
+    id: ViewId::new("count_fake"),
+    title: "Count fake",
+    icon: IconName::Search,
+    icon_id: "dock-icon-count_fake",
+    header_id: "panel-header-count_fake",
+    side: Side::Right,
+    move_action: UnitAction::of::<MoveCountFakeToOtherDock>(),
+};
+
+/// Declares one command, one pane and one layer, and wires each as many times as `set_times` asked.
+pub(crate) static COUNT_FAKE: Manifest = Manifest {
+    id: FeatureId::new("count_fake"),
+    default_on: true,
+    after_first_frame: true,
+    commands: &[CommandDecl::new::<CountFake>(&[])],
+    panes: &[&COUNT_FAKE_DECL],
+    layers: &[LayerDecl {
+        id: COUNT_LAYER,
+        open: None,
+    }],
+    activate: activate_count,
+};
+
 /// Its one command opens a picker it owns.
 pub(crate) static PICK_FAKE: Manifest = Manifest {
     id: FeatureId::new("pick_fake"),
@@ -93,6 +137,7 @@ pub(crate) static PICK_FAKE: Manifest = Manifest {
 pub(crate) static HOLD_CATALOG: Catalog = Catalog::new(&[&PANE_FAKE, &HOLD_FAKE]);
 pub(crate) static FOREIGN_CATALOG: Catalog = Catalog::new(&[&FOREIGN_FAKE]);
 pub(crate) static PICK_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &PICK_FAKE]);
+pub(crate) static COUNT_CATALOG: Catalog = Catalog::new(&[&COUNT_FAKE]);
 
 fn input(fcx: &mut Activation) -> Entity<InputPane> {
     fcx.new(|cx| InputPane {
@@ -119,6 +164,20 @@ fn activate_foreign(fcx: &mut Activation) {
             fcx.register_pane(&PANE_FAKE_DECL, input);
         }
         Foreign::Layer => fcx.on_text_change(TODO_LAYER, todo_listener),
+    }
+}
+
+fn activate_count(fcx: &mut Activation) {
+    let times = TIMES.get();
+    for _ in 0..times.commands {
+        fcx.on_command::<CountFake>(|_| {});
+    }
+    for _ in 0..times.panes {
+        let input = input(fcx);
+        fcx.register_pane(&COUNT_FAKE_DECL, input);
+    }
+    for _ in 0..times.layers {
+        fcx.on_text_change(COUNT_LAYER, |_, _, _| {});
     }
 }
 
@@ -149,4 +208,8 @@ pub(crate) fn set_panic(panic: bool) {
 
 pub(crate) fn set_foreign(foreign: Foreign) {
     FOREIGN.set(foreign);
+}
+
+pub(crate) fn set_times(times: Times) {
+    TIMES.set(times);
 }

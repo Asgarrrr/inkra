@@ -74,6 +74,13 @@ impl FeatureHandle {
     pub(crate) fn keep(&mut self, subscription: Subscription) {
         self.subscriptions.push(subscription);
     }
+
+    pub(crate) fn handler(&self, action: TypeId) -> Option<&Rc<Handler>> {
+        self.handlers
+            .iter()
+            .find(|(type_id, _)| *type_id == action)
+            .map(|(_, handler)| handler)
+    }
 }
 
 fn wanted(manifest: &Manifest, switches: &Switches) -> bool {
@@ -204,23 +211,14 @@ impl Registry {
         &self.slots[feature.0]
     }
 
-    /// `None` unless the feature is active and handles `action`. Silent for an off feature, whose
-    /// command a palette opened before the switch can still run; logged for an active one.
+    /// The feature's handler for `action`, one of its commands. `None` unless the feature is
+    /// active, as when a palette opened before a switch-off runs an off feature's command; an
+    /// active feature handles each of its commands, since its activation wired every one.
     pub(crate) fn handler(&self, feature: FeatureIx, action: UnitAction) -> Option<Rc<Handler>> {
         let Slot::Active(handle) = self.slot(feature) else {
             return None;
         };
-        let handler = handle
-            .handlers
-            .iter()
-            .find(|(type_id, _)| *type_id == action.type_id())
-            .map(|(_, handler)| handler.clone());
-        if handler.is_none() {
-            let name = action.build().name();
-            let id = self.manifest(feature).id;
-            log::warn!("feature {} has no handler for {name}", id.name());
-        }
-        handler
+        handle.handler(action.type_id()).cloned()
     }
 }
 

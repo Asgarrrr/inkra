@@ -77,6 +77,7 @@ pub(crate) static PING_FAKE: Manifest = Manifest {
     activate: activate_ping,
 };
 
+/// Like `UNDO_FAKE`, `CHORD_FAKE` and `TWIN_FAKE`: invalid, read only through `bindings`, never in a registry.
 pub(crate) static CLASH_FAKE: Manifest = Manifest {
     id: FeatureId::new("clash_fake"),
     default_on: true,

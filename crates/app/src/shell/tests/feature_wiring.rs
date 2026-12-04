@@ -11,7 +11,8 @@ use inkra_vault::{EntryId, Fs};
 use super::features::{shell_with, switch};
 use super::{open, open_vault_with};
 use crate::feature::fakes::wiring::{
-    self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW, Held, Rang,
+    self, COUNT_CATALOG, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW, Held, ONCE, Rang,
+    Times,
 };
 use crate::feature::{FeatureHandle, Registry, fakes};
 use crate::keymap::key_bindings;
@@ -183,4 +184,60 @@ fn a_pane_outside_the_manifest_is_refused(cx: &mut TestAppContext) {
 #[should_panic(expected = "is not a layer of foreign_fake")]
 fn a_layer_outside_the_manifest_is_refused(cx: &mut TestAppContext) {
     wire_foreign(Foreign::Layer, cx);
+}
+
+/// A shell whose one feature wires its manifest's items `times` when the first frame is drawn.
+fn wire_count(times: Times, cx: &mut TestAppContext) {
+    wiring::set_times(times);
+    let features = Registry::new(&COUNT_CATALOG, &Switches::default());
+    let (_fs, _window, visual) = shell_with(cx, features);
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+#[should_panic(expected = "count_fake does not wire its command count_fake::CountFake")]
+fn an_activation_missing_a_declared_command_is_refused(cx: &mut TestAppContext) {
+    wire_count(
+        Times {
+            commands: 0,
+            ..ONCE
+        },
+        cx,
+    );
+}
+
+#[gpui::test]
+#[should_panic(expected = "count_fake does not register its pane count_fake")]
+fn an_activation_missing_a_declared_pane_is_refused(cx: &mut TestAppContext) {
+    wire_count(Times { panes: 0, ..ONCE }, cx);
+}
+
+#[gpui::test]
+#[should_panic(expected = "count_fake does not listen to its layer marks")]
+fn an_activation_missing_a_declared_layer_is_refused(cx: &mut TestAppContext) {
+    wire_count(Times { layers: 0, ..ONCE }, cx);
+}
+
+#[gpui::test]
+#[should_panic(expected = "count_fake wires its command count_fake::CountFake twice")]
+fn a_command_wired_twice_is_refused(cx: &mut TestAppContext) {
+    wire_count(
+        Times {
+            commands: 2,
+            ..ONCE
+        },
+        cx,
+    );
+}
+
+#[gpui::test]
+#[should_panic(expected = "count_fake registers its pane count_fake twice")]
+fn a_pane_registered_twice_is_refused(cx: &mut TestAppContext) {
+    wire_count(Times { panes: 2, ..ONCE }, cx);
+}
+
+#[gpui::test]
+#[should_panic(expected = "count_fake listens to its layer marks twice")]
+fn a_layer_listened_to_twice_is_refused(cx: &mut TestAppContext) {
+    wire_count(Times { layers: 2, ..ONCE }, cx);
 }

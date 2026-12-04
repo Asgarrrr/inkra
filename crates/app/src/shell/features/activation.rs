@@ -26,6 +26,8 @@ pub(crate) struct Activation<'a, 'b> {
 pub(super) struct Wired {
     pub(super) handle: FeatureHandle,
     pub(super) panes: Vec<(ViewId, PaneEntry)>,
+    /// The layers listened to; their subscriptions are in `handle`.
+    layers: Vec<LayerId>,
 }
 
 impl<'a, 'b> Activation<'a, 'b> {
@@ -36,12 +38,41 @@ impl<'a, 'b> Activation<'a, 'b> {
             wired: Wired {
                 handle: FeatureHandle::default(),
                 panes: Vec::new(),
+                layers: Vec::new(),
             },
         }
     }
 
+    /// # Panics
+    /// If the activation left out a command, a pane or a layer of its manifest.
     pub(super) fn wired(self) -> Wired {
-        self.wired
+        let Self {
+            manifest, wired, ..
+        } = self;
+        let feature = manifest.id.name();
+        for decl in manifest.commands {
+            let action = decl.action();
+            assert!(
+                wired.handle.handler(action.type_id()).is_some(),
+                "{feature} does not wire its command {}",
+                action.build().name()
+            );
+        }
+        for pane in manifest.panes {
+            assert!(
+                wired.panes.iter().any(|(view, _)| *view == pane.id),
+                "{feature} does not register its pane {}",
+                pane.id.name()
+            );
+        }
+        for layer in manifest.layers {
+            assert!(
+                wired.layers.contains(&layer.id),
+                "{feature} does not listen to its layer {}",
+                layer.id.name()
+            );
+        }
+        wired
     }
 }
 
@@ -61,7 +92,7 @@ impl Activation<'_, '_> {
     /// `A` is one of the manifest's commands; `f` runs on each dispatch of it.
     ///
     /// # Panics
-    /// If `A` is not a command of the manifest.
+    /// If `A` is not a command of the manifest, or already has a handler.
     pub(crate) fn on_command<A: Action>(&mut self, f: impl Fn(&mut FeatureCx) + 'static) {
         let action = TypeId::of::<A>();
         assert!(
@@ -72,6 +103,12 @@ impl Activation<'_, '_> {
             "{} is not a command of {}",
             A::name_for_type(),
             self.manifest.id.name()
+        );
+        assert!(
+            self.wired.handle.handler(action).is_none(),
+            "{} wires its command {} twice",
+            self.manifest.id.name(),
+            A::name_for_type()
         );
         self.wired.handle.on(action, Rc::new(f));
     }
@@ -94,7 +131,7 @@ impl Activation<'_, '_> {
     /// `entity` draws `pane` until the feature switches off.
     ///
     /// # Panics
-    /// If `pane` is not a pane of the manifest.
+    /// If `pane` is not a pane of the manifest, or is already registered.
     pub(crate) fn register_pane<T: Pane>(&mut self, pane: &'static PaneDecl, entity: Entity<T>) {
         assert!(
             self.manifest
@@ -104,6 +141,12 @@ impl Activation<'_, '_> {
             "{:?} is not a pane of {}",
             pane.id,
             self.manifest.id.name()
+        );
+        assert!(
+            self.wired.panes.iter().all(|(view, _)| *view != pane.id),
+            "{} registers its pane {} twice",
+            self.manifest.id.name(),
+            pane.id.name()
         );
         self.wired.panes.push((pane.id, PaneEntry::new(entity)));
     }
@@ -142,7 +185,7 @@ impl Activation<'_, '_> {
     /// Each change to a buffer `layer` is drawn over reaches `f` once while the feature is on.
     ///
     /// # Panics
-    /// If `layer` is not a layer of the manifest.
+    /// If `layer` is not a layer of the manifest, or already has a listener.
     pub(crate) fn on_text_change(
         &mut self,
         layer: LayerId,
@@ -153,6 +196,13 @@ impl Activation<'_, '_> {
             "{layer:?} is not a layer of {}",
             self.manifest.id.name()
         );
+        assert!(
+            !self.wired.layers.contains(&layer),
+            "{} listens to its layer {} twice",
+            self.manifest.id.name(),
+            layer.name()
+        );
+        self.wired.layers.push(layer);
         let subscription = decorations::listen(layer, Rc::new(f), self.fcx.cx);
         self.wired.handle.keep(subscription);
     }
