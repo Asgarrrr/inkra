@@ -161,14 +161,21 @@ and puts the handle back. The handler reaches its state through the entity it
 captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window, an
 event subscription does not.
 
-As built (`feature/mod.rs`, `feature/registry.rs`, `shell/features/`): `activate`
-is `fn(&mut Activation)` and returns nothing; the registry creates the handle and
-`Activation` fills it. The manifest has no `name`, and `after_first_frame: bool`
-replaces `triggers` (D6). The manifest also lists `buttons`, header buttons it adds
-to other panes (D5). Handlers are `Rc<dyn Fn(&dyn Action, &mut FeatureCx)>`.
-The handle holds handlers, entities and subscriptions, and no tasks: a feature's
-tasks live in its own entity and end with it. `FeatureCx` holds a `&mut Window`,
-not an `Option`, since every activation and handler runs with a window.
+As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/registry.rs`, `shell/features/`):
+`activate` is `fn(&mut Activation)` and returns nothing; the registry creates the handle and
+`Activation` fills it. The manifest has no `name`, and `after_first_frame: bool` replaces
+`triggers` (D6). A catalog is `Catalog::new(&[...])`, a `const fn` evaluated in a `static`, and
+`FeatureId::new` is a `const fn` too. A broken rule fails the build: the id form `[a-z_]+`,
+distinct ids, distinct pane ids, a pane id that is not a core pane's, distinct layer names, a
+layer that is its manifest's, and layers that imply `after_first_frame`. `TypeId ==` is not
+const, so `Registry::new` asserts in every build that no two commands or move actions share an
+action type, core panes' included, and a test runs the check on every catalog. A command is its
+action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. A handler is
+`Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
+the catalog, and only the registry makes one. The handle holds handlers, entities and
+subscriptions, and no tasks: a feature's tasks live in its own entity and end with it.
+`FeatureCx` holds a `&mut Window`, not an `Option`, since every activation and handler runs
+with a window.
 
 The registry is owned by the
 `AppShell`, one per shell: `⌘O` builds a fresh shell by `replace_root`
@@ -302,9 +309,10 @@ to the Files header through its manifest, and core names no feature action.
 
 As built, `PaneHeader` is an enum: `Title { count }` for a titled header, or
 `Buttons(&'static [HeaderButton])` for a bar of buttons, as Files draws today. A
-feature adds header buttons to any pane through `Manifest.buttons` (`PaneButton`);
-the shell draws a pane's own buttons, then those of every enabled feature, in
-catalog order. Each runs a command of its own feature. Deviation: not
+feature adds a header button to any pane through the command it runs:
+`CommandDecl::with_buttons(&[PaneButton { pane, id, icon, tooltip }])`. The shell draws a
+pane's own buttons, then those of every enabled feature's commands, in catalog order. A
+button runs its own command by construction. Deviation: not
 `window.is_action_available`. A core header that names a feature action is a
 core-to-feature dependency, and the call reads the previous frame's dispatch tree,
 so the button would lag a switch by one frame and the first frame would hit the
@@ -426,6 +434,10 @@ moves into the backlinks feature (`shell/docks.rs:9-17,69-76,100-101`). Each pan
 keeps its own action type: a single action parameterized by `ViewId` would fail
 gpui's `available_actions`, which builds actions by type with default data and
 skips the rest. Core keeps its hide array; a feature command carries `hidden`.
+
+As built, `CommandDecl` carries no `hidden`: it waits for a command that needs it. A
+command's action is a unit action (`UnitAction::of`, checked at compile time), since
+`on_boxed_action` hands its listener the registered default, never the dispatched value.
 
 Tests: a cross-feature test that no two commands share a key in one context, with
 the list checked before deduplication. `simulate_keystrokes` for `⌘P` with quick
