@@ -143,11 +143,8 @@ impl AppShell {
             });
         let catalog = features.catalog();
         // With no vault the registry drops here: `panes` is its only owner.
-        let panes = notes
-            .read(cx)
-            .vault()
-            .cloned()
-            .map(|vault| VaultPanes::new(vault, &notes, cache, features, window, cx));
+        let vault = notes.read(cx).vault().cloned();
+        let panes = vault.map(|vault| VaultPanes::new(vault, &notes, cache, features, window, cx));
         let features = panes.as_ref().map(|panes| &panes.features);
         Self::install_layers(catalog, features, cx);
         let feature_panes = features.into_iter().flat_map(Registry::panes);
