@@ -85,6 +85,7 @@ impl Shared<'_> {
                     if let Some(read) = dir.strip_prefix(self.root).ok().and_then(RelPath::new) {
                         queue.walk.read.push(read);
                         for child in children {
+                            debug_assert_eq!(child.path.parent(), Some(dir.as_path()));
                             if child.kind == Kind::Dir {
                                 queue.folders.push((child.path.clone(), depth + 1));
                             }
@@ -169,8 +170,14 @@ impl Vault {
         let mut seed = Walk::default();
         let within = |folder: &&RelPath| folder.as_path().components().count() <= MAX_DEPTH;
         for folder in folders.iter().filter(within) {
-            match fs.read_dir(&root.join(folder.as_path())).await {
+            let dir = root.join(folder.as_path());
+            match fs.read_dir(&dir).await {
                 Ok(children) => {
+                    debug_assert!(
+                        children
+                            .iter()
+                            .all(|child| child.path.parent() == Some(dir.as_path()))
+                    );
                     seed.read.push(folder.clone());
                     seed.found.extend(children);
                 }
