@@ -80,7 +80,9 @@ impl Entry {
     }
 }
 
-/// Replaces the declared layers, dropping every published mark, unless they are unchanged.
+/// Replaces the declared layers, dropping every published mark, unless they are unchanged. A layer
+/// declared again keeps its listener and its switch; one left out loses both.
+/// Relies on distinct ids: the first layer with an id takes its state, and `rank` finds only it.
 pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
@@ -92,14 +94,22 @@ pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: 
     {
         return;
     }
-    let mut old = std::mem::take(&mut decorations.declared).into_iter();
+    let mut old = std::mem::take(&mut decorations.declared);
     decorations.declared = layers
         .into_iter()
-        .map(|decl| Declared {
-            decl,
-            listener: old.next().and_then(|old| old.listener),
-            enabled: false,
-        })
+        .map(
+            |decl| match old.iter().position(|old| old.decl.id == decl.id) {
+                Some(at) => Declared {
+                    decl,
+                    ..old.swap_remove(at)
+                },
+                None => Declared {
+                    decl,
+                    listener: None,
+                    enabled: false,
+                },
+            },
+        )
         .collect();
     decorations.entries.clear();
 }
