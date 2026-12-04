@@ -47,13 +47,9 @@ impl Buffer {
         if offset.get() >= len {
             return self.len();
         }
-        let ceil = self.text.ceil_char_boundary(offset.get());
-        let mut cursor = GraphemeCursor::new(ceil, len, true);
-        if ceil > offset.get() && cursor.is_boundary(&self.text, 0).unwrap_or(false) {
-            return ByteOffset::new(ceil);
-        }
+        let floor = self.text.floor_char_boundary(offset.get());
         ByteOffset::new(
-            cursor
+            GraphemeCursor::new(floor, len, true)
                 .next_boundary(&self.text, 0)
                 .ok()
                 .flatten()
