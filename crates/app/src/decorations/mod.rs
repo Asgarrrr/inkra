@@ -251,11 +251,12 @@ pub(crate) fn chunks(
 /// Brings every layer of `buffer` to its edit mark. A non-empty layer behind it draws something
 /// else after, moved or lost, so the entry's revision moves: undo can bring back a shaped version.
 /// A lost layer logs `Whole`, an empty one too, which is rare; a shifted one logs `Shift`.
-/// Then each listener hears what it has not, once the global is released.
+/// Then each listener hears what it has not, once the global is released. With every layer off,
+/// it makes no entry: a buffer no feature colours stays untracked.
 pub(crate) fn sync(buffer: &Entity<Buffer>, cx: &mut App) {
     if cx
         .try_global::<Decorations>()
-        .is_none_or(|decorations| decorations.declared.is_empty())
+        .is_none_or(|decorations| !decorations.declared.iter().any(|declared| declared.enabled))
     {
         return;
     }

@@ -204,7 +204,9 @@ Each chunk holds its range, its tag and its marks. The function is pure,
 in its background task (`:192`), after the file read and before the buffer is
 built. They run in catalog order and share one deadline: 8 ms after the text is
 ready, the highlighting spec's landing budget (its D8). Each function stops
-when the deadline passes and returns what it did.
+when the deadline passes and returns what it did. Every enabled layer with an
+open function lands what it finished, possibly nothing, and is never left out
+of the landing, even when an earlier function used the deadline up.
 
 When the note lands, the core stores the marks at edit mark 0 and records that
 edit mark (`HeardLayer::land`). It calls the listener with
@@ -254,8 +256,10 @@ after built-ins, in load order. The order is stable across switches, and no
 manifest field is added.
 
 Switching a feature off removes its layers from every note; the next frame has
-no colour from it. Switching it on sends `Lost` for each open note, and the
-colours appear as the feature publishes.
+no colour from it. Switching it on sends `Lost` for each note the core tracks.
+A note the core did not track, because every layer was off, hears
+`Opened { fresh: false }` at its first sync, which a listener treats as `Lost`.
+The colours appear as the feature publishes.
 
 ### D11. The budget
 
@@ -450,7 +454,8 @@ number.
 12. **Every layer starts off.** `decorations::enable` turns a feature's layers
     on and off. A layer that is off takes no publish, hears nothing, runs no
     open function and lands nothing. Turning it off clears its marks; turning
-    it on sends `Lost`, or a first `Opened { fresh: false }` (D10).
+    it on sends `Lost`, or a first `Opened { fresh: false }` (D10). With every
+    layer off, `sync` returns at once and tracks no buffer.
 13. **`sync` bumps the revision too.** A non-empty layer behind the edit mark
     draws something else once it catches up, so the revision moves. An undo
     can otherwise bring back a version the layout shaped with older marks (D9).
