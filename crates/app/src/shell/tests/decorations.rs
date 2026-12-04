@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext, Focusable, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{App, AppContext, Focusable, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_text::Buffer;
 use inkra_vault::mem_fs::MemFs;
 
@@ -263,22 +263,81 @@ static OTHER: LayerDecl = LayerDecl {
     open: None,
 };
 
-/// `todo` moves from rank 0 to rank 1 and keeps its listener and its switch; `other`, new, starts
-/// off with none.
+/// `todo` moves from rank 0 to rank 1 and keeps its listener; its switch, written again, redraws,
+/// so the listener hears the note at once and colours it. `other`, new, starts off with none.
 #[gpui::test]
-fn a_layer_declared_again_keeps_its_listener_and_its_switch(cx: &mut TestAppContext) {
+fn a_layer_declared_again_keeps_its_listener_and_is_heard_at_once(cx: &mut TestAppContext) {
     let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
     fakes::heard();
 
     visual.update(|_, cx| decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id], cx));
-    visual.simulate_input("x");
     visual.run_until_parked();
-
-    assert_eq!(fakes::heard(), ["opened", "edited"]);
+    assert_eq!(fakes::heard(), ["opened"]);
     assert_eq!(
         warning_runs(window, &mut visual),
         [(2, false), (4, true), (2, false)]
     );
+
+    visual.simulate_input("x");
+    visual.run_until_parked();
+    assert_eq!(fakes::heard(), ["edited"]);
+}
+
+/// The set the shell declared, installed again: no mark drops and no switch moves, so the listener
+/// hears only the typing.
+#[gpui::test]
+fn installing_the_declared_layers_again_changes_nothing(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    fakes::heard();
+
+    visual.update(|_, cx| fakes::declare_todo(cx));
+    visual.simulate_input("x");
+    visual.run_until_parked();
+
+    assert_eq!(fakes::heard(), ["edited"]);
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+}
+
+/// `todo` with no open function, then with one.
+static TODO_SHUT: LayerDecl = LayerDecl {
+    id: TODO_LAYER,
+    open: None,
+};
+
+static TODO_OPENING: LayerDecl = LayerDecl {
+    id: TODO_LAYER,
+    open: Some(fakes::open_todo),
+};
+
+/// A second layer of a feature no catalog holds.
+static THIRD: LayerDecl = LayerDecl {
+    id: LayerId::new(FeatureId::new("other_fake"), "third"),
+    open: None,
+};
+
+/// The list `install` takes is the truth for the decls: `todo` declared again with an open
+/// function runs it, whether the ids around it changed or not.
+#[gpui::test]
+fn a_layer_declared_again_takes_its_new_decl(cx: &mut TestAppContext) {
+    let openers = |before: &[&'static LayerDecl], after: &[&'static LayerDecl], cx: &mut App| {
+        decorations::install(before.iter().copied(), [TODO_FAKE.id], cx);
+        decorations::install(after.iter().copied(), [TODO_FAKE.id], cx);
+        decorations::openers(cx).len()
+    };
+
+    let longer = cx.update(|cx| {
+        openers(
+            &[&TODO_SHUT, &OTHER, &THIRD],
+            &[&TODO_OPENING, &OTHER, &THIRD],
+            cx,
+        )
+    });
+    let alone = cx.update(|cx| openers(&[&TODO_SHUT], &[&TODO_OPENING], cx));
+
+    assert_eq!((longer, alone), (1, 1));
 }
 
 /// Left out, `todo` loses its listener: declared and switched on again, it hears nothing.
