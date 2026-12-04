@@ -9,7 +9,7 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use super::features::{shell_with, switch};
-use super::{open, open_vault_with};
+use super::{open, open_vault_with, showing};
 use crate::feature::fakes::wiring::{
     self, COUNT_CATALOG, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW, Held, ONCE, Rang,
     Times,
@@ -125,6 +125,26 @@ fn switching_off_releases_what_the_activation_wired(cx: &mut TestAppContext) {
         (vec![false, true], 2),
         "one listener: the first activation's is gone"
     );
+}
+
+/// The switch-off itself shows `a` again, where the hold fake's centre tab was: the listener it
+/// released never hears that change.
+#[gpui::test]
+fn a_switch_off_s_own_note_change_reaches_no_listener_it_released(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = hold_shell(cx);
+    window
+        .update(&mut visual, |shell, window, cx| {
+            shell.move_view(HOLD_FAKE_VIEW, shell.layout.last_center(), 1, window, cx);
+        })
+        .unwrap();
+    visual.run_until_parked();
+    assert_eq!(showing(&window, &mut visual), None, "the pane is shown");
+    let heard = wiring::shown_heard();
+
+    switch(&fs, "hold_fake", false, &mut visual);
+
+    assert_eq!(showing(&window, &mut visual), Some(a));
+    assert_eq!(wiring::shown_heard(), heard);
 }
 
 #[test]
