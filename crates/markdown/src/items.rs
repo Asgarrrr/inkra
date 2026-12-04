@@ -39,8 +39,6 @@ struct Pending {
 #[derive(Default)]
 pub(crate) struct Items {
     pending: Option<Pending>,
-    /// The items opened so far: the next one's index in `structure.items`.
-    count: usize,
     records: Vec<Record>,
     /// Each ordered list's width key, in document order.
     list_keys: Vec<WidthKey>,
@@ -66,14 +64,15 @@ struct LeafText {
 
 impl Items {
     /// Called with every event, in order, before the event's element opens: `opened` elements are
-    /// open, and an item this event opens is a gutter item when `gutter`. Returns the index of a
-    /// checked task item that gets a box, so it and the elements above it take `DONE` (task boxes
-    /// spec, D7).
+    /// open, and `item` is the index in `structure.items` of the item this event opens, a gutter
+    /// item when `gutter`. Returns the index of a checked task item that gets a box, so it and the
+    /// elements above it take `DONE` (task boxes spec, D7).
     pub(crate) fn event(
         &mut self,
         text: &str,
         event: &Event<'_>,
         range: &Range<usize>,
+        item: Option<usize>,
         opened: usize,
         gutter: bool,
     ) -> Option<usize> {
@@ -127,35 +126,34 @@ impl Items {
             Event::End(TagEnd::List(_)) => {
                 self.open.pop();
             }
-            Event::Start(Tag::Item) => {
-                let list = self.open.last().copied().flatten();
-                if let Some(list) = list {
-                    let marker = marker_start(text, range.start);
-                    let end = marker_end(text, marker) - 1;
-                    let key = &mut self.list_keys[list];
-                    // `CommonMark` caps a number at nine digits.
-                    key.digits = key
-                        .digits
-                        .max(u8::try_from(end - marker).unwrap_or(u8::MAX));
-                    key.delimiter = text.as_bytes()[end];
-                }
-                let record = gutter.then(|| {
-                    self.records.push(Record {
-                        end: range.end,
-                        marker: self.count,
-                        list,
-                        task: None,
-                    });
-                    self.records.len() - 1
-                });
-                self.pending = Some(Pending {
-                    start: range.start,
-                    index: opened,
-                    record,
-                });
-                self.count += 1;
-            }
             _ => {}
+        }
+        if let Some(item) = item {
+            let list = self.open.last().copied().flatten();
+            if let Some(list) = list {
+                let marker = marker_start(text, range.start);
+                let end = marker_end(text, marker) - 1;
+                let key = &mut self.list_keys[list];
+                // `CommonMark` caps a number at nine digits.
+                key.digits = key
+                    .digits
+                    .max(u8::try_from(end - marker).unwrap_or(u8::MAX));
+                key.delimiter = text.as_bytes()[end];
+            }
+            let record = gutter.then(|| {
+                self.records.push(Record {
+                    end: range.end,
+                    marker: item,
+                    list,
+                    task: None,
+                });
+                self.records.len() - 1
+            });
+            self.pending = Some(Pending {
+                start: range.start,
+                index: opened,
+                record,
+            });
         }
         done
     }

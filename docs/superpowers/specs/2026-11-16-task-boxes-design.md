@@ -153,7 +153,7 @@ pub enum ItemMarker {
     `gutters.rs`. Each ordered list's width key is in `Items::list_keys`.
   - At each gutter item's `Start(Item)` it records the item's range and its index in
     `structure.items`, which already holds the marker (D1, the structure). So no record repeats the
-    marker. When the marker resolves, it records the box.
+    marker. The collector returns that index from the same event, so `Items` counts no items. When the marker resolves, it records the box.
   - It keeps one record per open list. At `End(List)` that record holds the list's width key: the
     most digits of any of its markers, which `Items` counted at each `Start(Item)`, and its
     delimiter. So the parse learns a list's width key at `End(List)`, in its one pass.

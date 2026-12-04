@@ -120,9 +120,9 @@ fn parse_terminated(text: &str) -> Markdown {
     let mut structure = Collector::new(text, events.reference_definitions());
 
     for (event, range) in events {
-        structure.event(text, &event, &range);
+        let opens = structure.event(text, &event, &range);
         let gutter = Open::in_gutter(open.last());
-        if let Some(item) = items.event(text, &event, &range, open.len(), gutter) {
+        if let Some(item) = items.event(text, &event, &range, opens, open.len(), gutter) {
             for element in &mut open[item..] {
                 element.styles |= Styles::DONE;
                 element.indent |= Styles::DONE;

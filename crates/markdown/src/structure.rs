@@ -112,14 +112,20 @@ impl Collector {
         }
     }
 
-    /// Called with every event, in order.
+    /// Called with every event, in order. Returns the index in `Structure::items` of the item the
+    /// event opens.
     #[inline]
-    pub(crate) fn event(&mut self, text: &str, event: &Event<'_>, range: &Range<usize>) {
+    pub(crate) fn event(
+        &mut self,
+        text: &str,
+        event: &Event<'_>,
+        range: &Range<usize>,
+    ) -> Option<usize> {
         match event {
             Event::Start(tag) if !is_inline(tag.to_end()) => {
                 self.tight = false;
                 self.in_leaf += usize::from(is_leaf(tag.to_end()));
-                self.start(text, tag, range);
+                return self.start(text, tag, range);
             }
             Event::End(tag) if !is_inline(*tag) => {
                 self.tight = false;
@@ -134,6 +140,7 @@ impl Collector {
             _ if self.in_leaf > 0 => {}
             _ => self.tight_paragraph(text, range),
         }
+        None
     }
 
     /// Inline content outside every leaf block is a tight item's paragraph, which pulldown-cmark
@@ -163,7 +170,7 @@ impl Collector {
         self.structure.leaves.push(Leaf { range, kind });
     }
 
-    fn start(&mut self, text: &str, tag: &Tag<'_>, range: &Range<usize>) {
+    fn start(&mut self, text: &str, tag: &Tag<'_>, range: &Range<usize>) -> Option<usize> {
         if let Some(kind) = leaf_kind(tag) {
             self.leaf(text, range, kind);
         }
@@ -181,12 +188,12 @@ impl Collector {
                 let marker = marker_start(text, range.start);
                 close(&mut self.items, marker);
                 close(&mut self.lists, marker);
+                let at = self.structure.items.len();
                 #[expect(
                     clippy::expect_used,
                     reason = "every item but the last takes two bytes: 2^32 items need 8 GiB"
                 )]
-                let index = u32::try_from(self.structure.items.len())
-                    .expect("a note holds fewer than 2^32 items");
+                let index = u32::try_from(at).expect("a note holds fewer than 2^32 items");
                 self.structure.items.push(Item {
                     marker: ByteOffset::new(marker),
                     end: ByteOffset::new(without_line_ending(text, range).end),
@@ -197,6 +204,7 @@ impl Collector {
                     index,
                     end: range.end,
                 });
+                return Some(at);
             }
             Tag::BlockQuote(_) => {
                 self.structure
@@ -218,6 +226,7 @@ impl Collector {
             }
             _ => {}
         }
+        None
     }
 
     /// Each item so far, in document order.
