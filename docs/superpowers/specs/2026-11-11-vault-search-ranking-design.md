@@ -153,7 +153,7 @@ keys serve them. The `kumquat` case reads 1,000 notes: 5 selections.
 
 Why no fixed top-k. A candidate can give zero hits: a text rewritten since
 its load may no longer hold the terms (`crates/index/src/search/text.rs:62-66`),
-and a gone note gives none (`:110`). So no fixed number of notes is sure to
+and a gone note gives none (`:68`). So no fixed number of notes is sure to
 reach 1,000 hits. The block order has no fixed count: past each block, the
 next `select_nth_unstable` orders a block twice as large. It stays exact
 whatever the reads consume.
@@ -419,7 +419,7 @@ runs, in ms:
 
 - The floor is the filter: about 0.3 to 0.5 ms with few or no candidates. It
   is one `Lookup::ordinal(id)` hash lookup per vault note
-  (`crates/index/src/words/store.rs:18`, `:363-365`), 50,000 per query, in
+  (`crates/index/src/words/store.rs:18`, `:310-312`), 50,000 per query, in
   `main` and in every design.
 - The first revision's "no sort" variant cost 1.09 ms against `main`'s
   0.73 ms on `e`. The profile names its parts on `e`: the score adds about
