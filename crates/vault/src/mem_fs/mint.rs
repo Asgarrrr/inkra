@@ -55,7 +55,8 @@ impl State {
         } = self;
         tree.write_file(path, bytes, |kept| {
             let identity = match (identity, kept) {
-                (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
+                (Identity::Given(identity), _) => admit(next_inode, identity),
+                (Identity::Kept, Some(identity)) => identity,
                 (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(next_inode),
             };
             let ticked = next_tick(clock);
@@ -78,10 +79,24 @@ fn mint(next_inode: &mut u64, clock: &mut u64) -> Stamped {
     (next_tick(clock), identity)
 }
 
+/// The device every minted identity is on; a fixture may give another.
+const DEVICE: u64 = 1;
+
 fn next_identity(next_inode: &mut u64) -> FileIdentity {
     let inode = *next_inode;
     *next_inode += 1;
-    FileIdentity { device: 1, inode }
+    FileIdentity {
+        device: DEVICE,
+        inode,
+    }
+}
+
+/// A given identity enters the tree: the counter rises past it, so no mint repeats it.
+fn admit(next_inode: &mut u64, identity: FileIdentity) -> FileIdentity {
+    if identity.device == DEVICE {
+        *next_inode = (*next_inode).max(identity.inode.saturating_add(1));
+    }
+    identity
 }
 
 /// Advances one second. A fixed clock would make every write of a path

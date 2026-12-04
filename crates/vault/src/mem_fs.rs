@@ -317,3 +317,6 @@ mod watch_tests;
 
 #[cfg(test)]
 mod fault_tests;
+
+#[cfg(test)]
+mod identity_tests;
