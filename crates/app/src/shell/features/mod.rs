@@ -87,7 +87,7 @@ impl AppShell {
             log::warn!("feature {} has no handler for {name}", id.name());
             return;
         };
-        self.with_feature(feature, window, cx, |mut fcx| handler(&mut fcx));
+        self.timed(feature, window, cx, |mut fcx| handler(&mut fcx));
     }
 
     /// Its slot stays dormant until `finish` stores what it wired.
@@ -113,20 +113,8 @@ impl AppShell {
         Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
-    fn with_feature<R>(
-        &mut self,
-        feature: FeatureIx,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(FeatureCx) -> R,
-    ) -> Option<R> {
-        if !matches!(self.features.slot(feature), Slot::Active(_)) {
-            return None;
-        }
-        Some(self.timed(feature, window, cx, f))
-    }
-
-    /// Logs a line past the budget (spec D11).
+    /// Logs a line past the budget (spec D11). `feature` is active, or activating: what calls it
+    /// is wired by the activation and released with it.
     fn timed<R>(
         &mut self,
         feature: FeatureIx,

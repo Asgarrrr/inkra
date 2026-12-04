@@ -101,9 +101,6 @@ fn activate_hold(fcx: &mut Activation) {
     fcx.on_note_shown(|_, _| SHOWN.set(SHOWN.get() + 1));
     let input = input(fcx);
     fcx.register_pane(&HOLD_FAKE_DECL, input);
-    if PANIC.get() {
-        fcx.open_picker(|_| Letters::<1>::new(&["x"]), |_: &Dismissed, _| {});
-    }
     assert!(!PANIC.get(), "hold_fake panics while it activates");
 }
 
