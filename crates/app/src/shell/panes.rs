@@ -12,7 +12,7 @@ use crate::feature::Registry;
 use crate::images::Images;
 use crate::index::IndexSync;
 use crate::open::FileActivated;
-use crate::pane::PaneEntry;
+use crate::pane::{CORE_PANES, PaneDecl, PaneEntry};
 use crate::sidebar::Sidebar;
 use crate::vault::NoteStore;
 
@@ -70,5 +70,10 @@ impl VaultPanes {
             checked: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The core panes, then each enabled feature's: a shell with no vault has none, so no dock.
+    pub(super) fn decls(&self) -> impl Iterator<Item = &'static PaneDecl> + '_ {
+        CORE_PANES.iter().copied().chain(self.features.panes())
     }
 }

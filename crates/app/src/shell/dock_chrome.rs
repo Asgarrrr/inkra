@@ -57,23 +57,13 @@ fn side_column(selector: &'static str, width: Pixels) -> Div {
 }
 
 impl AppShell {
-    /// With no vault nothing draws a dock, whatever the layout holds.
-    pub(super) fn is_dock_drawn(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.is_drawn(side)
-    }
-
-    /// No vault or an empty dock: there is no dock to toggle (rule 3).
-    pub(super) fn has_dock_toggle(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.dock(side).is_some()
-    }
-
-    /// `None` with no vault or an undrawn dock. A hidden view keeps its entity, so it comes back as it was left.
+    /// `None` for an undrawn dock. A hidden view keeps its entity, so it comes back as it was left.
     pub(super) fn render_dock(
         &self,
         side: Side,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_dock_drawn(side) {
+        if !self.layout.is_drawn(side) {
             return None;
         }
         let root = self.layout.dock(side)?;
@@ -194,7 +184,7 @@ impl AppShell {
         k: usize,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_dock_drawn(side) {
+        if !self.layout.is_drawn(side) {
             return None;
         }
         let active = self.group(group).shown.view();

@@ -6,7 +6,7 @@ use inkra_vault::{EntryId, New};
 
 use crate::editor::EditorView;
 use crate::feature::{Catalog, Registry};
-use crate::pane::{CORE_PANES, sides};
+use crate::pane::sides;
 use crate::restore::Opened;
 use crate::settings::SettingsStore;
 use crate::sidebar::{Cursor, NewFolder, NewNote};
@@ -145,13 +145,9 @@ impl AppShell {
         // With no vault the registry drops here: `panes` is its only owner.
         let vault = notes.read(cx).vault().cloned();
         let panes = vault.map(|vault| VaultPanes::new(vault, &notes, cache, features, window, cx));
-        let features = panes.as_ref().map(|panes| &panes.features);
-        Self::install_layers(catalog, features, cx);
-        let feature_panes = features.into_iter().flat_map(Registry::panes);
-        let (layout, mut groups, pending) = Self::restored_groups(
-            read,
-            &sides(CORE_PANES.iter().copied().chain(feature_panes)),
-        );
+        Self::install_layers(catalog, panes.as_ref().map(|panes| &panes.features), cx);
+        let (layout, mut groups, pending) =
+            Self::restored_groups(read, &sides(panes.iter().flat_map(VaultPanes::decls)));
         if let Some(editor) = &editor {
             Self::watch_editor(editor, cx);
         }

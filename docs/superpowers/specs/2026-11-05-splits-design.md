@@ -110,6 +110,11 @@ from a dock it reaches `last_center`.
 L1, L2 and L6 span the layout and the groups' tabs: the app's one writer
 (below) checks them after every change in debug builds.
 
+**With no vault** (owner decision, audit 2026-12-03, SHELL-01): the shell has
+no pane, so its layout holds no dock (no-vault spec, invariant 5). The centre
+splits by every gesture, as with a vault. A launch on one note shows it in
+both halves (D8); the empty state shows "No vault is open." in each group.
+
 ## Tabs (`inkra-tabs`)
 
 A `Tabs` stays one group. Two changes:

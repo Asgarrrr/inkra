@@ -230,6 +230,13 @@ guards are then unreachable without a vault, but they read the store's
    shell with no vault drops the registry it is given, so no settings switch can
    turn a feature on, and every `FeatureCx` holds the vault and its index
    (feature registry spec, D3 and D4).
+5. A pane exists only in vault mode, `Files` included (owner decision, audit
+   2026-12-03, SHELL-01). `VaultPanes::decls` lists the core panes, then each
+   enabled feature's, and the layout is built from that list. A shell with no
+   vault therefore has no pane, so its layout holds no dock and nothing guards
+   a dock reader or `change_layout` on the vault. The centre splits, moves and
+   closes groups as it does with a vault. The session is not saved, as before:
+   only a vault launch writes one.
 
 ## Deviations from Zed
 
