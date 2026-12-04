@@ -7,6 +7,7 @@ use super::{Color, Label, LabelSize, UiText, h_flex};
 use crate::theme;
 
 /// A panel's first row, ruled like the title row: a title and an optional count, or a bar of children.
+/// Drawn as `panel-header-{pane}`, from its pane's id, which tests read.
 #[derive(IntoElement)]
 pub(crate) struct PanelHeader {
     base: Div,
@@ -16,17 +17,16 @@ pub(crate) struct PanelHeader {
 }
 
 impl PanelHeader {
-    pub(crate) fn new(selector: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
+    pub(crate) fn new(pane: &'static str, title: impl Into<SharedString>) -> Self {
         Self {
             title: Some(title.into()),
-            ..Self::bar(selector)
+            ..Self::bar(pane)
         }
     }
 
-    pub(crate) fn bar(selector: impl Into<SharedString>) -> Self {
-        let selector = selector.into();
+    pub(crate) fn bar(pane: &'static str) -> Self {
         Self {
-            base: h_flex().debug_selector(move || selector.to_string()),
+            base: h_flex().debug_selector(|| format!("panel-header-{pane}")),
             title: None,
             count: None,
             children: Vec::new(),

@@ -144,13 +144,12 @@ impl AppShell {
         let header = self
             .pane_entry(view)
             .map_or(PaneHeader::Title { count: None }, |entry| entry.header(cx));
-        let selector = format!("panel-header-{}", view.name());
         let (header, own) = match header {
             PaneHeader::Title { count } => (
-                PanelHeader::new(selector, decl.title).when_some(count, PanelHeader::count),
+                PanelHeader::new(view.name(), decl.title).when_some(count, PanelHeader::count),
                 &[][..],
             ),
-            PaneHeader::Buttons(buttons) => (PanelHeader::bar(selector), buttons),
+            PaneHeader::Buttons(buttons) => (PanelHeader::bar(view.name()), buttons),
         };
         let contributed = self
             .features()
@@ -228,7 +227,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (view, colors) = (decl.id, theme::current(cx).colors);
-        IconButton::new(format!("dock-icon-{}", view.name()), decl.icon, decl.title)
+        let name = view.name();
+        // Unique as an element id: a view sits in exactly one tab.
+        IconButton::new(name, decl.icon, decl.title)
+            .debug_selector(move || format!("dock-icon-{name}"))
             .toggled(active)
             .tooltip(Tooltip::text(decl.title))
             .on_mouse_down(MouseButton::Right, Self::open_menu_on_press(view, cx))

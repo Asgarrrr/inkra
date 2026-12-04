@@ -358,8 +358,10 @@ when a registered pane starts showing.
 `PaneDecl` also carries the pane's move action, which `open_dock_menu` built by
 `match view` before this spec. The move action activates nothing: it
 moves the pane, and the pane activates when shown. A pane's debug selectors,
-`dock-icon-<id>` and `panel-header-<id>`, which tests use, are built from its `id`
-where they are drawn, so no declaration can spell one apart from its `id`.
+`dock-icon-<id>` and `panel-header-<id>`, which tests use, are formed from its `id`
+inside their `debug_selector` closures, so no declaration can spell one apart from
+its `id`, and a release build, where `debug_selector` is a no-op, forms neither. The
+dock icon's element id is the `id` itself, a static name: a view sits in one tab.
 
 Panes are singletons: a `ViewId` names both the pane type and its one instance. A
 second instance of one pane is not on the roadmap.
