@@ -10,7 +10,7 @@ use super::check::spliced;
 use super::shift::Moves;
 use super::{Doc, Empty, Kind, Line, ListEdit};
 use crate::cycle::cycled_lines;
-use crate::gutters::Indent;
+use crate::items::columns::Indent;
 use crate::spans::line_start;
 use crate::{Markdown, parse};
 

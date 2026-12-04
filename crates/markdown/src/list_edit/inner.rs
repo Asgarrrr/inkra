@@ -6,7 +6,7 @@ use std::ops::Range;
 use inkra_text::ByteOffset;
 
 use super::Line;
-use crate::gutters::{InnerWalk, Written};
+use crate::items::columns::{InnerWalk, Written};
 use crate::items::marker_end;
 use crate::spans::line_start;
 

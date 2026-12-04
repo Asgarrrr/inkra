@@ -4,7 +4,7 @@
 use inkra_text::ByteOffset;
 
 use super::{Doc, Line};
-use crate::gutters::{Indent, Written};
+use crate::items::columns::{Indent, Written};
 use crate::items::kind::Kind;
 
 impl Doc<'_> {

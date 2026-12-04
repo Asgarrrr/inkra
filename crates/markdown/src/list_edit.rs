@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
-use crate::gutters::{Indent, Written};
+use crate::items::columns::{Indent, Written};
 use crate::items::kind::Kind;
 use crate::items::{Marker, marker_end};
 use crate::spans::{last_before, line_end, line_ranges, line_start, to_offsets, touches};

@@ -11,8 +11,8 @@ use super::indent::{outdent_fallback, outdent_run};
 use super::shift::Moves;
 use super::{Doc, Kind, Line, ListEdit, blanks, hunk, plans};
 use crate::Markdown;
-use crate::gutters::Indent;
 use crate::items::Content;
+use crate::items::columns::Indent;
 use crate::spans::{line_start, touches};
 
 /// The edit `↩` makes at `caret`, or `None` for the plain `\n`: no rule applies, or no candidate

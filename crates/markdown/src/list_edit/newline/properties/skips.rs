@@ -3,7 +3,7 @@
 
 use inkra_text::ByteOffset;
 
-use crate::gutters::Indent;
+use crate::items::columns::Indent;
 use crate::items::marker_end;
 use crate::list_edit::Doc;
 use crate::spans::{line_end, line_start};

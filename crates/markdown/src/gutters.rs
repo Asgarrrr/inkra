@@ -7,8 +7,6 @@ use crate::items::gutter::Gutter;
 use crate::spans::push;
 use crate::{Conceal, Markdown, Span, Styles};
 
-pub(crate) use crate::items::columns::{Indent, InnerWalk, Written};
-
 impl Markdown {
     /// `offset`, or an atom's edge when it lies inside one: its start, the end of the line before,
     /// for `Bias::Left`, and its text start for `Bias::Right`. An atom is an item part with no
