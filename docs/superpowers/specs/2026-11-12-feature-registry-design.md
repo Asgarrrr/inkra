@@ -195,12 +195,12 @@ entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds t
 registry from it. `AppShell::new` builds `VaultPanes` first, then installs the layers and restores
 the layout from the registry it holds, so no second value says whether a registry exists. Zed's
 features register per workspace through `observe_new::<Workspace>`; see "What Zed does" for where
-we differ. The wiring lives in `shell/features/mod.rs`, and switching in `shell/features/switch.rs`. Known limit: the registry is per vault, but
-decoration layers are keyed by the `App` (decoration layer spec, deviation 18). With two live
-vault shells in one `App`, the listener assert in `decorations/listen.rs` panics when the second
-shell activates a feature whose layer the first shell's feature already listens to. `⌘O` does not
-reach it: `replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec,
-D2).
+we differ. The wiring lives in `shell/features/mod.rs`, and switching in
+`shell/features/switch.rs`. Known limit: the registry is per vault, but decoration layers are
+keyed by the `App` (decoration layer spec, deviation 18). With two live vault shells in one
+`App`, the listener assert in `decorations/listen.rs` panics when the second shell activates a
+feature whose layer the first shell's feature already listens to. `⌘O` does not reach it:
+`replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec, D2).
 
 A feature gets two contexts, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
