@@ -207,7 +207,7 @@ async fn the_quit_flush_writes_a_dirty_gone_note_at_its_last_path(cx: &mut TestA
     cx.run_until_parked();
     edit(&buffer, cx, "X");
 
-    notes.update(cx, NoteStore::flush_all).await;
+    notes.update(cx, NoteStore::close).await;
 
     assert_eq!(on_disk(&fs).as_deref(), Some("Xalpha"));
 }

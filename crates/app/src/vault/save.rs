@@ -107,14 +107,19 @@ impl NoteStore {
         })
     }
 
-    /// The store's last write: it closes `Renaming`, so no rename starts after it reads its paths.
-    /// Copies buffers and titles out synchronously: shutdown holds the `AppCell`
-    /// borrowed, so a later borrow here would panic.
-    pub(crate) fn flush_all(
+    /// The store's last act, run by the quit hook and the vault switch: no rename starts once its
+    /// write has read its paths, or that write would land beside the moved file.
+    pub(crate) fn close(
         &mut self,
         cx: &mut Context<Self>,
     ) -> impl Future<Output = Vec<Failure>> + use<> {
         self.renaming.close();
+        self.flush_all(cx)
+    }
+
+    /// Writes every unsaved note off its chain. Copies buffers and titles out synchronously:
+    /// shutdown holds the `AppCell` borrowed, so a later borrow here would panic.
+    fn flush_all(&mut self, cx: &mut Context<Self>) -> impl Future<Output = Vec<Failure>> + use<> {
         let dirty: Vec<_> = self
             .sessions
             .live()

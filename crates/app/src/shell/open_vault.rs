@@ -122,7 +122,7 @@ impl AppShell {
             };
             Timeline::end(cx);
             // Before the replace, while the old store lives: it copies out text typed during the leave.
-            let left = left.then(notes.update(cx, NoteStore::flush_all), window, cx);
+            let left = left.then(notes.update(cx, NoteStore::close), window, cx);
             // The new vault's switches, not the old shell's: a shell never builds a feature its vault disables.
             let features = Registry::new(catalog, &ready.loaded.settings.features);
             let shell = window.replace_root(cx, |window, cx| {

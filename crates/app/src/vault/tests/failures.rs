@@ -14,7 +14,7 @@ use crate::vault::{Cause, Failed, Failure, NoteStore, Op};
 
 type Report = (Op, Option<String>, Option<ErrorKind>);
 
-/// How a row fails `a`: an operation the store reports as `Failed`, or the leave's `flush_all`.
+/// How a row fails `a`: an operation the store reports as `Failed`, or the store's `close`.
 #[derive(Debug, Clone, Copy)]
 enum Row {
     Reported(Op),
@@ -46,7 +46,7 @@ async fn reports_of(row: Row, cx: &mut TestAppContext) -> Vec<Report> {
         let buffer = opened(&notes, cx, a).await;
         fs.make_unwritable("/vault/a.md");
         edit(&buffer, cx, "x");
-        let failures = notes.update(cx, NoteStore::flush_all).await;
+        let failures = notes.update(cx, NoteStore::close).await;
         reports.borrow_mut().extend(failures.iter().map(report));
         return reports.take();
     };

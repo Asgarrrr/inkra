@@ -28,7 +28,7 @@ async fn a_quit_flush_does_not_write_a_note_on_its_way_to_the_trash(cx: &mut Tes
     cx.run_until_parked();
     let trashed = store.update(cx, |store, cx| store.trash(a, cx));
 
-    let flush = store.update(cx, NoteStore::flush_all);
+    let flush = store.update(cx, NoteStore::close);
     // This second gate forces the losing order: without it, the flush's
     // write may never contend with the trash at all.
     let after = fs.block_save("/vault/a.md");
@@ -62,7 +62,7 @@ async fn a_quit_flush_overtakes_the_write_it_overlaps(cx: &mut TestAppContext) {
 
     visual.simulate_input("Y");
     // Held, never dropped: a dropped `Task` cancels the flush's write.
-    let flush = notes.update(cx, NoteStore::flush_all);
+    let flush = notes.update(cx, NoteStore::close);
 
     gate.release();
     flush.await;
@@ -145,7 +145,7 @@ async fn the_quit_flush_reports_each_failed_write(cx: &mut TestAppContext) {
     }
     fs.make_unwritable("/vault/a.md");
 
-    let failures = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::close).await;
 
     assert_eq!(
         failures.iter().map(report).collect::<Vec<_>>(),
@@ -173,7 +173,7 @@ async fn the_quit_flush_reports_every_note_whose_write_failed(cx: &mut TestAppCo
     fs.make_unwritable("/vault/a.md");
     fs.make_unwritable("/vault/b.md");
 
-    let failures = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::close).await;
 
     let mut reports: Vec<_> = failures.iter().map(report).collect();
     reports.sort_by(|left, right| left.1.cmp(&right.1));

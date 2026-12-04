@@ -61,7 +61,7 @@ async fn the_quit_flush_during_a_rename_rescan_writes_the_new_name_only(cx: &mut
     let renamed = store.update(cx, |store, cx| store.rename(a, "z", cx));
     cx.run_until_parked();
     edit(&buffer, cx, "X");
-    let errors = store.update(cx, NoteStore::flush_all).await;
+    let errors = store.update(cx, NoteStore::close).await;
 
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -91,7 +91,7 @@ async fn the_quit_flush_while_the_rename_runs_writes_nothing_and_reports_it(
     let renamed = store.update(cx, |store, cx| store.rename(a, "z", cx));
     cx.run_until_parked();
     edit(&buffer, cx, "X");
-    let failures = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::close).await;
 
     let [failure] = &failures[..] else {
         panic!("the unwritten note is reported: {failures:?}");
