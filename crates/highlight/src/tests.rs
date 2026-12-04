@@ -2,7 +2,7 @@ use proptest::prelude::*;
 
 use inkra_text::ByteOffset;
 
-use super::{Language, TokenClass, block_tokens, highlight};
+use super::{LANGUAGES, Language, TokenClass, block_tokens, highlight};
 
 #[test]
 fn every_info_word_of_the_languages_table_resolves_in_any_case() {
@@ -163,17 +163,7 @@ proptest! {
             lines.push((start, line));
             start += line.len() + gap;
         }
-        for language in [
-            Language::Rust,
-            Language::Python,
-            Language::Json,
-            Language::Bash,
-            Language::JavaScript,
-            Language::TypeScript,
-            Language::Tsx,
-            Language::Css,
-            Language::Html,
-        ] {
+        for (language, _, _) in LANGUAGES {
             let mut out = Vec::new();
             let offsets = lines.iter().map(|&(start, line)| (ByteOffset::new(start), line));
             highlight(language, offsets, &mut out);
