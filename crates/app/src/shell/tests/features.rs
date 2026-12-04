@@ -5,22 +5,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::executor::block_on;
-use gpui::{App, Focusable, Keystroke, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{App, Focusable, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
 use super::theme_picker::pick;
-use super::{ab_focused, editor, open, open_vault_with, tab_files};
+use super::{editor, open, open_vault_with};
 use crate::feature::{self, CommandDecl, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;
-use crate::quick_open::QuickOpenDelegate;
 use crate::settings::{self, Switches};
 use crate::shell::{AppShell, Left, NoteStore};
 use crate::theme;
 
-const SETTINGS: &str = "/vault/.inkra/settings.json";
+pub(super) const SETTINGS: &str = "/vault/.inkra/settings.json";
 
-fn bind(cx: &mut App) {
+pub(super) fn bind(cx: &mut App) {
     cx.bind_keys(key_bindings());
     cx.bind_keys(feature::bindings(fakes::CATALOG.manifests()));
 }
@@ -48,7 +47,7 @@ pub(super) fn shell_with(
     (fs, window, visual)
 }
 
-fn focus_root(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) {
+pub(super) fn focus_root(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) {
     window
         .update(cx, |shell, window, cx| {
             window.focus(&shell.focus_handle, cx);
@@ -82,7 +81,7 @@ fn names_ping(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> boo
 }
 
 /// `⌘O` to `/b`, the shell rebuilt on it.
-fn open_b(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) {
+pub(super) fn open_b(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) {
     cx.simulate_keystrokes("cmd-o");
     cx.run_until_parked();
     cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/b")]));
@@ -218,78 +217,6 @@ fn the_new_vault_switches_off_a_feature_its_settings_disable(cx: &mut TestAppCon
     assert!(!names_ping(window, &mut visual));
 }
 
-/// `/vault/a.md` behind a shell with the eager catalog, switched by `settings`; nothing has run since the window opened.
-fn eager_shell(
-    cx: &mut TestAppContext,
-    settings: Option<&str>,
-) -> (Arc<MemFs>, WindowHandle<AppShell>, VisualTestContext) {
-    let fs = Arc::new(MemFs::new());
-    fs.insert_file("/vault/a.md", "alpha");
-    if let Some(settings) = settings {
-        fs.insert_file(SETTINGS, settings);
-    }
-    let switches = block_on(settings::load(
-        &*fs,
-        Path::new("/vault"),
-        &settings::Settings::default(),
-    ))
-    .settings
-    .features;
-    cx.update(bind);
-    let (window, _sidebar, _notes) = open_vault_with(
-        cx,
-        Arc::clone(&fs) as Arc<dyn Fs>,
-        Registry::new(&fakes::EAGER_CATALOG, &switches),
-    );
-    let visual = VisualTestContext::from_window(window.into(), cx);
-    (fs, window, visual)
-}
-
-#[gpui::test]
-fn eager_feature_activates_after_the_first_draw(cx: &mut TestAppContext) {
-    let (_fs, _window, visual) = eager_shell(cx, None);
-    assert_eq!(
-        fakes::eager_count(),
-        0,
-        "not inside the shell's build or first draw"
-    );
-
-    visual.run_until_parked();
-    assert_eq!(fakes::eager_count(), 1);
-}
-
-#[gpui::test]
-fn the_new_vault_never_activates_an_eager_feature_it_disables(cx: &mut TestAppContext) {
-    let (fs, window, mut visual) = eager_shell(cx, None);
-    focus_root(window, &mut visual);
-    assert_eq!(fakes::eager_count(), 1);
-    fs.insert_file("/b/x.md", "x");
-    fs.insert_file(
-        "/b/.inkra/settings.json",
-        r#"{"features":{"eager_fake":false}}"#,
-    );
-
-    open_b(window, &mut visual);
-    assert_eq!(fakes::eager_count(), 1);
-    let named = window
-        .update(&mut visual, |shell, _, _| {
-            shell.key_context().contains("eager_fake")
-        })
-        .unwrap();
-    assert!(!named);
-}
-
-#[gpui::test]
-fn eager_feature_switched_on_after_launch_activates_at_once(cx: &mut TestAppContext) {
-    let (fs, _window, visual) = eager_shell(cx, Some(r#"{"features":{"eager_fake":false}}"#));
-    visual.run_until_parked();
-    assert_eq!(fakes::eager_count(), 0);
-
-    fs.insert_file(SETTINGS, r#"{"features":{"eager_fake":true}}"#);
-    visual.run_until_parked();
-    assert_eq!(fakes::eager_count(), 1);
-}
-
 #[test]
 fn over_budget_is_strictly_above_two_ms() {
     assert!(!over_budget(Duration::from_millis(2)));
@@ -313,69 +240,6 @@ fn a_theme_pick_keeps_a_switch_reload_in_flight(cx: &mut TestAppContext) {
     assert!(!names_ping(window, &mut visual));
     let dark = visual.update(|_, cx| Arc::ptr_eq(theme::current(cx), theme::builtin::dark()));
     assert!(dark, "the pick stays");
-}
-
-fn quick_open_shown(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
-    window
-        .update(cx, |shell, _, _| shell.modal_is::<QuickOpenDelegate>())
-        .unwrap()
-}
-
-#[gpui::test]
-fn quick_open_on_off_on_by_keystroke(cx: &mut TestAppContext) {
-    let (fs, window, mut visual) = shell_with(cx, Registry::default());
-    visual.simulate_keystrokes("cmd-p");
-    assert!(quick_open_shown(window, &mut visual));
-    visual.simulate_keystrokes("cmd-p");
-
-    switch(&fs, "quick_open", false, &mut visual);
-    visual.simulate_keystrokes("cmd-p");
-    assert!(!quick_open_shown(window, &mut visual));
-    assert!(!palette_lists("Quick open", window, &mut visual));
-
-    switch(&fs, "quick_open", true, &mut visual);
-    visual.simulate_keystrokes("cmd-p");
-    assert!(quick_open_shown(window, &mut visual));
-}
-
-#[gpui::test]
-fn disabling_quick_open_closes_its_picker_mid_query(cx: &mut TestAppContext) {
-    let (fs, window, mut visual, a, _b) = ab_focused(cx);
-    open(&window, &mut visual, a);
-    let editor = editor(&window, &mut visual);
-    window
-        .update(&mut visual, |_, window, cx| {
-            window.focus(&editor.focus_handle(cx), cx);
-        })
-        .unwrap();
-    visual.simulate_keystrokes("cmd-p");
-    let picker = window
-        .update(&mut visual, |shell, _, _| {
-            shell.modal_picker::<QuickOpenDelegate>()
-        })
-        .unwrap()
-        .expect("quick open is open")
-        .downgrade();
-    // An excerpt read of the match, if one starts, stays outstanding across the switch.
-    let excerpt = fs.block_load("/vault/b.md");
-
-    visual.dispatch_keystroke(window.into(), Keystroke::parse("b").unwrap());
-    switch(&fs, "quick_open", false, &mut visual);
-    excerpt.release();
-    visual.run_until_parked();
-
-    let (modal, editor_focused) = window
-        .update(&mut visual, |shell, window, cx| {
-            (
-                shell.modal.is_some(),
-                editor.focus_handle(cx).is_focused(window),
-            )
-        })
-        .unwrap();
-    assert!(!modal);
-    assert!(editor_focused, "focus is back on the editor it left");
-    assert!(picker.upgrade().is_none(), "nothing holds the picker");
-    assert_eq!(tab_files(&window, &mut visual), (vec![Some(a)], 0));
 }
 
 /// `Registry::new` keeps a feature's actions in its own namespace; this pins the core's half: with
