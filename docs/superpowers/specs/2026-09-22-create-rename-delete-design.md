@@ -210,8 +210,8 @@ helper. One new injector, `make_uncreatable(path)`, matching `make_unwritable`.
 `MemFs` keys a case-sensitive, normalization-sensitive `BTreeMap`, so it cannot
 model step 3 above. **This design fires the deferred "Case-insensitive
 `MemFs`" row.** Rather than take that on here, the case and normalization tests
-live in `vault/tests/real_fs.rs`, which already exists for exactly this reason —
-"a fake filesystem cannot prove the real one's symlink and dotfile filtering".
+live in `vault/tests/fs/real_fs/paths.rs`, with the other `RealFs` facts `MemFs`
+does not model.
 
 What the suite tests about trash, by backend:
 
@@ -223,8 +223,9 @@ What the suite tests about trash, by backend:
 - A successful `RealFs::trash` has **no automated test**, by rule: every run
   would deposit a file in the developer's real Trash. Verified once by hand,
   and stated here so the gap is not mistaken for coverage. The ast-grep rule
-  `no-trash-in-contract` refuses any other mention of `trash` in
-  `vault/tests/fs`.
+  `no-trash-in-contract` refuses `trash` as a name in the code of
+  `vault/tests/fs`, outside `trash_of_a_missing_path_fails`. It reads
+  identifiers, so a comment may still say the word.
 
 ### `inkra-app`
 

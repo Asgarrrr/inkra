@@ -367,10 +367,11 @@ file is `AlreadyExists`, because std's `create_dir_all` meets the file itself. `
 its source before anything else, so a missing `from` is `NotFound`, onto itself included.
 
 On both backends, two live nodes never share an identity unless one is a hard link of the
-other; the random-sequence rule checks it after every call. Whether a freed identity comes
-back is the kernel's choice, since it may reuse an inode. Only `MemFs` promises it never does:
-its counter rises past every identity that enters, minted or given by a fixture
-(`mem_fs/identity_tests.rs`).
+other; the random-sequence rule checks it after every call. On `RealFs` a freed identity may
+come back, since the kernel may reuse an inode. Only `MemFs` promises that no mint returns one:
+its counter rises past every inode that enters, minted or given by a fixture
+(`mem_fs/identity_tests.rs`). A fixture may still give a freed one back, as a kernel reuses an
+inode, and a given inode that leaves none to mint panics.
 
 Three kinds of test stay on one backend: the `RealFs` facts `MemFs` does not model
 (`tests/fs/real_fs.rs`), `MemFs`'s gates, counters and fixtures (`mem_fs/tests.rs`), and the
@@ -389,7 +390,11 @@ that answers the kernel's kinds. Not a simulated kernel. It does not model:
   consulted while resolving another;
 - hard links beyond a shared identity. Two names hold copies, so a save through one does not
   reach the other; `RealFs` writes a linked note in place. A test of that save writes it with
-  `insert_file` (file-watcher spec, Deferred: "`MemFs::save` in place for a hard-linked path");
+  `insert_file` (file-watcher spec, Deferred: "`MemFs::save` in place for a hard-linked path").
+  A rename between two links of one inode is `AlreadyExists`; `RealFs` answers `Ok` and keeps
+  both names;
+- `.` and `..`. `MemFs` treats them as plain names; `RelPath` drops `.` and refuses `..` before
+  a path reaches `Fs`;
 - symlinks, and case and normalization folding (Deferred: "Case-insensitive `MemFs`");
 - the platform Trash. `trashed` keeps what `trash` took, a folder with its subtree; the kind of
   a failed trash is the platform's;
