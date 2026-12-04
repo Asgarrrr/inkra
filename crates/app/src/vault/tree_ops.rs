@@ -31,7 +31,9 @@ impl NoteStore {
         };
 
         let fs = Arc::clone(&self.fs);
+        let tree_mutations = Arc::clone(&self.tree_mutations);
         self.queue(id, pending, cx, async move |this, cx| {
+            let _tree = tree_mutations.lock().await;
             // Resolved here, not at issue time: a delete queued behind a
             // rename must use the path after the move.
             let Ok(target) = this.update(cx, |this, cx| this.trash_target(id, cx)) else {
@@ -97,31 +99,34 @@ impl NoteStore {
         name: &str,
         cx: &mut Context<Self>,
     ) -> Task<inkra_vault::Result<Created>> {
-        let Some(vault) = self.vault.clone() else {
-            return Task::ready(Ok(Created::Refused));
-        };
         if inkra_vault::check_name(name).is_some() {
             return Task::ready(Ok(Created::Refused));
         }
         let file_name = Kind::from(new).file_name(name);
-
-        let root = match parent {
-            None => Some(vault.read(cx).root().to_path_buf()),
-            Some(parent) => match vault.read(cx).entry(parent) {
-                Some(entry) if entry.kind == Kind::Dir => self.path_of(parent, cx),
-                _ => None,
-            },
-        };
-        let Some(root) = root else {
-            return Task::ready(Ok(Created::Refused));
-        };
-        let path = root.join(&file_name);
         let fs = Arc::clone(&self.fs);
+        let tree_mutations = Arc::clone(&self.tree_mutations);
 
         cx.spawn(async move |this, cx| {
+            let tree = tree_mutations.lock().await;
+            // Resolved under the lock: a folder's rename may be moving the parent.
+            let Ok(Some(path)) = this.update(cx, |this, cx| {
+                let vault = this.vault.as_ref()?.read(cx);
+                let root = match parent {
+                    None => vault.root().to_path_buf(),
+                    Some(parent) if vault.entry(parent)?.kind == Kind::Dir => {
+                        this.path_of(parent, cx)?
+                    }
+                    Some(_) => return None,
+                };
+                Some(root.join(&file_name))
+            }) else {
+                return Ok(Created::Refused);
+            };
             let made = cx
                 .background_spawn(async move { fs.create(&path, new).await })
-                .await?;
+                .await;
+            drop(tree);
+            let made = made?;
 
             let Ok(applied) = this.update(cx, Self::rescan) else {
                 return Ok(Created::Unlisted);
@@ -152,9 +157,9 @@ impl NoteStore {
         }
         let name = name.to_owned();
         let fs = Arc::clone(&self.fs);
-        let turn = self.renaming.turn();
+        let tree_mutations = Arc::clone(&self.tree_mutations);
         self.queue(id, PendingSave::Write, cx, async move |this, cx| {
-            let _turn = turn.lock().await;
+            let _tree = tree_mutations.lock().await;
             // Resolved here, not at issue time: an operation queued behind
             // a rename must act on the moved name.
             let Ok(Some((from, to, source, target))) = this.update(cx, |this, cx| {

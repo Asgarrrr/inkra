@@ -1,9 +1,7 @@
 //! Our own rename while its `Fs::rename` runs (quit-and-failures spec, Q7).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use futures::lock::Mutex;
 use inkra_vault::{EntryId, Vault};
 
 #[derive(Default)]
@@ -12,8 +10,6 @@ pub(super) struct Renaming {
     running: Option<EntryId>,
     /// The store's last write read its paths: no rename starts after it, or that write would land beside the moved file.
     closed: bool,
-    /// Held from a rename's paths to its update: the vault applies our renames in the order the disk saw them.
-    turn: Arc<Mutex<()>>,
 }
 
 impl Renaming {
@@ -23,10 +19,6 @@ impl Renaming {
             return None;
         }
         vault.absolute(id)
-    }
-
-    pub(super) fn turn(&self) -> Arc<Mutex<()>> {
-        Arc::clone(&self.turn)
     }
 
     /// Whether the rename may start; `false` once the store is closed.

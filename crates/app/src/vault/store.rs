@@ -27,6 +27,8 @@ pub(crate) struct NoteStore {
     next_write: u64,
     pub(super) scans: Scans,
     pub(super) renaming: Renaming,
+    /// Held by our rename, trash and create from their path read on: each reads the paths the one before left (quit-and-failures spec, Q7).
+    pub(super) tree_mutations: Arc<futures::lock::Mutex<()>>,
     _watch: Option<Task<()>>,
     /// Why there is no watch; the shell takes it once, for the opening notice.
     unwatched: Option<VaultError>,
@@ -64,6 +66,7 @@ impl NoteStore {
             next_write: 0,
             scans: Scans::default(),
             renaming: Renaming::default(),
+            tree_mutations: Arc::default(),
             _watch: watch,
             unwatched,
             #[cfg(test)]
