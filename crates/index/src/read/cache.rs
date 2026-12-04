@@ -1,4 +1,4 @@
-//! ⌘⇧F's read texts, kept while their stamp is the snapshot's and the budget allows.
+//! The texts reads gave, kept for a read at the same stamp while the budget allows.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

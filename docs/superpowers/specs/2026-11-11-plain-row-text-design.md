@@ -259,7 +259,7 @@ the read together (`index/backlink.rs:16`). One function,
 - else `code_text(text)`, one parse of that one note.
 
 The second case is the text read differing from the text indexed. Search
-still searches such a text and marks it stale (`search/text.rs:96-101`).
+still searches such a text and marks it stale (`search/text.rs:54-59`).
 `code_of` gives that text its own ranges, so its code lines show as written.
 This is for a correct row, not for safety.
 
@@ -372,8 +372,8 @@ Today the panel builds its contexts on the foreground, in two places:
 `Slot::of_read` calls `link_context` once per occurrence
 (`crates/index/src/slot.rs:62-65`), and nothing caps the occurrences of one
 source. The text cache holds `TEXT_CACHE_BYTES` = 8 MiB
-(`crates/index/src/text_cache.rs:8`), and pinned texts count but are never
-evicted (`text_cache.rs:16`), so a burst can parse more than 8 MiB. The
+(`crates/index/src/read/cache.rs:8`), and pinned texts count but are never
+evicted (`read/cache.rs:16`), so a burst can parse more than 8 MiB. The
 worst burst is therefore every cached byte under its links: about 8 MiB of
 source lines. "Cost" measures it at 116-121 ms plain, and 3.5 ms even raw.
 That is over the `APPLY_BUDGET` of 4 ms (`crates/app/src/index/loading.rs:19`)
@@ -599,7 +599,7 @@ task is spawned on the background executor
 (`crates/app/src/picker/runs.rs:168`), which calls `D::search` (`:173`). That
 is the delegate's `search` (`crates/app/src/vault_search/mod.rs:149`), which
 calls `TextSearch::read` (`:162`), which calls `note_hits`
-(`crates/index/src/search/text.rs:101`), where the hits are built. The (ii)
+(`crates/index/src/search/text.rs:59`), where the hits are built. The (ii)
 cost therefore delays the answer by about 6 ms; it never holds a frame.
 
 `⌘P` builds its excerpts off the foreground. `ask_excerpts` passes its

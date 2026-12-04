@@ -26,7 +26,7 @@ first. `black hole` put `1972` first. The `0-9` folder of year notes comes
 first in vault order.
 
 The search stops at 1,000 hits (`crates/app/src/vault_search/mod.rs:36`,
-`crates/index/src/search/text.rs:113`). On a large vault, the list therefore
+`crates/index/src/search/text.rs:71`). On a large vault, the list therefore
 holds the first notes in vault order, not the best ones.
 
 `README.md:21-22` claims "`⌘⇧F` vault search ranked by BM25". That is not
@@ -65,14 +65,14 @@ The chain that keeps the order:
   (`crates/app/src/index/reads.rs:27`). It uses `buffered(READERS)`, which
   keeps the input order (`crates/app/src/index/reads.rs:59`).
 - `TextSearch::read` pushes one `NoteHits` per read, in read order
-  (`crates/index/src/search/text.rs:105-107`).
+  (`crates/index/src/search/text.rs:63-65`).
 - `Results::new` walks `searched.notes` in order and pushes a header, then
   its hits (`crates/app/src/vault_search/rows.rs:57-66`).
 
 Two readers do not depend on the order:
 
 - The stale list. `TextFound::stale` is "In read order"
-  (`crates/index/src/search/text.rs:59`). Its one reader is
+  (`crates/index/src/search/text.rs:17`). Its one reader is
   `IndexSync::stale` (`crates/app/src/vault_search/mod.rs:190-192`,
   `crates/app/src/index.rs:264-266`). It reaches `Loads::stale`, which queues
   a load for each indexed note not yet queued
@@ -101,7 +101,7 @@ Two readers do not depend on the order:
 This corrects the plan's proposal: a stable `sort_by` over
 `(f64, Candidate)`. It gives the same order, but moves 64-byte elements. A
 key is 16 bytes. A `Candidate` holds an `Arc<str>` path and a stamp
-(`crates/index/src/search/text.rs:19-25`).
+(`crates/index/src/read.rs:18-24`).
 
 ### V4. The lazy order: sorted blocks that double, from 64
 
@@ -152,7 +152,7 @@ notes before the limit (Cost, R1 counts): one selection and one sort of 64
 keys serve them. The `kumquat` case reads 1,000 notes: 5 selections.
 
 Why no fixed top-k. A candidate can give zero hits: a text rewritten since
-its load may no longer hold the terms (`crates/index/src/search/text.rs:104-108`),
+its load may no longer hold the terms (`crates/index/src/search/text.rs:62-66`),
 and a gone note gives none (`:110`). So no fixed number of notes is sure to
 reach 1,000 hits. The block order has no fixed count: past each block, the
 next `select_nth_unstable` orders a block twice as large. It stays exact
@@ -223,7 +223,7 @@ What changes for its callers:
   collects.
 
 `TextSearch` does not change. It takes one `&Candidate` per read
-(`crates/index/src/search/text.rs:90`).
+(`crates/index/src/search/text.rs:48`).
 
 The `panic!` for a note that holds words but was never loaded
 (`crates/index/src/query.rs:61-63`) moves to the step that builds a
@@ -235,11 +235,11 @@ only for a yielded note. A broken note past the limit no longer panics. The
 ### V5. The limit
 
 `LIMIT` stays 1,000 hits (`crates/app/src/vault_search/mod.rs:35-36`). It
-counts hits, not notes (`crates/index/src/search/text.rs:106`, `:113`). The
+counts hits, not notes (`crates/index/src/search/text.rs:64`, `:71`). The
 reads stop once 1,000 hits exist, so the limit now keeps the best notes.
 
 `limit_reached` keeps its rule: at least `limit` hits exist
-(`crates/index/src/search/hit.rs:45`, `crates/index/src/search/text.rs:132`).
+(`crates/index/src/search/hit.rs:45`, `crates/index/src/search/text.rs:90`).
 After the change it also means: the notes cut are the lowest ranked. A note
 gives at most `HITS_PER_NOTE`, 100 hits (`crates/index/src/search/run.rs:11`).
 So a list that reaches the limit holds at least 10 notes.
@@ -701,7 +701,7 @@ final.
 ## Rejected alternatives
 
 **Sort `Searched` after the reads.** The limit would still cut in vault
-order: the reads stop at 1,000 hits (`crates/index/src/search/text.rs:113`),
+order: the reads stop at 1,000 hits (`crates/index/src/search/text.rs:71`),
 so the best notes past the cut are never read. And the scores live in the
 `Lookup`, which the reads do not hold.
 
