@@ -282,16 +282,14 @@ static OTHER: LayerDecl = LayerDecl {
     open: None,
 };
 
-/// `todo` moves from rank 0 to rank 1 and keeps its listener. Both layers are on, so only a switch
-/// written again from off redraws: the listener then hears the note at once and colours it.
+/// `todo` moves from rank 0 to rank 1 and keeps its listener, which then hears the note at once and
+/// colours it; `other`, at rank 0, stays off.
 #[gpui::test]
-fn a_layer_declared_again_keeps_its_listener_and_its_switch(cx: &mut TestAppContext) {
+fn a_layer_declared_again_at_another_rank_keeps_its_listener(cx: &mut TestAppContext) {
     let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
     fakes::heard();
 
-    visual.update(|_, cx| {
-        decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id, OTHER_FAKE], cx);
-    });
+    visual.update(|_, cx| decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id], cx));
     visual.run_until_parked();
     assert_eq!(fakes::heard(), ["opened"]);
     assert_eq!(
