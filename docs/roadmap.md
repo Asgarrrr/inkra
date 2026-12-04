@@ -155,14 +155,6 @@ before text can reach a `Buffer`. The CRLF *round-trip* — preserving a file's
 original line endings on save — is a different item and is in that same
 Deferred table.
 
-### `Fs` contract, deferred
-
-Taken out of the 2026-12-03 audit design for `MemFs` (VAULT-03, TESTS-03).
-
-| Item | Trigger | Estimate |
-|---|---|---|
-| A random-sequence comparison of `RealFs` and `MemFs`: a proptest that runs the same create, save, `replace_bytes`, rename, remove, load and listing calls on both and compares outcomes, kinds, listings and bytes after each step | A divergence between the backends reaches a user or a bug report after the contract rules passed, or a second `Fs` backend is written | ~250 test lines. Settle first: what a listing compares for a folder (`RealFs` lists its platform size, `MemFs` 0: compare `(path, kind)` for a folder, or make both list 0); conflict names, which carry each backend's clock; the run time on a real disk, unmeasured; hard links, which the fake copies, excluded until the file-watcher deferral fires; trash, never run on `RealFs` |
-
 ## Markdown
 
 Live preview shipped on 2026-09-23, in three slices: styled source,

@@ -5,6 +5,7 @@
     reason = "a harness setup failure should panic; allow-expect-in-tests skips helpers outside #[test] and #[cfg(test)]"
 )]
 
+mod differential;
 mod kinds;
 mod read;
 mod real_fs;
