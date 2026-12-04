@@ -812,8 +812,11 @@ entry holds that save's mtime.
 
 **A displaced note's save (2026-12-03).** Our rename onto a path the vault
 still lists for another note's stale row takes that row's path, not its id
-(open-first O2). A save by the displaced note into the file now held by
-another note untracks that note; `main` reaches the same state.
+(open-first O2). If the displaced note then saves at its last path, it writes
+into the file our rename put there, and that inode answers to the displaced
+note from then on: the renamed note loses its id at the next walk. The path
+override this replaced (quit-and-failures Q7) reached the same state. Recorded,
+not guarded, as F9's limit.
 
 **Writing a gone note.**
 

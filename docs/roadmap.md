@@ -121,6 +121,15 @@ eviction, and reporting a failed open — is recorded
 with a trigger each in the Deferred table of
 `superpowers/specs/2026-09-20-inkra-vault-design.md`.
 
+One item stays out of that table, because its trigger is another spec. A save
+inside a folder whose `Fs::rename` runs fails with `NotFound` and keeps its
+text (`superpowers/specs/2026-11-02-quit-and-failures-design.md`, Q7, edge
+cases left). Closing it takes a rename exclusive with every own `Fs` call on a
+vault path, with those calls shared among themselves: a read-write lock whose
+read side every save takes. **Trigger:** building the tree organizer
+(`superpowers/specs/2026-11-11-tree-organizer-design.md`), whose folder moves
+make the window routine.
+
 The unnamed launch buffer has left that table. It is closed, by removal rather
 than by saving: a launch with no note builds no editor at all, and `AppShell`
 renders an empty state, so there is no untracked buffer left to lose. See

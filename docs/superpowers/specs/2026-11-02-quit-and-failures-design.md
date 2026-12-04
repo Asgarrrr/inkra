@@ -162,18 +162,34 @@ Every fs op on a note resolves its path through `NoteStore::path_of`:
   replaced one. The store runs `after_swap` on it, F7's open-note check: an
   open note at that row turns gone, as if a walk had found its file deleted; a
   closed one leaves the vault. F9 then applies unchanged.
-- **The vault applies our renames in the order the disk saw them.** Every
-  rename takes one store-wide turn, `Renaming`'s `futures::lock::Mutex`, from
-  reading its paths in the vault to its update. A rename's update therefore
-  lands before the next rename's `Fs::rename` starts. Without it, a folder
+- **Our tree mutations reach the vault in the order the disk saw them.** Our
+  rename, trash and create each hold `NoteStore::tree_mutations`, one
+  store-wide `futures::lock::Mutex`, from reading their paths in the vault to
+  their `Fs` call's return. A rename holds it on to its update. Each mutation
+  therefore reads the paths the one before it left. Without it, a folder
   renamed while its child's `Fs::rename` ran moved the child's old row, and the
   child's update then found it off its old path: the vault listed the child
-  under a name the disk no longer had, and its save made a file there. Create
-  and trash do not take the turn: they write nothing into the vault, and wait
-  for a walk to learn their effect.
+  under a name the disk no longer had, and its save made a file there. A trash
+  inside a folder whose rename ran read the folder's old path and failed with
+  `TrashFailed`. A create there read the old path too, and failed with
+  `NotFound`.
+- **Lock order: a note's chain first, then the lock.** Rename and trash take the
+  lock inside their chain link. Create runs on no chain, and releases the lock
+  before it awaits its rescan. Nothing waits on a chain while it holds the
+  lock, so no cycle forms.
 - **`Renaming` holds the id whose `Fs::rename` runs.** `path_of` answers `None`
   for it: no path is safe. The link sets it before the `await` and clears it in
-  the update after it, on success and failure alike. The turn makes it one id.
+  the update after it, on success and failure alike. The lock makes it one id.
+- **The quit flush closes the store to renames.** `flush_all` is the store's
+  last write: its two callers, the quit hook and the vault switch, drop the
+  store after it. It calls `Renaming::close` in the update that reads its
+  paths. A rename still waiting for the lock is abandoned: its path read
+  answers nothing, so it starts no `Fs::rename` and answers `false`. Without
+  this, a rename that started after the flush read its paths moved the file,
+  and the flush's write landed beside it, at the old path. A rename already
+  inside its `Fs::rename` keeps answering no path, so the flush skips its note.
+  Trash and create stay open: the flush skips a trashing note, and a create
+  moves no path the flush reads.
 - **A write, a trash or a second rename queued behind the rename** runs at
   once, at the new path. The autosave does not wait for the rescan.
 - **The rename answers when its link ends.** `true` means the file moved. A
@@ -196,11 +212,16 @@ Edge cases left:
 - An outside move between our rename and the next swap: the vault says the new
   path until a walk sees the move. A save in that window recreates the file at
   the new path. No design closes this without a walk.
-- A note inside a folder whose `Fs::rename` runs is not on the folder's chain.
-  Its save in that window fails with `NotFound`, since `Fs::save` fails on a
-  missing folder, and the failure is reported. `NotFound` is not transient, so
-  no retry follows: the text stays unsaved in the buffer until the next edit or
-  `⌘S`, which saves at the new path.
+- A note inside a folder whose `Fs::rename` runs is not on the folder's chain,
+  and saves stay outside the lock. Its save in that window fails with
+  `NotFound`, since `Fs::save` fails on a missing folder, and the failure is
+  reported. `NotFound` is not transient, so no retry follows: the text stays
+  unsaved in the buffer until the next edit or `⌘S`, which saves at the new
+  path. Closing it takes a rename exclusive with every own `Fs` call on a vault
+  path, with those calls shared among themselves: a read-write lock whose read
+  side every save takes. Not built: the window is one `Fs::rename`, and the
+  save is the hot path. The roadmap carries it, triggered by the tree
+  organizer, whose moves make the window routine.
 
 Replaced (2026-12-03, audit VAULT-05): `NoteStore.moves` held a rename's path
 until the rename's own rescan answered. "A failed rescan keeps the move. The
@@ -357,7 +378,9 @@ listing, for the `open-failed` scene and its test.
 - `vault/tests/moves.rs`: the autosave, the quit flush during the rescan and
   during the rename, a trash, an open, two renames, and the dropped task.
 - Superseded by Q7 as rewritten on 2026-12-03: `moves` became `Renaming`, and
-  the rename writes into the vault (`Scans::renamed`).
+  the rename writes into the vault (`Scans::renamed`). The fix round of the same
+  audit moved the lock to `NoteStore::tree_mutations`, held by trash and create
+  too, and added `Renaming::close` for the quit flush.
 
 ## As built (S4)
 

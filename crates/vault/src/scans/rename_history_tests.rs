@@ -86,7 +86,7 @@ struct World {
     files: Vec<Option<FileIdentity>>,
     /// The step at which an outside step last removed or moved each note's file.
     exposed: Vec<Option<usize>>,
-    /// Our rename on disk whose update has not run: one at a time, as the store's rename turn runs them.
+    /// Our rename on disk whose update has not run: one at a time, as the store's lock runs them.
     renaming: Option<(EntryId, RelPath, RelPath)>,
     /// The scan to walk, and whether it reads the whole vault.
     running: Option<(Scan, bool)>,

@@ -183,10 +183,14 @@ folder itself. A save in the `None` window reports `SaveFailed` with no error an
 text (`save.rs:168-171`). This is the existing rename's behaviour, extended to the subtree.
 
 > **Rewritten 2026-12-03 (audit VAULT-05), before this spec is built.** `moves` is gone
-> (quit-and-failures Q7). The open descendants are marked in `Renaming` for the
-> `Fs::rename` await only, so a save then reports no path as this decision intends, and
-> `Scans::renamed` moves the folder's subtree in the link's update. No mark outlives the
-> link, and no descendant waits on the rescan.
+> (quit-and-failures Q7). The plan, not built: while a folder's `Fs::rename` runs,
+> `Renaming` answers `None` for the folder and for every id the vault lists under its
+> path. `running` becomes `Option<(EntryId, RelPath)>`, and `resolve` tests
+> `entry.path.starts_with(from)`. A save then reports no path, as this decision intends,
+> and `Scans::renamed` moves the folder's subtree in the link's update. No mark outlives
+> the link, and no descendant waits on the rescan. The same rule absorbs Q7's edge case,
+> a note inside a folder whose `Fs::rename` runs. Building it also needs saves to take
+> the read side of a lock that a move takes exclusively (Q7, edge cases left; roadmap).
 Rejected: leaving Q7's edge case as is. A move of a folder is a common gesture, unlike a
 folder rename, and it would show a save failure notice on every open note inside it.
 A residual window remains; see R2.
