@@ -206,6 +206,17 @@ fn a_line_in_an_item_whose_marker_line_was_blank_does_not_end_it() {
     assert_eq!(agreed(text, vec![edit(4..4, "x")], Plan::default()), [3]);
 }
 
+/// An opener the plan names lies in the window, though both parses read `b` alike above it.
+#[test]
+fn the_window_reaches_an_opener_the_plan_names_below_where_the_parses_agree() {
+    let plan = Plan {
+        opened: vec![ByteOffset::new(6)],
+        ..Plan::default()
+    };
+    let text = "a\n\nb\n\n> c";
+    assert_eq!(narrowed(text, &[edit(0..1, "z")], &plan), 0..text.len());
+}
+
 /// A marker line given text holds the lines below as it did blank, one column past its marker: the
 /// heading below it ends the window.
 #[test]
