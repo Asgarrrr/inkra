@@ -2,14 +2,22 @@
 id: no-trash-in-contract
 language: Rust
 severity: error
-message: "a contract rule never trashes: on `RealFs` it fills the developer's Trash"
+message: "a test of the `Fs` contract never names `trash`: on `RealFs` it fills the developer's Trash"
 files:
-  - crates/vault/tests/fs/main.rs
-  - crates/vault/tests/fs/kinds.rs
-  - crates/vault/tests/fs/read.rs
-  - crates/vault/tests/fs/write.rs
+  - crates/vault/tests/fs/**
 rule:
-  kind: call_expression
-  has:
-    field: function
-    regex: '\.trash$'
+  all:
+    # The name, not the call: a method call, a path call, a function value and a macro argument alike.
+    - any:
+        - kind: field_identifier
+          regex: '^trash$'
+        - kind: identifier
+          regex: '^trash$'
+    # It passes a path no code creates, so no mutant can hand the OS a file.
+    - not:
+        inside:
+          stopBy: end
+          kind: function_item
+          has:
+            field: name
+            regex: '^trash_of_a_missing_path_fails$'
