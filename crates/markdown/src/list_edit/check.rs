@@ -186,18 +186,13 @@ fn sorted<T>(entries: &[T], item: impl Fn(&T) -> usize) -> bool {
         .all(|pair| item(&pair[0]) < item(&pair[1]))
 }
 
-/// One candidate's check: the old parse, the result's, the window the conditions read, and what
-/// each result item is in the plan.
+/// One candidate's check: the old parse, the result's, and the window the conditions read.
 struct Check<'a> {
     old: Doc<'a>,
     new: Doc<'a>,
     hunks: &'a [Hunk],
     plan: &'a Plan,
     window: Window,
-    /// The result items above the window, each its old item.
-    above: usize,
-    /// Each result item's item in the plan from `above` on, by index; filled by condition 1.
-    who: Vec<Who>,
     takers: Vec<lines::Taker>,
 }
 
@@ -226,14 +221,13 @@ impl<'a> Check<'a> {
             hunks: &candidate.hunks,
             plan,
             window,
-            above: 0,
-            who: Vec::new(),
             takers: lines::takers(old, &candidate.hunks, plan),
         }
     }
 
-    fn holds(mut self) -> bool {
-        self.items() && self.quotes() && self.lines() && self.bounds()
+    fn holds(&self) -> bool {
+        self.items()
+            .is_some_and(|assignment| self.quotes() && self.lines(&assignment) && self.bounds())
     }
 }
 
@@ -246,7 +240,7 @@ pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
         text: &copy[..len],
         markdown: &parsed,
     };
-    failing(Check::new(doc, new, candidate))
+    failing(&Check::new(doc, new, candidate))
 }
 
 /// The conditions `candidate` fails when they read both notes whole, as J1's judge read them: the
@@ -259,19 +253,22 @@ pub(super) fn failed_whole(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
         text: &copy[..len],
         markdown: &parsed,
     };
-    failing(Check::within(doc, new, candidate, Window::whole(doc, new)))
+    failing(&Check::within(doc, new, candidate, Window::whole(doc, new)))
 }
 
 #[cfg(test)]
-fn failing(mut check: Check<'_>) -> Vec<u8> {
+fn failing(check: &Check<'_>) -> Vec<u8> {
     let mut failed = Vec::new();
-    if !check.items() {
+    let assignment = check.items();
+    if assignment.is_none() {
         failed.push(1);
     }
     if !check.quotes() {
         failed.push(2);
     }
-    if !failed.contains(&1) && !check.lines() {
+    if let Some(assignment) = &assignment
+        && !check.lines(assignment)
+    {
         failed.push(3);
     }
     if !check.bounds() {

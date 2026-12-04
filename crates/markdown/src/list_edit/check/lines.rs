@@ -8,13 +8,15 @@ use std::ops::Range;
 use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
+use super::items::Assignment;
 use super::{Check, Map, Plan, Who};
 use crate::list_edit::{Doc, Empty, Line};
 use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, Leaf, LeafKind};
 
 impl Check<'_> {
-    pub(super) fn lines(&self) -> bool {
+    /// Condition 3, reading each result item's item in the plan as condition 1 assigned it.
+    pub(super) fn lines(&self, assignment: &Assignment) -> bool {
         let (old, new) = (self.old, self.new);
         let window = &self.window;
         let mut map = Map::new(self.hunks);
@@ -57,7 +59,7 @@ impl Check<'_> {
             let kind = old_transient.kind(old, was) == new_transient.kind(new, is)
                 || empty_marker(&line, was_before) && empty_marker(&moved, is_before);
             let kept = quotes(&line) == quotes(&moved)
-                && self.holder_kept((&line, was_before), (&moved, is_before))
+                && self.holder_kept(assignment, (&line, was_before), (&moved, is_before))
                 && kind;
             if !kept {
                 return false;
@@ -71,6 +73,7 @@ impl Check<'_> {
     /// parent condition 1 checks.
     fn holder_kept(
         &self,
+        assignment: &Assignment,
         (line, was_before): (&Line<'_>, usize),
         (moved, is_before): (&Line<'_>, usize),
     ) -> bool {
@@ -83,7 +86,7 @@ impl Check<'_> {
             .map(Who::Old);
         let holder = moved
             .holder_from(is_before.checked_sub(1))
-            .map(|at| self.who(at));
+            .map(|at| assignment.who(at));
         holder == self.intended(old, moved.range.start)
     }
 

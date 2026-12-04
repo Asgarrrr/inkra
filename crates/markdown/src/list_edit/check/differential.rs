@@ -16,8 +16,8 @@ use crate::{Markdown, parse};
 
 /// Panics where the narrowed judge and the whole one fail different conditions on `candidate`.
 pub(super) fn same_verdict(old: Doc<'_>, new: Doc<'_>, candidate: &Candidate) {
-    let narrowed = failing(Check::new(old, new, candidate));
-    let whole = failing(Check::within(old, new, candidate, Window::whole(old, new)));
+    let narrowed = failing(&Check::new(old, new, candidate));
+    let whole = failing(&Check::within(old, new, candidate, Window::whole(old, new)));
     let window = Window::narrowed(old, new, &candidate.hunks, &candidate.plan);
     assert_eq!(
         narrowed, whole,
