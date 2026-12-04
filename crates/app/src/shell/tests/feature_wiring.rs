@@ -4,13 +4,15 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use super::features::{shell_with, switch};
 use super::{open, open_vault_with};
-use crate::feature::fakes::wiring::{self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW};
+use crate::feature::fakes::wiring::{
+    self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW, Held, Rang,
+};
 use crate::feature::{FeatureHandle, Registry, fakes};
 use crate::keymap::key_bindings;
 use crate::settings::Switches;
@@ -53,6 +55,11 @@ fn wake(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
         .unwrap();
     cx.run_until_parked();
     woke
+}
+
+fn ring(held: &Entity<Held>, cx: &mut VisualTestContext) {
+    held.update(cx, |_, cx| cx.emit(Rang));
+    cx.run_until_parked();
 }
 
 /// Whether the hold fake's pane has an entry, so its dock draws its body.
@@ -100,12 +107,17 @@ fn switching_off_releases_what_the_activation_wired(cx: &mut TestAppContext) {
     let (fs, window, mut visual, a, b) = hold_shell(cx);
     assert!(wake(window, &mut visual));
     open(&window, &mut visual, b);
+    let held = wiring::last_held().expect("the activation made it");
+    ring(&held, &mut visual);
     assert_eq!(
-        (wiring::held_alive(), wiring::shown_heard()),
-        (vec![true], 1)
+        (wiring::held_alive(), wiring::shown_heard(), wiring::rung()),
+        (vec![true], 1, 1)
     );
 
     switch(&fs, "hold_fake", false, &mut visual);
+    ring(&held, &mut visual);
+    assert_eq!(wiring::rung(), 1, "the subscription went with the handle");
+    drop(held);
     assert_eq!(wiring::held_alive(), [false], "only the handle held it");
 
     switch(&fs, "hold_fake", true, &mut visual);
