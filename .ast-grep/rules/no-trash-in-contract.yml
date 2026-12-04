@@ -1,0 +1,15 @@
+# Create-rename-delete spec: `RealFs::trash` gets no automated test. A contract rule runs on `RealFs` too.
+id: no-trash-in-contract
+language: Rust
+severity: error
+message: "a contract rule never trashes: on `RealFs` it fills the developer's Trash"
+files:
+  - crates/vault/tests/fs/main.rs
+  - crates/vault/tests/fs/kinds.rs
+  - crates/vault/tests/fs/read.rs
+  - crates/vault/tests/fs/write.rs
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '\.trash$'
