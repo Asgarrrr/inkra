@@ -273,7 +273,7 @@ pub(super) fn run(
 /// A move, or a hard link, of one entry across the boundary of a partial walk.
 #[derive(Debug, Clone)]
 struct Cross {
-    pick: usize,
+    pick: prop::sample::Index,
     folder: usize,
     name: usize,
     link: bool,
@@ -281,7 +281,7 @@ struct Cross {
 
 fn cross() -> impl Strategy<Value = Cross> {
     (
-        0usize..12,
+        any::<prop::sample::Index>(),
         0usize..6,
         0..NAMES.len(),
         prop::bool::weighted(0.25),
@@ -301,7 +301,10 @@ fn run_across(fs: &MemFs, vault: &Vault, under: &Path, cross: &Cross) -> Option<
         .entries()
         .filter(|e| !under.starts_with(e.path.as_path()))
         .collect();
-    let entry = picks.get(cross.pick)?;
+    if picks.is_empty() {
+        return None;
+    }
+    let entry = picks[cross.pick.index(picks.len())];
     let from = Path::new(ROOT).join(entry.path.as_path());
     let leaving = entry.path.as_path().starts_with(under);
     // The folders on disk now, not at the last walk: a cross lands in one and makes none.
@@ -351,6 +354,12 @@ pub(super) fn walk(fs: &MemFs, from: &Path) -> Walk {
 }
 
 proptest! {
+    // The F5 assume below drops about one cross case in twenty, past proptest's 1024 at 20,000 cases.
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 4096,
+        ..ProptestConfig::default()
+    })]
+
     #[test]
     fn a_full_walk_applied_matches_todays_apply(ops in prop::collection::vec(op(), 1..30)) {
         let fs = MemFs::new();

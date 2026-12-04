@@ -23,3 +23,6 @@ cc 88a5054c5e5767d13d733bf148c42ea8897a98f2638980276b65ca7eb4440383 # shrinks to
 # The seed below: a cross linked into a folder an earlier cross had moved away, so the fixture made
 # that folder again, outside `under`.
 cc f63fdea84d5b2fb6700b6a8e25895774d513f7d3aadc16571322e49fad3ac6bf
+# The same fault once a cross draws `pick` as an `Index`, which redraws the cross property's
+# earlier seeds: found with the folders taken from the last walk again.
+cc 059d8cfb0c6b5c9228540d4fd7d7b058808f4bc8f63cef05e722f56739451374 # shrinks to setup = [Note { folder: 0, name: 0 }, Folder { folder: 0, name: 0 }, Folder { folder: 1, name: 0 }, Note { folder: 1, name: 0 }, Folder { folder: 3, name: 2 }, Note { folder: 1, name: 0 }, Remove(1), Note { folder: 1, name: 0 }], pick = 2, across = [Cross { pick: Index(0), folder: 1, name: 0, link: false }, Cross { pick: Index(11068046444225730970), folder: 1, name: 0, link: true }], inside = [Note { folder: 0, name: 1 }]
