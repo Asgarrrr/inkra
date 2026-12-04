@@ -95,7 +95,7 @@ impl AppShell {
         let feature = begun.feature();
         let manifest = self.features.manifest(feature);
         let wired = self.timed(feature, window, cx, |fcx| {
-            let mut activation = Activation::begin(fcx, manifest);
+            let mut activation = Activation::wiring(fcx, manifest);
             (manifest.activate)(&mut activation);
             activation.wired()
         });

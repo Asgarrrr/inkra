@@ -29,7 +29,7 @@ pub(super) struct Wired {
 }
 
 impl<'a, 'b> Activation<'a, 'b> {
-    pub(super) fn begin(fcx: FeatureCx<'a, 'b>, manifest: &'static Manifest) -> Self {
+    pub(super) fn wiring(fcx: FeatureCx<'a, 'b>, manifest: &'static Manifest) -> Self {
         Self {
             fcx,
             manifest,
