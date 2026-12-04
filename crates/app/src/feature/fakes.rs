@@ -1,5 +1,5 @@
 //! Test features: one that counts its command, one that counts its activations after the
-//! first frame, one that overruns its budget, one with a pane holding an input, one that colours each to-do marker through a layer,
+//! first frame, one that overruns its budget, one bound to a typed chord, one with a pane holding an input, one that colours each to-do marker through a layer,
 //! and key-conflict fakes the keymap tests check.
 
 use std::cell::{Cell, RefCell};
@@ -25,6 +25,7 @@ pub(crate) mod wiring;
 
 actions!(ping_fake, [PingFake]);
 actions!(slow_fake, [SlowFake]);
+actions!(typed_fake, [TypedFake]);
 actions!(pane_fake, [MovePaneFakeToOtherDock]);
 actions!(fakes, [ClashFake]);
 
@@ -118,6 +119,17 @@ fn overrun() {
     std::thread::sleep(Duration::from_millis(3));
 }
 
+/// Bound to `z x`, a chord a user also types: no core key starts with `z`.
+pub(crate) static TYPED_FAKE: Manifest = Manifest {
+    id: FeatureId::new("typed_fake"),
+    default_on: true,
+    after_first_frame: false,
+    commands: &[CommandDecl::new::<TypedFake>(&["z x"])],
+    panes: &[],
+    layers: &[],
+    activate: |fcx| fcx.on_command::<TypedFake>(|_| {}),
+};
+
 pub(crate) static UNDO_FAKE: Manifest = Manifest {
     id: FeatureId::new("undo_fake"),
     default_on: true,
@@ -191,6 +203,7 @@ pub(crate) static TODO_FAKE: Manifest = Manifest {
 pub(crate) static CATALOG: Catalog = Catalog::new(&[&PING_FAKE]);
 pub(crate) static EAGER_CATALOG: Catalog = Catalog::new(&[&EAGER_FAKE]);
 pub(crate) static SLOW_CATALOG: Catalog = Catalog::new(&[&SLOW_FAKE]);
+pub(crate) static TYPED_CATALOG: Catalog = Catalog::new(&[&TYPED_FAKE]);
 /// Backlinks first, so the fake pane docks right after it, as a second feature pane would.
 pub(crate) static PANE_CATALOG: Catalog = Catalog::new(&[&crate::backlinks::MANIFEST, &PANE_FAKE]);
 pub(crate) static TODO_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &TODO_FAKE]);

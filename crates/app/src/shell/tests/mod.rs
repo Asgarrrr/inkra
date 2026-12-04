@@ -46,6 +46,7 @@ mod edge_drops;
 mod failed_trash;
 mod feature_budget;
 mod feature_defaults;
+mod feature_keys;
 mod feature_launch;
 mod feature_modals;
 mod feature_palette;
