@@ -98,8 +98,16 @@ pub(crate) enum Nest {
     Arith,
     /// Bash's `(` inside arithmetic: arithmetic too.
     ArithParen,
-    /// Bash's `(` inside `[` or `[[`: its `)` goes back to the test.
+    /// Bash's `(` inside `[`, or a process substitution's in `[` or `[[`: its `)` goes back to the
+    /// test.
     TestParen,
+    /// Bash's `[[`, or a group's `(` inside it: words are operands up to its `]]` or `)`.
+    Cond,
+    /// The word after a Bash `=~`: a regex, which a blank, `;`, `&`, `<`, `>`, `)` or line end
+    /// outside its parens ends.
+    Regex,
+    /// A `(` inside a Bash regex: text, `#`, `]]` and line ends included, up to its own `)`.
+    RegexParen,
     /// Bash's opening `` ` ``.
     Backtick,
     /// Bash's `(` right after an assignment's `=`; `declare` when the look-behind was `Declare`.

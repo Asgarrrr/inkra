@@ -1,7 +1,7 @@
 use inkra_markdown::parse;
 
 use super::*;
-use crate::block_marks;
+use crate::{TokenClass, block_marks};
 
 /// A rust block whose range is `len` bytes, fences included.
 fn rust_block(len: usize) -> String {
@@ -84,6 +84,24 @@ fn lex_backlog_gives_the_marks_block_marks_gives_on_the_pending_blocks() {
     let coloured = expected.iter().filter(|(_, _, marks)| !marks.is_empty());
     assert_eq!(coloured.count(), 3);
     assert_eq!(lexed, expected);
+}
+
+#[test]
+fn a_block_cut_inside_a_bash_conditional_leaves_the_next_block_in_commands() {
+    let text = "```bash\n[[ a &&\n```\n\n```bash\n[[ a =~ (b\n```\n\n```bash\nls x\n```\n";
+    let markdown = parse(text);
+
+    let lexed = lex_backlog(backlog(text, &markdown, &[0, 1, 2]));
+
+    let ls = text.find("ls x").expect("the last block's line");
+    let at = ByteOffset::new;
+    assert_eq!(
+        lexed[2].2,
+        [
+            (at(ls)..at(ls + 2), TokenClass::Function),
+            (at(ls + 3)..at(ls + 4), TokenClass::String)
+        ]
+    );
 }
 
 #[test]
