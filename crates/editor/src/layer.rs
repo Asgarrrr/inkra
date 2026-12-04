@@ -43,6 +43,14 @@ struct Mark<S> {
 /// A chunk as `Layer::publish` takes it: its range, its tag and the marks inside it.
 type Published<S> = (Range<ByteOffset>, u64, Vec<(Range<ByteOffset>, S)>);
 
+/// One change of a publish.
+enum Change<S> {
+    /// Empties the range.
+    Clear(Range<ByteOffset>),
+    /// Puts the chunk in place of what its range holds.
+    Fill(Chunk<S>),
+}
+
 impl<S: Clone + PartialEq> Layer<S> {
     #[must_use]
     pub fn new(at: EditMark) -> Self {
@@ -174,19 +182,18 @@ impl<S: Clone + PartialEq> Layer<S> {
             return Ok(None);
         }
         let splices: Vec<_> = splices.collect();
-        let removed = removed
+        let fills = chunks
             .into_iter()
-            .map(|range| (Chunk::new(range, at, None, []), false));
-        let chunks = chunks
-            .into_iter()
-            .map(|(range, tag, marks)| (Chunk::new(range, at, Some(tag), marks), true));
+            .map(|(range, tag, marks)| Change::Fill(Chunk::new(range, at, Some(tag), marks)));
         let mut cursor = Cursor::new(std::mem::take(&mut self.chunks));
         let span = removed
-            .chain(chunks)
-            .filter_map(|(new, fills)| {
-                let new = follow_all(new, &splices, fills)?;
-                new.check(buffer);
-                cursor.replace(new, fills)
+            .into_iter()
+            .map(Change::Clear)
+            .chain(fills)
+            .filter_map(|change| {
+                let change = follow_all(change, &splices)?;
+                change.check(buffer);
+                cursor.replace(change, at)
             })
             .reduce(|span, range| span.start.min(range.start)..span.end.max(range.end));
         self.chunks = cursor.finish();
@@ -269,17 +276,22 @@ impl<S: Clone> Chunk<S> {
             Self::new(range, self.published, tag, marks)
         })
     }
+}
 
+impl<S> Change<S> {
+    /// What holds of a change once mapped: it lies in `buffer` and no bound splits a char.
     fn check(&self, buffer: &Buffer) {
-        let chunk = self.start..self.end();
+        let (chunk, marks) = match self {
+            Self::Clear(range) => (range.clone(), &[][..]),
+            Self::Fill(chunk) => (chunk.start..chunk.end(), &chunk.marks[..]),
+        };
         assert!(
             chunk.end <= buffer.len(),
             "chunk {chunk:?} is past the end of the buffer"
         );
-        let marks = self
-            .marks
+        let marks = marks
             .iter()
-            .map(|mark| mark.range(self.start))
+            .map(|mark| mark.range(chunk.start))
             .flat_map(|mark| [mark.start, mark.end]);
         for bound in [chunk.start, chunk.end].into_iter().chain(marks) {
             assert!(

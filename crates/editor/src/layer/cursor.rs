@@ -4,9 +4,9 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use inkra_text::ByteOffset;
+use inkra_text::{ByteOffset, EditMark};
 
-use super::{Chunk, differing};
+use super::{Change, Chunk, differing};
 
 pub(super) struct Cursor<S> {
     /// The chunks before the point, in order.
@@ -28,11 +28,14 @@ impl<S: Clone + PartialEq> Cursor<S> {
         self.done
     }
 
-    /// Puts `new` in place of what its range holds, except a chunk computed later, which stays;
-    /// with `fills` false, nothing takes that place. Returns the span of the marks that changed.
-    pub(super) fn replace(&mut self, new: Chunk<S>, fills: bool) -> Option<Range<ByteOffset>> {
-        let chunk = new.start..new.end();
-        let at = new.published;
+    /// Applies `change`, computed at `at`, to what its range holds, except a chunk computed later,
+    /// which stays: a clear leaves a hole, a fill takes its place. Returns the span of the marks
+    /// that changed.
+    pub(super) fn replace(&mut self, change: Change<S>, at: EditMark) -> Option<Range<ByteOffset>> {
+        let (chunk, new) = match change {
+            Change::Clear(range) => (range, None),
+            Change::Fill(new) => (new.start..new.end(), Some(new)),
+        };
         while let Some(last) = self.done.pop_if(|last| last.end() > chunk.start) {
             self.todo.push_front(last);
         }
@@ -44,7 +47,6 @@ impl<S: Clone + PartialEq> Cursor<S> {
             olds.push(old);
         }
         let before = marks(&olds, &chunk);
-        let new = fills.then_some(new);
         let mut pieces = Vec::with_capacity(olds.len() + 2);
         let mut tail = None;
         let mut gap = chunk.start;
