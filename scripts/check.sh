@@ -42,32 +42,34 @@ if dead=$(find crates/*/src -name '*.proptest-regressions' | grep .); then
 fi
 
 echo "==> crate graph check"
-# The edges CLAUDE.md's Architecture allows, any dependency kind. A new edge fails until listed here.
-allowed_edges="inkra-editor inkra-text
-inkra-markdown inkra-text
-inkra-index inkra-vault
-inkra-index inkra-markdown
-inkra-index inkra-text
-inkra-highlight inkra-text
-inkra-highlight inkra-editor
-inkra-highlight inkra-markdown
-inkra-app inkra-text
-inkra-app inkra-editor
-inkra-app inkra-vault
-inkra-app inkra-markdown
-inkra-app inkra-index
-inkra-app inkra-tabs
-inkra-app inkra-layout
-inkra-app inkra-highlight"
+# The edges CLAUDE.md's Architecture allows, with their kind. A new edge or kind fails until listed here.
+allowed_edges="inkra-editor inkra-text normal
+inkra-markdown inkra-text normal
+inkra-index inkra-vault normal
+inkra-index inkra-vault dev
+inkra-index inkra-markdown normal
+inkra-index inkra-text normal
+inkra-highlight inkra-text normal
+inkra-highlight inkra-editor dev
+inkra-highlight inkra-markdown normal
+inkra-app inkra-text normal
+inkra-app inkra-editor normal
+inkra-app inkra-vault normal
+inkra-app inkra-vault dev
+inkra-app inkra-markdown normal
+inkra-app inkra-index normal
+inkra-app inkra-tabs normal
+inkra-app inkra-layout normal
+inkra-app inkra-highlight normal"
 if ! command -v jq >/dev/null 2>&1; then
   echo "ERROR: jq is not installed — run: brew install jq" >&2
   exit 1
 fi
 edges=$(cargo metadata --format-version 1 --no-deps |
-  jq -r '.packages[] | .name as $from | .dependencies[] | select(.path != null and .name != $from) | "\($from) \(.name)"' |
+  jq -r '.packages[] | .name as $from | .dependencies[] | select(.path != null and .name != $from) | "\($from) \(.name) \(.kind // "normal")"' |
   sort -u)
 if forbidden=$(grep -vxF "$allowed_edges" <<< "$edges"); then
-  echo "ERROR: a workspace dependency CLAUDE.md's Architecture does not allow (crate, dependency):" >&2
+  echo "ERROR: a workspace dependency CLAUDE.md's Architecture does not allow (crate, dependency, kind):" >&2
   echo "$forbidden" >&2
   exit 1
 fi

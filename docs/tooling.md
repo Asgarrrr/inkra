@@ -36,8 +36,11 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   a literal too. A struct update from a token (`Hsla { a: 0.4, ..accent }`) passes. A text size
   through a `Pixels` constant or a `font_size:` field passes too: review catches those. `scripts/shot-diff.sh` renders every scene and diffs two renders byte for byte.
 - **The crate graph check.** The edges CLAUDE.md's Architecture allows are listed
-  in the script, any dependency kind, a crate's dependency on itself excepted
-  (the `test-support` pattern below). The `jq` filter keeps dependencies with a
+  in the script as (crate, dependency, kind), a crate's dependency on itself excepted
+  (the `test-support` pattern below). The kind is `normal`, `dev` or `build`, so an
+  allowed dev edge, such as `inkra-highlight → inkra-editor`, never licenses a normal
+  one. A crate that takes a dependency both ways, `MemFs` through a dev entry, lists
+  both. The `jq` filter keeps dependencies with a
   `path`, so registry and git crates never match. A new crate with no
   workspace dependency passes; its first edge fails until it is listed.
 - **The lint inheritance check.** Every member's manifest needs `[lints] workspace = true`; without it
