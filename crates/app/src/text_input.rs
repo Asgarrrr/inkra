@@ -266,7 +266,7 @@ pub(crate) trait InputHost: Render + Sized {
 
     /// Not an edit: no hook runs. It still repaints, since the underline goes.
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.input_mut().state.set_marked_range(None);
+        self.input_mut().state.unmark();
         cx.notify();
     }
 

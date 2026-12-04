@@ -133,6 +133,17 @@ fn an_edit_drops_the_composing_region() {
 }
 
 #[test]
+fn unmark_ends_a_composition_and_keeps_its_text() {
+    let (mut buffer, mut state) = editor("ab");
+    state.mark_and_replace_in_range(&mut buffer, Instant::now(), None, "か", None);
+    let selection = state.selection().clone();
+    state.unmark();
+    assert_eq!(state.marked_range(), None);
+    assert_eq!(buffer.text(), "abか");
+    assert_eq!(state.selection(), &selection);
+}
+
+#[test]
 fn undo_drops_the_composing_region() {
     let (mut buffer, mut state) = editor("ab");
     state.edit(&mut buffer, Instant::now(), at(2)..at(2), "c");

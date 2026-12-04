@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
-/// Opaque: only the font-metrics layer can produce or resolve one; this crate only carries it.
+/// A vertical move's remembered x: only `app`, which measures text, makes or reads a `Column`;
+/// this crate carries it and drops it on an edit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Goal {
     None,

@@ -61,7 +61,13 @@ impl EditorState {
         self.marked_range.clone()
     }
 
-    pub fn set_marked_range(&mut self, range: Option<Range<ByteOffset>>) {
+    /// Ends a composition, keeping its text: the one change that is not a text change.
+    pub fn unmark(&mut self) {
+        self.set_marked_range(None);
+    }
+
+    /// A composition starts only through `mark_and_replace_in_range`.
+    fn set_marked_range(&mut self, range: Option<Range<ByteOffset>>) {
         self.marked_range = range;
     }
 
@@ -96,8 +102,7 @@ impl EditorState {
         self.edit(buffer, now, range, text);
     }
 
-    #[must_use]
-    pub fn target_range(
+    fn target_range(
         &self,
         buffer: &Buffer,
         range_utf16: Option<&Range<Utf16Offset>>,

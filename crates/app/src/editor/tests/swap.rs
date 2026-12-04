@@ -79,7 +79,12 @@ fn a_swap_resets_the_caret_and_any_ime_composition(cx: &mut TestAppContext) {
     let editor = cx.update(|cx| cx.new(|cx| EditorView::new(first, cx)));
 
     editor.update(cx, |view, cx| {
-        view.input.state_mut().set_marked_range(Some(at(0)..at(2)));
+        let first = view.input.buffer().clone();
+        first.update(cx, |buffer, _| {
+            let state = view.input.state_mut();
+            state.mark_and_replace_in_range(buffer, Instant::now(), None, "か", None);
+        });
+        assert!(view.input.state().marked_range().is_some());
         view.open_buffer(second, None, cx);
     });
 
