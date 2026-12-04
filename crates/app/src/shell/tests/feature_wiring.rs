@@ -10,8 +10,8 @@ use inkra_vault::{EntryId, Fs};
 
 use super::features::{shell_with, switch};
 use super::{open, open_vault_with};
-use crate::feature::Registry;
 use crate::feature::fakes::wiring::{self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW};
+use crate::feature::{FeatureHandle, Registry, fakes};
 use crate::keymap::key_bindings;
 use crate::settings::Switches;
 use crate::shell::AppShell;
@@ -114,6 +114,37 @@ fn switching_off_releases_what_the_activation_wired(cx: &mut TestAppContext) {
         (vec![false, true], 2),
         "one listener: the first activation's is gone"
     );
+}
+
+#[test]
+#[should_panic(expected = "ping_fake is not dormant at its finish")]
+fn a_second_begun_for_one_feature_panics_at_its_finish() {
+    let mut registry = Registry::new(&fakes::CATALOG, &Switches::default());
+    let (ping, _) = registry.enabled().next().expect("ping starts on");
+    let (first, second) = (registry.begin(ping), registry.begin(ping));
+    registry.finish(first.expect("dormant"), FeatureHandle::default());
+    registry.finish(second.expect("dormant"), FeatureHandle::default());
+}
+
+#[gpui::test]
+#[should_panic(expected = "ping_fake is not dormant at its finish")]
+fn a_finish_after_a_switch_off_panics(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    let begun = window
+        .update(&mut visual, |shell, _, _| {
+            let (ping, _) = shell.features.enabled().next().expect("ping starts on");
+            shell.features.begin(ping)
+        })
+        .unwrap()
+        .expect("dormant");
+    switch(&fs, "ping_fake", false, &mut visual);
+
+    window
+        .update(&mut visual, |shell, _, _| {
+            shell.features.finish(begun, FeatureHandle::default());
+        })
+        .unwrap();
 }
 
 /// A shell whose one feature wires `foreign` when the first frame is drawn.
