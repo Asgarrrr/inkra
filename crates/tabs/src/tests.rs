@@ -52,7 +52,10 @@ fn histories(history: &History<Fake>) -> [Vec<Fake>; 2] {
 fn check_stack<P: Place>(stack: &Stack<P>) {
     let stack = &stack.0;
     assert!(stack.len() <= HISTORY, "invariant 6");
-    assert!(stack.iter().all(|place| place.file().is_some()), "invariant 5");
+    assert!(
+        stack.iter().all(|place| place.file().is_some()),
+        "invariant 5"
+    );
     assert!(
         stack
             .iter()
@@ -226,12 +229,12 @@ impl Harness {
         let entry = self.tabs.closed.back().cloned();
         let (arrived, left) = self.with_leaving(|tabs, leaving| tabs.reopen(leaving));
         let Some(entry) = entry else {
+            assert_eq!((arrived, left), (None, None), "nothing closed, no closure");
             assert_eq!(
-                (arrived, left),
-                (None, None),
-                "nothing closed, no closure"
+                (self.tabs.active(), self.ids()),
+                (active, ids),
+                "nothing closed, nothing moves"
             );
-            assert_eq!((self.tabs.active(), self.ids()), (active, ids), "nothing closed, nothing moves");
             return false;
         };
         let id = self.tabs.active();
@@ -239,16 +242,8 @@ impl Harness {
         let mut expected = ids.clone();
         expected.insert(entry.index.min(ids.len()), id);
         assert_eq!(self.ids(), expected, "invariant 8");
-        assert_eq!(
-            self.tabs.closed.len(),
-            closed - 1,
-            "the entry is popped"
-        );
-        assert_eq!(
-            arrived.as_ref(),
-            Some(&entry.place),
-            "the entry's place"
-        );
+        assert_eq!(self.tabs.closed.len(), closed - 1, "the entry is popped");
+        assert_eq!(arrived.as_ref(), Some(&entry.place), "the entry's place");
         let tab = self.tabs.iter().find(|tab| tab.id == id).expect("a tab");
         assert_eq!(
             histories(&tab.history),
