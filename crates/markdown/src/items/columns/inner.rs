@@ -59,10 +59,7 @@ impl InnerWalk {
         let mut target = self.content;
         while let Some(&(at, before, end)) = marks.next() {
             written.pad_to(Indent(target.0 + before));
-            written.push_str(">");
-            if end > at + 1 || marks.peek().is_none() {
-                written.push_str(" ");
-            }
+            written.push_quote(end > at + 1 || marks.peek().is_none());
             target = written.indent();
         }
     }

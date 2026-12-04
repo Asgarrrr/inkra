@@ -125,9 +125,17 @@ impl Written {
     }
 
     /// `text` written next.
-    pub(super) fn push_str(&mut self, text: &str) {
+    fn push_str(&mut self, text: &str) {
         self.pen.push(text.as_bytes());
         self.text.push_str(text);
+    }
+
+    /// An inner quote's `>`, then one space when `closed`.
+    pub(super) fn push_quote(&mut self, closed: bool) {
+        self.push_str(">");
+        if closed {
+            self.push_str(" ");
+        }
     }
 
     /// Blanks its line already holds, copied next, so a blank right past an open quote is the
