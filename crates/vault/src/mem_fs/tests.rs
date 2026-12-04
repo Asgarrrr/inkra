@@ -41,64 +41,6 @@ fn loads_are_counted_per_path_found_or_not() {
 }
 
 #[test]
-fn read_dir_lists_notes_in_any_case_and_other_files_as_assets() {
-    let fs = MemFs::new();
-    for file in ["a.md", "B.MD", "c.Md", "d.txt", "e.markdown", "md"] {
-        fs.insert_file(format!("/vault/{file}"), "x");
-    }
-
-    let Ok(entries) = block_on(fs.read_dir(Path::new("/vault"))) else {
-        panic!("read_dir must succeed");
-    };
-
-    let mut names: Vec<_> = entries
-        .iter()
-        .map(|entry| {
-            let name = entry.path.file_name().unwrap_or_default();
-            (name.to_string_lossy().into_owned(), entry.kind)
-        })
-        .collect();
-    names.sort_by(|a, b| a.0.cmp(&b.0));
-    assert_eq!(
-        names,
-        [
-            ("B.MD".to_owned(), Kind::Note),
-            ("a.md".to_owned(), Kind::Note),
-            ("c.Md".to_owned(), Kind::Note),
-            ("d.txt".to_owned(), Kind::Asset),
-            ("e.markdown".to_owned(), Kind::Asset),
-            ("md".to_owned(), Kind::Asset),
-        ]
-    );
-}
-
-#[test]
-fn read_dir_lists_direct_children_and_separates_kinds() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "a");
-    fs.insert_dir("/vault/sub");
-    fs.insert_file("/vault/sub/b.md", "b");
-
-    let Ok(entries) = block_on(fs.read_dir(Path::new("/vault"))) else {
-        panic!("read_dir must succeed");
-    };
-
-    let of_kind = |wanted: Kind| -> Vec<PathBuf> {
-        entries
-            .iter()
-            .filter(|entry| entry.kind == wanted)
-            .map(|entry| entry.path.clone())
-            .collect()
-    };
-    assert_eq!(of_kind(Kind::Dir), vec![PathBuf::from("/vault/sub")]);
-    assert_eq!(
-        of_kind(Kind::Note),
-        vec![PathBuf::from("/vault/a.md")],
-        "b.md is not a direct child of the root"
-    );
-}
-
-#[test]
 fn an_unreadable_directory_reports_an_error_rather_than_an_empty_listing() {
     let fs = MemFs::new();
     fs.insert_dir("/vault/locked");
@@ -182,6 +124,7 @@ fn two_writes_of_one_path_get_different_stamps() {
     assert_ne!(first, second);
 }
 
+/// Beside the `Fs` rule because its writer keeps the identity, an in-place write `Fs` cannot make.
 #[test]
 fn a_stale_stamp_preserves_the_external_text() {
     let fs = MemFs::new();
@@ -205,26 +148,7 @@ fn a_stale_stamp_preserves_the_external_text() {
     );
 }
 
-#[test]
-fn a_file_older_than_the_expectation_still_conflicts() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "theirs");
-    let actual = stamp_of(&fs, "/vault/a.md");
-
-    let from_the_future = Stamp {
-        mtime: Mtime(actual.mtime.0 + Duration::from_mins(1)),
-        size: actual.size,
-    };
-    let Ok(saved) = block_on(fs.save(Path::new("/vault/a.md"), "ours", from_the_future)) else {
-        panic!("save must succeed");
-    };
-
-    let Some(preserved) = saved.preserved else {
-        panic!("a file older than the expectation is still not the file we expected");
-    };
-    assert_eq!(fs.read_to_string(&preserved).as_deref(), Some("theirs"));
-}
-
+/// Twin of `real_fs`'s, not an `Fs` rule: the setup sets an mtime by hand.
 #[test]
 fn a_conflict_copy_steps_past_a_folder_at_its_name() {
     let fs = MemFs::new();
@@ -252,131 +176,6 @@ fn a_conflict_copy_steps_past_a_folder_at_its_name() {
 }
 
 #[test]
-fn the_stamp_a_save_returns_is_accepted_by_the_next_save() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "before");
-    let stamp = stamp_of(&fs, "/vault/a.md");
-
-    let Ok(first) = block_on(fs.save(Path::new("/vault/a.md"), "one", stamp)) else {
-        panic!("the first save must succeed");
-    };
-    let Ok(second) = block_on(fs.save(Path::new("/vault/a.md"), "two", first.stamp)) else {
-        panic!("the second save must succeed");
-    };
-
-    assert!(second.preserved.is_none());
-}
-
-#[test]
-fn create_refuses_a_name_that_is_taken() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "alpha");
-
-    assert!(block_on(fs.create(Path::new("/vault/a.md"), New::Note)).is_err());
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
-        Some("alpha")
-    );
-}
-
-#[test]
-fn create_mints_an_identity_the_scan_reports() {
-    let fs = MemFs::new();
-    fs.insert_dir("/vault");
-
-    let identity = block_on(fs.create(Path::new("/vault/new.md"), New::Note)).expect("create");
-
-    let entries = block_on(fs.read_dir(Path::new("/vault"))).expect("read_dir");
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].identity, identity);
-}
-
-#[test]
-fn rename_carries_the_identity_to_the_new_path() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "alpha");
-    let before = block_on(fs.load(Path::new("/vault/a.md")))
-        .expect("load")
-        .identity;
-
-    block_on(fs.rename(Path::new("/vault/a.md"), Path::new("/vault/b.md"))).expect("rename");
-
-    let after = block_on(fs.load(Path::new("/vault/b.md"))).expect("load");
-    assert_eq!(after.identity, before);
-    assert_eq!(after.text, "alpha");
-}
-
-#[test]
-fn rename_refuses_an_occupied_destination_and_keeps_both_files() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "mine");
-    fs.insert_file("/vault/b.md", "theirs");
-
-    assert!(block_on(fs.rename(Path::new("/vault/a.md"), Path::new("/vault/b.md"))).is_err());
-
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
-        Some("mine")
-    );
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/b.md")).as_deref(),
-        Some("theirs")
-    );
-}
-
-#[test]
-fn renaming_a_folder_moves_its_subtree() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/projects/plan.md", "p");
-    fs.insert_file("/vault/projects/deep/x.md", "x");
-
-    block_on(fs.rename(Path::new("/vault/projects"), Path::new("/vault/archive"))).expect("rename");
-
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/archive/plan.md"))
-            .as_deref(),
-        Some("p")
-    );
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/archive/deep/x.md"))
-            .as_deref(),
-        Some("x")
-    );
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/projects/plan.md")),
-        None
-    );
-}
-
-#[test]
-fn renaming_a_folder_into_itself_is_refused_and_moves_nothing() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/projects/plan.md", "p");
-    let listed = || block_on(fs.read_dir(Path::new("/vault"))).expect("read_dir");
-    let folder = listed()[0].identity;
-    let note = block_on(fs.load(Path::new("/vault/projects/plan.md")))
-        .expect("load")
-        .identity;
-
-    let refused = block_on(fs.rename(
-        Path::new("/vault/projects"),
-        Path::new("/vault/projects/inner"),
-    ));
-
-    assert_eq!(
-        refused.err().and_then(|error| error.io_kind()),
-        Some(std::io::ErrorKind::InvalidInput)
-    );
-    let after = listed();
-    assert_eq!(after.len(), 1);
-    assert_eq!(after[0].path, Path::new("/vault/projects"));
-    assert_eq!(after[0].identity, folder);
-    let kept = block_on(fs.load(Path::new("/vault/projects/plan.md"))).expect("load");
-    assert_eq!((kept.text.as_str(), kept.identity), ("p", note));
-    assert!(block_on(fs.check_dir(Path::new("/vault/projects/inner"))).is_err());
-}
-
-#[test]
 fn trash_takes_the_note_out_of_the_vault_and_keeps_its_bytes() {
     let fs = MemFs::new();
     fs.insert_file("/vault/a.md", "alpha");
@@ -401,111 +200,6 @@ fn trash_of_a_missing_note_reports_an_error() {
     fs.insert_dir("/vault");
 
     assert!(block_on(fs.trash(Path::new("/vault/gone.md"))).is_err());
-}
-
-#[test]
-fn save_round_trips_and_load_normalizes_line_endings() {
-    let fs = MemFs::new();
-    fs.insert_dir("/vault");
-
-    // Not compared: no file exists yet to stat.
-    let absent = Stamp {
-        mtime: Mtime(SystemTime::UNIX_EPOCH),
-        size: 0,
-    };
-    let Ok(_) = block_on(fs.save(Path::new("/vault/a.md"), "one\r\ntwo", absent)) else {
-        panic!("save must succeed");
-    };
-    let Ok(loaded) = block_on(fs.load(Path::new("/vault/a.md"))) else {
-        panic!("load must succeed");
-    };
-
-    assert_eq!(loaded.text, "one\ntwo");
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
-        Some("one\r\ntwo"),
-        "the stored bytes are untouched; normalization happens on load"
-    );
-}
-
-/// As `RealFs`: a present note whose folder left must not recreate it; a gone note's write
-/// creates it first (watcher spec, F9).
-#[test]
-fn save_under_a_missing_folder_fails_until_create_parents() {
-    let fs = MemFs::new();
-    fs.insert_dir("/vault");
-    let absent = Stamp {
-        mtime: Mtime(SystemTime::UNIX_EPOCH),
-        size: 0,
-    };
-
-    let Err(VaultError::Io { source, .. }) =
-        block_on(fs.save(Path::new("/vault/f/a.md"), "ours", absent))
-    else {
-        panic!("a missing folder must fail");
-    };
-    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
-    assert!(block_on(fs.check_dir(Path::new("/vault/f"))).is_err());
-    assert_eq!(fs.read_to_string(Path::new("/vault/f/a.md")), None);
-
-    let Ok(()) = block_on(fs.create_parents(Path::new("/vault/f/a.md"))) else {
-        panic!("create_parents must succeed");
-    };
-    let Ok(_) = block_on(fs.save(Path::new("/vault/f/a.md"), "ours", absent)) else {
-        panic!("save must succeed once the folder exists");
-    };
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/f/a.md")).as_deref(),
-        Some("ours")
-    );
-}
-
-/// As `RealFs` (`create_and_rename_under_a_missing_folder_are_not_found`).
-#[test]
-fn create_under_a_missing_folder_is_not_found_and_makes_nothing() {
-    let fs = MemFs::new();
-    fs.insert_dir("/vault");
-
-    for new in [New::Note, New::Dir] {
-        let error = block_on(fs.create(Path::new("/vault/gone/x"), new)).err();
-        assert_eq!(
-            error.and_then(|error| error.io_kind()),
-            Some(std::io::ErrorKind::NotFound)
-        );
-    }
-    assert!(block_on(fs.check_dir(Path::new("/vault/gone"))).is_err());
-    assert!(
-        block_on(fs.read_dir(Path::new("/vault")))
-            .expect("read_dir")
-            .is_empty()
-    );
-}
-
-/// As `RealFs`: a note and a folder alike stay where they were.
-#[test]
-fn rename_into_a_missing_folder_is_not_found_and_moves_nothing() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "alpha");
-    fs.insert_file("/vault/projects/plan.md", "p");
-
-    for from in ["/vault/a.md", "/vault/projects"] {
-        let to = Path::new("/vault/gone").join(Path::new(from).file_name().expect("name"));
-        let error = block_on(fs.rename(Path::new(from), &to)).err();
-        assert_eq!(
-            error.and_then(|error| error.io_kind()),
-            Some(std::io::ErrorKind::NotFound)
-        );
-    }
-    assert!(block_on(fs.check_dir(Path::new("/vault/gone"))).is_err());
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
-        Some("alpha")
-    );
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/projects/plan.md"))
-            .as_deref(),
-        Some("p")
-    );
 }
 
 #[test]
@@ -605,46 +299,13 @@ fn read_dirs_counts_each_listing() {
 }
 
 #[test]
-fn check_dir_refuses_a_missing_or_unreadable_folder() {
+fn check_dir_refuses_an_unreadable_folder_and_lists_nothing() {
     let fs = MemFs::new();
     fs.insert_dir("/vault/f");
 
-    assert!(block_on(fs.check_dir(Path::new("/vault/f"))).is_ok());
-    assert!(block_on(fs.check_dir(Path::new("/vault/gone"))).is_err());
     fs.make_unreadable("/vault/f");
     assert!(block_on(fs.check_dir(Path::new("/vault/f"))).is_err());
     assert_eq!(fs.read_dirs(Path::new("/vault/f")), 0, "it lists nothing");
-}
-
-#[test]
-fn replace_creates_missing_folders_and_overwrites() {
-    let fs = MemFs::new();
-    let path = Path::new("/support/sessions/a.json");
-
-    let Ok(()) = block_on(fs.replace_bytes(path, b"one")) else {
-        panic!("replace must succeed under missing folders");
-    };
-    let Ok(()) = block_on(fs.replace_bytes(path, b"two")) else {
-        panic!("replace must succeed over an existing file");
-    };
-
-    assert_eq!(fs.read_to_string(path).as_deref(), Some("two"));
-    assert!(block_on(fs.check_dir(Path::new("/support/sessions"))).is_ok());
-}
-
-#[test]
-fn replace_bytes_writes_bytes_that_are_not_utf8_under_missing_folders() {
-    let fs = MemFs::new();
-    let path = Path::new("/cache/index/a.idx");
-
-    let Ok(()) = block_on(fs.replace_bytes(path, &[0xff, 0x00, 0xfe])) else {
-        panic!("replace_bytes must succeed under missing folders");
-    };
-
-    let bytes = block_on(fs.read_bytes(path, u64::MAX)).ok();
-    assert_eq!(bytes.as_deref(), Some(&[0xff, 0x00, 0xfe][..]));
-    let listed = block_on(fs.list_files(Path::new("/cache/index"))).ok();
-    assert_eq!(listed, Some(vec![path.to_path_buf()]));
 }
 
 #[test]
@@ -666,31 +327,15 @@ fn replace_bytes_honours_unwritable() {
 }
 
 #[test]
-fn list_files_lists_direct_regular_files_sorted() {
+fn list_files_counts_no_read_dir() {
     let fs = MemFs::new();
-    for file in ["b.json", "a.txt", ".hidden", "sub/nested.json"] {
-        fs.insert_file(format!("/vault/themes/{file}"), "x");
-    }
+    fs.insert_file("/vault/themes/a.txt", "x");
     let dir = Path::new("/vault/themes");
     let listed_before = fs.read_dirs(dir);
 
-    let Ok(files) = block_on(fs.list_files(dir)) else {
-        panic!("list_files must succeed");
-    };
+    let _ = block_on(fs.list_files(dir));
 
-    assert_eq!(
-        files,
-        [
-            PathBuf::from("/vault/themes/a.txt"),
-            PathBuf::from("/vault/themes/b.json"),
-        ]
-    );
     assert_eq!(fs.read_dirs(dir), listed_before, "not a vault listing");
-    let missing = block_on(fs.list_files(Path::new("/vault/gone")));
-    assert!(matches!(
-        missing,
-        Err(VaultError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound
-    ));
 }
 
 #[test]
@@ -710,52 +355,13 @@ fn list_files_skips_save_temp_files_and_non_utf8_dotfiles() {
 }
 
 #[test]
-fn replace_honours_unwritable() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/.inkra/settings.json", "before");
-    fs.make_unwritable("/vault/.inkra/settings.json");
-
-    let result = block_on(fs.replace_bytes(Path::new("/vault/.inkra/settings.json"), b"after"));
-
-    assert!(matches!(
-        result,
-        Err(VaultError::Io { source, .. }) if source.kind() == std::io::ErrorKind::PermissionDenied
-    ));
-    assert_eq!(
-        fs.read_to_string(Path::new("/vault/.inkra/settings.json"))
-            .as_deref(),
-        Some("before")
-    );
-}
-
-#[test]
-fn bytes_that_are_not_utf8_load_as_not_utf8() {
+fn a_load_refused_as_not_utf8_is_counted() {
     let fs = MemFs::new();
     fs.insert_bytes("/vault/a.md", [b'a', 0xff]);
 
-    let loaded = block_on(fs.load(Path::new("/vault/a.md")));
+    let _ = block_on(fs.load(Path::new("/vault/a.md")));
 
-    let Err(VaultError::NotUtf8 { path }) = loaded else {
-        panic!("not valid UTF-8");
-    };
-    assert_eq!(path, Path::new("/vault/a.md"));
     assert_eq!(fs.loads(Path::new("/vault/a.md")), 1);
-}
-
-#[test]
-fn utf8_bytes_load_as_text_stamped_with_their_length() {
-    let fs = MemFs::new();
-    fs.insert_bytes("/vault/a.md", "été\r\n");
-
-    let Ok(loaded) = block_on(fs.load(Path::new("/vault/a.md"))) else {
-        panic!("valid UTF-8");
-    };
-
-    assert_eq!(loaded.text, "été\n");
-    assert_eq!(
-        loaded.stamp.size, 7,
-        "the bytes on disk, before the line endings fold"
-    );
 }
 
 #[test]
@@ -780,22 +386,7 @@ fn insert_with_mtime_sets_the_mtime_and_the_size_follows_the_bytes() {
     assert_eq!((listed[0].mtime, listed[0].size), (mtime, 6));
 }
 
-#[test]
-fn read_bytes_reads_a_file_of_max_len_and_refuses_one_byte_more() {
-    let fs = MemFs::new();
-    fs.insert_bytes("/cache/index.idx", b"\x00\xffcache".to_vec());
-    let file = Path::new("/cache/index.idx");
-
-    let bytes = block_on(fs.read_bytes(file, 7)).ok();
-    let over = block_on(fs.read_bytes(file, 6)).err();
-
-    assert_eq!(bytes.as_deref(), Some(&b"\x00\xffcache"[..]));
-    assert_eq!(
-        over.and_then(|error| error.io_kind()),
-        Some(std::io::ErrorKind::FileTooLarge)
-    );
-}
-
+/// Twin of `real_fs`'s, not an `Fs` rule: on disk it takes a sparse file, which `Fs` cannot make.
 #[test]
 fn load_refuses_a_file_over_the_cap() {
     let fs = MemFs::new();
@@ -813,6 +404,7 @@ fn load_refuses_a_file_over_the_cap() {
     assert_eq!(loaded.map(|loaded| loaded.text).as_deref(), Some("four"));
 }
 
+/// Not an `Fs` rule: on disk it writes 64 MiB, where `real_fs`'s over-the-cap case uses a sparse file.
 #[test]
 fn load_accepts_a_file_at_the_cap() {
     let fs = MemFs::new();
@@ -872,17 +464,6 @@ fn reads_are_counted_per_path() {
     let _ = block_on(fs.read_bytes(file, 64));
     assert_eq!(fs.reads(file), 2);
     assert_eq!(fs.reads(other), 0);
-}
-
-#[test]
-fn remove_file_removes_the_file_and_a_missing_file_is_ok() {
-    let fs = MemFs::new();
-    let file = Path::new("/cache/index.idx");
-    fs.insert_bytes(file, b"cache".to_vec());
-
-    assert!(block_on(fs.remove_file(file)).is_ok());
-    assert_eq!(fs.read_to_string(file), None);
-    assert!(block_on(fs.remove_file(file)).is_ok(), "already gone");
 }
 
 #[test]

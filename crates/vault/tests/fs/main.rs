@@ -7,7 +7,9 @@
 )]
 
 mod kinds;
+mod read;
 mod real_fs;
+mod write;
 
 use std::fmt::Debug;
 use std::fs;
@@ -17,7 +19,7 @@ use std::time::SystemTime;
 
 use futures::executor::block_on;
 use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{Fs, Kind, Mtime, RealFs, Stamp};
+use inkra_vault::{FileIdentity, Fs, Kind, Mtime, RealFs, Stamp};
 
 /// A temp directory that removes itself.
 struct TempDir(PathBuf);
@@ -58,11 +60,33 @@ fn outcome<T>(result: inkra_vault::Result<T>) -> Result<(), Option<ErrorKind>> {
 
 /// `rule` on `RealFs` in a fresh temp folder, and on `MemFs` at `/vault`; both must observe `expected`.
 fn on_both<T: PartialEq + Debug>(name: &str, rule: impl Fn(&dyn Fs, &Path) -> T, expected: &T) {
-    let dir = TempDir::new(name);
+    // Its own prefix, so a rule's folder never collides with a `real_fs` test's running beside it.
+    let dir = TempDir::new(&format!("rule-{name}"));
     assert_eq!(&rule(&RealFs, &dir.0), expected, "RealFs");
     let mem = MemFs::new();
     mem.insert_dir("/vault");
     assert_eq!(&rule(&mem, Path::new("/vault")), expected, "MemFs");
+}
+
+/// Writes `bytes` at `path`, making its missing folders.
+fn put(fs: &dyn Fs, path: &Path, bytes: impl AsRef<[u8]>) {
+    block_on(fs.replace_bytes(path, bytes.as_ref())).expect("replace_bytes");
+}
+
+/// The stored text at `path`, or `None` when nothing can be read there.
+fn read(fs: &dyn Fs, path: &Path) -> Option<String> {
+    let bytes = block_on(fs.read_bytes(path, u64::MAX)).ok()?;
+    Some(String::from_utf8(bytes).expect("UTF-8"))
+}
+
+/// The identity `read_dir` lists for `path`.
+fn listed_identity(fs: &dyn Fs, path: &Path) -> Option<FileIdentity> {
+    let parent = path.parent().expect("a parent");
+    block_on(fs.read_dir(parent))
+        .expect("read_dir")
+        .into_iter()
+        .find(|entry| entry.path == path)
+        .map(|entry| entry.identity)
 }
 
 /// `dir`'s listing as sorted child names and kinds.

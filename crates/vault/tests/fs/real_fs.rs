@@ -9,8 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use futures::StreamExt;
 use futures::executor::block_on;
-use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{Fs, Kind, MAX_TEXT_BYTES, New, RealFs, Stamp, VaultError, Watch};
+use inkra_vault::{Fs, Kind, MAX_TEXT_BYTES, RealFs, Stamp, VaultError, Watch};
 
 use crate::{TempDir, absent, kind_of, listed};
 
@@ -43,46 +42,6 @@ fn names(dir: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-#[test]
-fn load_normalizes_crlf_and_reports_identity() {
-    let dir = TempDir::new("load");
-    let note = dir.0.join("note.md");
-    fs::write(&note, "line one\r\nline two\r\n").expect("write");
-
-    let loaded = block_on(RealFs.load(&note)).expect("load");
-
-    assert_eq!(loaded.text, "line one\nline two\n");
-    assert_ne!(loaded.identity.inode, 0);
-}
-
-#[test]
-fn save_writes_lf_and_round_trips() {
-    let dir = TempDir::new("save");
-    let note = dir.0.join("note.md");
-
-    block_on(RealFs.save(&note, "hello\nworld\n", absent())).expect("save");
-
-    assert_eq!(fs::read_to_string(&note).expect("read"), "hello\nworld\n");
-}
-
-#[test]
-fn save_replaces_the_file_and_reports_the_new_identity() {
-    let dir = TempDir::new("replace");
-    let note = dir.0.join("note.md");
-    fs::write(&note, "before").expect("write");
-    let before = fs::metadata(&note).expect("stat").ino();
-
-    let saved = block_on(RealFs.save(&note, "after", stamp_of(&note))).expect("save");
-
-    assert_ne!(saved.identity.inode, before, "a rename gives a new inode");
-    assert_eq!(
-        saved.identity.inode,
-        fs::metadata(&note).expect("stat").ino(),
-        "the reported identity is the one the file now carries"
-    );
-    assert_eq!(fs::read_to_string(&note).expect("read"), "after");
 }
 
 #[test]
@@ -149,30 +108,6 @@ fn save_writes_through_a_symlink_rather_than_replacing_it() {
 }
 
 #[test]
-fn save_with_a_stale_stamp_preserves_the_bytes_it_would_have_destroyed() {
-    let dir = TempDir::new("conflict");
-    let note = dir.0.join("note.md");
-    fs::write(&note, "before").expect("write");
-    let stamp = stamp_of(&note);
-
-    rewrite(&note, "someone else's much longer text");
-
-    let saved = block_on(RealFs.save(&note, "ours", stamp)).expect("save");
-
-    let preserved = saved.preserved.expect("a conflict file");
-    assert_eq!(
-        fs::read_to_string(&preserved).expect("read"),
-        "someone else's much longer text"
-    );
-    assert_eq!(fs::read_to_string(&note).expect("read"), "ours");
-    assert_eq!(
-        preserved.extension().and_then(|ext| ext.to_str()),
-        Some("md"),
-        "an extension read_dir filters out would hide the only signal there is"
-    );
-}
-
-#[test]
 fn a_conflict_copy_is_never_written_through_a_symlink_at_its_name() {
     let dir = TempDir::new("conflict-symlink");
     let note = dir.0.join("Note.md");
@@ -200,6 +135,7 @@ fn a_conflict_copy_is_never_written_through_a_symlink_at_its_name() {
     assert!(fs::symlink_metadata(&planted).expect("stat").is_symlink());
 }
 
+/// Twin of `MemFs`'s, not an `Fs` rule: the setup sets an mtime by hand.
 #[test]
 fn a_conflict_copy_steps_past_a_folder_at_its_name() {
     let dir = TempDir::new("conflict-folder");
@@ -286,6 +222,7 @@ fn a_save_temp_is_never_written_through_a_symlink_at_its_name() {
     );
 }
 
+/// Not an `Fs` rule: the outside edit keeps the size and moves the mtime by hand.
 #[test]
 fn save_preserves_an_external_edit_that_kept_the_size() {
     let dir = TempDir::new("same-size");
@@ -301,72 +238,6 @@ fn save_preserves_an_external_edit_that_kept_the_size() {
     let preserved = saved.preserved.expect("a conflict file");
     assert_eq!(fs::read_to_string(&preserved).expect("read"), "theirs");
     assert_eq!(fs::read_to_string(&note).expect("read"), "ours");
-}
-
-#[test]
-fn save_reports_a_stamp_the_next_save_accepts() {
-    let dir = TempDir::new("chain");
-    let note = dir.0.join("note.md");
-    fs::write(&note, "before").expect("write");
-
-    let first = block_on(RealFs.save(&note, "one", stamp_of(&note))).expect("save");
-    let second = block_on(RealFs.save(&note, "two", first.stamp)).expect("save");
-
-    assert!(second.preserved.is_none());
-    assert_eq!(fs::read_to_string(&note).expect("read"), "two");
-    assert_eq!(names(&dir.0), vec!["note.md"]);
-}
-
-#[test]
-fn save_of_a_missing_note_recreates_it_and_preserves_nothing() {
-    let dir = TempDir::new("missing");
-    let note = dir.0.join("note.md");
-    fs::write(&note, "before").expect("write");
-    let stamp = stamp_of(&note);
-    fs::remove_file(&note).expect("remove");
-
-    let saved = block_on(RealFs.save(&note, "ours", stamp)).expect("save");
-
-    assert!(saved.preserved.is_none());
-    assert_eq!(fs::read_to_string(&note).expect("read"), "ours");
-}
-
-/// A present note whose folder left must not recreate it; a gone note's write creates it first (watcher spec, F9).
-#[test]
-fn save_to_a_path_whose_folders_are_missing_fails_until_create_parents() {
-    let dir = TempDir::new("missing-folders");
-    let note = dir.0.join("f").join("g").join("note.md");
-
-    let Err(VaultError::Io { source, .. }) = block_on(RealFs.save(&note, "ours", absent())) else {
-        panic!("a missing folder must fail");
-    };
-    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
-    assert!(names(&dir.0).is_empty(), "{:?}", names(&dir.0));
-
-    block_on(RealFs.create_parents(&note)).expect("create parents");
-    block_on(RealFs.create_parents(&note)).expect("again, over existing folders");
-    let saved = block_on(RealFs.save(&note, "ours", absent())).expect("save");
-
-    assert!(saved.preserved.is_none());
-    assert_eq!(fs::read_to_string(&note).expect("read"), "ours");
-    assert_eq!(names(&dir.0.join("f").join("g")), ["note.md"]);
-}
-
-/// The oracle for `MemFs`: neither a create nor a rename makes the folder it lands in.
-#[test]
-fn create_and_rename_under_a_missing_folder_are_not_found() {
-    let dir = TempDir::new("missing-parent");
-    let note = dir.0.join("a.md");
-    fs::write(&note, "a").expect("write");
-    let missing = dir.0.join("gone");
-
-    for new in [New::Note, New::Dir] {
-        let error = block_on(RealFs.create(&missing.join("x"), new)).expect_err("create");
-        assert_eq!(error.io_kind(), Some(ErrorKind::NotFound));
-    }
-    let error = block_on(RealFs.rename(&note, &missing.join("a.md"))).expect_err("rename");
-    assert_eq!(error.io_kind(), Some(ErrorKind::NotFound));
-    assert_eq!(names(&dir.0), ["a.md"]);
 }
 
 /// On a local disk the write fails too; the guard's mark is that the error names the note, not a temp file.
@@ -429,43 +300,6 @@ fn a_preserved_file_keeps_the_note_mode() {
 }
 
 #[test]
-fn read_dir_separates_directories_from_notes_and_skips_dotfiles() {
-    let dir = TempDir::new("read-dir");
-    fs::write(dir.0.join("a.md"), "a").expect("write");
-    fs::create_dir(dir.0.join("sub")).expect("mkdir");
-    fs::write(dir.0.join(".hidden.md"), "h").expect("write");
-
-    let mut entries = block_on(RealFs.read_dir(&dir.0)).expect("read_dir");
-    entries.sort_by(|x, y| x.path.cmp(&y.path));
-
-    assert_eq!(entries.len(), 2, "the dotfile must be skipped");
-    assert_eq!(entries[0].path, dir.0.join("a.md"));
-    assert_eq!(entries[0].kind, Kind::Note);
-    assert_eq!(entries[1].path, dir.0.join("sub"));
-    assert_eq!(entries[1].kind, Kind::Dir);
-}
-
-#[test]
-fn read_dir_maps_md_in_any_case_to_notes_and_the_rest_to_assets() {
-    let dir = TempDir::new("md-case");
-    for file in ["a.md", "B.MD", "c.Md", "d.mdx", "e.markdown", "photo.png"] {
-        fs::write(dir.0.join(file), "x").expect("write");
-    }
-
-    assert_eq!(
-        listed(&RealFs, &dir.0),
-        [
-            ("B.MD".to_owned(), Kind::Note),
-            ("a.md".to_owned(), Kind::Note),
-            ("c.Md".to_owned(), Kind::Note),
-            ("d.mdx".to_owned(), Kind::Asset),
-            ("e.markdown".to_owned(), Kind::Asset),
-            ("photo.png".to_owned(), Kind::Asset),
-        ]
-    );
-}
-
-#[test]
 fn read_dir_lists_other_files_as_assets_and_skips_symlinks_and_temp_files() {
     let dir = TempDir::new("filters");
     fs::write(dir.0.join("a.md"), "a").expect("write");
@@ -485,67 +319,6 @@ fn read_dir_lists_other_files_as_assets_and_skips_symlinks_and_temp_files() {
     );
 }
 
-/// App tests run on `MemFs` only: a file it lists differently from `RealFs` passes them and breaks on disk.
-#[test]
-fn mem_fs_lists_what_real_fs_lists() {
-    let dir = TempDir::new("listing-parity");
-    let mem = MemFs::new();
-    for file in [
-        "a.md",
-        "B.MD",
-        "photo.png",
-        "README",
-        ".hidden.md",
-        ".git/config",
-        "a.md.inkra-1-2.tmp",
-        "sub/b.md",
-    ] {
-        let path = dir.0.join(file);
-        fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
-        fs::write(&path, "x").expect("write");
-        mem.insert_file(Path::new("/vault").join(file), "x");
-    }
-    fs::create_dir(dir.0.join("empty")).expect("mkdir");
-    mem.insert_dir("/vault/empty");
-
-    let real = listed(&RealFs, &dir.0);
-    assert_eq!(listed(&mem, Path::new("/vault")), real);
-    assert_eq!(
-        real,
-        [
-            ("B.MD".to_owned(), Kind::Note),
-            ("README".to_owned(), Kind::Asset),
-            ("a.md".to_owned(), Kind::Note),
-            ("empty".to_owned(), Kind::Dir),
-            ("photo.png".to_owned(), Kind::Asset),
-            ("sub".to_owned(), Kind::Dir),
-        ]
-    );
-}
-
-/// Bytes as stored on both backends: an asset need not be UTF-8, which `load` refuses.
-#[test]
-fn read_bytes_returns_the_bytes_on_both_backends() {
-    let bytes = b"\x89PNG\r\n\x1a\n\xff\x00";
-    let dir = TempDir::new("read-bytes");
-    let real = dir.0.join("photo.png");
-    fs::write(&real, bytes).expect("write");
-    let mem = MemFs::new();
-    let virtual_path = Path::new("/vault/photo.png");
-    mem.insert_bytes(virtual_path, bytes.to_vec());
-
-    for (fs, path) in [(&RealFs as &dyn Fs, real.as_path()), (&mem, virtual_path)] {
-        assert_eq!(
-            block_on(fs.read_bytes(path, 64)).expect("read_bytes"),
-            bytes
-        );
-        assert!(matches!(
-            block_on(fs.load(path)),
-            Err(VaultError::NotUtf8 { .. })
-        ));
-    }
-}
-
 #[test]
 fn list_files_skips_dotfiles_dirs_and_symlinks() {
     let dir = TempDir::new("list-files");
@@ -560,53 +333,6 @@ fn list_files_skips_dotfiles_dirs_and_symlinks() {
     let files = block_on(RealFs.list_files(&dir.0)).expect("list_files");
 
     assert_eq!(files, vec![dir.0.join("a.txt"), dir.0.join("b.json")]);
-}
-
-/// A crash between a save's write and its rename leaves the temp file beside the target.
-#[test]
-fn list_files_skips_save_temp_files() {
-    let dir = TempDir::new("list-files-temp");
-    fs::write(dir.0.join("index.idx"), "i").expect("write");
-    fs::write(dir.0.join("index.idx.inkra-1-2.tmp"), "t").expect("write");
-    fs::write(dir.0.join(".hidden.idx"), "h").expect("write");
-
-    let files = block_on(RealFs.list_files(&dir.0)).expect("list_files");
-
-    assert_eq!(files, vec![dir.0.join("index.idx")]);
-}
-
-#[test]
-fn rename_moves_the_note_and_keeps_its_identity() {
-    let dir = TempDir::new("rename-identity");
-    let from = dir.0.join("before.md");
-    let to = dir.0.join("after.md");
-    fs::write(&from, "text").expect("write");
-    let before = fs::metadata(&from).expect("stat").ino();
-
-    block_on(RealFs.rename(&from, &to)).expect("rename");
-
-    assert_eq!(names(&dir.0), vec!["after.md".to_owned()]);
-    assert_eq!(fs::read_to_string(&to).expect("read"), "text");
-    assert_eq!(
-        fs::metadata(&to).expect("stat").ino(),
-        before,
-        "a rename must not change the inode"
-    );
-}
-
-#[test]
-fn rename_refuses_to_destroy_a_different_note() {
-    let dir = TempDir::new("rename-collision");
-    let from = dir.0.join("a.md");
-    let to = dir.0.join("b.md");
-    fs::write(&from, "mine").expect("write");
-    fs::write(&to, "theirs").expect("write");
-
-    let result = block_on(RealFs.rename(&from, &to));
-
-    assert!(result.is_err(), "the destination is a different note");
-    assert_eq!(fs::read_to_string(&to).expect("read"), "theirs");
-    assert_eq!(fs::read_to_string(&from).expect("read"), "mine");
 }
 
 /// APFS is case-insensitive-but-preserving by default, so this only exercises
@@ -640,22 +366,6 @@ fn rename_can_change_only_the_unicode_normalization_of_a_name() {
 
     assert_eq!(fs::metadata(&to).expect("stat").ino(), before);
     assert_eq!(names(&dir.0).len(), 1, "one file, not two spellings of it");
-}
-
-#[test]
-fn rename_moves_a_folder_with_its_subtree() {
-    let dir = TempDir::new("rename-folder");
-    let from = dir.0.join("projects");
-    let to = dir.0.join("archive");
-    fs::create_dir(&from).expect("create dir");
-    fs::write(from.join("plan.md"), "p").expect("write");
-    let before = fs::metadata(&from).expect("stat").ino();
-
-    block_on(RealFs.rename(&from, &to)).expect("rename the folder");
-
-    assert_eq!(names(&dir.0), vec!["archive".to_owned()]);
-    assert_eq!(fs::read_to_string(to.join("plan.md")).expect("read"), "p");
-    assert_eq!(fs::metadata(&to).expect("stat").ino(), before);
 }
 
 #[test]
@@ -704,46 +414,6 @@ fn trash_of_a_missing_path_fails() {
     assert!(block_on(RealFs.trash(&dir.0.join("gone.md"))).is_err());
 }
 
-#[test]
-fn create_makes_an_empty_note_and_refuses_an_occupied_name() {
-    let dir = TempDir::new("create");
-    let path = dir.0.join("new.md");
-
-    let identity = block_on(RealFs.create(&path, New::Note)).expect("create");
-
-    assert_eq!(fs::read_to_string(&path).expect("read"), "");
-    assert_eq!(identity.inode, fs::metadata(&path).expect("stat").ino());
-    assert!(
-        block_on(RealFs.create(&path, New::Note)).is_err(),
-        "a create must never take over an existing note"
-    );
-}
-
-#[test]
-fn create_makes_a_folder_the_scan_lists() {
-    let dir = TempDir::new("create-folder");
-    let path = dir.0.join("projects");
-
-    block_on(RealFs.create(&path, New::Dir)).expect("create");
-
-    let entries = block_on(RealFs.read_dir(&dir.0)).expect("read_dir");
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].kind, Kind::Dir);
-}
-
-#[test]
-fn check_dir_accepts_a_folder_and_refuses_the_rest() {
-    let dir = TempDir::new("check-dir");
-    fs::write(dir.0.join("a.md"), "").expect("write");
-
-    assert!(block_on(RealFs.check_dir(&dir.0)).is_ok());
-    assert!(
-        block_on(RealFs.check_dir(&dir.0.join("a.md"))).is_err(),
-        "a file"
-    );
-    assert!(block_on(RealFs.check_dir(&dir.0.join("missing"))).is_err());
-}
-
 /// `FSEvents` reports resolved paths: the event strips against the canonical root, not the link.
 #[test]
 fn watch_through_a_symlink_reports_a_new_note_under_one_of_its_roots() {
@@ -787,6 +457,7 @@ fn watch_through_a_symlink_reports_a_new_note_under_one_of_its_roots() {
     drop(watcher);
 }
 
+/// Beside the `Fs` rule because `Fs` listings hide temp files; only `std::fs` sees one left behind.
 #[test]
 fn replace_creates_missing_folders_overwrites_and_leaves_no_temp_file() {
     let dir = TempDir::new("replace-app-state");
@@ -797,18 +468,6 @@ fn replace_creates_missing_folders_overwrites_and_leaves_no_temp_file() {
 
     assert_eq!(fs::read_to_string(&file).expect("read"), "two");
     assert_eq!(names(&dir.0.join("sessions")), ["a.json"]);
-}
-
-#[test]
-fn replace_bytes_writes_bytes_that_are_not_utf8_under_missing_folders() {
-    let dir = TempDir::new("replace-bytes");
-    let file = dir.0.join("index").join("a.idx");
-
-    block_on(RealFs.replace_bytes(&file, &[0xff, 0x00, 0xfe]))
-        .expect("replace under missing folders");
-
-    assert_eq!(fs::read(&file).expect("read"), [0xff, 0x00, 0xfe]);
-    assert_eq!(names(&dir.0.join("index")), ["a.idx"]);
 }
 
 #[test]
@@ -851,17 +510,7 @@ fn a_failed_replace_leaves_no_temp_file() {
     assert_eq!(names(&dir.0), ["index.idx"]);
 }
 
-#[test]
-fn remove_file_removes_the_file_and_a_missing_file_is_ok() {
-    let dir = TempDir::new("remove-file");
-    let file = dir.0.join("index.idx");
-    fs::write(&file, "index").expect("write");
-
-    block_on(RealFs.remove_file(&file)).expect("remove");
-    assert_eq!(names(&dir.0), Vec::<String>::new());
-    block_on(RealFs.remove_file(&file)).expect("a missing file is Ok");
-}
-
+/// Beside the `Fs` rule because it ties the identity every `Fs` call reports to the kernel's.
 #[test]
 fn read_dir_reports_a_notes_size_and_identity_from_its_metadata() {
     let dir = TempDir::new("read-dir-size");
@@ -877,19 +526,7 @@ fn read_dir_reports_a_notes_size_and_identity_from_its_metadata() {
     assert_eq!(entries[0].identity.device, metadata.dev());
 }
 
-#[test]
-fn read_bytes_reads_a_file_of_max_len_and_refuses_one_byte_more() {
-    let dir = TempDir::new("read-bytes-cap");
-    let file = dir.0.join("index.idx");
-    fs::write(&file, b"\x00\xffcache").expect("write");
-
-    let bytes = block_on(RealFs.read_bytes(&file, 7)).expect("exactly max_len");
-    let error = block_on(RealFs.read_bytes(&file, 6)).expect_err("one byte over max_len");
-
-    assert_eq!(bytes, b"\x00\xffcache");
-    assert_eq!(error.io_kind(), Some(ErrorKind::FileTooLarge));
-}
-
+/// Twin of `MemFs`'s, not an `Fs` rule: a sparse file, which `Fs` cannot make.
 #[test]
 fn load_refuses_a_file_over_the_cap() {
     let dir = TempDir::new("load-cap");
