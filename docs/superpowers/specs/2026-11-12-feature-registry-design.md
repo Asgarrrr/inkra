@@ -3,7 +3,7 @@
 Status: **implemented**, slices 0 to 2 merged 2026-11-13 as PR #41 (`6a932d54`).
 Revision 4 closes O1 and O5 and aligns D3 and D6 with the code.
 Revision 5: slice 3 moves vault search onto the registry.
-Revision 6 splits the door in two: `Activation` wires, `FeatureCx` reads and acts (D3).
+Revision 6 splits the feature's context in two: `Activation` wires, `FeatureCx` reads and acts (D3).
 Revision 1 was attacked by three reviews, revision 2 by a second red team (see
 Review). Revision 3 applied their fixes and four owner verdicts: decorations
 leave this spec, the host surface is built now, switches are per vault, and
@@ -109,7 +109,7 @@ else depends on it. Otherwise it is core.
 | settings, themes, command palette | |
 
 Each core item fails the test on the code. The file tree is the only surface for
-new folder, rename and trash (`keymap.rs:74,77`). The palette is the only door to a
+new folder, rename and trash (`keymap.rs:74,77`). The palette is the only way to run a
 command with no key (`SelectTheme`, `RebuildIndex`). Following a link resolves
 through the index (`shell/activation.rs:278-301`). A core item uses a registry contract
 where one exists (Files implements `Pane`) and has no manifest. The tree gets a
@@ -202,7 +202,7 @@ shell activates a feature whose layer the first shell's feature already listens 
 reach it: `replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec,
 D2).
 
-A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is
+A feature gets two contexts, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
 registration (D5), everything the handle tracks. `FeatureCx` (`shell/features/cx.rs`) is what
 a command handler, a pick or an event receives: host calls (D4), `update` and owned modals. It
@@ -614,14 +614,16 @@ and the call. Timing is for diagnosis: it stops nothing.
 Each runs inside `AppShell::timed`, which measures the wall time from the call's
 start to its return.
 
-**What enforces it.** The first five callbacks take a `FeatureCx`, or an
-`Activation` that holds one. Its fields are private to `shell::features`, and
-`timed` is its one builder, so a callback that takes one cannot run untimed. A
-pane hook takes a `Door` instead: `PaneEntry::shown` and `PaneEntry::hidden` ask
-for one, and only `call_pane` makes one. `call_pane` runs a feature's pane through
-`timed`; a core pane, Files, is no feature's call and runs untimed. The module
-boundary is the guard: inside `shell::features`, a second `FeatureCx` literal or
-`Door(())` would compile, and a new `PaneEntry` hook must take a `Door` by choice.
+**What enforces it.** The door's two contexts are `FeatureCx` and `Activation`,
+which holds a `FeatureCx`. The first five callbacks take one of them. The fields
+of `FeatureCx` are private to `shell::features`, and `timed` is its one builder.
+So a callback that takes a context cannot run untimed. A pane hook is
+`PaneEntry::shown` or `PaneEntry::hidden`. It takes a `Door` instead: the token
+that proves a call came through the door. Only `call_pane` makes one. `call_pane`
+runs a feature's pane through `timed`; a core pane, Files, is no feature's call
+and runs untimed. The module boundary is the guard. Inside `shell::features`, a
+second `FeatureCx` literal or `Door(())` would compile. Nothing makes a new
+`PaneEntry` method take a `Door`: its author must add one.
 
 **The budget.** 2 ms, from `over_budget` (`feature/mod.rs`). The decoration layer
 times its listener and open functions against the same function.
@@ -639,15 +641,19 @@ table. The app's logger writes it to stderr as, for example,
 
 **What the budget does not cover, and why.**
 
-- A pane's `render` and `header`. gpui's frame calls them, and the frame's cost is
-  the layout bench's subject.
+- A pane's `render` and `header`. gpui's frame calls them, and no bench measures
+  them: the layout bench shapes a note and renders no pane.
 - A pane's `focus`. It is a read, as `header` is, and two of its callers
   (`active_group`, `pane_focus`) hold only `&self`, where no `FeatureCx` can be
   built.
 - A feature's own subscriptions and tasks. The feature takes them in its entity's
   `Context`, which the door does not see. Backlinks rebuilds from two of them
-  (`backlinks/mod.rs:125-126`), and highlighting lands its lexes from a task.
-  Routing every subscription through the door is the owner's open question.
+  (`backlinks/mod.rs:127-128`), and highlighting lands its lexes from a task.
+  Routing them through the door is open question O6.
+- A feature's `PickerDelegate` methods (`update_matches`, `apply_matches`,
+  `confirm`, `render_row`, …). The `Picker` calls them in its own entity's
+  `Context`, untimed, and the door makes none of those calls. Only the delegate's
+  build is timed: `toggle_picker` runs it inside the call that opens the picker.
 - A layer's listener and its open function. The decoration layer times them in
   `decorations/listen.rs` (`listen::timed`), and its line names the layer and its
   feature (decoration layer spec, D11).
@@ -659,17 +665,18 @@ table. The app's logger writes it to stderr as, for example,
 | launch with every feature on: no feature activates before the first frame | `no_built_in_feature_activates_before_the_first_frame` on `BUILTIN`, `eager_feature_activates_after_the_first_draw` on a fake (`shell/tests/feature_launch.rs`) |
 | hidden backlinks: zero rebuilds across `NotesChanged` and build applies; one rebuild when shown | `hidden_backlinks_rebuild_zero_times_then_once_on_show` (`shell/tests/backlinks_feature.rs`) |
 | a feature without layers adds no work to the keystroke path (decoration layer spec, D4); a layer's listener hears each edit and is timed by the decoration layer | `a_feature_without_layers_tracks_no_buffer` (`shell/tests/decorations.rs`) pins the first half; the decoration layer spec's D11 gates the second |
-| a call past the budget logs one line naming its call | `an_activation_and_a_command_past_the_budget_each_log_a_line_naming_it`, `a_pane_hidden_then_shown_past_the_budget_logs_a_line_naming_each` (`shell/tests/feature_budget.rs`); no test overruns in `subscribe`, `on_note_shown` or `on_pick`, which `FeatureCx` times by construction |
+| a call past the budget logs one line naming its call | `an_activation_and_a_command_past_the_budget_each_log_a_line_naming_it`, `a_subscription_a_pick_and_a_note_shown_past_the_budget_each_log_a_line_naming_it`, `a_pane_hidden_then_shown_past_the_budget_logs_a_line_naming_each` (`shell/tests/feature_budget.rs`) |
 | a call under the budget logs nothing | `a_call_under_the_budget_logs_nothing` (same file) |
 
-The budget tests read the line through a test logger that keeps each line on the
-thread that logged it, and they fail with a message when another logger was
-installed first. The `Timeline` marks of D6 show in `bench-compare.sh`.
+The budget tests read the line through a test logger. The logger keeps each line
+on the thread that logged it. The tests fail with a message when another logger
+was installed first. The `Timeline` marks of D6 show in `bench-compare.sh`.
 
-**Deviation from Zed.** Zed bounds a WASM extension's call by wasmtime's epoch
-interruption, every 100 ms
-(`vendor/zed-reference/crates/extension_host/src/wasm_host.rs:570-598`, `:685-687`),
-and logs no slow call. We found no timer on its panels' calls
+**Deviation from Zed.** Zed runs a WASM extension's call under wasmtime's epoch
+interruption, with a deadline every 100 ms
+(`vendor/zed-reference/crates/extension_host/src/wasm_host.rs:570-598`, `:685-687`).
+At each deadline the call yields to the executor and resumes with a new deadline.
+The deadline does not end the call, and Zed logs no slow call. We found no timer on its panels' calls
 (`vendor/zed-reference/crates/workspace/src/dock.rs` reads no clock). We time
 native built-ins because they cannot be preempted. Auto-disable after repeated
 overruns, and preemption by epoch deadline, belong to the external tier.
@@ -817,6 +824,9 @@ and count tests.
 - **O4.** User tier: Rust compiled to WASM, or an embedded script runtime (Luau)
   for save-and-reload? The neutral audit found no trustworthy numbers; a short
   spike of each would settle it. Next spec.
+- **O6.** Should a feature's own subscriptions and tasks run through the door, so
+  the budget times them? Today a feature takes them in its entity's `Context`, and
+  they run untimed (D11).
 
 O2 (highlighting as the second decoration producer) left with D9 of revision 1.
 O3 (switch scope) is settled: per vault.
