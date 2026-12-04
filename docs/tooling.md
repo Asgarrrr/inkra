@@ -72,8 +72,15 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   "workaround": banning honest words only teaches rewording.
 - **The hook waits on cargo's lock.** When another cargo process holds it past the hook's
   30 s timeout, the edit gets no diagnostics; run `./scripts/check.sh`.
+- **Test files.** `scripts/test-files.sh` lists them, for the line ceilings and the duplication
+  ratchet alike. A test file is what the code compiles only under test: the file of a
+  `#[cfg(test)] mod name;`, every file below that module, and a crate's `tests/` directory. A
+  file name decides nothing: `feature/fakes.rs` is a test file, and a `*_tests.rs` declared
+  without `#[cfg(test)]` is source. ast-grep finds the declarations, so a `#[cfg(test)]` in a
+  comment or a string does not count. A `#[cfg(any(test, ...))]` module is source, since a
+  feature builds it outside tests. A declaration the script cannot resolve to a file fails it.
 - **The line ceilings.** `scripts/line-ceilings.tsv` lists every source file past 400
-  lines with its length as a ceiling. Test files (`tests.rs`, `*_tests.rs`, `tests/`) are
+  lines with its length as a ceiling. Test files are
   exempt: adding a test must not force a split first. The hook still warns on them past 400. A listed file fails when
   it grows past its ceiling; an unlisted file fails past 400. The ceilings only
   go down, so a split is never undone by later growth. A file that shrinks fails
@@ -84,7 +91,8 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
 - **The duplication ratchet.** `scripts/duplication.sh` fails when a run of 6 source lines
   holding 3 statements appears more often than at the branch base (the merge base with
   `origin/main`): copied logic is extracted, not pasted. Blank lines, comments, `use` lines and
-  lone braces do not count; test files and benches are exempt. A duplicate already at the base
+  lone braces do not count; test files and benches are exempt. The base's test files are read
+  from the base's own `mod` lines. A duplicate already at the base
   passes, so the rule only stops new copies. Replayed on the 205 commits of the repo past
   10 000 lines, it fails 6, each a real copy. `scripts/verify` runs it before `check.sh`; CI's
   shallow checkout has no base, so CI does not.

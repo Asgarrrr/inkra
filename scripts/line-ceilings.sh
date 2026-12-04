@@ -8,9 +8,10 @@ limit=400
 table=scripts/line-ceilings.tsv
 lower_command="./scripts/line-ceilings.sh --lower"
 
-# Test files are exempt: a new test must not force a split; the PostToolUse hook still warns past 400.
+# Test files (scripts/test-files.sh) are exempt: a new test must not force a split; the PostToolUse hook still warns past 400.
+# usage: source_files <test files>
 source_files() {
-  find crates -name '*.rs' -type f | grep -vE '(^|/)(tests|[^/]*_tests)\.rs$|/tests/' | sort
+  find crates -name '*.rs' -type f | grep -vxF "$1" | sort
 }
 
 lines_of() {
@@ -18,7 +19,8 @@ lines_of() {
 }
 
 check() {
-  local failed=0 path ceiling lines listed
+  local failed=0 path ceiling lines listed tests
+  tests=$(./scripts/test-files.sh)
   while IFS=$'\t' read -r path ceiling || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     case "$ceiling" in
@@ -50,7 +52,7 @@ check() {
       echo "ERROR: $path has $lines lines, past $limit and not in $table — split it by concern" >&2
       failed=1
     fi
-  done < <(source_files)
+  done < <(source_files "$tests")
 
   return "$failed"
 }
