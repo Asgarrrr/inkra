@@ -96,3 +96,15 @@ fn unpark_forgets_its_anchors() {
     let _ = parked.unpark(&mut buffer);
     let _ = buffer.resolve(end);
 }
+
+#[test]
+#[should_panic(expected = "not live")]
+fn forget_forgets_both_anchors() {
+    let mut buffer = Buffer::new("hello");
+    let parked = ParkedSelection::park(&Selection::new(at(1)..at(3), false), &mut buffer);
+    let (start, end) = (parked.start, parked.end);
+    parked.forget(&mut buffer);
+    let start = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| buffer.resolve(start)));
+    assert!(start.is_err(), "the start is forgotten");
+    let _ = buffer.resolve(end);
+}

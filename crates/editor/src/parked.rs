@@ -30,9 +30,17 @@ impl ParkedSelection {
     #[must_use]
     pub fn unpark(self, buffer: &mut Buffer) -> Selection {
         let selection = self.peek(buffer);
+        self.forget(buffer);
+        selection
+    }
+
+    /// As `unpark`, reading nothing.
+    ///
+    /// # Panics
+    /// As `unpark`.
+    pub fn forget(self, buffer: &mut Buffer) {
         buffer.forget(self.start);
         buffer.forget(self.end);
-        selection
     }
 
     /// As `unpark`, forgetting nothing: the selection stays parked.

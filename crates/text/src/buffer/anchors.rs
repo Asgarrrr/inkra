@@ -45,6 +45,16 @@ impl Buffer {
         );
     }
 
+    /// `resolve`, then `forget`: an anchor's last read.
+    ///
+    /// # Panics
+    /// As `resolve`.
+    pub fn take(&mut self, anchor: Anchor) -> ByteOffset {
+        let offset = self.resolve(anchor);
+        self.forget(anchor);
+        offset
+    }
+
     pub(super) fn shift_anchors(
         &mut self,
         at: ByteOffset,

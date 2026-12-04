@@ -99,9 +99,10 @@ pub(super) struct ParkedTop {
 impl ParkedTop {
     /// `below` is kept: restoring bounds it by the row's height in the new layout.
     pub(super) fn unpark(self, buffer: &mut Buffer) -> TopLine {
-        let top = self.peek(buffer);
-        buffer.forget(self.offset);
-        top
+        TopLine {
+            offset: buffer.take(self.offset),
+            below: self.below,
+        }
     }
 
     /// As `unpark`, forgetting nothing.

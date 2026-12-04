@@ -195,7 +195,8 @@ transaction id (`editor.rs:1437-1450`), deliberately not inside the buffer.
 ## Anchors
 
 A position that survives edits. `Buffer::anchor(offset, bias)` returns an
-`Anchor`; `resolve` reads it back as a `ByteOffset`, `forget` drops it. Every
+`Anchor`; `resolve` reads it back as a `ByteOffset`, `forget` drops it, and
+`take` does both, for an anchor's last read. Every
 mutation of the text — `Txn::replace`, and the edits `undo` and `redo` replay —
 runs each live anchor through `transform` in `anchor.rs`. That function is the
 whole model: shift past the edit, or, at the edit's own start, let `Bias` pick
