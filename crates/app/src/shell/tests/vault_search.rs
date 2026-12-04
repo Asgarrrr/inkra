@@ -9,7 +9,9 @@ use inkra_vault::{EntryId, Fs};
 
 use super::features::palette_lists;
 use super::pane_features::switch;
-use super::{activate, editor, has_modal, no_vault, open_vault, showing, tree_focused};
+use super::{
+    activate, editor, editor_focused, has_modal, no_vault, open_vault, showing, tree_focused,
+};
 use crate::keymap::key_bindings;
 use crate::open::Open;
 use crate::picker::runs::SEARCH_DEBOUNCE;
@@ -53,14 +55,6 @@ fn modal_is<D: PickerDelegate>(window: WindowHandle<AppShell>, cx: &mut VisualTe
         .expect("the shell is open")
 }
 
-fn editor_focused(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
-    window
-        .update(cx, |shell, window, cx| {
-            shell.focus_handle(cx).is_focused(window)
-        })
-        .expect("the shell is open")
-}
-
 fn settle(cx: &mut VisualTestContext) {
     cx.executor().advance_clock(SEARCH_DEBOUNCE);
     cx.run_until_parked();
@@ -75,7 +69,7 @@ fn cmd_shift_f_opens_vault_search_and_again_closes_it(cx: &mut TestAppContext) {
 
     visual.simulate_keystrokes("cmd-shift-f");
     assert!(!has_modal(&window, &mut visual));
-    assert!(editor_focused(window, &mut visual));
+    assert!(editor_focused(&window, &mut visual));
 }
 
 #[gpui::test]
@@ -89,7 +83,7 @@ fn cmd_shift_f_replaces_quick_open(cx: &mut TestAppContext) {
     assert!(modal_is::<VaultSearchDelegate>(window, &mut visual));
     visual.simulate_keystrokes("escape");
     assert!(
-        editor_focused(window, &mut visual),
+        editor_focused(&window, &mut visual),
         "the focus before cmd-p"
     );
 }
@@ -115,7 +109,7 @@ fn enter_opens_the_note_of_the_selected_hit(cx: &mut TestAppContext) {
 
     assert_eq!(showing(&window, &mut visual), Some(b));
     assert!(!has_modal(&window, &mut visual));
-    assert!(editor_focused(window, &mut visual));
+    assert!(editor_focused(&window, &mut visual));
 }
 
 #[gpui::test]
@@ -196,7 +190,7 @@ fn a_hit_far_down_a_long_note_opens_selected_and_in_view(cx: &mut TestAppContext
         assert!(editor.scroll_y() < px(0.), "the note opened at its top");
         assert!(editor.caret_in_view(), "the caret is outside the viewport");
     });
-    assert!(editor_focused(window, &mut visual));
+    assert!(editor_focused(&window, &mut visual));
 }
 
 /// Rebinding would reset the undo stack with the buffer, and the caret and scroll with it.
@@ -222,7 +216,7 @@ fn a_hit_in_the_note_showing_selects_without_rebinding(cx: &mut TestAppContext) 
         assert_eq!(editor.selected(), range_of(&long, "plan"));
         assert!(editor.caret_in_view(), "the caret is outside the viewport");
     });
-    assert!(editor_focused(window, &mut visual));
+    assert!(editor_focused(&window, &mut visual));
     visual.simulate_keystrokes("cmd-z");
     editor(&window, &mut visual).update(&mut visual, |editor, cx| {
         assert_eq!(
@@ -313,7 +307,7 @@ fn disabling_vault_search_closes_its_picker_mid_query(cx: &mut TestAppContext) {
     settle(&mut visual);
 
     assert!(!has_modal(&window, &mut visual));
-    assert!(editor_focused(window, &mut visual));
+    assert!(editor_focused(&window, &mut visual));
     assert!(picker.upgrade().is_none(), "nothing holds the picker");
     assert_eq!(showing(&window, &mut visual), Some(a));
 }
