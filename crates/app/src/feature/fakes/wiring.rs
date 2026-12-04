@@ -1,6 +1,6 @@
 //! Test features for what a feature wires and opens: one whose wiring nothing else holds, one that
 //! wires what its manifest does not declare, one that wires its manifest's items a set number of
-//! times, and one that opens a picker.
+//! times, and one that toggles a picker.
 
 use std::cell::{Cell, RefCell};
 
@@ -118,7 +118,7 @@ pub(crate) static COUNT_FAKE: Manifest = Manifest {
     activate: activate_count,
 };
 
-/// Its one command opens a picker it owns.
+/// Its one command toggles a picker it owns.
 pub(crate) static PICK_FAKE: Manifest = Manifest {
     id: FeatureId::new("pick_fake"),
     default_on: true,
@@ -128,7 +128,7 @@ pub(crate) static PICK_FAKE: Manifest = Manifest {
     layers: &[],
     activate: |fcx| {
         fcx.on_command::<PickFake>(|fcx| {
-            fcx.open_picker(|_| Letters::<1>::new(&["x"]), |_: &Dismissed, _| {});
+            fcx.toggle_picker(|_| Letters::<1>::new(&["x"]), |_: &Dismissed, _| {});
         });
     },
 };

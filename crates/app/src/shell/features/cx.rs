@@ -59,8 +59,9 @@ impl FeatureCx<'_, '_> {
         });
     }
 
-    /// A modal owned by the feature: switching it off closes the modal. Each `E` reaches `on_pick` while it is on.
-    pub(crate) fn open_picker<D, E: 'static>(
+    /// Opens a modal owned by the feature, or closes one of the same kind; switching the feature off
+    /// closes it. Each `E` reaches `on_pick` while it is on.
+    pub(crate) fn toggle_picker<D, E: 'static>(
         &mut self,
         delegate: impl FnOnce(&mut Context<Picker<D>>) -> D,
         on_pick: impl Fn(&E, &mut FeatureCx) + 'static,

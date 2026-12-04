@@ -244,7 +244,7 @@ event alone, and a panel shown after the note opened stayed empty.
 |---|---|---|
 | `index()` | `Entity<IndexSync>` | quick open's `IndexDelegate` and `Runs`; backlinks' `backlinks`, `cached`, `reader`, `forget`, `stale` |
 | `vault()` | `Entity<Vault>` | display names |
-| `open_picker(delegate, on_pick)` | a modal owned by the feature (`Modal.owner`); closed on disable | `toggle_picker(owner, …)` |
+| `toggle_picker(delegate, on_pick)` | opens a modal owned by the feature (`Modal.owner`), or closes one of the same kind; closed on disable | `AppShell::toggle_picker(owner, …)` |
 
 Quick open and backlinks lean on the whole index machinery: `Runs` and its
 `Ledger` (the deferred re-run), excerpts streamed through `reader(cx)`
@@ -272,7 +272,7 @@ backlinks pass `None`. The range is a plain value, so floor 1 can still mirror i
 
 `Activation` gives three reads, `shown()`, `index()` and `vault()`, and the calls that add to the
 handle: `on_command`, `new`, `subscribe`, `on_note_shown`, `on_text_change` and `register_pane`
-(D5). The calls that act, `open` and `open_picker`, are on `FeatureCx` only. So a call to
+(D5). The calls that act, `open` and `toggle_picker`, are on `FeatureCx` only. So a call to
 `activate` opens nothing, by type: a picker opens from a command's handler, once the activation is
 stored. A closure that `new`'s `Context` defers is outside the type's reach: it runs later with the
 `App`, which reaches every window and the shell, so after a defer "`activate` opens nothing" is a
@@ -615,7 +615,7 @@ From the engine demos. Listed so D3 and D4 leave room; none is built here.
   (`PaneButton`) are data too.
 - Shell calls (D4) take and return values; events carry ids and values.
 - A feature never holds a host borrow across a call.
-- Floor-2 calls (`index()`, `vault()`, `open_picker`, `Pane`) are the ones the WIT
+- Floor-2 calls (`index()`, `vault()`, `toggle_picker`, `Pane`) are the ones the WIT
   spec must replace: the index by a value API with revisions and cancellation, the
   picker and panes by declarative equivalents.
 
@@ -665,7 +665,7 @@ and count tests.
    `simulate_keystrokes`; its palette entry gone when off; vault A then vault B with
    opposite switches, B never builds a disabled feature; the cross-feature key test.
 1b. **Quick open on the registry.** Its state in its own entity, `QuickOpen` owned
-   by the feature, `recent`, `open`, `index()`, `open_picker`, the disable
+   by the feature, `recent`, `open`, `index()`, `toggle_picker`, the disable
    transaction's modal steps. Tests: `⌘P` on, off, on again; disable with the picker
    open and a query outstanding.
 2. **Pane contract and backlinks.** `Pane`, `PaneEntry`, `PaneHeader`, Files and
@@ -677,7 +677,7 @@ and count tests.
    rebuilds while hidden; the fake pane's input loses focus when hidden; the shots
    unchanged. `inkra-tabs` changes, so `cargo mutants --in-diff` runs on it.
 3. **Vault search on the registry.** Its manifest, `⌘⇧F` gated by its switch, the
-   picker owned by the feature through `open_picker`, a hit opened selected through
+   picker owned by the feature through `toggle_picker`, a hit opened selected through
    `open(file, at, Open)`; the core action and binding go. Tests: `⌘⇧F` on, off, on
    again; disable with the picker open and a query outstanding. The shots unchanged;
    `./scripts/test-names.sh` before and after shows only the added tests. Vault

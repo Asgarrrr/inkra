@@ -59,7 +59,7 @@ pub(crate) static MANIFEST: Manifest = Manifest {
 fn activate(fcx: &mut Activation) {
     fcx.on_command::<SearchVault>(|fcx| {
         let (links, vault) = (fcx.index(), fcx.vault());
-        fcx.open_picker(
+        fcx.toggle_picker(
             |cx| VaultSearchDelegate::new(&links, vault, cx),
             |event: &HitActivated, fcx| fcx.open(event.note, Some(event.range.clone()), event.open),
         );

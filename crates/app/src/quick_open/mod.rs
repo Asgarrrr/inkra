@@ -49,7 +49,7 @@ fn activate(fcx: &mut Activation) {
     fcx.on_command::<QuickOpen>(|fcx| {
         let links = fcx.index();
         let (shown, recent) = (fcx.shown(), fcx.recent());
-        fcx.open_picker(
+        fcx.toggle_picker(
             |cx| QuickOpenDelegate::new(&links, shown, recent, cx),
             |event: &FileActivated, fcx| fcx.open(event.file, None, event.open),
         );
