@@ -1,0 +1,18 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+# The seeds below came from deleting MemFs's refusal arms one at a time (in
+# Tree::put, Tree::write_file and the rename): each is the smallest sequence
+# where the fake then answers otherwise than RealFs.
+cc 9441c5ab160f7daaf3c822f55e81e2da97d13f164c84f4e4634b98b5b1cb4e8b # shrinks to seeded = true, calls = [CreateNote(0)]
+cc 14edd368e83812bb41a7b5d4b6bbd16088d661ebbda6903b57b8e2e37fc9a4cb # shrinks to seeded = false, calls = [CreateNote(2)]
+cc fcd075e2c288cd8f548775b8c317e2da7c20a5bc5097c0763d78de486183b0a8 # shrinks to seeded = true, calls = [Save(1)]
+cc 7e2200342047a0c53bf918d267739c3e1b4818535c50e72dc7b5d8014e756937 # shrinks to seeded = false, calls = [Save(2)]
+cc 9f3258a2101e8b3302b3fda7f821a78b5a798d0a18cfc9a4c3eccca972e5061e # shrinks to seeded = true, calls = [Rename(2, 0)]
+cc f69854c84dec343f0f831a5bb838a797ea35f52d45c67f4a588722bd051291db # shrinks to seeded = false, calls = [Save(1), Rename(1, 2)]
+cc 094821470dc11d8bfd72ece7c8bdfa851fd7ec87ca7d19e97457e2b632fe8700 # shrinks to seeded = true, calls = [Rename(3, 0)]
+cc 3645ec54c47cf5009c7fc60d1d45feb086a21690242413605fcd7597f4297968 # shrinks to seeded = false, calls = [Rename(2, 0)]
+cc 5d4e555ca7674b9a8a6d1abd4d9e27f9c40a7c518f143bf1da11db01c83bddb2 # shrinks to seeded = true, calls = [Rename(1, 3)]

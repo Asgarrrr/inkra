@@ -156,13 +156,10 @@ impl State {
         injected(&mut self.failing_saves, path, temp)
     }
 
-    /// A save's temp, as `RealFs::replace` fails to create it: a read-only or a missing folder.
+    /// A save's temp, as `RealFs::replace` fails to create it in a read-only folder.
     pub(super) fn refused_write(&self, path: &Path, temp: &Path) -> Result<()> {
         if self.unwritable.contains(path) {
             return Err(io(temp, ErrorKind::PermissionDenied));
-        }
-        if self.missing_parent(path) {
-            return Err(io(temp, ErrorKind::NotFound));
         }
         Ok(())
     }

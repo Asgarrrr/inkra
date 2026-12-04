@@ -166,10 +166,12 @@ impl Watcher {
     }
 }
 
+/// A path resolves as the kernel resolves it: the first missing ancestor is `NotFound`, the first
+/// file ancestor `NotADirectory`. The rules both backends share are the tests in `vault/tests/fs`.
 #[async_trait]
 pub trait Fs: Send + Sync {
-    /// Direct children only. Skips what `listable` refuses, and skips symlinks itself so the walk
-    /// avoids link loops without detecting them.
+    /// Direct children only, in no order. Skips what `listable` refuses, and skips symlinks itself
+    /// so the walk avoids link loops without detecting them.
     async fn read_dir(&self, path: &Path) -> Result<Vec<DirEntry>>;
 
     /// `dir`'s direct children that are regular files, any extension, sorted by path. Skips what
@@ -180,23 +182,26 @@ pub trait Fs: Send + Sync {
     async fn check_dir(&self, path: &Path) -> Result<()>;
 
     /// Normalizes line endings: `Buffer` assumes no `\r` anywhere. A file over `MAX_TEXT_BYTES` is
-    /// refused, as `read_bytes` refuses one over its `max_len`.
+    /// refused, as `read_bytes` refuses one over its `max_len`. A folder is `IsADirectory`.
     async fn load(&self, path: &Path) -> Result<Loaded>;
 
-    /// The bytes as stored. A file over `max_len` is refused from its size before any read.
+    /// The bytes as stored. A file over `max_len` is refused from its size before any read. A
+    /// folder fails: `IsADirectory`, or `FileTooLarge` when its platform size passes `max_len`.
     async fn read_bytes(&self, path: &Path, max_len: u64) -> Result<Vec<u8>>;
 
     /// Replaces the file rather than truncating it. If `expected` disagrees
     /// with what's on disk, preserves the current bytes before overwriting.
-    /// Fails when `path`'s folder is missing.
+    /// Fails when `path`'s folder is missing. A folder at `path` is `IsADirectory`.
     async fn save(&self, path: &Path, text: &str, expected: Stamp) -> Result<Saved>;
 
     /// Creates every missing folder above `path`, as `mkdir -p`; succeeds when they exist. Not
     /// part of `save`: only the caller knows the folder should come back (a note gone from disk),
-    /// and a present note whose folder moved away must fail, not be written beside its copy.
+    /// and a present note whose folder moved away must fail, not be written beside its copy. A
+    /// file at `path`'s parent is `AlreadyExists`; a file above it `NotADirectory`.
     async fn create_parents(&self, path: &Path) -> Result<()>;
 
     /// Atomic, creating missing folders; no conflict check, so for the app's own state, never a note.
+    /// A folder at `path` is `IsADirectory`. The file gets a new identity.
     async fn replace_bytes(&self, path: &Path, bytes: &[u8]) -> Result<()>;
 
     /// Removes a file; one already missing is `Ok`, a folder is an error.
@@ -206,7 +211,7 @@ pub trait Fs: Send + Sync {
     async fn create(&self, path: &Path, new: New) -> Result<FileIdentity>;
 
     /// Moves `from` to `to`, never replacing a *different* file at `to`, and
-    /// never changing the inode.
+    /// never changing the inode. A missing `from` is `NotFound`, onto itself included.
     async fn rename(&self, from: &Path, to: &Path) -> Result<()>;
 
     /// Moves a note to the platform trash. Notes only; directories deferred.

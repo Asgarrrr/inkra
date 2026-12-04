@@ -1,37 +1,40 @@
-//! An in-memory `Fs` for tests: a `BTreeMap`, injectable errors and gates on
-//! both I/O paths, not a simulated kernel.
+//! An in-memory `Fs` for tests: one tree of folders and files, resolved as the kernel resolves
+//! paths, with gates and injected errors. What it does not model: the vault spec, `MemFs`.
 
 mod errors;
 mod faults;
 mod fixture;
+mod mint;
 mod rename;
 mod save;
+mod tree;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use futures::channel::oneshot;
 use futures::future::Shared;
 
 use crate::fs::{
-    DirEntry, FileIdentity, Fs, Kind, Loaded, MAX_TEXT_BYTES, Mtime, New, Result, Saved, Stamp,
+    DirEntry, FileIdentity, Fs, Kind, Loaded, MAX_TEXT_BYTES, New, Result, Saved, Stamp,
     VaultError, listable,
 };
 use crate::watch::Watch;
 
 use errors::{io, stamp_of};
 pub use faults::Gate;
+use mint::Identity;
+use tree::{Body, Node, Slot, Tree};
 
 #[derive(Default)]
 struct State {
-    files: BTreeMap<PathBuf, (Vec<u8>, Mtime, FileIdentity)>,
-    dirs: BTreeMap<PathBuf, (Mtime, FileIdentity)>,
-    next_inode: u64,
+    tree: Tree,
+    /// The highest inode held or given: a mint takes the one after.
+    last_inode: u64,
     unreadable: BTreeSet<PathBuf>,
     unwritable: BTreeSet<PathBuf>,
     clock: u64,
@@ -48,7 +51,7 @@ struct State {
     /// removable (no trash on the volume, say).
     untrashable: BTreeSet<PathBuf>,
     /// A move, not a drop, so a trashed note stays recoverable in tests.
-    trashed: BTreeMap<PathBuf, (Vec<u8>, Mtime, FileIdentity)>,
+    trashed: BTreeMap<PathBuf, Node>,
     /// Loads started per path, found or not.
     loads: BTreeMap<PathBuf, usize>,
     /// Byte reads started per path, found or not.
@@ -67,41 +70,20 @@ struct State {
 }
 
 impl State {
-    /// As `RealFs`: a folder renamed or removed under a walk fails, it does not read as empty.
-    fn readable_dir(&self, path: &Path) -> Result<()> {
-        if self.unreadable.contains(path) {
-            return Err(io(path, ErrorKind::PermissionDenied));
-        }
-        if self.files.contains_key(path) {
-            return Err(io(path, ErrorKind::NotADirectory));
-        }
-        if !self.dirs.contains_key(path) {
-            return Err(io(path, ErrorKind::NotFound));
-        }
-        Ok(())
-    }
-
-    /// A file or a folder: what `RealFs` asks `symlink_metadata`.
-    fn exists(&self, path: &Path) -> bool {
-        self.files.contains_key(path) || self.dirs.contains_key(path)
-    }
-
-    /// As `RealFs`: a create, a rename or a save's temp file cannot land in a missing folder.
-    fn missing_parent(&self, path: &Path) -> bool {
-        path.parent()
-            .is_some_and(|parent| !self.dirs.contains_key(parent))
-    }
-
     /// As `RealFs`: an unreadable, missing or over-`max_len` file is refused before a byte is handed out.
-    fn readable_file(&self, path: &Path, max_len: u64) -> Result<&(Vec<u8>, Mtime, FileIdentity)> {
+    fn readable_file(&self, path: &Path, max_len: u64) -> Result<(&Node, &[u8])> {
         self.refused_load(path)?;
-        let Some(file) = self.files.get(path) else {
-            return Err(io(path, ErrorKind::NotFound));
-        };
-        if file.0.len() as u64 > max_len {
+        let (node, bytes) = self.tree.file(path).map_err(|kind| io(path, kind))?;
+        if bytes.len() as u64 > max_len {
             return Err(io(path, ErrorKind::FileTooLarge));
         }
-        Ok(file)
+        Ok((node, bytes))
+    }
+
+    /// A listed folder, refused as `RealFs` refuses it.
+    fn readable_dir(&self, path: &Path) -> Result<()> {
+        self.refused_load(path)?;
+        self.tree.dir(path).map_err(|kind| io(path, kind))
     }
 }
 
@@ -119,58 +101,12 @@ impl MemFs {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            state: Mutex::new(State {
-                next_inode: 1,
-                ..State::default()
-            }),
+            state: Mutex::new(State::default()),
         }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn fresh_identity(state: &mut State) -> FileIdentity {
-        let inode = state.next_inode;
-        state.next_inode += 1;
-        FileIdentity { device: 1, inode }
-    }
-
-    /// Advances one second. A fixed clock would make every write of a path
-    /// compare equal, putting conflict detection out of reach of any test.
-    fn tick(state: &mut State) -> Mtime {
-        state.clock += 1;
-        Mtime(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + state.clock))
-    }
-
-    /// `None` keeps the path's identity, or mints one for a new path.
-    fn put_file(
-        state: &mut State,
-        path: PathBuf,
-        bytes: Vec<u8>,
-        identity: Option<FileIdentity>,
-    ) -> Mtime {
-        Self::insert_parents(state, &path);
-        let identity = identity
-            .or_else(|| state.files.get(&path).map(|(_, _, id)| *id))
-            .unwrap_or_else(|| Self::fresh_identity(state));
-        let mtime = Self::tick(state);
-        state.files.insert(path, (bytes, mtime, identity));
-        mtime
-    }
-
-    fn insert_parents(state: &mut State, path: &Path) {
-        let mut parent = path.parent();
-        while let Some(dir) = parent {
-            if dir.as_os_str().is_empty() || state.dirs.contains_key(dir) {
-                break;
-            }
-            let identity = Self::fresh_identity(state);
-            let mtime = Self::tick(state);
-            state.dirs.insert(dir.to_path_buf(), (mtime, identity));
-            state.changed(dir);
-            parent = dir.parent();
-        }
     }
 }
 
@@ -189,43 +125,35 @@ impl Fs for MemFs {
         let state = self.state();
         state.readable_dir(path)?;
 
-        let child =
-            |entry: &Path| entry.parent() == Some(path) && entry.file_name().is_some_and(listable);
-        let mut entries = Vec::new();
-        for (dir, (mtime, identity)) in &state.dirs {
-            if child(dir) {
-                entries.push(DirEntry {
-                    path: dir.clone(),
-                    kind: Kind::Dir,
-                    mtime: *mtime,
-                    size: 0,
-                    identity: *identity,
-                });
-            }
-        }
-        for (file, (bytes, mtime, identity)) in &state.files {
-            if child(file) {
-                entries.push(DirEntry {
-                    path: file.clone(),
-                    kind: Kind::of_file(file),
-                    mtime: *mtime,
-                    size: bytes.len() as u64,
-                    identity: *identity,
-                });
-            }
-        }
-        Ok(entries)
+        let entries = state.tree.children(path);
+        Ok(entries
+            .filter(|(child, _)| child.file_name().is_some_and(listable))
+            .map(|(child, node)| {
+                let (kind, size) = match &node.body {
+                    Body::Dir => (Kind::Dir, 0),
+                    Body::File(bytes) => (Kind::of_file(child), bytes.len() as u64),
+                };
+                DirEntry {
+                    path: child.to_path_buf(),
+                    kind,
+                    mtime: node.mtime,
+                    size,
+                    identity: node.identity,
+                }
+            })
+            .collect())
     }
 
     /// Counts no listing: `read_dirs` counts the vault's walk.
     async fn list_files(&self, dir: &Path) -> Result<Vec<PathBuf>> {
         let state = self.state();
         state.readable_dir(dir)?;
-        Ok(state
-            .files
-            .keys()
-            .filter(|file| file.parent() == Some(dir) && file.file_name().is_some_and(listable))
-            .cloned()
+        let files = state.tree.children(dir);
+        Ok(files
+            .filter(|(file, node)| {
+                matches!(node.body, Body::File(_)) && file.file_name().is_some_and(listable)
+            })
+            .map(|(file, _)| file.to_path_buf())
             .collect())
     }
 
@@ -250,7 +178,7 @@ impl Fs for MemFs {
         }
 
         let state = self.state();
-        let (bytes, mtime, identity) = state.readable_file(path, MAX_TEXT_BYTES)?;
+        let (node, bytes) = state.readable_file(path, MAX_TEXT_BYTES)?;
         let Ok(text) = std::str::from_utf8(bytes) else {
             return Err(VaultError::NotUtf8 {
                 path: path.to_path_buf(),
@@ -258,8 +186,8 @@ impl Fs for MemFs {
         };
         Ok(Loaded {
             text: crate::fs::normalize_line_endings(text),
-            stamp: stamp_of(bytes, *mtime),
-            identity: *identity,
+            stamp: stamp_of(bytes, node.mtime),
+            identity: node.identity,
         })
     }
 
@@ -274,8 +202,8 @@ impl Fs for MemFs {
             let _ = wait.await;
         }
         let state = self.state();
-        let (bytes, _, _) = state.readable_file(path, max_len)?;
-        Ok(bytes.clone())
+        let (_, bytes) = state.readable_file(path, max_len)?;
+        Ok(bytes.to_vec())
     }
 
     async fn save(&self, path: &Path, text: &str, expected: Stamp) -> Result<Saved> {
@@ -283,8 +211,11 @@ impl Fs for MemFs {
     }
 
     async fn create_parents(&self, path: &Path) -> Result<()> {
-        Self::insert_parents(&mut self.state(), path);
-        Ok(())
+        let Some(parent) = path.parent() else {
+            return Ok(());
+        };
+        let made = self.state().make_dirs(parent);
+        made.map_err(|kind| io(parent, kind))
     }
 
     async fn replace_bytes(&self, path: &Path, bytes: &[u8]) -> Result<()> {
@@ -292,27 +223,36 @@ impl Fs for MemFs {
         if let Some(wait) = blocked {
             let _ = wait.await;
         }
-        {
-            let mut state = self.state();
-            state.injected_replace_failure(path)?;
-            if state.unwritable.contains(path) {
-                return Err(io(path, ErrorKind::PermissionDenied));
-            }
+        let mut state = self.state();
+        state.injected_replace_failure(path)?;
+        if state.unwritable.contains(path) {
+            return Err(io(path, ErrorKind::PermissionDenied));
         }
-        self.insert_bytes(path, bytes);
+        if let Some(parent) = path.parent() {
+            state.make_dirs(parent).map_err(|kind| io(parent, kind))?;
+        }
+        let written = state.write_file(path, bytes.to_vec(), Identity::Fresh, None);
+        written.map_err(|kind| io(path, kind))?;
+        state.changed(path);
         Ok(())
     }
 
     async fn remove_file(&self, path: &Path) -> Result<()> {
         let mut state = self.state();
         state.injected_remove_failure(path)?;
-        if state.dirs.contains_key(path) {
-            return Err(io(path, ErrorKind::PermissionDenied));
+        match state.tree.resolve(path) {
+            // As macOS `unlink` of a folder.
+            Ok(Slot::Taken(Node {
+                body: Body::Dir, ..
+            })) => Err(io(path, ErrorKind::PermissionDenied)),
+            Ok(Slot::Taken(_)) => {
+                state.tree.take(path);
+                state.changed(path);
+                Ok(())
+            }
+            Ok(Slot::Free) | Err(ErrorKind::NotFound) => Ok(()),
+            Err(kind) => Err(io(path, kind)),
         }
-        if state.files.remove(path).is_some() {
-            state.changed(path);
-        }
-        Ok(())
     }
 
     async fn create(&self, path: &Path, new: New) -> Result<FileIdentity> {
@@ -324,25 +264,11 @@ impl Fs for MemFs {
         if state.uncreatable.contains(path) {
             return Err(io(path, ErrorKind::PermissionDenied));
         }
-        if state.exists(path) {
-            return Err(io(path, ErrorKind::AlreadyExists));
-        }
-        if state.missing_parent(path) {
-            return Err(io(path, ErrorKind::NotFound));
-        }
-
-        let identity = Self::fresh_identity(&mut state);
-        let mtime = Self::tick(&mut state);
-        match new {
-            New::Note => {
-                state
-                    .files
-                    .insert(path.to_path_buf(), (Vec::new(), mtime, identity));
-            }
-            New::Dir => {
-                state.dirs.insert(path.to_path_buf(), (mtime, identity));
-            }
-        }
+        let body = match new {
+            New::Note => Body::File(Vec::new()),
+            New::Dir => Body::Dir,
+        };
+        let (_, identity) = state.put(path, body).map_err(|kind| io(path, kind))?;
         state.changed(path);
         Ok(identity)
     }
@@ -364,10 +290,13 @@ impl Fs for MemFs {
         if state.untrashable.contains(path) {
             return Err(io(path, ErrorKind::PermissionDenied));
         }
-        let Some(entry) = state.files.remove(path) else {
-            return Err(io(path, ErrorKind::NotFound));
-        };
-        state.trashed.insert(path.to_path_buf(), entry);
+        match state.tree.resolve(path) {
+            Ok(Slot::Taken(_)) => {}
+            Ok(Slot::Free) => return Err(io(path, ErrorKind::NotFound)),
+            Err(kind) => return Err(io(path, kind)),
+        }
+        let taken = state.tree.take(path);
+        state.trashed.extend(taken);
         state.changed(path);
         Ok(())
     }
@@ -386,3 +315,9 @@ mod watch_tests;
 
 #[cfg(test)]
 mod fault_tests;
+
+#[cfg(test)]
+mod identity_tests;
+
+#[cfg(test)]
+mod refusal_tests;
