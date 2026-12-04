@@ -44,8 +44,7 @@ pub(crate) enum Slot {
 /// What one `apply` changed for one feature.
 pub(crate) enum Switched {
     On(FeatureIx),
-    /// The handle it held if it was active.
-    Off(FeatureIx, Option<FeatureHandle>),
+    Off(FeatureIx),
 }
 
 /// Dropped when the feature is switched off, and its entities with it.
@@ -158,7 +157,7 @@ impl Registry {
             .collect()
     }
 
-    /// Each feature whose switch changed, in catalog order.
+    /// Each feature whose switch changed, in catalog order; one switched off drops its handle here.
     pub(crate) fn apply(&mut self, switches: &Switches) -> Vec<Switched> {
         let mut changed = Vec::new();
         let manifests = self.catalog.manifests().iter();
@@ -169,8 +168,7 @@ impl Registry {
                 let feature = FeatureIx(i);
                 changed.push(match std::mem::replace(slot, new) {
                     Slot::Off => Switched::On(feature),
-                    Slot::Dormant => Switched::Off(feature, None),
-                    Slot::Active(handle) => Switched::Off(feature, Some(handle)),
+                    Slot::Dormant | Slot::Active(_) => Switched::Off(feature),
                 });
             }
         }

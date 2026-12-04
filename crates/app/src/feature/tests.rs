@@ -360,8 +360,7 @@ fn apply_says_which_way_each_feature_switched() {
 
     let switched = registry.apply(&off);
     assert!(
-        matches!(&switched[..], [Switched::Off(a, Some(_)), Switched::Off(b, None)] if (*a, *b) == (ping, todo)),
-        "the active one hands its handle back"
+        matches!(&switched[..], [Switched::Off(a), Switched::Off(b)] if (*a, *b) == (ping, todo))
     );
     assert!(registry.apply(&off).is_empty());
 

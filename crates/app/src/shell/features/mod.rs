@@ -163,8 +163,9 @@ impl AppShell {
         context
     }
 
-    /// A feature switched off drops its handle and closes its modal and its panes' tabs; one
-    /// switched on puts its panes back, inactive, and activates now if it waits for the first frame.
+    /// A feature switched off, its handle dropped by `apply`, closes its modal and its panes' tabs;
+    /// one switched on puts its panes back, inactive, and activates now if it waits for the first
+    /// frame.
     pub(super) fn apply_switches(
         &mut self,
         switches: &Switches,
@@ -186,10 +187,7 @@ impl AppShell {
                     });
                     continue;
                 }
-                Switched::Off(feature, handle) => {
-                    drop(handle);
-                    feature
-                }
+                Switched::Off(feature) => feature,
             };
             let panes = self.features.manifest(feature).panes;
             if self
