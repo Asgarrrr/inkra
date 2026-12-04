@@ -358,10 +358,11 @@ the note at least stays visibly dirty.
 back to `render_empty`. Same seam as `NoteActivated`, so a tab bar later
 subscribes to it rather than being wired in separately.
 
-A present note's unsaved text is saved first, and the Trash gets it. If that
-save fails, the trash fails with the notice "Couldn't move “a” to the Trash:
-its changes could not be saved." (`Cause::Unsaved`): the file and the buffer
-stay, and nothing is lost. A note gone from the vault keeps the watcher spec's
+A present note's unsaved text is saved first, and the Trash gets it. If the
+note is still dirty when the trash runs (that save failed, or typing followed
+it), the trash fails with the notice "Couldn't move “a” to the Trash: it has
+unsaved changes." (`Cause::Unsaved`): the file and the buffer stay, and nothing
+is lost. A note gone from the vault keeps the watcher spec's
 rule (F9): its unsaved text is discarded (audit 2026-12-03, VAULT-01).
 
 ### The sidebar

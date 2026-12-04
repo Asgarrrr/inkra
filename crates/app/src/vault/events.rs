@@ -31,7 +31,7 @@ pub(crate) enum Cause {
     Fs(VaultError),
     /// The note has no path in the vault: a write after its entry left.
     NoPath,
-    /// A trash found the note's text unsaved: its preempted write did not land.
+    /// A trash found the note dirty when it ran: it moves no file holding older text.
     Unsaved,
 }
 

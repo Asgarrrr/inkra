@@ -141,7 +141,7 @@ async fn a_trash_refused_after_a_failed_save_says_why(cx: &mut TestAppContext) {
     assert!(!trashed.await);
     assert_eq!(
         notice(&window, &mut visual).as_deref(),
-        Some("Couldn't move “a” to the Trash: its changes could not be saved.")
+        Some("Couldn't move “a” to the Trash: it has unsaved changes.")
     );
 }
 

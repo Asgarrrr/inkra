@@ -83,7 +83,7 @@ impl NoteStore {
 
     /// `Ok(None)`: nothing on disk is the note's. With no entry, only the file at a gone note's last path
     /// may be: a trashing note claims nothing at a swap, so the vault may never see what the note's own save wrote.
-    /// A vault file moves only under a clean note: else its preempted write failed, and the Trash would get older text.
+    /// A vault file moves only under a clean note: under a dirty one, the Trash would get older text.
     fn trash_target(&self, id: EntryId, cx: &App) -> Result<Option<TrashTarget>, Cause> {
         if let Some(path) = self.path_of(id, cx) {
             if self.is_dirty(id, cx) {
