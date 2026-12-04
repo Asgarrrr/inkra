@@ -120,7 +120,8 @@ impl NoteStore {
     /// Writes every unsaved note off its chain. Copies buffers and titles out synchronously:
     /// shutdown holds the `AppCell` borrowed, so a later borrow here would panic.
     fn flush_all(&mut self, cx: &mut Context<Self>) -> impl Future<Output = Vec<Failure>> + use<> {
-        let dirty: Vec<_> = self
+        // Each write waits for its sequence number: `next_seq` cannot run while the sessions are read.
+        let planned: Vec<_> = self
             .sessions
             .live()
             // Skips a note mid-trash: this flush can't join its chain,
@@ -131,55 +132,33 @@ impl NoteStore {
                 if !note.is_dirty(cx) {
                     return None;
                 }
-                Some(
-                    self.write_path(id, location, cx)
-                        .map(|path| {
-                            let title = self.title(id, cx);
-                            (
-                                title,
-                                note.writer(),
-                                path,
-                                note.snapshot(cx).0,
-                                location.folder(),
-                            )
-                        })
-                        .map_err(|cause| self.failure(id, Op::Save, cause, cx)),
-                )
+                let write = self.write_path(id, location, cx).map(|path| {
+                    let (title, writer, fs) = (self.title(id, cx), note.writer(), self.fs());
+                    let (text, folder) = (note.snapshot(cx).0, location.folder());
+                    move |seq| async move {
+                        // `None` is a write overtaken by a newer one, not a failure.
+                        let written = write_through(writer, fs, path, text, seq, folder).await;
+                        let error = written?.err()?;
+                        Some(Failure::report(Op::Save, title, Cause::Fs(error)))
+                    }
+                });
+                Some(write.map_err(|cause| self.failure(id, Op::Save, cause, cx)))
             })
             .collect();
 
-        let fs = Arc::clone(&self.fs);
-        let mut failures = Vec::new();
-        let (mut titles, mut pending) = (Vec::new(), Vec::new());
-        for planned in dirty {
+        let (mut failures, mut writes) = (Vec::new(), Vec::new());
+        for planned in planned {
             match planned {
-                Ok((title, writer, path, text, folder)) => {
-                    let seq = self.next_seq();
-                    titles.push(title);
-                    pending.push(cx.background_spawn(write_through(
-                        writer,
-                        Arc::clone(&fs),
-                        path,
-                        text,
-                        seq,
-                        folder,
-                    )));
-                }
+                Ok(write) => writes.push(cx.background_spawn(write(self.next_seq()))),
                 Err(failure) => failures.push(failure),
             }
         }
-
-        // `None` is a write overtaken by a newer one, not a failure.
         async move {
-            let written = futures::future::join_all(pending).await;
             failures.extend(
-                titles
+                futures::future::join_all(writes)
+                    .await
                     .into_iter()
-                    .zip(written)
-                    .filter_map(|(title, written)| {
-                        let error = written?.err()?;
-                        Some(Failure::report(Op::Save, title, Cause::Fs(error)))
-                    }),
+                    .flatten(),
             );
             failures
         }
