@@ -22,9 +22,9 @@ use super::tab_bar::click;
 use super::{keys, open, shell_focused};
 use crate::backlinks::{BACKLINKS, BacklinksPanel};
 use crate::bootstrap::Launch;
-use crate::feature::{BUILTIN, Registry};
+use crate::feature::{BUILTIN, Catalog, Registry};
 use crate::restore::Session;
-use crate::settings;
+use crate::settings::{self, Switches};
 use crate::shell::docks::{MoveFilesToOtherDock, SplitView};
 use crate::shell::{AppShell, FILES};
 use crate::test_support;
@@ -78,16 +78,18 @@ fn assert_gone(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) {
         .unwrap();
 }
 
-/// The launch activates backlinks after the first frame; with no scan or watch left to redraw the
-/// shell, its body still draws.
+/// The launch activates backlinks after the first frame; with no scan, watch or other feature left
+/// to redraw the shell, its body still draws.
 #[gpui::test]
 fn backlinks_activated_by_the_launch_draws_its_body(cx: &mut TestAppContext) {
+    static BACKLINKS_ONLY: Catalog = Catalog::new(&[&crate::backlinks::MANIFEST]);
     let fs = vault();
     fs.make_unwatchable("/vault");
     let scanned = block_on(Vault::scan(&*fs, Path::new("/vault"))).unwrap();
     let launched = Launch::Vault(scanned, None, None);
+    let features = Registry::new(&BACKLINKS_ONLY, &Switches::default());
 
-    let (_window, mut cx) = launch_as(cx, &fs, launched, Registry::default());
+    let (_window, mut cx) = launch_as(cx, &fs, launched, features);
     cx.run_until_parked();
 
     assert!(cx.debug_bounds("backlinks-message").is_some());
