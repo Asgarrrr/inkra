@@ -104,7 +104,8 @@ Every operation that leaves a tab takes the leaving tab's current place as an
 argument, so a stale place never enters a stack. The model returns the place
 to show; `app` applies it.
 
-Invariants, each a proptest over random operation sequences:
+Invariants, each a proptest over random operation sequences; code and tests
+cite them by number, and H8 (S4, below) by its name:
 
 1. There is at least one tab; closing the last tab leaves one empty tab.
 2. Tab ids are unique; the active id is a tab.

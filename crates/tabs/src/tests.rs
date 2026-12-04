@@ -48,22 +48,22 @@ fn histories(history: &History<Fake>) -> [Vec<Fake>; 2] {
     [Way::Back, Way::Forward].map(|way| entries(history.stack(way)))
 }
 
-/// H1's adjacency, H2, H3.
+/// Invariant 4's adjacency, 5 and 6.
 fn check_stack<P: Place>(stack: &Stack<P>) {
     let stack = &stack.0;
-    assert!(stack.len() <= HISTORY, "H3");
-    assert!(stack.iter().all(|place| place.file().is_some()), "H2");
+    assert!(stack.len() <= HISTORY, "invariant 6");
+    assert!(stack.iter().all(|place| place.file().is_some()), "invariant 5");
     assert!(
         stack
             .iter()
             .zip(stack.iter().skip(1))
             .all(|(older, newer)| older.file() != newer.file()),
-        "H1: no adjacent entries on one note"
+        "invariant 4: no adjacent entries on one note"
     );
 }
 
 impl<P: Place, Q: Place<File = P::File>> Tabs<P, Q> {
-    /// M1–M3, H1's adjacency, H2, H3, H8, C1, C3.
+    /// Invariants 1–3, 4's adjacency, 5, 6 and 7, and H8.
     fn check(&self) {
         assert!(!self.list.is_empty(), "at least one tab");
         for tab in &self.list {
@@ -71,13 +71,13 @@ impl<P: Place, Q: Place<File = P::File>> Tabs<P, Q> {
             check_stack(tab.history.stack(Way::Back));
             check_stack(tab.history.stack(Way::Forward));
         }
-        assert!(self.closed.len() <= HISTORY, "C3");
+        assert!(self.closed.len() <= HISTORY, "invariant 6");
         for entry in &self.closed {
             assert!(
                 entry.place.file().is_some()
                     || !entry.history.stack(Way::Back).0.is_empty()
                     || !entry.history.stack(Way::Forward).0.is_empty(),
-                "C1: no closed entry without a note or history"
+                "invariant 7: no closed entry without a note or history"
             );
             check_stack(entry.history.stack(Way::Back));
             check_stack(entry.history.stack(Way::Forward));
@@ -220,7 +220,7 @@ impl Harness {
         }
     }
 
-    /// C2, C4 and C5 against the newest closed entry, snapshot before the reopen.
+    /// Invariant 8, and what `reopen` pops and returns (A1), against the newest closed entry, snapshot before the reopen.
     fn reopen_checked(&mut self, shadow: &mut HashMap<TabId, Fake>) -> bool {
         let (active, ids, closed) = (self.tabs.active(), self.ids(), self.tabs.closed.len());
         let entry = self.tabs.closed.back().cloned();
@@ -229,31 +229,31 @@ impl Harness {
             assert_eq!(
                 (arrived, left),
                 (None, None),
-                "C5: nothing closed, no closure"
+                "nothing closed, no closure"
             );
-            assert_eq!((self.tabs.active(), self.ids()), (active, ids), "C5");
+            assert_eq!((self.tabs.active(), self.ids()), (active, ids), "nothing closed, nothing moves");
             return false;
         };
         let id = self.tabs.active();
-        assert!(!ids.contains(&id), "C4: a fresh id");
+        assert!(!ids.contains(&id), "a fresh id");
         let mut expected = ids.clone();
         expected.insert(entry.index.min(ids.len()), id);
-        assert_eq!(self.ids(), expected, "C2");
+        assert_eq!(self.ids(), expected, "invariant 8");
         assert_eq!(
             self.tabs.closed.len(),
             closed - 1,
-            "C5: the entry is popped"
+            "the entry is popped"
         );
         assert_eq!(
             arrived.as_ref(),
             Some(&entry.place),
-            "C4: the entry's place"
+            "the entry's place"
         );
         let tab = self.tabs.iter().find(|tab| tab.id == id).expect("a tab");
         assert_eq!(
             histories(&tab.history),
             histories(&entry.history),
-            "C4: the entry's history"
+            "the entry's history"
         );
         shadow.insert(active, left.expect("a reopen leaves the active tab"));
         self.showing = entry.place;
@@ -278,7 +278,7 @@ impl Harness {
     }
 }
 
-/// Runs `ops`, checking M1–M3 after each; `after` gets the op, the prior active id, whether it was left, `shadow`.
+/// Runs `ops`, checking invariants 1–3 after each; `after` gets the op, the prior active id, whether it was left, `shadow`.
 fn run(
     ops: &[Op],
     mut after: impl FnMut(&Harness, &Op, TabId, bool, &HashMap<TabId, Fake>),

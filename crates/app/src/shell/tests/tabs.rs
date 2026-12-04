@@ -359,7 +359,7 @@ fn closing_an_inactive_tab_does_not_seal_the_active_notes_undo_group(cx: &mut Te
     assert_eq!(text_of(&window, &mut cx, a), "alpha");
 }
 
-/// M1 in the app: the fresh tab's id is not the one the load was keyed by.
+/// Invariant 1 in the app: the fresh tab's id is not the one the load was keyed by.
 #[gpui::test]
 fn a_load_landing_after_its_only_tab_was_closed_lands_nowhere(cx: &mut TestAppContext) {
     let (fs, window, mut cx, a, _b) = ab_focused(cx);

@@ -25,7 +25,7 @@ pub(super) fn closed_entries(harness: &Harness) -> Vec<(Fake, [Vec<Fake>; 2])> {
 }
 
 proptest! {
-    /// `reopen_checked` asserts C2 on every reopen.
+    /// `reopen_checked` asserts invariant 8 on every reopen.
     #[test]
     fn a_reopen_lands_at_its_old_index_clamped(ops in closing_ops()) {
         run(&ops, |_, _, _, _, _| {});
