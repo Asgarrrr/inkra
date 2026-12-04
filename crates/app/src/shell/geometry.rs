@@ -72,7 +72,6 @@ impl AppShell {
                 (first && !self.layout.is_drawn(Side::Left)).then_some(window_start),
                 (last && !self.layout.is_drawn(Side::Right)).then_some(window_end),
             ),
-            Surface::Dock(side) if !self.layout.is_drawn(side) => (None, None),
             Surface::Dock(Side::Left) => (first.then_some(window_start), None),
             Surface::Dock(Side::Right) => (
                 first.then_some([Some(EndPiece::Inset), None]),
