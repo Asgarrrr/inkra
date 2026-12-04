@@ -96,7 +96,7 @@ pub(crate) struct AppShell {
     modal: Option<Modal>,
     /// The notes shown, newest first; see `remember`.
     recent: Vec<EntryId>,
-    /// The file the last `NoteShown` carried; set from `showing()` at build, then written only by `publish_shown`.
+    /// The file the last `NoteShown` carried, or the build's; then written only by `publish_shown`.
     shown_file: Option<EntryId>,
     /// The commands run from the palette, by action name, newest first.
     recent_commands: Vec<&'static str>,
@@ -200,8 +200,9 @@ impl AppShell {
         let first = notes.read(cx).current();
         let unwatched = notes.update(cx, |notes, _| notes.take_unwatched());
         let (session, restore) = Self::open_session(file, pending, &notes, window, cx);
-        if let Some((editor, note)) = editor.zip(first) {
-            // `root` adopts the note it launches with, so its editor comes with `current`.
+        // `root` adopts the note it launches with, so its editor comes with `current`. Restored
+        // centre groups start empty, so `showing()` reads this note or nothing.
+        let shown_file = editor.zip(first).map(|(editor, note)| {
             groups.insert(
                 layout.last_center(),
                 Group {
@@ -209,8 +210,9 @@ impl AppShell {
                     ..Group::new()
                 },
             );
-        }
-        let mut shell = Self {
+            note
+        });
+        let shell = Self {
             layout,
             groups,
             notes,
@@ -218,7 +220,8 @@ impl AppShell {
             focus_handle: cx.focus_handle(),
             modal: None,
             recent: Vec::new(),
-            shown_file: None,
+            // No listener exists yet, so the build's value is stored, not emitted.
+            shown_file,
             recent_commands: Vec::new(),
             session,
             restore,
@@ -233,8 +236,6 @@ impl AppShell {
             settings: SettingsStore::default(),
             catalog,
         };
-        // No listener exists yet, so the build's value is stored, not emitted.
-        shell.shown_file = shell.showing();
         if cfg!(debug_assertions) {
             shell.check_layout(cx);
         }
