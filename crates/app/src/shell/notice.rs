@@ -8,7 +8,7 @@ use gpui::{
 use inkra_vault::{EntryId, VaultError};
 
 use super::AppShell;
-use crate::sidebar::title_of;
+use crate::bootstrap::title_of;
 use crate::theme;
 use crate::ui::{Color, IconButton, IconName};
 use crate::vault::{Cause, ConflictPreserved, Failed, Failure, NoteSaved, NoteStore, Op};
