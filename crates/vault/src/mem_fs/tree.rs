@@ -170,18 +170,22 @@ impl Tree {
         dir: &Path,
         mut mint: impl FnMut() -> Stamped,
     ) -> Result<Vec<PathBuf>, ErrorKind> {
+        let named = |path: &'_ Path| !path.as_os_str().is_empty();
         let mut missing = Vec::new();
-        for ancestor in dir.ancestors() {
-            if ancestor.as_os_str().is_empty() {
-                break;
+        let mut next = Some(dir).filter(|path| named(path));
+        while let Some(path) = next {
+            match self.resolve(path) {
+                Ok(Slot::Taken(Node {
+                    body: Body::Dir, ..
+                })) => break,
+                // As std's `create_dir_all`: its `mkdir` of `dir` meets the file itself. A file
+                // higher up never gets here: `dir` resolves through it as `NotADirectory`.
+                Ok(Slot::Taken(_)) => return Err(ErrorKind::AlreadyExists),
+                // Free: the parent is a folder, or the root not stored yet, which this stores too.
+                Ok(Slot::Free) | Err(ErrorKind::NotFound) => missing.push(path.to_path_buf()),
+                Err(kind) => return Err(kind),
             }
-            match self.nodes.get(ancestor).map(|node| &node.body) {
-                Some(Body::Dir) => break,
-                // As std's `create_dir_all`: its `mkdir` of `dir` meets the file itself.
-                Some(Body::File(_)) if ancestor == dir => return Err(ErrorKind::AlreadyExists),
-                Some(Body::File(_)) => return Err(ErrorKind::NotADirectory),
-                None => missing.push(ancestor.to_path_buf()),
-            }
+            next = path.parent().filter(|parent| named(parent));
         }
         for path in &missing {
             self.store(path, Body::Dir, mint());
