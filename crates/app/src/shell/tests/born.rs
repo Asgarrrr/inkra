@@ -1,7 +1,11 @@
-//! A note's open parses its text once, off the main thread, with or without a layer (decoration
-//! layer spec, deviation 19).
+//! A note's buffer is born with its parse: its first read parses nothing on the main thread,
+//! whether `open_note` parsed it in its load task, with or without a layer, or a launch by path
+//! parsed it before the window (decoration layer spec, deviation 19).
+
+use std::sync::Arc;
 
 use gpui::TestAppContext;
+use inkra_vault::mem_fs::MemFs;
 
 use super::decorations::opened;
 use crate::editor::parses;
@@ -30,6 +34,17 @@ fn a_note_opened_with_no_layer_parses_nothing_on_the_main_thread(cx: &mut TestAp
     let misses = parses::parse_count();
 
     let _opened = opened(cx, &NO_LAYER, "# a\n\nb\n");
+
+    assert_eq!(parses::parse_count() - misses, 0);
+}
+
+#[gpui::test]
+fn a_note_launched_by_path_is_read_at_its_first_version_without_a_miss(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/notes/a.md", "# a\n\nb\n");
+    let misses = parses::parse_count();
+
+    let _launched = super::detached(cx, &fs);
 
     assert_eq!(parses::parse_count() - misses, 0);
 }
