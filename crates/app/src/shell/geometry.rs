@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use gpui::{Bounds, Pixels, Size, Window, point, px, size};
 use inkra_layout::{Axis, GroupId, Side, Surface};
 
+use super::AppShell;
 use super::dock_chrome::width;
 use super::nav::nav_width;
-use super::{AppShell, LEFT_DOCK_WIDTH, RIGHT_DOCK_WIDTH};
 use crate::theme;
 
 const HORIZONTAL_MIN: f32 = 80.;
@@ -50,17 +50,14 @@ pub(super) fn lights_width(window: &Window) -> Pixels {
 impl AppShell {
     /// The main row's ends taken by the drawn docks.
     pub(super) fn dock_ends(&self) -> (Pixels, Pixels) {
-        let drawn = |side, width| {
+        let drawn = |side| {
             if self.is_dock_drawn(side) {
-                width
+                width(side)
             } else {
                 px(0.)
             }
         };
-        (
-            drawn(Side::Left, LEFT_DOCK_WIDTH),
-            drawn(Side::Right, RIGHT_DOCK_WIDTH),
-        )
+        (drawn(Side::Left), drawn(Side::Right))
     }
 
     /// The end chrome of top group `ix` of `count` on `surface`: each window end goes to its dock when drawn, else to the centre.

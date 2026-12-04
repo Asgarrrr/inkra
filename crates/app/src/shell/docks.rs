@@ -129,16 +129,12 @@ impl AppShell {
         });
     }
 
-    /// It is its group's active view, and that group is in the centre or a drawn dock.
+    /// It is its group's active view, and that group is drawn.
     pub(super) fn is_visible(&self, view: ViewId) -> bool {
         let Some((group, _)) = self.tab_of(view) else {
             return false;
         };
-        let drawn = match self.layout.surface_of(group) {
-            Surface::Center => true,
-            Surface::Dock(side) => self.is_dock_drawn(side),
-        };
-        drawn && self.group(group).shown.view() == Some(view)
+        self.is_group_drawn(group) && self.group(group).shown.view() == Some(view)
     }
 
     /// Its dock's side; a view in the centre counts as on its pane's side.
