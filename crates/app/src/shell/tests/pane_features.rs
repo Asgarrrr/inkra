@@ -8,9 +8,11 @@ use inkra_layout::{GroupId, Side, SplitDirection, ViewId};
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
+use super::features::shell_with;
 use super::tab_bar::click;
 use super::{open, open_vault_with};
 use crate::feature::Registry;
+use crate::feature::fakes::late::{LATE_CATALOG, LATE_FAKE_VIEW, SecondLateFake, late_hidden};
 use crate::feature::fakes::{self, PANE_FAKE_VIEW as PANE};
 use crate::keymap::key_bindings;
 use crate::settings::Switches;
@@ -127,6 +129,24 @@ fn fake_pane_input_loses_focus_when_its_dock_hides(cx: &mut TestAppContext) {
             assert!(shell.focus_handle(cx).is_focused(window));
         })
         .unwrap();
+}
+
+/// A command activates the feature while its pane waits behind Files: the pane is told it is hidden.
+#[gpui::test]
+fn a_pane_activated_out_of_sight_is_told_it_is_hidden(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = shell_with(cx, Registry::new(&LATE_CATALOG, &Switches::default()));
+    switch(&fs, "late_fake", true, &mut cx);
+
+    cx.dispatch_action(SecondLateFake);
+    cx.run_until_parked();
+
+    let (visible, hidden) = window
+        .update(&mut cx, |shell, _, cx| {
+            (shell.is_visible(LATE_FAKE_VIEW), late_hidden(cx))
+        })
+        .unwrap();
+    assert!(!visible);
+    assert_eq!(hidden, Some(1));
 }
 
 #[gpui::test]

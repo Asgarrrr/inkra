@@ -2,6 +2,7 @@
 //! (feature registry spec, D6).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::Fs;
@@ -12,6 +13,7 @@ use super::{open_vault_with, vault_switches};
 use crate::feature::{Catalog, Registry, fakes};
 use crate::settings::Switches;
 use crate::shell::AppShell;
+use crate::timeline::Timeline;
 
 /// `/vault/a.md` behind a shell with the eager catalog, switched by `settings`; nothing has run since the window opened.
 fn eager_shell(
@@ -45,6 +47,18 @@ fn eager_feature_activates_after_the_first_draw(cx: &mut TestAppContext) {
 
     visual.run_until_parked();
     assert_eq!(fakes::eager_count(), 1);
+}
+
+/// The launch line names each feature the launch activated, so `bench-compare.sh` shows its cost.
+#[gpui::test]
+fn the_launch_line_names_the_feature_it_activated(cx: &mut TestAppContext) {
+    let (_fs, _window, mut visual) = eager_shell(cx, None);
+    visual.update(|_, cx| cx.set_global(Timeline::new(Instant::now())));
+
+    visual.run_until_parked();
+
+    let line = visual.update(|_, cx| cx.global::<Timeline>().line());
+    assert!(line.contains("activated eager_fake "), "{line}");
 }
 
 #[gpui::test]

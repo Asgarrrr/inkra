@@ -7,7 +7,9 @@ use std::cell::{Cell, RefCell};
 use gpui::{Entity, EventEmitter, WeakEntity, actions};
 use inkra_layout::{Side, ViewId};
 
-use super::{InputPane, PANE_FAKE, PANE_FAKE_DECL, PING_FAKE, PingFake, TODO_LAYER, todo_listener};
+use super::{
+    InputPane, PANE_FAKE, PANE_FAKE_DECL, PING_FAKE, PingFake, TODO_LAYER, listener, todo_listener,
+};
 use crate::decorations::{LayerDecl, LayerId};
 use crate::feature::{Catalog, CommandDecl, FeatureId, Manifest};
 use crate::pane::{PaneDecl, UnitAction};
@@ -94,8 +96,10 @@ pub(crate) const ONCE: Times = Times {
 
 pub(crate) const COUNT_LAYER: LayerId = LayerId::new(FeatureId::new("count_fake"), "marks");
 
+pub(crate) const COUNT_FAKE_VIEW: ViewId = ViewId::new("count_fake");
+
 static COUNT_FAKE_DECL: PaneDecl = PaneDecl {
-    id: ViewId::new("count_fake"),
+    id: COUNT_FAKE_VIEW,
     title: "Count fake",
     icon: IconName::Search,
     icon_id: "dock-icon-count_fake",
@@ -104,7 +108,8 @@ static COUNT_FAKE_DECL: PaneDecl = PaneDecl {
     move_action: UnitAction::of::<MoveCountFakeToOtherDock>(),
 };
 
-/// Declares one command, one pane and one layer, and wires each as many times as `set_times` asked.
+/// Declares one command, one pane and one layer, and wires each as many times as `set_times` asked;
+/// its layer's listener is `fakes::listener`.
 pub(crate) static COUNT_FAKE: Manifest = Manifest {
     id: FeatureId::new("count_fake"),
     default_on: true,
@@ -139,7 +144,7 @@ pub(crate) static FOREIGN_CATALOG: Catalog = Catalog::new(&[&FOREIGN_FAKE]);
 pub(crate) static PICK_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &PICK_FAKE]);
 pub(crate) static COUNT_CATALOG: Catalog = Catalog::new(&[&COUNT_FAKE]);
 
-fn input(fcx: &mut Activation) -> Entity<InputPane> {
+pub(super) fn input(fcx: &mut Activation) -> Entity<InputPane> {
     fcx.new(|cx| InputPane {
         focus: cx.focus_handle(),
         hidden: 0,
@@ -177,7 +182,7 @@ fn activate_count(fcx: &mut Activation) {
         fcx.register_pane(&COUNT_FAKE_DECL, input);
     }
     for _ in 0..times.layers {
-        fcx.on_text_change(COUNT_LAYER, |_, _, _| {});
+        fcx.on_text_change(COUNT_LAYER, listener(COUNT_LAYER));
     }
 }
 
