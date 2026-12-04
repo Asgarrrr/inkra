@@ -49,11 +49,7 @@ impl Hull {
         if at < start {
             let front = &removed[..start.min(past) - at];
             // A gap before the hull sits after `next`, so `text` holds it shifted.
-            let gap: &[u8] = if past < start {
-                &text[at + next.inserted_len..start - next.removed_len + next.inserted_len]
-            } else {
-                &[]
-            };
+            let gap = &text[at + next.inserted_len..][..start.saturating_sub(past)];
             let before = self.grown(first);
             before.extend(front.iter().chain(gap));
             before.rotate_right(front.len() + gap.len());
@@ -61,7 +57,7 @@ impl Hull {
             COPIED.set(COPIED.get() + front.len() + gap.len());
         }
         if past > end {
-            let gap: &[u8] = if at > end { &text[end..at] } else { &[] };
+            let gap = &text[end..end.max(at)];
             let back = &removed[end.max(at) - at..];
             self.grown(first).extend(gap.iter().chain(back));
             #[cfg(test)]

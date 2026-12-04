@@ -216,9 +216,5 @@ exclude_re = [
     # Matched by column. Equivalent. It moves a tab-led quote part's end by 4 columns. Two items
     # whose indents differ by 4 hold no line that starts the same leaf at the same column: past the
     # narrower one's content that line is indented code, or a continuation that starts no leaf.
-    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:40: replace \\+ with - in quote_part_end$",
-    # Matched by column. Equivalent. Each guards a gap between `next` and the hull that is empty
-    # at the boundary: at `past == start` the front gap is `text[at + inserted..at + inserted]`,
-    # and at `at == end` the back gap is `text[end..end]`.
-    "^crates/text/src/buffer/hull\\.rs:[0-9]+:(38: replace < with <=|36: replace > with >=) in Hull::then$"
+    "^crates/markdown/src/list_edit/check/window\\.rs:[0-9]+:40: replace \\+ with - in quote_part_end$"
 ]
