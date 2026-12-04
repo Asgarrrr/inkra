@@ -95,22 +95,33 @@ fn keep(buffer: &Entity<Buffer>, version: Version, markdown: Rc<Markdown>, cx: &
     });
 }
 
-/// Hands `markdown`, the parse of the text a diff at `base` makes, to the next miss; nothing when
-/// the buffer's parse is not at `base`.
+/// Hands `markdown`, the parse of the text a diff at `base` makes, to the next miss. When the
+/// buffer's parse is not at `base`, it stores nothing and drops the seed that waits: that seed's
+/// diff is no longer the next one.
 pub(crate) fn seed(
     buffer: &Entity<Buffer>,
     base: Version,
     (markdown, len): (Markdown, usize),
     cx: &mut App,
 ) {
-    let parse = cx.default_global::<Parses>().0.get_mut(&buffer.entity_id());
-    if let Some(parse) = parse.filter(|parse| parse.version == base) {
-        parse.seed = Some(Seed {
+    if let Some(parse) = cx.default_global::<Parses>().0.get_mut(&buffer.entity_id()) {
+        parse.seed = (parse.version == base).then(|| Seed {
             base,
             markdown: Rc::new(markdown),
             len,
         });
     }
+}
+
+/// A reload's `seed`: `parsed` is the text its diff at `base` makes.
+pub(crate) fn seed_reload(
+    buffer: &Entity<Buffer>,
+    base: Version,
+    parsed: ParsedText,
+    cx: &mut App,
+) {
+    let (text, markdown) = parsed.into_parts();
+    seed(buffer, base, (markdown, text.len()), cx);
 }
 
 /// Drops the seed no miss took: its diff did not land.

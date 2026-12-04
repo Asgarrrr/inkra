@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AsyncApp, Context, Entity, WeakEntity, prelude::*};
+use inkra_markdown::ParsedText;
 use inkra_vault::{EntryId, Vault};
 
 use super::session::PendingSave;
@@ -106,10 +107,11 @@ impl NoteStore {
             .ok()??;
 
         let stamp = loaded.stamp;
-        let diff = cx
-            .background_spawn(
-                async move { Arc::new(inkra_text::diff(version, &text, &loaded.text)) },
-            )
+        let (diff, parsed) = cx
+            .background_spawn(async move {
+                let diff = Arc::new(inkra_text::diff(version, &text, &loaded.text));
+                (diff, ParsedText::new(loaded.text))
+            })
             .await;
 
         #[cfg(test)]
@@ -119,7 +121,9 @@ impl NoteStore {
 
         let adopt = this
             .update(cx, |this, cx| {
-                this.sessions.note_mut(id)?.did_reload(&diff, stamp, cx)
+                this.sessions
+                    .note_mut(id)?
+                    .did_reload(&diff, parsed, stamp, cx)
             })
             .ok()??;
         cx.background_spawn(adopt.run()).await;

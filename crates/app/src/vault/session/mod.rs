@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui::{App, Entity, Subscription};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, Diff, Version};
 use inkra_vault::{Claims, EntryId, Mtime, Stamp};
 
@@ -19,6 +20,7 @@ use queue::Queue;
 pub(super) use writer::{Folder, Writer, write_through};
 
 use crate::buffer_events::Reloaded;
+use crate::editor::parses;
 
 pub(super) struct OpenNote {
     buffer: Entity<Buffer>,
@@ -85,13 +87,16 @@ impl OpenNote {
         (Arc::from(buffer.text()), buffer.version())
     }
 
-    /// `None` when the buffer moved since the snapshot: it is dirty and keeps its edits.
+    /// `None` when the buffer moved since the snapshot: it is dirty and keeps its edits. `parsed`
+    /// is the text the diff makes, seeded for the version it lands at.
     pub(super) fn did_reload(
         &mut self,
         diff: &Arc<Diff>,
+        parsed: ParsedText,
         stamp: Stamp,
         cx: &mut App,
     ) -> Option<Adopt> {
+        let snapshot = self.buffer.read(cx).version();
         let applied = self.buffer.update(cx, |buffer, cx| {
             let applied = buffer.apply_diff(diff);
             if applied && !diff.hunks().is_empty() {
@@ -104,6 +109,10 @@ impl OpenNote {
             return None;
         }
         self.saved_version = self.buffer.read(cx).version();
+        // A touch lands no edit: a seed at the snapshot would serve the next edit's version.
+        if self.saved_version != snapshot {
+            parses::seed_reload(&self.buffer, snapshot, parsed, cx);
+        }
         self.failures = 0;
         Some(Adopt(self.writer(), stamp))
     }
