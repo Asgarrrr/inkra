@@ -112,10 +112,14 @@ list, a template or a JSX element can span lines. It holds:
   third pending heredoc is not queued, and its body colours as commands;
 - the class of the previous significant token, for D4's look-behind;
 - a nesting stack of at most 16 entries, one byte each: a bracket, a generic
-  list, a template's `${`, a JSX element, an embedded language (HTML).
+  list, a template's `${`, a JSX element, an embedded language (HTML), a Bash
+  conditional and its regex.
 
 A nesting deeper than 16 stops pushing, and its closers stop popping. Past
-that depth the colours degrade; the lexer never panics. CodeMirror 5 keeps
+that depth the colours degrade; the lexer never panics. An unclosed entry
+keeps its context to the block's end: after a Bash `[[` with no `]]`, or a
+regex paren with no `)`, the block's last lines stay operands. The next block
+starts from an empty state. CodeMirror 5 keeps
 one copyable state per line for the same reason
 (`codemirror.net/5/doc/manual.html`, `copyState`).
 
@@ -768,6 +772,11 @@ Each slice is vertical and ends green on `./scripts/check.sh`.
 | Persisting marks across launches | Opening a note with much code measures over one frame later than today |
 | Pending blocks in view first, in place of document order | A large note's visible block colours measurably later than a block above it |
 | Rust generic lists across lines (`impl<`, a split `where` list) | A rustfmt-formatted block shows an unlit split list (S4 deviation 18) |
+| Bash `[[` after an assignment prefix: in `x=1 [[ a \| b`, bash reads `[[` as a command name; the lexer opens a conditional, so `b` and the lines below are `String` up to a word `]]` | A block with an assignment before `[[` shows unlit commands |
+| A `#` word inside a `$( )` or `<( )` that stands in a regex paren, on the substitution's line: bash 3.2 accepts `[[ a =~ ($(b #c)) ]]` and `[[ a =~ (<(#c) ) ]]`; the lexer reads a comment to the line end, so the lines below stay in the substitution, then in the regex paren, up to a `)` and a `]]` | A block with such a regex shows its next lines unlit |
+| `=~` as a conditional's first operand: in `[[ =~ == a ]]`, `==` is regex text, not an `Operator`; the `]]` still closes | Asked for |
+| Bash extglob in `[[` (bash 4.1 and later): `@(a\|b)` lexes right as a group, but in `[[ $x == @(a\| #b) ]]`, `#b) ]]` is a comment and the lines below are `String` up to a `)` and a `]]` | A block with extglob in a conditional shows unlit commands |
+| `[[` after `time`: in `time [[ a =~ (#\|b) ]]`, `[[` is an argument word, as after any command name, `(` opens a subshell and `#\|b) ]]` is a comment; the next line lexes right | Asked for |
 | A rope snapshot in place of the backlog's copy (`docs/buffer-model.md`, Rope) | The rope lands for its own trigger; the copy is bounded by `TASK_BYTES` and never triggers it alone |
 
 ## Open questions
@@ -1191,11 +1200,23 @@ mapped to D5's classes by the 2026-11-11 spec's capture table.
    arithmetic, `Backtick` and `Array`, and a `Paren` for each `$(`, so an array
    closes on its own `)`. The innermost entry gives the mode: arithmetic under
    `Arith` or `ArithParen`, commands otherwise. `$((`, `$(` and a backtick open
-   in both modes, so a command inside arithmetic lexes as a command (audit
-   HL-B1). The mode is right only if each `)` pops the entry its own `(`
-   pushed. So every `(` that a later `)` closes pushes an entry. A subshell
-   pushes a `Paren`, and a `(` inside a test pushes a `TestParen`. The entry
-   gives the look-behind after its `)`. Two `(` push nothing: `f()` closes on
+   in both modes, so a command inside arithmetic lexes as a command. The mode
+   is right only if each `)` pops the entry its own `(` pushed. So every `(`
+   that a later `)` closes pushes an entry. A subshell pushes a `Paren`, and a
+   `(` inside `[` pushes a `TestParen`. A `(` right after `<` or `>` opens a
+   process substitution, whose content is commands: in `[` and `[[` it pushes
+   a `TestParen`, and inside a regex a `Paren`. Every word inside `[[` is an
+   operand up to its `]]`, and the word after `=~` is regex text, which only
+   a blank, `;`, `&`, `<`, `>`, `)` or line end outside its parens ends.
+   `Cond` marks `[[` and each group's `(` in it, since a conditional crosses
+   line ends and substitutions, which reset the look-behind. `Regex` holds the
+   regex's word, which goes on after a substitution inside it. `RegexParen`
+   holds each paren of the regex, whose text runs to its own `)`, as
+   `ArithParen` does for `Arith`. A word `]]` right after `=~` closes the
+   conditional, as bash reads it. Regex text is `String`, as Zed's
+   `string.regex`; a parameter's `$` and a substitution's commands keep their
+   classes. The entry gives the look-behind after its `)`. Two `(` push
+   nothing: `f()` closes on
    the spot, and a case pattern's `(` has no `)` of its own, because the `)`
    after a pattern ends the pattern with or without it. Past the stack's 16
    entries, a line lexes as commands. There a `)` pops the unknown top, as in
