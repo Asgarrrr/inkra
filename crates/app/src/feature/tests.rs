@@ -95,6 +95,7 @@ fn registry(manifests: Vec<Manifest>) -> Registry {
     Registry::new(catalog, &Switches::default())
 }
 
+/// A feature named like the core namespace passes the namespace rule; the action type rule holds.
 #[test]
 #[should_panic(expected = "two commands or move actions share")]
 fn a_pane_moved_by_a_core_pane_s_action_is_refused() {
@@ -104,7 +105,7 @@ fn a_pane_moved_by_a_core_pane_s_action_is_refused() {
     }));
     registry(vec![Manifest {
         panes: panes(&[twin]),
-        ..manifest("twin")
+        ..manifest("docks")
     }]);
 }
 
@@ -114,7 +115,27 @@ fn a_command_on_its_own_pane_s_move_action_is_refused() {
     registry(vec![Manifest {
         commands: vec![CommandDecl::new::<MovePaneFakeToOtherDock>(&[])].leak(),
         panes: panes(&[&PANE_FAKE_DECL]),
-        ..manifest("mover")
+        ..manifest("pane_fake")
+    }]);
+}
+
+/// The sidebar listens to `Rename` while it has focus, so the command would die there.
+#[test]
+#[should_panic(expected = "sidebar::Rename lies outside")]
+fn a_command_on_a_core_view_s_action_is_refused() {
+    registry(vec![Manifest {
+        commands: vec![CommandDecl::new::<crate::sidebar::Rename>(&[])].leak(),
+        ..manifest("quick_open")
+    }]);
+}
+
+/// `pane` only starts the namespace `pane_fake`.
+#[test]
+#[should_panic(expected = "pane_fake::MovePaneFakeToOtherDock lies outside")]
+fn a_pane_moved_outside_its_feature_s_namespace_is_refused() {
+    registry(vec![Manifest {
+        panes: panes(&[&PANE_FAKE_DECL]),
+        ..manifest("pane")
     }]);
 }
 
