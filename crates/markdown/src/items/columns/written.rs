@@ -1,7 +1,7 @@
 //! Text a command writes at a line's start, and the indent it reaches (list editing spec, D2, D9).
 
 use super::{Indent, QuoteEnd, scan_quotes};
-use crate::gutters::Gutter;
+use crate::items::gutter::Gutter;
 use crate::items::kind::Kind;
 use crate::items::{Content, column_after};
 

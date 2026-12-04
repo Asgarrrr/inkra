@@ -6,8 +6,8 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
+use super::gutter::{Gutter, WidthKey, gutter_at};
 use super::{Items, LeafText, Record, column_after};
-use crate::gutters::{Gutter, WidthKey, gutter_at};
 use crate::spans::line_end;
 
 /// A gutter item holding the lines the walk visits.

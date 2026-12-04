@@ -5,7 +5,8 @@ use inkra_text::ByteOffset;
 
 use super::super::parse;
 use super::concealed;
-use crate::gutters::{gutter_at, gutter_conceals};
+use crate::gutters::gutter_conceals;
+use crate::items::gutter::gutter_at;
 use crate::{Gutter, ItemMarker, ItemPart, WidthKey, is_active};
 
 /// A line's item part: its text, its blank slots, its marks as they paint, and whether it ends in

@@ -5,7 +5,7 @@ use inkra_text::{ByteOffset, Splice};
 use proptest::prelude::*;
 
 use super::changed;
-use crate::gutters::gutter_at;
+use crate::items::gutter::gutter_at;
 use crate::{
     CodeBlock, Conceal, Heading, HeadingLevel, ItemPart, Markdown, Span, Styles, Task, WidthKey,
     parse,

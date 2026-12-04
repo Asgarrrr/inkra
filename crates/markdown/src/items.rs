@@ -7,9 +7,9 @@ use inkra_text::ByteOffset;
 use pulldown_cmark::{Event, Tag, TagEnd};
 
 use crate::Conceal;
-use crate::gutters::{Gutter, ItemPart, Task, WidthKey, gutter_at, quote_gutters};
 use crate::spans::{line_end, line_start, to_offsets};
 use crate::structure::Item;
+use gutter::{Gutter, ItemPart, Task, WidthKey, gutter_at, quote_gutters};
 use walk::{Held, Walk};
 
 /// A gutter item as the parse met it.
@@ -324,6 +324,7 @@ fn bullet(text: &str, marker: usize) -> Option<Conceal> {
 }
 
 pub(crate) mod columns;
+pub(crate) mod gutter;
 pub(crate) mod kind;
 mod marker;
 mod walk;

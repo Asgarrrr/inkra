@@ -6,9 +6,9 @@ use std::ops::Sub;
 
 use inkra_text::ByteOffset;
 
+use super::gutter::{Gutter, gutter_at};
 use super::{Marker, column_after};
 use crate::Markdown;
-use crate::gutters::{Gutter, gutter_at};
 use crate::spans::line_start;
 
 /// Where pulldown-cmark's scan of a line's `>`s stops: the columns `Blanks` took plus one per
