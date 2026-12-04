@@ -225,18 +225,13 @@ fn pending(model: &Model) -> usize {
     batch(text, &parse(text), &held, None).pending.len()
 }
 
-/// D10's landing: the chunks at their edit mark while the log holds the splices since, else an
-/// empty publish now; then a replan.
+/// D10's landing: the chunks at their edit mark, which the layer maps or drops; then a replan.
 fn land(model: &mut Model) -> Result<(), TestCaseError> {
     let Some(Flight { chunks, at }) = model.flight.take() else {
         return Ok(());
     };
     let Model { buffer, layer, .. } = model;
-    let landed = if buffer.edits_since(at).is_some() {
-        layer.publish(buffer, Vec::new(), chunks, at)
-    } else {
-        layer.publish(buffer, Vec::new(), Vec::new(), buffer.edit_mark())
-    };
+    let landed = layer.publish(buffer, Vec::new(), chunks, at);
     prop_assert!(landed.is_ok(), "{:?}", landed);
     hear(model)
 }
