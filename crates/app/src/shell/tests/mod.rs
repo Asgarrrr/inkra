@@ -32,6 +32,8 @@ mod code_block_wrap;
 mod column;
 mod command_palette;
 mod creating;
+mod decoration_installs;
+mod decoration_switches;
 mod decorations;
 mod dock_drag;
 mod dock_menu;
