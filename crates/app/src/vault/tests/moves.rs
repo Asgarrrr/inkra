@@ -451,3 +451,33 @@ async fn a_folder_renamed_while_a_child_is_renamed_lists_the_child_at_its_new_na
     assert_eq!(fs.read_to_string(Path::new("/vault/g/b.md")), None);
     scan.release();
 }
+
+/// The quit flush is the store's last write: a rename waiting on another's `Fs::rename` never
+/// starts after the flush read its path, so the flush's write cannot land beside the moved file.
+#[gpui::test]
+async fn a_rename_waiting_when_the_quit_flush_runs_is_abandoned(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, b) = two_notes(cx, &fs);
+    let buffer = opened(&store, cx, a).await;
+    cx.run_until_parked();
+    let link = fs.block_after_rename("/vault/b.md");
+    let held = store.update(cx, |store, cx| store.rename(b, "y", cx));
+    cx.run_until_parked();
+    let waiting = store.update(cx, |store, cx| store.rename(a, "z", cx));
+    cx.run_until_parked();
+    edit(&buffer, cx, "X");
+
+    let flush = store.update(cx, NoteStore::flush_all);
+    link.release();
+    let failures = flush.await;
+    cx.run_until_parked();
+
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(held.now_or_never(), Some(true));
+    assert_eq!(waiting.now_or_never(), Some(false));
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
+        Some("Xalpha")
+    );
+    assert_eq!(fs.read_to_string(Path::new("/vault/z.md")), None);
+}

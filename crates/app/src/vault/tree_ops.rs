@@ -166,8 +166,9 @@ impl NoteStore {
                     vault.root().join(from.as_path()),
                     vault.root().join(to.as_path()),
                 );
-                this.renaming.begin(id);
-                Some((from, to, source, target))
+                this.renaming
+                    .begin(id)
+                    .then_some((from, to, source, target))
             }) else {
                 return false;
             };

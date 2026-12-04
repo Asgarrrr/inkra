@@ -113,6 +113,7 @@ impl NoteStore {
         &mut self,
         cx: &mut Context<Self>,
     ) -> impl Future<Output = Vec<Failure>> + use<> {
+        self.renaming.close();
         let dirty: Vec<_> = self
             .sessions
             .live()

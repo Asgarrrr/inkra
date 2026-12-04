@@ -10,6 +10,8 @@ use inkra_vault::{EntryId, Vault};
 pub(super) struct Renaming {
     /// The id whose `Fs::rename` runs: no path is safe for it until it returns.
     running: Option<EntryId>,
+    /// The store's last write read its paths: no rename starts after it, or that write would land beside the moved file.
+    closed: bool,
     /// Held from a rename's paths to its update: the vault applies our renames in the order the disk saw them.
     turn: Arc<Mutex<()>>,
 }
@@ -27,8 +29,18 @@ impl Renaming {
         Arc::clone(&self.turn)
     }
 
-    pub(super) fn begin(&mut self, id: EntryId) {
+    /// Whether the rename may start; `false` once the store is closed.
+    pub(super) fn begin(&mut self, id: EntryId) -> bool {
+        if self.closed {
+            return false;
+        }
         self.running = Some(id);
+        true
+    }
+
+    /// Called by `flush_all`, the store's last write; a rename whose `Fs::rename` runs keeps answering no path.
+    pub(super) fn close(&mut self) {
+        self.closed = true;
     }
 
     pub(super) fn end(&mut self) {
