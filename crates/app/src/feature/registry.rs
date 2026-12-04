@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::{AnyEntity, Subscription};
 use inkra_layout::ViewId;
 
-use super::{BUILTIN, Catalog, Manifest};
+use super::{Catalog, Manifest};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::shell::FeatureCx;
@@ -50,8 +50,9 @@ pub(crate) enum Slot {
 
 /// What one `apply` changed for one feature.
 pub(crate) enum Switched {
-    On(FeatureIx),
-    Off(FeatureIx),
+    On(&'static Manifest),
+    /// Its handle is dropped.
+    Off(FeatureIx, &'static Manifest),
 }
 
 /// Dropped when the feature is switched off, and its entities with it.
@@ -95,9 +96,7 @@ impl Registry {
             .map(|action| action.name)
             .collect();
         catalog.assert_namespaces(&registered);
-        if let Some(action) = catalog.shared_action() {
-            panic!("two commands or move actions share {action}");
-        }
+        catalog.assert_distinct_actions();
         let slots = catalog
             .manifests()
             .iter()
@@ -167,15 +166,17 @@ impl Registry {
     pub(crate) fn apply(&mut self, switches: &Switches) -> Vec<Switched> {
         let mut changed = Vec::new();
         let manifests = self.catalog.manifests().iter();
-        for (i, (manifest, slot)) in manifests.zip(&mut self.slots).enumerate() {
-            let wanted = wanted(manifest, switches);
-            if wanted == matches!(slot, Slot::Off) {
-                let new = if wanted { Slot::Dormant } else { Slot::Off };
-                let feature = FeatureIx(i);
-                changed.push(match std::mem::replace(slot, new) {
-                    Slot::Off => Switched::On(feature),
-                    Slot::Dormant | Slot::Active(_) => Switched::Off(feature),
-                });
+        for (i, (&manifest, slot)) in manifests.zip(&mut self.slots).enumerate() {
+            match (wanted(manifest, switches), &slot) {
+                (true, Slot::Off) => {
+                    *slot = Slot::Dormant;
+                    changed.push(Switched::On(manifest));
+                }
+                (false, Slot::Dormant | Slot::Active(_)) => {
+                    *slot = Slot::Off;
+                    changed.push(Switched::Off(FeatureIx(i), manifest));
+                }
+                (true, Slot::Dormant | Slot::Active(_)) | (false, Slot::Off) => {}
             }
         }
         changed
@@ -222,8 +223,9 @@ impl Registry {
     }
 }
 
+#[cfg(any(test, feature = "shot"))]
 impl Default for Registry {
     fn default() -> Self {
-        Self::new(&BUILTIN, &Switches::default())
+        Self::new(&super::BUILTIN, &Switches::default())
     }
 }

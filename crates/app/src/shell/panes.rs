@@ -23,6 +23,7 @@ pub(super) struct VaultPanes {
     pub(super) sidebar: Entity<Sidebar>,
     pub(super) images: Entity<Images>,
     /// Each registered pane: Files from the start, a feature's once it activates.
+    /// A switched-off feature's entries outlive its slot: the detach that closes its panes calls `hidden`.
     pub(super) entries: HashMap<ViewId, PaneEntry>,
     /// Here, not on the shell: with no vault no feature exists, so no switch can revive one.
     pub(super) features: Registry,

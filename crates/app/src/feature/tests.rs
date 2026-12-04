@@ -9,7 +9,7 @@ use inkra_vault::mem_fs::MemFs;
 use super::fakes::wiring::{COUNT_CATALOG, FOREIGN_CATALOG, HOLD_CATALOG, PICK_CATALOG};
 use super::fakes::{
     CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, PANE_FAKE_VIEW,
-    PingFake, TODO_CATALOG,
+    PING_FAKE, PingFake, TODO_CATALOG, TODO_FAKE,
 };
 use super::registry::Slot;
 use super::{
@@ -361,13 +361,13 @@ fn apply_says_which_way_each_feature_switched() {
 
     let switched = registry.apply(&off);
     assert!(
-        matches!(&switched[..], [Switched::Off(a), Switched::Off(b)] if (*a, *b) == (ping, todo))
+        matches!(&switched[..], [Switched::Off(a, _), Switched::Off(b, _)] if (*a, *b) == (ping, todo))
     );
     assert!(registry.apply(&off).is_empty());
 
     let switched = registry.apply(&switches(r#"{"todo_fake":true}"#));
     assert!(
-        matches!(&switched[..], [Switched::On(a), Switched::On(b)] if (*a, *b) == (ping, todo))
+        matches!(&switched[..], [Switched::On(a), Switched::On(b)] if (a.id, b.id) == (PING_FAKE.id, TODO_FAKE.id))
     );
     assert!(registry.apply(&Switches::default()).is_empty());
 }

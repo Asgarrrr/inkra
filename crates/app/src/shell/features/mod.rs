@@ -10,7 +10,7 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{Begun, Catalog, FeatureIx, Registry, Switched, over_budget};
+use crate::feature::{Begun, Catalog, FeatureIx, Manifest, Registry, Switched, over_budget};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -106,13 +106,13 @@ impl AppShell {
                 entry.hidden(cx);
             }
         }
-        let panes = self.panes_mut();
-        panes.features.finish(begun, wired.handle);
-        for (view, entry) in wired.panes {
-            panes.entries.insert(view, entry);
-            // Its dock drew an empty body until now, and a settled vault notifies nothing else.
+        if !wired.panes.is_empty() {
+            // Its docks drew an empty body until now, and a settled vault notifies nothing else.
             cx.notify();
         }
+        let panes = self.panes_mut();
+        panes.features.finish(begun, wired.handle);
+        panes.entries.extend(wired.panes);
         Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
@@ -177,56 +177,57 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(vault) = &mut self.panes else {
+        let Some(panes) = &mut self.panes else {
             return;
         };
-        let features = &mut vault.features;
-        let changed: Vec<_> = features
-            .apply(switches)
-            .into_iter()
-            .map(|change| {
-                let (Switched::On(feature) | Switched::Off(feature)) = change;
-                (change, features.manifest(feature).panes)
-            })
-            .collect();
+        let changed = panes.features.apply(switches);
         if changed.is_empty() {
             return;
         }
-        for (change, panes) in changed {
-            let feature = match change {
-                Switched::On(_) => {
+        for change in changed {
+            match change {
+                Switched::On(manifest) => {
                     self.change_layout(window, cx, |shell, _, cx| {
-                        for &pane in panes {
+                        for &pane in manifest.panes {
                             shell.return_pane(pane, cx);
                         }
                     });
-                    continue;
                 }
-                Switched::Off(feature) => feature,
-            };
-            if self
-                .modal
-                .as_ref()
-                .is_some_and(|modal| modal.owner() == Some(feature))
-            {
-                self.dismiss_modal(window, cx);
-            }
-            // Not `close_tab`: it sends a view tab back to its dock (spec D9).
-            self.change_layout(window, cx, |shell, window, cx| {
-                for pane in panes {
-                    if let Some((group, tab)) = shell.tab_of(pane.id) {
-                        drop(shell.detach(group, tab, window, cx));
-                    }
-                }
-            });
-            let entries = &mut self.panes_mut().entries;
-            for pane in panes {
-                entries.remove(&pane.id);
+                Switched::Off(feature, manifest) => self.switch_off(feature, manifest, window, cx),
             }
         }
         Self::install_layers(self.catalog, self.features(), cx);
         self.activate_due(window, cx);
         cx.notify();
+    }
+
+    /// Closes the feature's modal and its panes' tabs, then drops their entries.
+    fn switch_off(
+        &mut self,
+        feature: FeatureIx,
+        manifest: &Manifest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .modal
+            .as_ref()
+            .is_some_and(|modal| modal.owner() == Some(feature))
+        {
+            self.dismiss_modal(window, cx);
+        }
+        // Not `close_tab`: it sends a view tab back to its dock (spec D9).
+        self.change_layout(window, cx, |shell, window, cx| {
+            for pane in manifest.panes {
+                if let Some((group, tab)) = shell.tab_of(pane.id) {
+                    drop(shell.detach(group, tab, window, cx));
+                }
+            }
+        });
+        let entries = &mut self.panes_mut().entries;
+        for pane in manifest.panes {
+            entries.remove(&pane.id);
+        }
     }
 
     /// `pane` last and inactive in its side's first dock group, or alone in a new one; the dock

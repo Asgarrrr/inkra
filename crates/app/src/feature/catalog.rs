@@ -32,16 +32,21 @@ impl Catalog {
         self.0
     }
 
-    /// The name of an action type two of the catalog's commands and move actions share: gpui runs
-    /// the first listener of a type, so the second would never run. `TypeId ==` is not `const`, so
-    /// this runs when a registry is built.
-    pub(crate) fn shared_action(&self) -> Option<&'static str> {
+    /// No two of the catalog's commands and move actions share an action type: gpui runs the first
+    /// listener of a type, so the second would never run. `TypeId ==` is not `const`, so this runs
+    /// when a registry is built.
+    pub(crate) fn assert_distinct_actions(&self) {
         let mut actions: Vec<UnitAction> = self.0.iter().copied().flat_map(actions).collect();
         actions.sort_unstable_by_key(|action| action.type_id());
-        actions
+        let shared = actions
             .windows(2)
-            .find(|pair| pair[0].type_id() == pair[1].type_id())
-            .map(|pair| pair[0].build().name())
+            .find(|pair| pair[0].type_id() == pair[1].type_id());
+        if let Some(pair) = shared {
+            panic!(
+                "two commands or move actions share {}",
+                pair[0].build().name()
+            );
+        }
     }
 
     /// A feature's namespace, `<feature id>::`, holds exactly its manifest's actions: each one lies
