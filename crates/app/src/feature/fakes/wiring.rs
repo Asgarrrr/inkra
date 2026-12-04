@@ -1,18 +1,20 @@
-//! Test features for what an activation wires: one whose wiring nothing else holds, and one that
-//! wires what its manifest does not declare.
+//! Test features for what a feature wires and opens: one whose wiring nothing else holds, one that
+//! wires what its manifest does not declare, and one that opens a picker.
 
 use std::cell::{Cell, RefCell};
 
 use gpui::{Entity, WeakEntity, actions};
 use inkra_layout::{Side, ViewId};
 
-use super::{InputPane, PANE_FAKE, PANE_FAKE_DECL, PingFake, TODO_LAYER, todo_listener};
-use crate::feature::{Catalog, FeatureId, Manifest};
+use super::{InputPane, PANE_FAKE, PANE_FAKE_DECL, PING_FAKE, PingFake, TODO_LAYER, todo_listener};
+use crate::feature::{Catalog, CommandDecl, FeatureId, Manifest};
 use crate::pane::{PaneDecl, UnitAction};
+use crate::picker::Dismissed;
+use crate::picker::letters::Letters;
 use crate::shell::Activation;
 use crate::ui::IconName;
 
-actions!(fakes, [MoveHoldFakeToOtherDock]);
+actions!(fakes, [MoveHoldFakeToOtherDock, PickFake]);
 
 thread_local! {
     static HELD: RefCell<Vec<WeakEntity<Held>>> = const { RefCell::new(Vec::new()) };
@@ -65,9 +67,25 @@ pub(crate) static FOREIGN_FAKE: Manifest = Manifest {
     activate: activate_foreign,
 };
 
+/// Its one command opens a picker it owns.
+pub(crate) static PICK_FAKE: Manifest = Manifest {
+    id: FeatureId::new("pick_fake"),
+    default_on: true,
+    after_first_frame: false,
+    commands: &[CommandDecl::new::<PickFake>(&[])],
+    panes: &[],
+    layers: &[],
+    activate: |fcx| {
+        fcx.on_command::<PickFake>(|fcx| {
+            fcx.open_picker(|_| Letters::<1>::new(&["x"]), |_: &Dismissed, _| {});
+        });
+    },
+};
+
 /// The pane fake first, so the hold fake's pane docks inactive and waits to be woken.
 pub(crate) static HOLD_CATALOG: Catalog = Catalog::new(&[&PANE_FAKE, &HOLD_FAKE]);
 pub(crate) static FOREIGN_CATALOG: Catalog = Catalog::new(&[&FOREIGN_FAKE]);
+pub(crate) static PICK_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &PICK_FAKE]);
 
 fn input(fcx: &mut Activation) -> Entity<InputPane> {
     fcx.new(|cx| InputPane {
