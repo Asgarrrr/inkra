@@ -1524,6 +1524,8 @@ mod grapheme_steps {
         ) {
             let buffer = Buffer::new(&text);
             for offset in 0..=text.len() + 2 {
+                let floor = (0..=offset.min(text.len())).rev().find(|&index| text.is_char_boundary(index));
+                prop_assert_eq!(Some(buffer.clip(at(offset)).get()), floor);
                 prop_assert_eq!(buffer.clip_grapheme(at(offset), Bias::Left).get(), at_or_before_by_scan(&text, offset));
                 prop_assert_eq!(buffer.clip_grapheme(at(offset), Bias::Right).get(), at_or_after_by_scan(&text, offset));
             }

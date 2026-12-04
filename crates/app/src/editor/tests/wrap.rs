@@ -258,6 +258,26 @@ fn a_row_never_starts_inside_a_grapheme(cx: &mut TestAppContext) {
         .unwrap();
 }
 
+#[gpui::test]
+fn wraps_inside_one_cluster_leave_rows_that_end_where_they_start(cx: &mut TestAppContext) {
+    // One cluster of 301 chars: every wrap in it snaps to its end.
+    let text = format!("e{}", "\u{301}".repeat(300));
+    let (window, mut cx) = dispatching(cx, &text);
+    cx.run_until_parked();
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            let end = view.input.buffer().read(cx).len();
+            let layout = view.input.last_layout().unwrap();
+            assert!(layout.row_count() > 2);
+            for row in 1..layout.row_count() {
+                assert_eq!(layout.row_bounds(row), end..=end, "row {row}");
+                assert_eq!(layout.offset_on_row(row, px(0.)), end, "row {row}");
+            }
+        })
+        .unwrap();
+}
+
 fn on_boundary(buffer: &inkra_text::Buffer, offset: inkra_text::ByteOffset) -> bool {
     offset == at(0) || buffer.next_grapheme(buffer.previous_grapheme(offset)) == offset
 }

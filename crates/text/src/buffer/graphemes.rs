@@ -47,9 +47,7 @@ impl Buffer {
         if offset.get() >= len {
             return self.len();
         }
-        let ceil = (offset.get()..=len)
-            .find(|&i| self.text.is_char_boundary(i))
-            .unwrap_or(len);
+        let ceil = self.text.ceil_char_boundary(offset.get());
         let mut cursor = GraphemeCursor::new(ceil, len, true);
         if ceil > offset.get() && cursor.is_boundary(&self.text, 0).unwrap_or(false) {
             return ByteOffset::new(ceil);
@@ -65,11 +63,7 @@ impl Buffer {
 
     #[must_use]
     pub fn clip(&self, offset: ByteOffset) -> ByteOffset {
-        let mut index = offset.get().min(self.text.len());
-        while !self.text.is_char_boundary(index) {
-            index -= 1;
-        }
-        ByteOffset::new(index)
+        ByteOffset::new(self.text.floor_char_boundary(offset.get()))
     }
 
     /// `clip`, then onto the grapheme boundary before (`Left`) or after (`Right`) it.
