@@ -157,6 +157,36 @@ fn a_stale_folder_at_the_destination_loses_its_subtree_s_paths() {
     assert_eq!(listing(&vault), listing(&rescanned(&fs, &before)));
 }
 
+#[test]
+fn a_stale_row_at_the_destination_leaves_every_later_row_findable_by_id() {
+    let (fs, mut vault) = tree(&["a.md", "m.md", "z.md", "zz.md"]);
+    let zz = id_of(&vault, "zz.md").expect("zz");
+    fs.remove(Path::new("/vault/z.md"));
+
+    rename(&fs, &mut vault, "a.md", "z.md");
+
+    assert_eq!(vault.entry(zz).map(|e| e.path.clone()), Some(rel("zz.md")));
+}
+
+#[test]
+fn a_folder_renamed_onto_a_stale_folder_takes_its_place() {
+    // Files sort after folders: a query of the wrong kind probes them and misses `g`.
+    let (fs, mut vault) = tree(&["a.md", "b.md", "c.md", "d.md", "e.md", "f/x.md", "g/y.md"]);
+    let (f, g, y) = (
+        id_of(&vault, "f").expect("f"),
+        id_of(&vault, "g").expect("g"),
+        id_of(&vault, "g/y.md").expect("y"),
+    );
+    fs.remove(Path::new("/vault/g"));
+
+    let (before, renamed) = rename(&fs, &mut vault, "f", "g");
+
+    assert!(renamed);
+    assert_eq!(vault.entry(f).map(|e| e.path.clone()), Some(rel("g")));
+    assert_eq!((vault.entry(g), vault.entry(y)), (None, None));
+    assert_eq!(listing(&vault), listing(&rescanned(&fs, &before)));
+}
+
 /// A tree of notes and folders, and one of its rows with a fresh name in the same folder.
 fn tree_and_rename() -> impl Strategy<Value = (Vec<String>, usize, String)> {
     let path = prop::collection::vec(

@@ -1,6 +1,6 @@
 //! A scan session against the serial history of its saves and renames (open-first spec, O2).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -87,10 +87,14 @@ proptest! {
     }
 }
 
-/// Notes and the folder `f`: the entries our renames and saves act on, by index.
-const TRACKED: [&str; 4] = ["a.md", "f/b.md", "c.md", "f"];
-/// Typed names: fresh ones, and ones the vault lists.
-const NAMES: [&str; 5] = ["x", "y", "a", "c", "b"];
+/// The session's notes, two of them inside nested folders.
+const FILES: [&str; 5] = ["a.md", "f/b.md", "c.md", "f/h/d.md", "g/e.md"];
+/// The notes, then the folders: the entries our renames and saves act on, by index.
+const TRACKED: [&str; 8] = [
+    "a.md", "f/b.md", "c.md", "f/h/d.md", "g/e.md", "f", "f/h", "g",
+];
+/// Typed names: fresh ones, and ones the vault lists, folders' included.
+const NAMES: [&str; 9] = ["x", "y", "a", "c", "b", "g", "f", "h", "e"];
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -109,27 +113,38 @@ enum Step {
     MoveOutside {
         note: usize,
     },
+    /// A tracked folder, with its subtree.
+    MoveDirOutside {
+        dir: usize,
+    },
     /// Of a listed file.
     DeleteOutside(prop::sample::Index),
+    /// Of a listed folder, with its subtree.
+    DeleteDirOutside(prop::sample::Index),
     /// At a listed name whose file is gone: a new inode.
     CreateOutside(prop::sample::Index),
     Request,
+    /// A watcher batch: everything, or one listed folder.
+    Batch(Option<prop::sample::Index>),
     Walk,
     Swap,
 }
 
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
-        (0..TRACKED.len(), 0..NAMES.len())
+        3 => (0..TRACKED.len(), 0..NAMES.len())
             .prop_map(|(entry, name)| Step::RenameOnDisk { entry, name }),
-        Just(Step::RenameInVault),
-        (0..3usize, any::<bool>()).prop_map(|(note, in_place)| Step::Save { note, in_place }),
-        (0..3usize).prop_map(|note| Step::MoveOutside { note }),
-        any::<prop::sample::Index>().prop_map(Step::DeleteOutside),
-        any::<prop::sample::Index>().prop_map(Step::CreateOutside),
-        Just(Step::Request),
-        Just(Step::Walk),
-        Just(Step::Swap),
+        3 => Just(Step::RenameInVault),
+        2 => (0..FILES.len(), any::<bool>()).prop_map(|(note, in_place)| Step::Save { note, in_place }),
+        1 => (0..FILES.len()).prop_map(|note| Step::MoveOutside { note }),
+        1 => (FILES.len()..TRACKED.len()).prop_map(|dir| Step::MoveDirOutside { dir }),
+        1 => any::<prop::sample::Index>().prop_map(Step::DeleteOutside),
+        1 => any::<prop::sample::Index>().prop_map(Step::DeleteDirOutside),
+        1 => any::<prop::sample::Index>().prop_map(Step::CreateOutside),
+        1 => Just(Step::Request),
+        1 => any::<Option<prop::sample::Index>>().prop_map(Step::Batch),
+        2 => Just(Step::Walk),
+        2 => Just(Step::Swap),
     ]
 }
 
@@ -145,15 +160,16 @@ struct World {
     exposed: Vec<Option<usize>>,
     /// Our rename on disk whose update has not run: one at a time, as the store's rename turn runs them.
     renaming: Option<(EntryId, RelPath, RelPath)>,
-    running: Option<Scan>,
-    walked: Option<(Scanned, usize)>,
-    /// When the last walk that swapped in read the disk.
+    /// The scan to walk, and whether it reads the whole vault.
+    running: Option<(Scan, bool)>,
+    walked: Option<(Scanned, usize, bool)>,
+    /// When the last whole walk that swapped in read the disk.
     read: usize,
 }
 
 impl World {
     fn new() -> Self {
-        let fs = vault(&NOTES);
+        let fs = vault(&FILES);
         let live = scan(&fs);
         let ids: Vec<EntryId> = TRACKED
             .iter()
@@ -201,11 +217,20 @@ impl World {
         .found
     }
 
-    fn listed_files(&self) -> Vec<RelPath> {
+    fn listed(&self, dirs: bool) -> Vec<RelPath> {
         self.live
             .entries()
-            .filter(|entry| entry.kind.is_file())
+            .filter(|entry| entry.kind.is_file() != dirs)
             .map(|entry| entry.path.clone())
+            .collect()
+    }
+
+    /// Every file and folder at or under `at` on disk.
+    fn under(&self, at: &Path) -> Vec<(PathBuf, FileIdentity)> {
+        self.disk()
+            .into_iter()
+            .filter(|entry| entry.path.starts_with(at))
+            .map(|entry| (entry.path, entry.identity))
             .collect()
     }
 
@@ -215,9 +240,9 @@ impl World {
         let walked = self
             .walked
             .as_ref()
-            .and_then(|(scanned, _)| scanned.result.as_ref().ok())
+            .and_then(|(scanned, _, _)| scanned.result.as_ref().ok())
             .map(|walked| &walked.vault);
-        for note in 0..3 {
+        for note in 0..FILES.len() {
             let id = self.ids[note];
             let named = |vault: &Vault| {
                 vault.entry(id).is_some_and(|entry| {
@@ -240,20 +265,20 @@ impl World {
     }
 
     fn swap(&mut self) -> Option<bool> {
-        let (scanned, read) = self.walked.take()?;
+        let (scanned, read, full) = self.walked.take()?;
         let (swapped, next) = self.scans.swap(&mut self.live, scanned, &Claims::default());
         assert_consistent(&self.live);
         let landed = matches!(swapped.replaced, Ok(Some(_)));
-        if landed {
+        if landed && full {
             self.read = read;
         }
-        self.running = next;
+        self.running = next.map(|scan| (scan, false));
         Some(landed)
     }
 
     fn walk(&mut self, now: usize) {
-        if let Some(scan) = self.running.take() {
-            self.walked = Some((walked(scan, &self.fs), now));
+        if let Some((scan, full)) = self.running.take() {
+            self.walked = Some((walked(scan, &self.fs), now, full));
         }
     }
 
@@ -302,6 +327,63 @@ impl World {
         Ok(())
     }
 
+    /// A tracked folder moved outside, with its subtree.
+    fn move_dir_outside(&mut self, now: usize, dir: usize) {
+        let Some(folder) = self.files[dir] else {
+            return;
+        };
+        let Some(found) = self
+            .disk()
+            .into_iter()
+            .find(|entry| entry.identity == folder)
+        else {
+            return;
+        };
+        for (path, identity) in self.under(&found.path) {
+            self.expose(now, identity, &path);
+        }
+        let moved = found.path.with_file_name(format!("w{now}"));
+        block_on(self.fs.rename(&found.path, &moved)).expect("a fresh name");
+    }
+
+    /// A listed folder deleted outside, with its subtree.
+    fn delete_dir_outside(&mut self, now: usize, pick: prop::sample::Index) {
+        let listed = self.listed(true);
+        if listed.is_empty() {
+            return;
+        }
+        let at = Self::absolute(&listed[pick.index(listed.len())]);
+        let gone = self.under(&at);
+        for (path, identity) in &gone {
+            self.expose(now, *identity, path);
+            for file in &mut self.files {
+                if *file == Some(*identity) {
+                    *file = None;
+                }
+            }
+        }
+        if !gone.is_empty() {
+            self.fs.remove(&at);
+        }
+    }
+
+    /// A watcher batch: everything, or one listed folder.
+    fn batch(&mut self, pick: Option<prop::sample::Index>) {
+        let pending = match pick {
+            None => Pending::Everything,
+            Some(pick) => {
+                let folders = self.listed(true);
+                if folders.is_empty() {
+                    return;
+                }
+                Pending::Folders(BTreeSet::from([folders[pick.index(folders.len())].clone()]))
+            }
+        };
+        if let Some(scan) = self.scans.batch(pending, &self.live) {
+            self.running = Some((scan, pick.is_none()));
+        }
+    }
+
     fn apply(&mut self, now: usize, step: &Step) -> std::result::Result<(), TestCaseError> {
         match step {
             Step::RenameOnDisk { entry, name } => {
@@ -331,8 +413,9 @@ impl World {
                 block_on(self.fs.rename(&found.path, &moved)).expect("a fresh name");
                 self.expose(now, found.identity, &found.path);
             }
+            Step::MoveDirOutside { dir } => self.move_dir_outside(now, *dir),
             Step::DeleteOutside(pick) => {
-                let listed = self.listed_files();
+                let listed = self.listed(false);
                 if listed.is_empty() {
                     return Ok(());
                 }
@@ -348,8 +431,9 @@ impl World {
                 }
                 self.fs.remove(&at);
             }
+            Step::DeleteDirOutside(pick) => self.delete_dir_outside(now, *pick),
             Step::CreateOutside(pick) => {
-                let listed = self.listed_files();
+                let listed = self.listed(false);
                 if listed.is_empty() {
                     return Ok(());
                 }
@@ -363,10 +447,11 @@ impl World {
             }
             Step::Request => {
                 let (_, scan) = self.scans.request(&self.live);
-                if scan.is_some() {
-                    self.running = scan;
+                if let Some(scan) = scan {
+                    self.running = Some((scan, true));
                 }
             }
+            Step::Batch(pick) => self.batch(*pick),
             Step::Walk => self.walk(now),
             Step::Swap => {
                 let _ = self.swap();
@@ -378,10 +463,10 @@ impl World {
 
 proptest! {
     /// Our renames, split as the chain splits them, our saves, outside moves, deletes and creates,
-    /// and the scan's own steps, in any order: no save of ours makes a file outside the window an
-    /// outside change opens, and the settled vault lists every file where it is.
+    /// watcher batches and the scan's own steps, in any order: no save of ours makes a file outside
+    /// the window an outside change opens, and the settled vault lists every file where it is.
     #[test]
-    fn a_session_leaves_each_note_where_its_file_is(steps in prop::collection::vec(step(), 0..16)) {
+    fn a_session_leaves_each_note_where_its_file_is(steps in prop::collection::vec(step(), 0..24)) {
         let mut world = World::new();
         for (now, step) in steps.iter().enumerate() {
             world.apply(now + 1, step)?;
