@@ -307,8 +307,8 @@ No site can bump without logging. The four sites:
 |---|---|---|
 | Sync | `decorations::sync`, when a layer's `catch_up` moved | `Shift`; `Whole` when a layer was lost |
 | Publish | `decorations::publish`, when the marks changed | `Whole` until S3, then `Range` |
-| Switch | `decorations::enable`, per entry whose layer switched | `Whole` |
-| Seed | `land` in `decorations/open.rs`, when the seed landed | `Whole`: the marks cover the note |
+| Switch | `enable` in `decorations/mod.rs`, which `decorations::install` calls, per entry whose layer switched | `Whole` |
+| Seed | `decorations::seed`, when a layer's `HeardLayer::land` landed chunks | `Whole`: the marks cover the note |
 
 `HeardLayer::catch_up` returns `Result<bool, Lost>` instead of `bool`, so
 `sync` can tell a lost layer from a shift. `Layer::catch_up` already returns
