@@ -116,7 +116,9 @@ types at one end of a note and, within `GROUP_INTERVAL`, at the other holds the 
 its first far edit copies the gap. Measured 2026-12-04 on a 512 KB note, release build,
 paired with the commit before the rule: a plain key costs 38–47 ns against 33–41 ns; a
 `⌫` into old text 42–52 ns against 32–40 ns; select-all then delete, or then a key,
-7–8 µs, as before; the first far edit about 15 µs against 8–10 µs.
+7–8 µs, as before; the first far edit about 15 µs against 8–10 µs. A `transact` with an
+edit at each end of the note, as a reload diff with hunks at both ends, copies the gap
+even when its lengths differ: 9–10 µs against 0.04–0.08 µs.
 
 ### Re-entrancy
 
