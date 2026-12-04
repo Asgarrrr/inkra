@@ -39,8 +39,11 @@ impl MemFs {
 
     fn insert(&self, path: &Path, bytes: Vec<u8>, identity: Identity, mtime: Option<Mtime>) {
         let mut state = self.state();
-        state.make_parents(path);
-        fixture(path, state.write_file(path, bytes, identity, mtime));
+        let written = state.make_parents(path);
+        fixture(
+            path,
+            written.and_then(|()| state.write_file(path, bytes, identity, mtime)),
+        );
         state.changed(path);
     }
 
@@ -48,7 +51,6 @@ impl MemFs {
     pub fn insert_dir(&self, path: impl Into<PathBuf>) {
         let path = path.into();
         let mut state = self.state();
-        state.make_parents(&path);
         fixture(&path, state.make_dirs(&path));
     }
 
@@ -67,8 +69,11 @@ impl MemFs {
         let mut state = self.state();
         let (node, bytes) = fixture(from, state.tree.file(from));
         let (stamped, body) = ((node.mtime, node.identity), Body::File(bytes.to_vec()));
-        state.make_parents(&to);
-        fixture(&to, state.tree.put(&to, body, || stamped));
+        let linked = state.make_parents(&to);
+        fixture(
+            &to,
+            linked.and_then(|()| state.tree.put(&to, body, || stamped)),
+        );
         state.changed(&to);
     }
 
@@ -121,10 +126,9 @@ impl MemFs {
 }
 
 impl State {
-    fn make_parents(&mut self, path: &Path) {
-        if let Some(parent) = path.parent() {
-            fixture(parent, self.make_dirs(parent));
-        }
+    fn make_parents(&mut self, path: &Path) -> Result<(), ErrorKind> {
+        path.parent()
+            .map_or(Ok(()), |parent| self.make_dirs(parent))
     }
 }
 
