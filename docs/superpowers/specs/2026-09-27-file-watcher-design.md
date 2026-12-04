@@ -886,7 +886,10 @@ a `Lifecycle::Trashing` note.
 entry, and a gone note would stay open. Now, when the entry is absent and the
 note is open, `trash` takes the success path's close branch: `open` and
 `observers` removed, `current` cleared, `NoteClosed`, a rescan. Unsaved text
-is discarded: the confirmation already says it will be lost. Details:
+is discarded. The confirmation does not say so: only a present note has a row
+to trash, and its prompt says "Its unsaved changes are saved first." A note
+whose file leaves the vault while that prompt is open still loses its unsaved
+text (audit 2026-12-03, VAULT-01 review). Details:
 
 - The close stays an operation on the note's chain, and it decides there, as
   `trash` resolves its path there (`tree_ops.rs`, `trash_target`). An entry
