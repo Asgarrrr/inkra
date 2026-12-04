@@ -424,33 +424,6 @@ enum Op {
     Add(Side),
 }
 
-#[derive(Debug, Clone, Copy)]
-enum CentreOp {
-    Dock(Op),
-    Split(usize),
-    Activate(usize),
-    Remove(usize),
-}
-
-fn centre_op() -> impl Strategy<Value = CentreOp> {
-    prop_oneof![
-        op().prop_map(CentreOp::Dock),
-        any::<usize>().prop_map(CentreOp::Split),
-        any::<usize>().prop_map(CentreOp::Activate),
-        any::<usize>().prop_map(CentreOp::Remove),
-    ]
-}
-
-fn fractions(layout: &Layout) -> Vec<(GroupId, f32)> {
-    let (center, flexes) = row(layout);
-    let sum: f32 = flexes.iter().sum();
-    center
-        .into_iter()
-        .zip(flexes)
-        .map(|(group, flex)| (group, flex / sum))
-        .collect()
-}
-
 fn apply(layout: &mut Layout, op: Op, handed: &mut HashSet<GroupId>) -> Result<(), TestCaseError> {
     match op {
         Op::Toggle(side) => layout.toggle(side),
@@ -530,69 +503,6 @@ proptest! {
                 }
             }
             prop_assert_eq!(layout.groups().collect::<Vec<_>>(), held);
-        }
-    }
-
-    #[test]
-    fn centre_ops_keep_the_row_valid(ops in proptest::collection::vec(centre_op(), 0..48)) {
-        let mut layout = Layout::default();
-        let mut handed: HashSet<GroupId> = layout.groups().collect();
-        for op in ops {
-            let before = fractions(&layout);
-            let mut changed = Vec::new();
-            match op {
-                CentreOp::Dock(op) => apply(&mut layout, op, &mut handed)?,
-                CentreOp::Split(pick) => {
-                    let center = layout.center_groups();
-                    let group = center[pick % center.len()];
-                    let split = layout.split(group, SplitDirection::Right, 1.0, no_min).unwrap();
-                    prop_assert!(handed.insert(split), "{split:?} handed out twice");
-                    changed = vec![group, split];
-                }
-                CentreOp::Activate(pick) => {
-                    let center = layout.center_groups();
-                    let group = center[pick % center.len()];
-                    layout.activate(group);
-                    prop_assert_eq!(layout.last_center(), group);
-                }
-                CentreOp::Remove(pick) => {
-                    let center = layout.center_groups();
-                    if center.len() == 1 {
-                        continue;
-                    }
-                    let ix = pick % center.len();
-                    let was_last = layout.last_center() == center[ix];
-                    let heir = layout.remove(center[ix]).expect("a centre group has an heir");
-                    prop_assert_eq!(heir, center[ix.checked_sub(1).unwrap_or(1)]);
-                    prop_assert!(!layout.center_groups().contains(&center[ix]));
-                    if was_last {
-                        prop_assert_eq!(layout.last_center(), heir);
-                    }
-                    let fraction = |group| before.iter().find(|(held, _)| *held == group).map_or(0.0, |&(_, fraction)| fraction);
-                    let now = fractions(&layout).into_iter().find(|(held, _)| *held == heir).map(|(_, now)| now);
-                    let joined = fraction(heir) + fraction(center[ix]);
-                    prop_assert!(now.is_some_and(|now| (now - joined).abs() < 1e-4), "{heir:?} has {now:?}, not {joined}");
-                    changed = vec![heir, center[ix]];
-                }
-            }
-            let (center, flexes) = row(&layout);
-            prop_assert_eq!(flexes.len(), center.len());
-            prop_assert!(flexes.iter().all(|&flex| flex > 0.0));
-            #[expect(clippy::cast_precision_loss, reason = "a count far below 2^24 converts to f32 exactly")]
-            let len = flexes.len() as f32;
-            prop_assert!((flexes.iter().sum::<f32>() - len).abs() < 0.001);
-            let after = fractions(&layout);
-            for (group, fraction) in before {
-                if changed.contains(&group) {
-                    continue;
-                }
-                let now = after.iter().find(|(held, _)| *held == group).map(|&(_, now)| now);
-                prop_assert!(now.is_some_and(|now| (now - fraction).abs() < 1e-4), "{group:?} went from {fraction} to {now:?}");
-            }
-            let groups: Vec<_> = layout.groups().collect();
-            let unique: HashSet<_> = groups.iter().collect();
-            prop_assert_eq!(unique.len(), groups.len());
-            prop_assert!(layout.center_groups().contains(&layout.last_center()));
         }
     }
 }

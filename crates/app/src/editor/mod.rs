@@ -161,7 +161,7 @@ impl EditorView {
         }
     }
 
-    /// Covers writes that bypass `edit_buffer`; tests make them today.
+    /// Covers writes this view's `edit_buffer` did not make: a reload, another view on the buffer.
     fn on_buffer_changed(&mut self, _: Entity<Buffer>, cx: &mut Context<Self>) {
         self.refresh(cx);
         cx.notify();
@@ -346,7 +346,7 @@ impl Focusable for EditorView {
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        // A reload applied without a buffer notify would otherwise shape stale spans.
+        // Installing, switching or listening to a decoration layer notifies no buffer: the draw syncs it.
         self.refresh(cx);
         let colors = theme::current(cx).colors;
         actions::on_actions(text_input::on_actions(div(), cx), cx)

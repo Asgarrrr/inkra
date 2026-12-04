@@ -34,10 +34,9 @@ impl EditorView {
         let Some(pinned) = self.pinned.take() else {
             return false;
         };
-        let _ = self
-            .input
+        self.input
             .buffer()
-            .update(cx, |buffer, _| pinned.unpark(buffer));
+            .update(cx, |buffer, _| pinned.forget(buffer));
         true
     }
 

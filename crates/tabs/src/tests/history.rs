@@ -37,7 +37,7 @@ impl Harness {
     }
 }
 
-/// H1, H4: the arrival is the newest entry off the note showing, and the place left tops the other stack.
+/// Invariant 4: the arrival is the newest entry off the note showing, and the place left tops the other stack.
 fn walk_checked(harness: &mut Harness, back: bool) {
     let showing = harness.showing.note;
     let [from, to] = harness.walked(back);

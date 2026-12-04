@@ -55,11 +55,7 @@ impl ParkedView {
             top: top.unpark(buffer),
             scrolls: scrolls
                 .into_iter()
-                .map(|(anchor, x)| {
-                    let start = buffer.resolve(anchor);
-                    buffer.forget(anchor);
-                    (start, x)
-                })
+                .map(|(anchor, x)| (buffer.take(anchor), x))
                 .collect(),
         })
     }

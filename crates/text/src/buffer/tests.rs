@@ -1175,6 +1175,16 @@ mod anchors {
         buf.forget(anchor);
     }
 
+    #[test]
+    #[should_panic(expected = "not live in this buffer")]
+    fn taking_an_anchor_resolves_it_then_forgets_it() {
+        let mut buf = Buffer::new("abc");
+        let anchor = buf.anchor(at(1), Bias::Left);
+        buf.transact(|buf| buf.insert(at(0), "x"));
+        assert_eq!(buf.take(anchor), at(2));
+        let _ = buf.resolve(anchor);
+    }
+
     struct Tracked {
         anchor: Anchor,
         bias: Bias,

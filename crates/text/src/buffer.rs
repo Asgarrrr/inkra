@@ -13,6 +13,7 @@ mod lines;
 mod log;
 mod utf16;
 
+pub use graphemes::{clip_grapheme, previous_grapheme};
 pub use history::{GROUP_INTERVAL, Txn, Version};
 use history::{Open, Transaction};
 use log::SpliceLog;

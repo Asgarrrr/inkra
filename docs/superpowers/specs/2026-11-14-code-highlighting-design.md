@@ -674,9 +674,9 @@ light. The look is tuned after it ships, as for code blocks.
 - `inkra-editor`: `Layer::chunks` returns the mapped chunk ranges, sorted,
   each with its tag, after random edits and publishes
   (`proptest`, beside the layer's own).
-- `inkra-editor`: `follow` maps a chunk as the fold of `map_chunk` over every
-  splice since (deviation 12), and a publish equals its changes placed one by
-  one with reached late chunks skipped (S2b deviation 1), after random edits
+- `inkra-editor`: a publish equals its changes placed one by one, each mapped
+  as the fold of `map_chunk` over every splice since (deviation 12), with
+  reached late chunks skipped (S2b deviation 1), after random edits
   (`proptest`).
 - `app`, headless `#[gpui::test]` against `MemFs`:
   - a block's runs carry the token colours; a revealed fence stays
@@ -972,12 +972,13 @@ Code cites these as "S2b deviation N".
    none did, it still has the range or the tag that made the block pending.
    Either way the next replan lexes the block again, unless a held chunk has
    it exactly, and an exact chunk holds marks lexed from the same bytes
-   (deviation 10). A chunk that no splice reached still maps through
-   `follow`. With no
+   (deviation 10). A chunk that no splice reached only moves its start
+   (deviation 12). With no
    splice since `at`, everything lands as before. The returned span covers
-   only the changes that landed, so a dropped chunk moves no mark. Removals
-   still map through `follow`: dropping one would leave a chunk the publisher
-   meant to clear. The rule is the core's, so it holds for every layer, not
+   only the changes that landed, so a dropped chunk moves no mark. A removal
+   still maps its range through every splice: dropping one would leave a chunk
+   the publisher meant to clear. A publish's change is a `Change`, `Clear` or
+   `Fill`, so each of these two rules sits at its variant. The rule is the core's, so it holds for every layer, not
    only `syntax`: the test feature's late whole-text chunk now lands nothing
    once an edit reached it (`a_late_publish_across_an_off_on_switch_skips_the_chunk_an_edit_reached`).
    Phase 1 of S2b mapped every reached chunk through the rest of the splices,
@@ -990,18 +991,20 @@ Code cites these as "S2b deviation N".
    batch may overlap and come in any order, since a later change wins, so the
    point may move back; in document order, as the listener and a landing
    publish, each chunk moves a bounded number of times. `follow_all` maps one
-   change: it moves only the chunk's start until the first splice that reaches
-   it, then folds `follow` from there, or drops a fill chunk there (deviation
-   1). It is not one walk merged over the changes and the splices: that walk
+   change: a fill moves only its start until the first splice that reaches it,
+   and is dropped there (deviation 1); a clear maps its range through every
+   splice. It is not one walk merged over the changes and the splices: that walk
    needs sorted, disjoint changes, and `publish` accepts overlapping ones, so
    it would be a second path. Per change the cost is one comparison per
    splice, with no allocation and no mark rebuilt for a splice that does not
    reach it. A reference `proptest` (`layer/cursor/tests.rs`) checks a publish
    against the list-wide `replace` with `map_chunk` folded over every splice:
    a dropped chunk keeps the old mapped marks, the others equal the fold.
-3. **The deviation-12 `proptest` sits in the unit tests of `layer/map.rs`**
-   (`layer/map/tests.rs`), not beside `tests/layer_proptest.rs`. Its
-   reference is the private `map_chunk`.
+3. **Deviation 12 is checked by deviation 2's reference `proptest`**
+   (`layer/cursor/tests.rs`), not beside `tests/layer_proptest.rs`: the
+   reference maps every change by the private `map_chunk` over every splice.
+   A `proptest` of its own on `follow`, a chunk-wide fold, went with `follow`
+   once a reached fill stopped mapping at all.
 4. **The drain is bounded per landing, not by the pending count at its
    start.** D12 asked for at most one landing per block pending when the drain
    starts. The model test requires instead that each landing copied at the

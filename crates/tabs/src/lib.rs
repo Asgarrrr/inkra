@@ -154,11 +154,22 @@ impl<P, Q> Tabs<P, Q> {
         self.list.iter().position(|tab| tab.id == id)
     }
 
+    fn fresh_id(&mut self) -> TabId {
+        let id = TabId(self.next);
+        self.next += 1;
+        id
+    }
+
     /// Tab `id` out of the bar and the MRU, with where it stood; its slot is `None` for the active tab.
+    /// The last tab gives way to an empty one with a fresh id (invariant 1): a load keyed by the old
+    /// id lands nowhere.
     ///
     /// # Panics
     /// On a broken H8: an inactive tab with no slot, or the active tab with one.
-    fn remove(&mut self, id: TabId) -> Option<(usize, Tab<P, Q>)> {
+    fn remove(&mut self, id: TabId) -> Option<(usize, Tab<P, Q>)>
+    where
+        Q: Default,
+    {
         let index = self.index_of(id)?;
         let tab = self.list.remove(index);
         assert_eq!(
@@ -167,6 +178,14 @@ impl<P, Q> Tabs<P, Q> {
             "H8: a tab's slot is empty exactly when it is active"
         );
         self.mru.retain(|&other| other != id);
+        if self.list.is_empty() {
+            let fresh = self.fresh_id();
+            self.list.push(Tab {
+                place: Some(Q::default()),
+                ..Tab::new(fresh)
+            });
+            self.mru.push(fresh);
+        }
         Some((index, tab))
     }
 
@@ -260,12 +279,6 @@ impl<P: Place, Q: Place<File = P::File>> Tabs<P, Q> {
     fn leave_active<R>(&mut self, leave: impl FnOnce() -> R) -> (&mut Tab<P, Q>, R) {
         let index = self.active_index();
         (&mut self.list[index], leave())
-    }
-
-    fn fresh_id(&mut self) -> TabId {
-        let id = TabId(self.next);
-        self.next += 1;
-        id
     }
 }
 

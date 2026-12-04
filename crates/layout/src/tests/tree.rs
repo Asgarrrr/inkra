@@ -675,6 +675,30 @@ fn tree_of(layout: &Layout, surface: Surface) -> Option<&Member> {
     }
 }
 
+/// The groups that take a removed `group`'s room: its previous sibling's, else its next one's.
+fn heirs(member: &Member, group: GroupId) -> Vec<GroupId> {
+    let Member::Split { children, .. } = member else {
+        return Vec::new();
+    };
+    match children
+        .iter()
+        .position(|child| *child == Member::Group(group))
+    {
+        Some(ix) => children[ix.checked_sub(1).unwrap_or(1)].groups(),
+        None => children
+            .iter()
+            .flat_map(|child| heirs(child, group))
+            .collect(),
+    }
+}
+
+fn every_rect(layout: &Layout) -> Vec<(GroupId, Rect)> {
+    SURFACES
+        .into_iter()
+        .flat_map(|surface| layout.rects(surface))
+        .collect()
+}
+
 proptest! {
     #[test]
     fn normalising_never_moves_a_rect(tree in tree()) {
@@ -696,6 +720,8 @@ proptest! {
         for op in ops {
             let groups: Vec<_> = layout.groups().collect();
             let center = layout.center_groups();
+            let before = every_rect(&layout);
+            let mut moved = Vec::new();
             match op {
                 TreeOp::Split(pick, direction) => {
                     let group = groups[pick % groups.len()];
@@ -703,19 +729,27 @@ proptest! {
                     let split = layout.split(group, direction, 1.0, no_min).unwrap();
                     prop_assert!(handed.insert(split), "{split:?} handed out twice");
                     prop_assert_eq!(layout.surface_of(split), surface);
+                    moved = vec![group];
                 }
                 TreeOp::Remove(pick) => {
                     let Some(group) = removable(&layout, pick) else { continue };
                     let surface = layout.surface_of(group);
+                    moved = tree_of(&layout, surface).map_or_else(Vec::new, |tree| heirs(tree, group));
+                    let was_last = layout.last_center() == group;
                     let heir = layout.remove(group);
                     prop_assert!(!layout.groups().any(|held| held == group));
                     let held: Vec<_> = layout.rects(surface).into_iter().map(|(held, _)| held).collect();
                     if let Some(heir) = heir {
                         prop_assert!(held.contains(&heir));
+                        prop_assert!(moved.contains(&heir), "{heir:?} is not among {moved:?}");
                     } else {
                         prop_assert_ne!(surface, Surface::Center);
                         prop_assert!(held.is_empty());
                     }
+                    if was_last {
+                        prop_assert_eq!(Some(layout.last_center()), heir);
+                    }
+                    moved.push(group);
                 }
                 TreeOp::Activate(pick) => {
                     let group = center[pick % center.len()];
@@ -746,6 +780,16 @@ proptest! {
             let unique: HashSet<_> = groups.iter().collect();
             prop_assert_eq!(unique.len(), groups.len());
             prop_assert!(layout.center_groups().contains(&layout.last_center()));
+            let after = every_rect(&layout);
+            for (group, was) in before.into_iter().filter(|(group, _)| !moved.contains(group)) {
+                let now = after.iter().find(|(held, _)| *held == group).map(|&(_, now)| now);
+                let kept = now.is_some_and(|now| {
+                    [(was.x, now.x), (was.y, now.y), (was.width, now.width), (was.height, now.height)]
+                        .into_iter()
+                        .all(|(was, now)| (was - now).abs() < 1e-4)
+                });
+                prop_assert!(kept, "{op:?}: {group:?} went from {was:?} to {now:?}");
+            }
         }
     }
     #[test]

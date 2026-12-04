@@ -95,7 +95,7 @@ impl TextInput {
         self.last_bounds = None;
     }
 
-    /// Only `EditorView::restore` calls this; it clips `selection` first. A composition drops, as in `rebind`.
+    /// `selection` fits the buffer: `restore` clips it, a pin's peek resolves it. A composition drops.
     pub(crate) fn reset_state(&mut self, selection: Selection) {
         self.state = EditorState::new(selection);
     }
@@ -266,7 +266,7 @@ pub(crate) trait InputHost: Render + Sized {
 
     /// Not an edit: no hook runs. It still repaints, since the underline goes.
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.input_mut().state.set_marked_range(None);
+        self.input_mut().state.unmark();
         cx.notify();
     }
 

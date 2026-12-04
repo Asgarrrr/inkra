@@ -26,7 +26,7 @@ pub struct Stop<N> {
     pub file: N,
 }
 
-/// Oldest first; no empty place (H2) and no two adjacent entries on one file (H1).
+/// Oldest first; no empty place (invariant 5) and no two adjacent entries on one file (invariant 4).
 #[derive(Debug, Clone)]
 pub(crate) struct Stack<P>(pub(crate) VecDeque<P>);
 
@@ -228,7 +228,7 @@ impl<P: Place, Q: Place<File = P::File>> Tabs<P, Q> {
         let index = self.active_index();
         let (from, _) = self.list[index].history.stacks(way);
         let mut arriving = from.pop(showing)?;
-        // H1: past the first pop, `pop_back` is the pop the next walk would make.
+        // Invariant 4: past the first pop, `pop_back` is the pop the next walk would make.
         let passed: Vec<P> = std::iter::from_fn(|| from.0.pop_back())
             .take(steps.get() - 1)
             .map(|next| std::mem::replace(&mut arriving, next))
