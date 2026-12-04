@@ -184,7 +184,7 @@ async fn a_trash_whose_preempted_write_failed_keeps_the_note_and_its_file(cx: &m
     store.update(cx, |store, cx| {
         assert_eq!(store.current(), Some(a));
         let kept = store.buffer_for(a).map(|kept| kept.read(cx).text());
-        assert_eq!(kept.as_deref(), Some("Xalpha"));
+        assert_eq!(kept, Some("Xalpha"));
     });
 }
 
