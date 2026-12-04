@@ -30,9 +30,7 @@ fn map_mark(
 /// it keeps its tag unless the splice removed one of its bytes or inserted strictly inside it.
 pub(super) fn map_chunk<S: Clone>(chunk: Chunk<S>, splice: Splice) -> Option<Chunk<S>> {
     let (start, end) = (chunk.start, chunk.end());
-    let tag = chunk
-        .tag
-        .filter(|_| !(start < splice.at + splice.removed_len && splice.at < end));
+    let tag = chunk.tag.filter(|_| !reaches(&chunk, splice));
     let range = if start < splice.at && splice.at + splice.removed_len < end {
         start..end - splice.removed_len + splice.inserted_len
     } else {
@@ -61,12 +59,12 @@ pub(super) fn follow<S: Clone>(mut chunk: Chunk<S>, splice: Splice) -> Option<Ch
 }
 
 /// Whether `splice` removes one of the chunk's bytes or inserts strictly inside it.
-fn reaches<S>(chunk: &Chunk<S>, splice: Splice) -> bool {
+pub(super) fn reaches<S>(chunk: &Chunk<S>, splice: Splice) -> bool {
     chunk.start < splice.at + splice.removed_len && splice.at < chunk.end()
 }
 
 /// Moves the start of a chunk `splice` does not reach past what it did before the chunk.
-fn pass<S>(chunk: &mut Chunk<S>, splice: Splice) {
+pub(super) fn pass<S>(chunk: &mut Chunk<S>, splice: Splice) {
     if splice.at + splice.removed_len <= chunk.start {
         chunk.start = chunk.start + splice.inserted_len - splice.removed_len;
     }

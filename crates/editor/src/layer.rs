@@ -9,7 +9,7 @@ mod map;
 
 use cursor::Cursor;
 pub use heard::{HeardLayer, TextChange};
-use map::{follow_all, map_chunk};
+use map::{follow_all, map_chunk, pass, reaches};
 
 /// A layer could not follow the buffer's edits and holds nothing until it is published again.
 #[derive(Debug, PartialEq, Eq)]
@@ -118,19 +118,22 @@ impl<S: Clone + PartialEq> Layer<S> {
 
     /// Maps the chunks `splice` reaches and moves the start of every chunk after them.
     fn shift(&mut self, splice: Splice) {
+        // Sorted and disjoint, so the reached chunks are one run, right after those that end by `at`.
         let first = self
             .chunks
             .partition_point(|chunk| chunk.end() <= splice.at);
-        let last = self
-            .chunks
-            .partition_point(|chunk| chunk.start < splice.at + splice.removed_len);
+        let last = first
+            + self.chunks[first..]
+                .iter()
+                .take_while(|chunk| reaches(chunk, splice))
+                .count();
         let reached: Vec<_> = self
             .chunks
             .drain(first..last)
             .filter_map(|chunk| map_chunk(chunk, splice))
             .collect();
         for chunk in &mut self.chunks[first..] {
-            chunk.start = chunk.start + splice.inserted_len - splice.removed_len;
+            pass(chunk, splice);
         }
         self.chunks.splice(first..first, reached);
     }
