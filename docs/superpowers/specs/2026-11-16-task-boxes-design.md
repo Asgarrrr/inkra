@@ -97,7 +97,7 @@ pub struct ItemPart {
     pub start: ByteOffset,
     /// Its blank slots: one per column of each gutter item holding the line whose marker stands
     /// on an earlier line (D11).
-    pub indent: usize,
+    pub slots: usize,
     /// Where `Markdown::width_keys` holds the width key of each number slot on the line, blank or
     /// marked, in slot order; empty under no ordered list (D1, D3).
     pub keys: Range<usize>,
@@ -139,7 +139,7 @@ pub enum ItemMarker {
   bullet, the last run before its checkbox, is dropped, because the box takes its slot (D10). An
   ordered task's number stays. On a line that is not a marker line, the item part holds only
   blanks, so it yields none. So `app` holds no bullet grammar.
-- **Slot order.** A line's slots are its `indent` blank slots, then one slot per mark in order, then
+- **Slot order.** A line's slots are its `slots` blank slots, then one slot per mark in order, then
   the box. The number slots take the keys that `keys` indexes in that order: the blank ones
   first, then one per `ItemMarker::Number`.
 - **`Task` loses `start` and `run`.** The item part's start and its marks now hold that data. The
@@ -153,7 +153,7 @@ pub enum ItemMarker {
     `gutters.rs`. Each ordered list's width key is in `Items::list_keys`.
   - At each gutter item's `Start(Item)` it records the item's range and its index in
     `structure.items`, which already holds the marker (D1, the structure). So no record repeats the
-    marker. When the marker resolves, it records the box.
+    marker. The collector returns that index from the same event, so `Items` counts no items. When the marker resolves, it records the box.
   - It keeps one record per open list. At `End(List)` that record holds the list's width key: the
     most digits of any of its markers, which `Items` counted at each `Start(Item)`, and its
     delimiter. So the parse learns a list's width key at `End(List)`, in its one pass.
@@ -188,7 +188,7 @@ pub enum ItemMarker {
     columns before it, entering a tab whole (`pulldown-cmark-0.13.6/src/parse.rs:1515-1518`).
     pulldown-cmark opens a quote only where that same scan finds it, so `gutter` makes one scan per
     `>`, continued or opening.
-  - `gutter` keeps where its scan stops, as `QuoteEnd`: the columns taken plus one per `>`.
+  - `gutter` keeps where its scan stops, as `QuoteStop`: the columns taken plus one per `>`.
     `list_edit` and a written line's `Written` read the same scan; no other `>` grammar exists.
   - Before T6c1, `gutter` counted only spaces. So on `> \t> - [ ] a` it found one `>` of the two
     that pulldown-cmark nests, and `> \t> a` showed one bar for two levels.
@@ -204,7 +204,7 @@ pub enum ItemMarker {
   `gutter.item?.task` for the gutter that starts at the line's start. It finds that gutter by binary search over `gutters`.
   `cycle.rs`, `DocumentLayout::task_at` and the tests call it.
 - **(A) Change detection.** `Gutter::same` (`crates/markdown/src/changed.rs:169-198`) compares the
-  item part: its mapped start, its `indent`, the width keys its `keys` indexes in each parse, and
+  item part: its mapped start, its `slots`, the width keys its `keys` indexes in each parse, and
   its task's mapped checkbox and `checked`. Without it, a toggle, a nesting change or a list that gains a digit would leave a
   carried line stale. `changed` walks no new vector (D9).
 
@@ -212,15 +212,15 @@ pub enum ItemMarker {
 pulldown-cmark pass (`parse.rs:90-147`):
 
 ```rust
-pub struct Structure {
+pub(crate) struct Structure {
     /// Each list item's marker, the bullet or the first digit, in document order.
-    pub items: Vec<ByteOffset>,
+    pub(crate) items: Vec<ByteOffset>,
     /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub quotes: Vec<ByteOffset>,
+    pub(crate) quotes: Vec<ByteOffset>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
-    pub skipped: Vec<Range<ByteOffset>>,
+    pub(crate) skipped: Vec<Range<ByteOffset>>,
 }
 ```
 
@@ -469,7 +469,7 @@ from the line's `Gutter` and its own conceals. `GutterCarry::layout`
 
 - The quote part is measured on its own text and draws its bars. `GutterCarry` keys that geometry
   by the quote part's text, once per `shape_document`. A lazy line carries it (D).
-- The item part belongs to the line. Its slots are its `indent` blank slots, then one slot per mark
+- The item part belongs to the line. Its slots are its `slots` blank slots, then one slot per mark
   in order, then the box (D1).
 - A slot is `TASK_BOX_SIZE + LIST_SLOT_GAP` wide (D8), except a number's.
 - The box sits at its slot's left, centred on row 0.

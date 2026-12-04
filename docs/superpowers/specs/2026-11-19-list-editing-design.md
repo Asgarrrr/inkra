@@ -60,8 +60,9 @@ start**, **atom**, **fallback**. It adds:
 - **empty item**: a gutter item, or a fallback item, whose marker line has only blanks past its text
   start, and that holds no other line. `- `, `1. ` and `- [ ] ` are empty items.
 - **quote part**: the gutter's bytes from the line's start through its last `>` and the blank it
-  takes (`Gutter::quote_end`). Where it ends in columns is `QuoteEnd`: the columns the scan took
-  plus one per `>`, which can end inside a tab that splits between the quote and the item.
+  takes (`Gutter::quote_end`, a byte). Where its scan stops, in columns, is `QuoteStop`: the
+  columns the scan took plus one per `>`, which can stop inside a tab that splits between the
+  quote and the item.
 - **indent**: a column counted past its line's quote part (`Indent`). pulldown-cmark counts a
   gutter item's indent from there, so two lines compare by indents, never by columns from the
   line's start. A line the command writes has its own quote part, scanned as written (`Written`).
@@ -197,19 +198,23 @@ From knowledge; Obsidian is closed source.
 (`structure.rs:33-51`), so the parse gains no pass.
 
 ```rust
-pub struct Item {
+pub(crate) struct Item {
     /// Its marker, the bullet or the first digit.
-    pub marker: ByteOffset,
+    pub(crate) marker: ByteOffset,
     /// Its range's end, without the last line ending pulldown-cmark gives it: its block holds the
     /// lines that start before it.
-    pub end: ByteOffset,
-    /// Its parent item's index in `Structure::items`; `None` for a top-level item.
-    pub parent: Option<u32>,
-    /// Its list: the index of its `Start(List)` among the note's lists, in document order.
-    pub list: u32,
+    pub(crate) end: ByteOffset,
+    /// Its parent item's index in `Structure::items`; `None` for a top-level item. Read through
+    /// `Item::parent`.
+    parent: Option<u32>,
+    /// Its list: the index of its `Start(List)` among the note's lists, in document order. Read
+    /// through `Item::list`.
+    list: u32,
 }
 ```
 
+- `Item`, `Structure`, `Leaf`, `LeafKind` and `Markdown::structure` are `pub(crate)`: only `⌘L`
+  and the list commands, both inside `inkra-markdown`, read them.
 - A `Start` event carries its element's whole range, so `end` costs nothing. `end` drops the range's
   last line ending, so `parse(t)` equals `parse(t + "\n")` and no offset lies past the text.
 - The collector keeps two stacks, of open items and of open lists, each entry with its range's end.
@@ -268,7 +273,7 @@ A lazy line shows fewer, so it is never the source. The rule has two encodings, 
   bytes from its start through the `>` of the innermost leading quote that holds the new line, then
   a space when that `>` took no blank there. Both lines start at the same origin, so the bytes keep
   every column, a split tab's included: `>>a|` gives `>>a\n>> |`. Spaces could not: `\t>`
-  continues a quote, and `    >` does not. The written line's quote end comes from the scan the
+  continues a quote, and `    >` does not. The written line's quote stop comes from the scan the
   parse makes, run on what is written.
 - **The item part.** Spaces past the written quote part to the holder's content indent (task
   boxes spec, D11: one blank slot per holding item). With no holder, none. The holder's marker
@@ -769,8 +774,10 @@ cannot compile one. An indent is read at a byte of its own line, past its quote 
 inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both.
 
 A `Written` takes text only as a marker (`push_marker`, from a `Kind` and a step, which ends it),
-or as spaces (`pad`, `pad_to`). A marker that is measured but not written gives its content indent
-through `Indent::of_marker`, with no text built. A gutter's quote end is read through
+as spaces (`pad`, `pad_to`), or as blanks its line already holds (`push_blanks`). So the blank an
+open quote takes is added in one place, `Pen::pad`: the width shift writes its spaces past a
+line's own blanks through it (D7). A marker that is measured but not written gives its content indent
+through `Indent::of_marker`, with no text built. A gutter's quote stop is read through
 `Gutter::quote`, and `Gutter::indent` is private to `items`. Four rules rest on convention, since no
 cheap type closes them:
 
@@ -912,17 +919,17 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 
 ```rust
 /// Each leaf block, in document order, disjoint.
-pub leaves: Vec<Leaf>,
+pub(crate) leaves: Vec<Leaf>,
 /// Each front matter's start, in document order (D10, the start).
-pub front_matter: Vec<ByteOffset>,
+pub(crate) front_matter: Vec<ByteOffset>,
 
-pub struct Leaf {
+pub(crate) struct Leaf {
     /// From its first text byte to its last line's end, without its line ending.
-    pub range: Range<ByteOffset>,
-    pub kind: LeafKind,
+    pub(crate) range: Range<ByteOffset>,
+    pub(crate) kind: LeafKind,
 }
 
-pub enum LeafKind {
+pub(crate) enum LeafKind {
     Paragraph,
     Heading,
     Code,
@@ -954,14 +961,19 @@ pub enum LeafKind {
 
 - **The map**, the one offset mapping the judge uses. An old offset `o` maps to `o` plus the
   growth of every hunk whose range ends at or before `o`. `splice.rs`'s `Map` is its one owner;
-  `⌘L`'s `moved` (`cycle.rs`) and the judge both read it, as they share `splice::spliced`. It is
+  `⌘L`'s `moved` (`cycle.rs`) and the judge both read it, as they share `splice::spliced`. `Map`
+  also owns what the judge and the plans derive from it: `ahead`, the first hunk that ends past an
+  offset; `replaces`, whether that hunk replaces it; `back`, the inverse, `None` on a byte a hunk
+  writes; and `written_at`, where a hunk's text starts in the result. `⌘L`'s `landed` keeps its own count of growth on purpose: it places
+  a line's start before an insertion at it, the other side of the map's boundary. It is
   not `Diff::map(_, Bias::Right)`, which sends an offset at or inside a replaced range past the
   inserted text (`anchor.rs:29-33`). The judge maps only offsets that no replaced range holds: a
-  line's text start, a quote's opener, and an item's marker that no hunk rewrites. A rewritten
+  line's typed start (`Line::typed_start`, its first text byte past its inner `>`s and the blanks
+  after them), a quote's opener, and an item's marker that no hunk rewrites. A rewritten
   marker's result offset comes from the plan (`Changed::marker`), so no rule decides where it lands.
-- **A kept line** is an old non-blank line where no hunk writes past its text start. A hunk may cut
-  or insert blanks before the text start, or rewrite the marker; the line is still kept. It maps
-  by its text start.
+- **A kept line** is an old non-blank line where no hunk writes past its typed start. A hunk may cut
+  or insert blanks before the typed start, or rewrite the marker; the line is still kept. It maps
+  by its typed start.
 
 A candidate holds when all four conditions hold. Each reads only the window (the narrowing, below).
 

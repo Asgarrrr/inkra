@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
+use super::Check;
 use super::cursors::{Below, span};
-use super::{Check, replaced};
 use crate::list_edit::Doc;
 use crate::spans::line_start;
 use crate::splice::Map;
@@ -30,8 +30,13 @@ impl Check<'_> {
         let mut expected: Vec<(usize, Option<usize>)> = old_quotes[gone]
             .iter()
             .map(|quote| quote.start.get())
-            .filter(|&quote| !replaced(self.hunks, quote))
-            .map(|quote| (map.at(quote), Some(nested.of(quote))))
+            .filter_map(|quote| {
+                if map.replaces(quote) {
+                    None
+                } else {
+                    Some((map.at(quote), Some(nested.of(quote))))
+                }
+            })
             .collect();
         expected.extend(self.plan.opened.iter().map(|quote| (quote.get(), None)));
         expected.sort_by_key(|&(quote, _)| quote);

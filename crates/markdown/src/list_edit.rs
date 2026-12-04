@@ -284,6 +284,13 @@ impl<'a> Line<'a> {
         blanks(&self.doc.text[at..self.range.end]) == self.range.end - at
     }
 
+    /// The first byte of its text past its quoted start and the blanks after it; its end when it
+    /// has none.
+    fn typed_start(&self) -> usize {
+        let start = self.quoted_start();
+        start + blanks(&self.doc.text[start..self.range.end])
+    }
+
     /// The end of its text before `caret`, without the blanks before `caret`; its quoted start when
     /// it has none.
     fn typed_end(&self, caret: usize) -> usize {

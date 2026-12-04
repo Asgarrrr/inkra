@@ -23,7 +23,7 @@ fn part(text: &str, gutter: &Gutter) -> Option<Part> {
             ItemMarker::Number(range) => text[range.start.get()..range.end.get()].to_owned(),
         })
         .collect();
-    Some((source.to_owned(), item.indent, marks, item.task.is_some()))
+    Some((source.to_owned(), item.slots, marks, item.task.is_some()))
 }
 
 /// The item part of line `line` of `text`.
@@ -36,9 +36,9 @@ fn line_part(text: &str, line: usize) -> Option<Part> {
     part(text, &gutter)
 }
 
-fn expect(source: &str, indent: usize, marks: &[&str], boxed: bool) -> Part {
+fn expect(source: &str, slots: usize, marks: &[&str], boxed: bool) -> Part {
     let marks = marks.iter().map(|&mark| mark.to_owned()).collect();
-    (source.to_owned(), indent, marks, boxed)
+    (source.to_owned(), slots, marks, boxed)
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn an_item_part_with_no_mark_has_no_mark_and_an_empty_one_no_conceal() {
     let start = ByteOffset::new(4);
     let item = ItemPart {
         start,
-        indent: 1,
+        slots: 1,
         keys: 0..0,
         task: None,
         marked: false,

@@ -14,6 +14,7 @@ use crate::Markdown;
 use crate::items::Content;
 use crate::items::columns::Indent;
 use crate::spans::{line_start, touches};
+use crate::splice::Map;
 
 /// The edit `↩` makes at `caret`, or `None` for the plain `\n`: no rule applies, or no candidate
 /// holds (D2, D10). A selection and marked text take the plain key from the caller (rule 1).
@@ -175,7 +176,7 @@ fn continued(line: &Line<'_>, item: usize, cut: Range<usize>) -> Candidate {
     );
     hunks.extend(lazy);
     hunks.extend(moves.hunks(doc));
-    let marker = plans::written_at(&hunks, written) + 1 + sibling.marker;
+    let marker = Map::new(&hunks).written_at(written) + 1 + sibling.marker;
     candidate(hunks, landing, plans::continued(doc, item, marker))
 }
 

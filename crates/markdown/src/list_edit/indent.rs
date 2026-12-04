@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
-use super::check::spliced;
+use super::check::copy_for_parse;
 use super::shift::Moves;
 use super::{Doc, Empty, Kind, Line, ListEdit};
 use crate::cycle::cycled_lines;
@@ -62,7 +62,7 @@ fn edit<'a>(
     let parsed = if hunks.is_empty() {
         Markdown::default()
     } else {
-        parse(&spliced(doc.text, &hunks).0)
+        parse(&copy_for_parse(doc.text, &hunks).0)
     };
     Some(ListEdit {
         hunks,

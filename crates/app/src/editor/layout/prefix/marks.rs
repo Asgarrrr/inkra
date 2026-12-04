@@ -68,7 +68,7 @@ impl<'a> Marks<'a> {
         // The blank slots' keys come first, then one per number mark, in order (D1).
         let (blank, mut marked_keys) = keys.split_at(keys.len() - numbered);
         let blank_slots: Pixels =
-            std::iter::repeat_n(standard_slot(), item.indent - blank.len()).sum();
+            std::iter::repeat_n(standard_slot(), item.slots - blank.len()).sum();
         let blank_numbers: Pixels = blank
             .iter()
             .map(|&key| self.slot(key, &mut |text| advances(&shape(text))))

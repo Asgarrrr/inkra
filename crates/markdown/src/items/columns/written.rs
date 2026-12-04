@@ -1,15 +1,15 @@
 //! Text a command writes at a line's start, and the indent it reaches (list editing spec, D2, D9).
 
-use super::{Indent, QuoteEnd, scan_quotes};
+use super::{Indent, QuoteStop, scan_quotes};
 use crate::items::gutter::Gutter;
 use crate::items::kind::Kind;
 use crate::items::{Content, column_after};
 
-/// The columns of text written at a line's start, with its quote part's end as a gutter knows one.
+/// The columns of text written at a line's start, and where its quote scan stops.
 #[derive(Clone, Copy)]
 struct Pen {
     column: usize,
-    quote: QuoteEnd,
+    quote: QuoteStop,
 }
 
 impl Pen {
@@ -33,7 +33,7 @@ impl Pen {
     /// quote's.
     fn close(&mut self, blank: bool) {
         if self.quote.open {
-            self.quote = QuoteEnd {
+            self.quote = QuoteStop {
                 column: self.quote.column + usize::from(blank),
                 open: false,
             };
@@ -96,20 +96,18 @@ impl Indent {
     }
 }
 
-/// Text a command writes at a line's start, with its quote part's end known as `gutter` knows one.
+/// Text a command writes at a line's start, and where its quote scan stops, as `gutter` scans it.
 pub(crate) struct Written {
     text: String,
     pen: Pen,
 }
 
 impl Written {
-    /// `source`'s bytes through its `depth`th `>`, then a space when that `>` has no blank there.
+    /// `source`'s bytes through its `depth`th `>`, then the blank an open quote takes.
     /// A prefix of a line scans as the line did, so every `>` keeps the columns it took.
     pub(crate) fn quotes(source: Option<&Gutter>, text: &str, depth: usize) -> Self {
         let mut written = Self::through(source, text, depth);
-        if written.pen.quote.open {
-            written.push_str(" ");
-        }
+        written.pad(0);
         written
     }
 
@@ -130,6 +128,16 @@ impl Written {
     pub(super) fn push_str(&mut self, text: &str) {
         self.pen.push(text.as_bytes());
         self.text.push_str(text);
+    }
+
+    /// Blanks its line already holds, copied next, so a blank right past an open quote is the
+    /// quote's as in the line.
+    pub(crate) fn push_blanks(&mut self, blanks: &str) {
+        debug_assert!(
+            blanks.bytes().all(|byte| matches!(byte, b' ' | b'\t')),
+            "{blanks:?} holds a non-blank"
+        );
+        self.push_str(blanks);
     }
 
     /// `columns` more columns of indent, as spaces, after the blank an open quote takes: a command

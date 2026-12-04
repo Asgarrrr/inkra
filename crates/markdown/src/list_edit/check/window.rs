@@ -8,9 +8,10 @@ use std::ops::Range;
 use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
-use super::{Plan, Who, mapped};
+use super::{Plan, Who};
 use crate::list_edit::{Doc, Kind};
 use crate::spans::{line_ranges, line_start};
+use crate::splice::Map;
 use crate::{Gutter, Item, LeafKind};
 
 /// A span of the old text and the same span of the result, each from a line start to a line
@@ -35,7 +36,7 @@ impl Window {
             return Self::whole(old, new);
         };
         let by: isize = hunks.iter().map(Hunk::growth).sum();
-        let reach = Reach::of(old, new, plan, (last.range.end.get(), by));
+        let reach = Reach::of(old, new, plan, hunks);
         let at = first.range.start.get();
         let start = above(old, at)
             .min(above(new, at))
@@ -106,8 +107,7 @@ struct Reach {
 }
 
 impl Reach {
-    /// `last` is the end of the last hunk in the old text; `by`, the hunks' growth.
-    fn of(old: Doc<'_>, new: Doc<'_>, plan: &Plan, (last, by): (usize, isize)) -> Self {
+    fn of(old: Doc<'_>, new: Doc<'_>, plan: &Plan, hunks: &[Hunk]) -> Self {
         let items = &old.markdown.structure.items;
         let named = (plan.removed.iter().map(|removed| removed.item))
             .chain(plan.changed.iter().map(|changed| changed.item))
@@ -123,15 +123,12 @@ impl Reach {
             .chain(plan.changed.iter().filter_map(|changed| changed.marker))
             .chain(plan.opened.iter().copied())
             .map(ByteOffset::get);
-        // A result offset past the hunks lies `by` past its old one; the hunks' lines are read anyway.
-        let back = |at: usize| {
-            at.checked_sub(last.saturating_add_signed(by))
-                .map(|past| last + past)
-        };
+        // An offset a hunk writes has no old one; the hunks' lines are read anyway.
+        let map = Map::new(hunks);
         let reached = named
             .clone()
             .chain(taken)
-            .chain(written.clone().filter_map(back));
+            .chain(written.clone().filter_map(|at| map.back(at)));
         let starts = named
             .map(|at| line_start(old.text, at))
             .chain(written.map(|at| line_start(new.text, at)));
@@ -261,9 +258,7 @@ impl Sync<'_> {
     fn same(&self, old: usize, new: usize) -> bool {
         let (was, is) = (self.old.doc, self.new.doc);
         let marker = self.old.item(old).marker.get();
-        let planned = self
-            .plan
-            .marker_of(self.hunks, old, marker, |at| mapped(self.hunks, at));
+        let planned = self.plan.marker_of(&mut Map::new(self.hunks), old, marker);
         let kind = |doc: Doc<'_>, item: &Item| Kind::at(doc.text, item.marker.get()).byte();
         self.plan.removal(old).is_none()
             && planned == Some(self.new.item(new).marker.get())

@@ -6,6 +6,7 @@ use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
 use crate::items::columns::InnerWalk;
 use crate::list_edit::Doc;
+use crate::spans::line_ranges;
 use crate::{cmark::options, parse};
 
 /// The inner `>`s of the line starting at `line`.
@@ -18,6 +19,41 @@ fn inner_markers(text: &str, line: usize) -> Vec<usize> {
     let line = doc.line_at(line);
     let walk = line.inner().walk.iter();
     walk.flat_map(InnerWalk::marks).map(|(at, _)| at).collect()
+}
+
+/// pulldown-cmark starts a quote's range at its `>`, past the holder's container bytes, so no
+/// quote inside a holder starts at a line's start: `inner_walk` counts the quotes above a line by
+/// one search whose found and not-found answers are the same.
+#[test]
+fn no_holder_quote_starts_a_line() {
+    let notes = [
+        "- a\n\n  > q\nlazy",
+        "-\t> q\n\t> r",
+        "- a\n\n\t> q\n\t> r",
+        "1. a\n\n   > q\n   > r",
+        "- > > q\n  > > r",
+        "> q\n- a\n\n  > b",
+        "- a\n\n  >\n  > q",
+        "- >\n  > q",
+    ];
+    for text in notes {
+        let markdown = parse(text);
+        let doc = Doc {
+            text,
+            markdown: &markdown,
+        };
+        let mut read = 0;
+        for range in line_ranges(text, 0) {
+            let quotes = doc.line_at(range.start).quotes_in_holder();
+            read += quotes.len();
+            assert!(
+                quotes.iter().all(|quote| quote.start.get() != range.start),
+                "a quote in a holder starts the line at {} of {text:?}",
+                range.start
+            );
+        }
+        assert!(read > 0, "{text:?} holds no quote in a holder");
+    }
 }
 
 /// A tab the holder splits leaves its other columns before the `>`: four of them make it text.

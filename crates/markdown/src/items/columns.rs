@@ -14,13 +14,13 @@ use crate::spans::line_start;
 /// Where pulldown-cmark's scan of a line's `>`s stops: the columns `Blanks` took plus one per
 /// `>`, counted from the line's start, so inside a tab when one splits (task boxes spec, D1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct QuoteEnd {
+pub(crate) struct QuoteStop {
     column: usize,
     /// The last `>` took no column: a blank written right past it is the quote's.
     open: bool,
 }
 
-impl QuoteEnd {
+impl QuoteStop {
     pub(crate) const NONE: Self = Self {
         column: 0,
         open: false,
@@ -28,7 +28,7 @@ impl QuoteEnd {
 }
 
 /// The scan of up to `depth` `>`s at a line's start, each `>` given to `push`: where it stops, in
-/// bytes and as a `QuoteEnd`. Blanks count in columns as pulldown-cmark's `LineStart` counts them
+/// bytes and as a `QuoteStop`. Blanks count in columns as pulldown-cmark's `LineStart` counts them
 /// (D1): a `>` takes up to three columns before it, entering a tab whole
 /// (`pulldown-cmark-0.13.6/src/parse.rs:1515-1518`); a quote opens only within three
 /// (`pulldown-cmark-0.13.6/src/firstpass.rs:109-114`), where the same scan finds it. The first `>`
@@ -37,7 +37,7 @@ pub(crate) fn scan_quotes(
     bytes: &[u8],
     depth: usize,
     mut push: impl FnMut(usize),
-) -> (usize, QuoteEnd) {
+) -> (usize, QuoteStop) {
     let mut blanks = Blanks::new(bytes);
     let quote = blanks.quotes(depth, |at, _| push(at));
     (blanks.at, quote)
@@ -67,14 +67,14 @@ impl<'b> Blanks<'b> {
 
     /// Takes up to `depth` `>`s, each continuing an open quote, and gives each `>` and the columns
     /// before it to `push`. The first `>` missing leaves the blanks before it untaken.
-    fn quotes(&mut self, depth: usize, mut push: impl FnMut(usize, usize)) -> QuoteEnd {
-        let mut quote = QuoteEnd::NONE;
+    fn quotes(&mut self, depth: usize, mut push: impl FnMut(usize, usize)) -> QuoteStop {
+        let mut quote = QuoteStop::NONE;
         for _ in 0..depth {
             let Some((at, before, after)) = self.quote(false) else {
                 break;
             };
             push(at, before);
-            quote = QuoteEnd {
+            quote = QuoteStop {
                 column: quote.column + before + 1 + after,
                 open: after == 0,
             };
@@ -164,11 +164,6 @@ impl Sub for Indent {
 }
 
 impl Gutter {
-    /// Whether its last `>` took no blank, so a blank written right past it is the quote's.
-    pub(crate) fn quote_open(&self) -> bool {
-        self.quote().open
-    }
-
     /// The indent of `at`, a byte on its line at or past its quote part, before any inner `>`: an
     /// item part holds markers and blanks only (D8).
     fn indent(&self, text: &str, at: usize) -> Indent {

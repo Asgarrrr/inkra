@@ -8,17 +8,18 @@ use std::ops::Range;
 use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
+use super::items::Assignment;
 use super::{Check, Map, Plan, Who};
-use crate::list_edit::{Doc, Empty, Line, blanks};
+use crate::list_edit::{Doc, Empty, Line};
 use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, Leaf, LeafKind};
 
 impl Check<'_> {
-    pub(super) fn lines(&self) -> bool {
+    /// Condition 3, reading each result item's item in the plan as condition 1 assigned it.
+    pub(super) fn lines(&self, assignment: &Assignment) -> bool {
         let (old, new) = (self.old, self.new);
         let window = &self.window;
         let mut map = Map::new(self.hunks);
-        let mut hunks = self.hunks.iter().peekable();
         let mut old_leaves = Leaves::new(old, window.old.start);
         let mut new_leaves = Leaves::new(new, window.new.start);
         let (mut old_lines, mut new_lines) = (
@@ -34,18 +35,14 @@ impl Check<'_> {
                 continue;
             }
             let start = anchor(&line);
-            while hunks
-                .next_if(|hunk| hunk.range.end.get() <= start)
-                .is_some()
-            {}
-            if replaces(hunks.peek().copied(), start) {
+            if map.replaces(start) {
                 continue;
             }
             let to = map.at(start);
             let moved = line_start(new.text, to);
             let (moved, is_before) = new_lines.line(moved..line_end(new.text, moved));
-            let head = hunks
-                .peek()
+            let head = map
+                .ahead(start)
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
             let head = head.min(line.range.end);
             let (was, is) = (
@@ -57,7 +54,7 @@ impl Check<'_> {
             let kind = old_transient.kind(old, was) == new_transient.kind(new, is)
                 || empty_marker(&line, was_before) && empty_marker(&moved, is_before);
             let kept = quotes(&line) == quotes(&moved)
-                && self.holder_kept((&line, was_before), (&moved, is_before))
+                && self.holder_kept(assignment, (&line, was_before), (&moved, is_before))
                 && kind;
             if !kept {
                 return false;
@@ -71,6 +68,7 @@ impl Check<'_> {
     /// parent condition 1 checks.
     fn holder_kept(
         &self,
+        assignment: &Assignment,
         (line, was_before): (&Line<'_>, usize),
         (moved, is_before): (&Line<'_>, usize),
     ) -> bool {
@@ -83,7 +81,7 @@ impl Check<'_> {
             .map(Who::Old);
         let holder = moved
             .holder_from(is_before.checked_sub(1))
-            .map(|at| self.who(at));
+            .map(|at| assignment.who(at));
         holder == self.intended(old, moved.range.start)
     }
 
@@ -173,22 +171,10 @@ impl Transient {
     }
 }
 
-/// Whether `hunk`, the first that ends past a line's text start `start`, replaces it.
-fn replaces(hunk: Option<&Hunk>, start: usize) -> bool {
-    hunk.is_some_and(|hunk| hunk.range.start.get() <= start)
-}
-
-/// The first byte of a line's text, past its quote part, its item part, the `>`s of the quotes
-/// inside its holder, and its blanks.
-fn text_start(line: &Line<'_>) -> usize {
-    let start = line.quoted_start();
-    start + blanks(&line.doc.text[start..line.range.end])
-}
-
-/// The byte that places a non-blank line in the result: its text start, or on an empty marker line
+/// The byte that places a non-blank line in the result: its typed start, or on an empty marker line
 /// its last container byte, a marker or an inner `>`.
 fn anchor(line: &Line<'_>) -> usize {
-    let start = text_start(line);
+    let start = line.typed_start();
     if start < line.range.end {
         return start;
     }
@@ -211,9 +197,9 @@ fn opener(line: &Line<'_>, before: usize) -> Option<usize> {
 }
 
 /// Whether `line`, `before` items opening above it, is an empty marker line: no text past its
-/// text start, or a fallback item.
+/// typed start, or a fallback item.
 fn empty_marker(line: &Line<'_>, before: usize) -> bool {
-    text_start(line) == line.range.end || fallback(line, before).is_some()
+    line.typed_start() == line.range.end || fallback(line, before).is_some()
 }
 
 /// The empty item the fallback reads on `line`, `before` items opening above it, where no item

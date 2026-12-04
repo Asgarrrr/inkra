@@ -3,24 +3,21 @@
 
 use inkra_text::{ByteOffset, Hunk};
 
-use super::check::{Added, Changed, Place, Plan, Removed, Who, mapped, replaced};
+use super::check::{Added, Changed, Place, Plan, Removed, Who};
 use super::{Doc, Line};
-
-/// Where the text `hunks[index]` writes starts in the result.
-pub(super) fn written_at(hunks: &[Hunk], index: usize) -> usize {
-    let before: isize = hunks[..index].iter().map(Hunk::growth).sum();
-    hunks[index].range.start.get().saturating_add_signed(before)
-}
+use crate::splice::Map;
 
 /// Where the old offset `at` lands in the result, as the judge maps it.
 pub(super) fn landing(hunks: &[Hunk], at: usize) -> ByteOffset {
-    ByteOffset::new(mapped(hunks, at))
+    ByteOffset::new(Map::new(hunks).at(at))
 }
 
 /// Item `at`'s marker in the result, when a hunk rewrites it: the judge maps no rewritten byte.
 fn rewritten(doc: Doc<'_>, hunks: &[Hunk], at: usize) -> Option<ByteOffset> {
     let marker = doc.markdown.structure.items[at].marker.get();
-    replaced(hunks, marker).then(|| landing(hunks, marker))
+    Map::new(hunks)
+        .replaces(marker)
+        .then(|| landing(hunks, marker))
 }
 
 /// Where item `at` sits in the old parse.

@@ -118,18 +118,12 @@ impl Plan {
     }
 
     /// Where old item `item`, its marker at `marker`, opens in the result: at its planned marker,
-    /// else at `map` of its own; `None` when a hunk rewrites it and the plan gives no place.
-    fn marker_of(
-        &self,
-        hunks: &[Hunk],
-        item: usize,
-        marker: usize,
-        map: impl FnOnce(usize) -> usize,
-    ) -> Option<usize> {
+    /// else where `map` lands its own; `None` when a hunk rewrites it and the plan gives no place.
+    fn marker_of(&self, map: &mut Map<'_, Hunk>, item: usize, marker: usize) -> Option<usize> {
         match self.change(item).and_then(|changed| changed.marker) {
             Some(planned) => Some(planned.get()),
             // A rewritten marker's place comes from the plan alone.
-            None => (!replaced(hunks, marker)).then(|| map(marker)),
+            None => (!map.replaces(marker)).then(|| map.at(marker)),
         }
     }
 }
@@ -139,7 +133,7 @@ pub(super) const PARSES: usize = 3;
 
 /// The parse of the result `candidate` makes, when it holds.
 pub(super) fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     #[cfg(test)]
     COPIES.set(COPIES.get() + 1);
     let parsed = parse(&copy);
@@ -176,42 +170,13 @@ pub(super) fn first_holding(
 
 /// `text` with `hunks` applied, then a `\n` when it lacks one, so `parse` reads it as the result
 /// and copies it no second time; and the result's length.
-pub(super) fn spliced(text: &str, hunks: &[Hunk]) -> (String, usize) {
+pub(super) fn copy_for_parse(text: &str, hunks: &[Hunk]) -> (String, usize) {
     let mut copy = splice::spliced(text, hunks);
     let len = copy.len();
     if !copy.ends_with('\n') {
         copy.push('\n');
     }
     (copy, len)
-}
-
-/// Where the old offset `at` lands in the result, by the map.
-pub(super) fn mapped(hunks: &[Hunk], at: usize) -> usize {
-    Map::new(hunks).at(at)
-}
-
-/// Where the result offset `at` lies in the old text; `None` when a hunk writes it.
-pub(super) fn unmapped(hunks: &[Hunk], at: usize) -> Option<usize> {
-    let mut growth = 0isize;
-    for hunk in hunks {
-        let start = hunk.range.start.get().saturating_add_signed(growth);
-        if at < start {
-            break;
-        }
-        if at < start + hunk.text.len() {
-            return None;
-        }
-        growth += hunk.growth();
-    }
-    Some(at.saturating_add_signed(-growth))
-}
-
-/// Whether a hunk replaces the byte at `at`, which the map then cannot place.
-pub(super) fn replaced(hunks: &[Hunk], at: usize) -> bool {
-    let next = hunks.partition_point(|hunk| hunk.range.end.get() <= at);
-    hunks
-        .get(next)
-        .is_some_and(|hunk| hunk.range.start.get() <= at)
 }
 
 /// Whether each entry's item is past the one before it.
@@ -221,18 +186,13 @@ fn sorted<T>(entries: &[T], item: impl Fn(&T) -> usize) -> bool {
         .all(|pair| item(&pair[0]) < item(&pair[1]))
 }
 
-/// One candidate's check: the old parse, the result's, the window the conditions read, and what
-/// each result item is in the plan.
+/// One candidate's check: the old parse, the result's, and the window the conditions read.
 struct Check<'a> {
     old: Doc<'a>,
     new: Doc<'a>,
     hunks: &'a [Hunk],
     plan: &'a Plan,
     window: Window,
-    /// The result items above the window, each its old item.
-    above: usize,
-    /// Each result item's item in the plan from `above` on, by index; filled by condition 1.
-    who: Vec<Who>,
     takers: Vec<lines::Taker>,
 }
 
@@ -261,52 +221,54 @@ impl<'a> Check<'a> {
             hunks: &candidate.hunks,
             plan,
             window,
-            above: 0,
-            who: Vec::new(),
             takers: lines::takers(old, &candidate.hunks, plan),
         }
     }
 
-    fn holds(mut self) -> bool {
-        self.items() && self.quotes() && self.lines() && self.bounds()
+    fn holds(&self) -> bool {
+        self.items()
+            .is_some_and(|assignment| self.quotes() && self.lines(&assignment) && self.bounds())
     }
 }
 
 /// The conditions `candidate` fails, by number; condition 3 runs only once condition 1 holds.
 #[cfg(test)]
 pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     let parsed = parse(&copy);
     let new = Doc {
         text: &copy[..len],
         markdown: &parsed,
     };
-    failing(Check::new(doc, new, candidate))
+    failing(&Check::new(doc, new, candidate))
 }
 
 /// The conditions `candidate` fails when they read both notes whole, as J1's judge read them: the
 /// reference the narrowing must agree with.
 #[cfg(test)]
 pub(super) fn failed_whole(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     let parsed = parse(&copy);
     let new = Doc {
         text: &copy[..len],
         markdown: &parsed,
     };
-    failing(Check::within(doc, new, candidate, Window::whole(doc, new)))
+    failing(&Check::within(doc, new, candidate, Window::whole(doc, new)))
 }
 
 #[cfg(test)]
-fn failing(mut check: Check<'_>) -> Vec<u8> {
+fn failing(check: &Check<'_>) -> Vec<u8> {
     let mut failed = Vec::new();
-    if !check.items() {
+    let assignment = check.items();
+    if assignment.is_none() {
         failed.push(1);
     }
     if !check.quotes() {
         failed.push(2);
     }
-    if !failed.contains(&1) && !check.lines() {
+    if let Some(assignment) = &assignment
+        && !check.lines(assignment)
+    {
         failed.push(3);
     }
     if !check.bounds() {
