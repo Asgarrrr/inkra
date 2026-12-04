@@ -117,9 +117,10 @@ fn an_unreadable_source_is_not_stale(cx: &mut TestAppContext) {
     assert_eq!(fs.loads(Path::new(A)) - loads, 1, "the panel's one read");
     assert_eq!(links.read_with(cx, |links, _| links.revision()), revision);
     assert!(links.read_with(cx, |links, _| links.index().is_indexed(a)));
+    let rebuilds = panel.read_with(cx, |panel, _| panel.rebuilds());
     links.update(cx, |links, cx| links.stale(&[c], cx));
     cx.run_until_parked();
-    show(cx, &notes, &panel, "b");
+    assert!(panel.read_with(cx, |panel, _| panel.rebuilds()) > rebuilds);
     assert_eq!(
         fs.loads(Path::new(A)) - loads,
         1,
