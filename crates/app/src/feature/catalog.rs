@@ -14,6 +14,7 @@ impl Catalog {
         while let [manifest, later @ ..] = rest {
             check_layers(manifest);
             check_panes(manifest, later);
+            check_buttons(manifest, manifests);
             let mut others = later;
             while let [other, tail @ ..] = others {
                 assert!(
@@ -116,6 +117,29 @@ const fn check_panes(manifest: &Manifest, later: &[&Manifest]) {
         }
         assert!(!shared, "two panes share a view id");
         panes = rest;
+    }
+}
+
+/// Every pane's header draws the enabled features' buttons, so a button names a pane of the core or
+/// of `manifests`; on any other it would never be drawn.
+const fn check_buttons(manifest: &Manifest, manifests: &[&Manifest]) {
+    let mut commands = manifest.commands;
+    while let [command, rest @ ..] = commands {
+        let mut buttons = command.buttons();
+        while let [button, tail @ ..] = buttons {
+            let mut drawn = holds(CORE_PANES, button.pane);
+            let mut others = manifests;
+            while let [other, later @ ..] = others {
+                drawn = drawn || holds(other.panes, button.pane);
+                others = later;
+            }
+            assert!(
+                drawn,
+                "a button's pane is neither a core pane nor a catalog pane"
+            );
+            buttons = tail;
+        }
+        commands = rest;
     }
 }
 

@@ -165,8 +165,9 @@ As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/command.rs`, `feature
 `activate` is `fn(&mut Activation)` and returns nothing. The manifest has no `name`, and `after_first_frame: bool` replaces
 `triggers` (D6). A catalog is `Catalog::new(&[...])`, a `const fn` evaluated in a `static`, and
 `FeatureId::new` is a `const fn` too. A broken rule fails the build: the id form `[a-z_]+`,
-distinct ids, distinct pane ids, a pane id that is not a core pane's, distinct layer names, a
-layer that is its manifest's, and layers that imply `after_first_frame`. `TypeId ==` is not
+distinct ids, distinct pane ids, a pane id that is not a core pane's, a button's pane that is a
+core or catalog pane (D5), distinct layer names, a layer that is its manifest's, and layers that
+imply `after_first_frame`. `TypeId ==` is not
 const, so `Registry::new` asserts in every build that no two commands or move actions share an
 action type, core panes' included, and that each lies in its feature's namespace (D8). Every shell
 test builds a registry, so each test catalog meets both asserts. A command is its
@@ -321,8 +322,11 @@ As built, `PaneHeader` is an enum: `Title { count }` for a titled header, or
 `Buttons(&'static [HeaderButton])` for a bar of buttons, as Files draws today. A
 feature adds a header button to any pane through the command it runs:
 `CommandDecl::with_buttons(&[PaneButton { pane, id, icon, tooltip }])`. The shell draws a
-pane's own buttons, then those of every enabled feature's commands, in catalog order. A
-button runs its own command by construction. Deviation: not
+pane's own buttons, then those of every enabled feature's commands, in catalog order. Every
+pane's header does so, core and feature alike, in `render_view_header`: a core header never names a
+feature action, so a feature's button reaches Files only this way. `Catalog::new` refuses a
+button whose pane is neither a core pane nor a pane of the catalog, since no header would draw
+it. A button runs its own command by construction. Deviation: not
 `window.is_action_available`. A core header that names a feature action is a
 core-to-feature dependency, and the call reads the previous frame's dispatch tree,
 so the button would lag a switch by one frame and the first frame would hit the
