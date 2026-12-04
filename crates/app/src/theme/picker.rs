@@ -145,7 +145,7 @@ impl PickerDelegate for ThemeDelegate {
         cx.emit(ThemeChosen(row.chosen));
     }
 
-    fn render_row(&self, ix: usize, _: bool, _: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, _: &mut Context<Picker<Self>>) -> AnyElement {
         Label::new(self.row_label(ix)).into_any_element()
     }
 

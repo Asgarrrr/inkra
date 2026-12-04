@@ -12,7 +12,7 @@ use crate::feature::fakes::slow::{
     Picked, SLOW_CALLS_CATALOG, SLOW_PANE_CATALOG, SlowCallsFake, SlowDelegate,
 };
 use crate::feature::fakes::{self, PingFake, SLOW_CATALOG, SlowFake};
-use crate::feature::{Catalog, Registry};
+use crate::feature::{BUDGET, Catalog, Registry};
 use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::test_support;
@@ -59,13 +59,13 @@ fn captured(
 /// The call each over-budget line of `feature` names, in order.
 fn over(feature: &str) -> Vec<String> {
     let prefix = format!("feature {feature} ");
+    let suffix = format!(", over its {BUDGET:?} budget");
     LOGGED.with_borrow(|lines| {
         lines
             .iter()
             .filter_map(|line| {
                 let (call, rest) = line.strip_prefix(&prefix)?.split_once(" took ")?;
-                rest.ends_with(", over its 2 ms budget")
-                    .then(|| call.to_owned())
+                rest.ends_with(&suffix).then(|| call.to_owned())
             })
             .collect()
     })

@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 
 use super::{listen, overrun};
+use crate::feature::BUDGET;
 use crate::feature::fakes::{TODO_LAYER, install_todo, todo_listener};
 
 const MS: Duration = Duration::from_millis(1);
@@ -26,6 +27,10 @@ fn an_open_returning_over_2_ms_after_its_deadline_logs_its_feature_and_layer() {
     let line = overrun(TODO_LAYER, deadline, called, deadline + OVER_2_MS).unwrap();
     assert!(
         line.starts_with("layer todo of feature todo_fake returned 2.0ms "),
+        "{line}"
+    );
+    assert!(
+        line.ends_with(&format!("over its {BUDGET:?} budget")),
         "{line}"
     );
 }

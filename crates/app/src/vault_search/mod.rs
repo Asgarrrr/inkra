@@ -13,7 +13,7 @@ use gpui::{
 use inkra_index::live::Status;
 use inkra_index::{IndexSnapshot, NoteQuery, Searched, TextFound, TextSearch};
 use inkra_text::ByteOffset;
-use inkra_vault::{EntryId, Jobs, Vault};
+use inkra_vault::{EntryId, Vault};
 
 use crate::count::thousands;
 use crate::feature::{CommandDecl, FeatureId, Manifest};
@@ -184,7 +184,6 @@ impl IndexDelegate for VaultSearchDelegate {
         reader: Reader,
         snapshot: &IndexSnapshot,
         query: &NoteQuery,
-        _: &dyn Jobs,
         cancel: &AtomicBool,
     ) -> Option<Found> {
         let started = Instant::now();
@@ -309,7 +308,7 @@ impl PickerDelegate for VaultSearchDelegate {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, cx: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement {
         match self.results.rows.get(ix) {
             Some(Row::Header(header)) => render::header(header, ix > 0, cx),
             Some(Row::Hit(hit)) => render::hit(hit, self.results.digits, theme::current(cx)),

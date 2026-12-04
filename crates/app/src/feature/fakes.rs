@@ -171,8 +171,6 @@ pub(crate) static PANE_FAKE_DECL: PaneDecl = PaneDecl {
     id: PANE_FAKE_VIEW,
     title: "Pane fake",
     icon: IconName::Search,
-    icon_id: "dock-icon-pane_fake",
-    header_id: "panel-header-pane_fake",
     side: Side::Right,
     move_action: UnitAction::of::<MovePaneFakeToOtherDock>(),
 };

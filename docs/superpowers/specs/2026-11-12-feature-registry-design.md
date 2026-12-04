@@ -195,12 +195,12 @@ entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds t
 registry from it. `AppShell::new` builds `VaultPanes` first, then installs the layers and restores
 the layout from the registry it holds, so no second value says whether a registry exists. Zed's
 features register per workspace through `observe_new::<Workspace>`; see "What Zed does" for where
-we differ. The wiring lives in `shell/features/mod.rs`. Known limit: the registry is per vault, but
-decoration layers are keyed by the `App` (decoration layer spec, deviation 18). With two live
-vault shells in one `App`, the listener assert in `decorations/listen.rs` panics when the second
-shell activates a feature whose layer the first shell's feature already listens to. `⌘O` does not
-reach it: `replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec,
-D2).
+we differ. The wiring lives in `shell/features/mod.rs`, and switching in
+`shell/features/switch.rs`. Known limit: the registry is per vault, but decoration layers are
+keyed by the `App` (decoration layer spec, deviation 18). With two live vault shells in one
+`App`, the listener assert in `decorations/listen.rs` panics when the second shell activates a
+feature whose layer the first shell's feature already listens to. `⌘O` does not reach it:
+`replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec, D2).
 
 A feature gets two contexts, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
@@ -357,9 +357,12 @@ contributions. `Pane` also has `shown`, the pair of `hidden`, which the shell ca
 when a registered pane starts showing.
 
 `PaneDecl` also carries the pane's move action, which `open_dock_menu` built by
-`match view` before this spec, and its debug selector
-(`dock-icon-<id>`, which tests already use). The move action activates nothing: it
-moves the pane, and the pane activates when shown.
+`match view` before this spec. The move action activates nothing: it
+moves the pane, and the pane activates when shown. A pane's debug selectors,
+`dock-icon-<id>` and `panel-header-<id>`, which tests use, are formed from its `id`
+inside their `debug_selector` closures, so no declaration can spell one apart from
+its `id`, and a release build, where `debug_selector` is a no-op, forms neither. The
+dock icon's element id is the `id` itself, a static name: a view sits in one tab.
 
 Panes are singletons: a `ViewId` names both the pane type and its one instance. A
 second instance of one pane is not on the roadmap.
@@ -416,10 +419,10 @@ In the running app, a panic in `activate` aborts the process, in every build. No
 sets `panic`, so the panic unwinds, but every activation runs under one of gpui's `extern "C"`
 entry points: the dispatcher's task trampoline, or an AppKit key, mouse or draw handler. None of
 them catches the unwind, and an unwind out of an `extern "C"` function aborts with "panic in a
-function that cannot unwind". Under a test's `catch_unwind`, the process lives on: nothing wired
-is kept and the slot stays dormant, so the feature activates again. The shell stores the handle
-and the panes only once `activate` returns, so they drop as the panic unwinds. The panic test
-pins this invariant: nothing is stored before `finish`.
+function that cannot unwind". The shell stores the handle and the panes only once `activate`
+returns. The panic test pins this invariant, nothing is stored before `finish`: under its
+`catch_unwind`, what the activation wired drops as the panic unwinds. It pins no recovery, since
+the running app never reaches one.
 
 ### D7. The switch, per vault
 
@@ -626,19 +629,21 @@ and runs untimed. The module boundary is the guard. Inside `shell::features`, a
 second `FeatureCx` literal or `Door(())` would compile. Nothing makes a new
 `PaneEntry` method take a `Door`: its author must add one.
 
-**The budget.** 2 ms, from `over_budget` (`feature/mod.rs`). The decoration layer
-times its listener and open functions against the same function.
+**The budget.** 2 ms, the one constant `BUDGET` (`feature/mod.rs`), checked by
+`over_budget`. The decoration layer times its listener and open functions against
+the same function. Both lines format `BUDGET` itself, and the budget tests build
+the text they expect from it, so the line cannot state another budget.
 
 **The line.** One `log::warn!` per call past the budget, formatted in `timed`
 only:
 
 ```text
-feature {id} {call} took {took:.1?}, over its 2 ms budget
+feature {id} {call} took {took:.1?}, over its {BUDGET:?} budget
 ```
 
 `{id}` is the manifest's `FeatureId`, and `{call}` is the `Call`'s name from the
 table. The app's logger writes it to stderr as, for example,
-`WARN inkra_app::shell::features: feature backlinks shown took 3.1ms, over its 2 ms budget`.
+`WARN inkra_app::shell::features: feature backlinks shown took 3.1ms, over its 2ms budget`.
 
 **What the budget does not cover, and why.**
 
@@ -717,7 +722,7 @@ floor 2:
 Floor 1 is this closed list:
 
 - the manifest's plain fields: `id`, `default_on`, `after_first_frame`, a command's keys, a
-  `PaneDecl`'s `id`, `title`, `icon`, `icon_id`, `header_id` and `side`, a `PaneButton` (data
+  `PaneDecl`'s `id`, `title`, `icon` and `side`, a `PaneButton` (data
   that runs a floor-2 command), a `LayerDecl`'s `id`;
 - the calls `shown()`, `recent()` and `open(file, at, Open)`;
 - the value `on_note_shown` delivers, an `Option<EntryId>`;

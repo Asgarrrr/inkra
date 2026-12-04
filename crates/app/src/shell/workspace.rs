@@ -32,14 +32,19 @@ impl AppShell {
             .collect()
     }
 
-    /// Each group's active view, where that group is in the centre or a drawn dock.
+    /// It is in the centre or in a drawn dock.
+    pub(super) fn is_group_drawn(&self, group: GroupId) -> bool {
+        match self.layout.surface_of(group) {
+            Surface::Center => true,
+            Surface::Dock(side) => self.is_dock_drawn(side),
+        }
+    }
+
+    /// Each drawn group's active view.
     pub(super) fn visible_views(&self) -> HashSet<ViewId> {
         self.layout
             .groups()
-            .filter(|&group| match self.layout.surface_of(group) {
-                Surface::Center => true,
-                Surface::Dock(side) => self.is_dock_drawn(side),
-            })
+            .filter(|&group| self.is_group_drawn(group))
             .filter_map(|group| self.group(group).shown.view())
             .collect()
     }

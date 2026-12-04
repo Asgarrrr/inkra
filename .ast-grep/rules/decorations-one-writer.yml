@@ -7,7 +7,7 @@ note: "The `todo_marks` scene declares its own layer on a shell with no vault, a
 files:
   - crates/app/src/**/*.rs
 ignores:
-  - crates/app/src/shell/features/mod.rs
+  - crates/app/src/shell/features/switch.rs
   - crates/app/src/shot/scenes/decorations.rs
   - crates/app/src/feature/fakes.rs
   - '**/tests.rs'

@@ -3,7 +3,7 @@
 use gpui::{AppContext as _, Context, Entity, Window};
 
 use super::AppShell;
-use crate::settings::{self, Loaded, Settings};
+use crate::settings::{self, Loaded};
 use crate::theme::{self, picker::ThemeDelegate};
 use crate::vault::{ConfigChanged, NoteStore};
 
@@ -17,18 +17,14 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let faults = self.settings.adopt(loaded);
-        let Settings {
-            theme,
-            code_block_wrap,
-            features,
-        } = self.settings.adopted().clone();
-        self.apply_switches(&features, window, cx);
-        settings::set_code_block_wrap(code_block_wrap, cx);
+        let adopted = self.settings.adopted().clone();
+        self.apply_switches(&adopted.features, window, cx);
+        let theme = settings::hand_out(&adopted, cx);
         // An open picker restores `before` on dismiss, so a reload must update it, not the preview.
         if let Some(picker) = self.modal_picker::<ThemeDelegate>() {
-            picker.update(cx, |picker, _| picker.delegate.set_before(theme.theme));
+            picker.update(cx, |picker, _| picker.delegate.set_before(theme));
         } else {
-            theme::install(theme.theme, cx);
+            theme::install(theme, cx);
         }
         if !faults.is_empty() {
             self.show_notice(faults.join("; "), None, cx);

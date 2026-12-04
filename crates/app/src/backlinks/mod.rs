@@ -37,8 +37,6 @@ pub(crate) static BACKLINKS_PANE: PaneDecl = PaneDecl {
     id: BACKLINKS,
     title: "Backlinks",
     icon: IconName::Link,
-    icon_id: "dock-icon-backlinks",
-    header_id: "panel-header-backlinks",
     side: Side::Right,
     move_action: UnitAction::of::<MoveBacklinksToOtherDock>(),
 };

@@ -186,8 +186,8 @@ pub(crate) fn install_settings(fs: &dyn Fs, launched: &Launch, cx: &mut App) -> 
     };
     let defaults = Settings::default();
     let installed = loaded.as_ref().map_or(&defaults, |loaded| &loaded.settings);
-    theme::install(installed.theme.theme.clone(), cx);
-    settings::set_code_block_wrap(installed.code_block_wrap, cx);
+    let theme = settings::hand_out(installed, cx);
+    theme::install(theme, cx);
     loaded
 }
 
