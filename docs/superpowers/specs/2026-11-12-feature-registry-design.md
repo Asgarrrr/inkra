@@ -103,7 +103,7 @@ else depends on it. Otherwise it is core.
 | editor, live preview, code blocks | backlinks |
 | vault, `Fs`, watcher | quick open (`⌘P`) |
 | file tree | vault search (`⌘⇧F`) |
-| tabs, splits, docks | code highlighting, when it lands |
+| tabs, splits, docks | code highlighting |
 | index and link resolution | |
 | following a link | |
 | settings, themes, command palette | |
@@ -185,7 +185,7 @@ activation ends, asserts that no command, pane or layer is missing. A layer is i
 its listener is the one way its marks follow an edit (decoration layer spec, D4). An ast-grep rule
 bans `debug_assert!` under `feature/` and `shell/features/`. The handle
 holds handlers, entities and subscriptions, and no tasks: a feature's tasks live in its own
-entity and end with it.
+entity, or in its layer listener, and end with it.
 `FeatureCx` holds a `&mut Window`, not an `Option`, since every activation and handler runs
 with a window.
 
@@ -221,7 +221,7 @@ The rule is syntactic: it matches a receiver named `cx`, so a renamed context sl
 through, and the element builder `.on_action` on a `div` stays allowed. Review
 covers the gap. Subscriptions taken in the feature entity's own `Context` die with
 that entity and need no ban. A detached task must end when its entity is released,
-as quick open's excerpt reads do (`quick_open/list.rs:175`, the loop breaks when
+as quick open's excerpt reads do (`quick_open/list.rs:170`, the loop breaks when
 `picker.update` fails). `check.sh` already runs the rules.
 
 The registry lives in `crates/app/src/feature/`. It moves to a gpui-free crate when
@@ -353,8 +353,8 @@ dispatch tree's empty-root `debug_assert`. Prior art: VS Code's `view/title` men
 contributions. `Pane` also has `shown`, the pair of `hidden`, which the shell calls
 when a registered pane starts showing.
 
-`PaneDecl` also carries the pane's move action, which `open_dock_menu` builds by
-`match view` today (`shell/docks.rs:99-102`), and its debug selector
+`PaneDecl` also carries the pane's move action, which `open_dock_menu` built by
+`match view` before this spec, and its debug selector
 (`dock-icon-<id>`, which tests already use). The move action activates nothing: it
 moves the pane, and the pane activates when shown.
 
@@ -546,7 +546,7 @@ As built, step 3 calls `detach` on each of the feature's tabs, and step 4 needs 
 - an inactive `Parked::View` slot is the pane's own tab, which `detach` removes;
 - `Tabs::take`, which `detach` calls, leaves the closed stack alone.
 
-`Parked` lives at `crates/app/src/shell/parked.rs:18`, not
+`Parked` lives at `crates/app/src/shell/parked.rs:14`, not
 `crates/tabs/src/parked.rs:18` as step 4 says. Switching a feature back on appends
 each pane last and inactive to its side's first dock group, or to one new dock
 group. The dock stays shown or hidden as it was.
@@ -756,8 +756,8 @@ features live in `app`, `pub(crate)`, and use gpui through `FeatureCx` and their
 own entities' `Context`. It follows gpui's pinned rev, and gpui is pre-1.0, so it
 promises nothing (D14). A floor-2 call becomes public when a compiled-in feature
 outside `app` needs it. That change cuts a feature crate and passes the catalog
-from `main`. `Registry::new` already takes the catalog; outside tests, only
-`bootstrap.rs:297`, `keymap.rs:31` and `Registry`'s `Default` name `BUILTIN` today. The
+from `main`. `Registry::new` already takes the catalog; outside tests and shots, only
+`bootstrap.rs` and `keymap.rs` name `BUILTIN` today. The
 WIT mirrors floor 1 only (D13).
 
 ## Review
