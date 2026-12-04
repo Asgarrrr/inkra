@@ -7,7 +7,7 @@ use inkra_vault::{EntryId, Fs, Kind, Loaded, New, RelPath, Stamp, VaultError};
 
 use super::NoteStore;
 use super::session::{Lifecycle, PendingSave, Writer};
-use super::{Cause, NoteClosed, Op, TrashFailed};
+use super::{Cause, NoteClosed, Op};
 
 /// What a create did. `Refused` made nothing on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,6 @@ impl NoteStore {
                 if let Err(error) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
                     this.fail(id, Op::Trash, Cause::Fs(error), cx);
-                    cx.emit(TrashFailed(id));
                     return false;
                 }
                 // Closed only once the file is actually gone: an

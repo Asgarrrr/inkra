@@ -294,9 +294,10 @@ another view.
   logged at `warn` before; it now logs at `error` once per attempt, up to
   `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
   `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
-  in older specs, are this event with that op. `TrashFailed` stays: it is the
-  trash's outcome for the tabs, beside `NoteClosed`; its log line and its
-  notice come from `Failed`.
+  in older specs, are this event with that op. So is `TrashFailed`: a failed
+  trash's one event is `Failed` with `Op::Trash`, the trash's outcome for the
+  tabs beside `NoteClosed`. The shell's tabs rebind on it, and its notice
+  words it.
 - **The note is the caller's, never the error's.** `VaultError::Io.path` is the
   path the failing call touched (a temp, a conflict copy, a folder): diagnosis
   for the log. No reader titles a note from it. The leave's `flush_all` returns
@@ -462,3 +463,10 @@ listing, for the `open-failed` scene and its test.
 - Deviation from Zed: Zed's initiator awaits the operation and owns its subject.
   Our operations run on the note's chain with no initiator, so the store attaches
   the subject to the event.
+
+## As built (quality pass 2026-12-04)
+
+- `TrashFailed` is gone. A failed trash emits `Failed` with `Op::Trash` once;
+  the shell's tabs rebind on it (`AppShell::trash_failed`), beside the notice's
+  subscriber. Before, one failure was two events, and a trash failure path that
+  emitted only `Failed` left the tab on `Shown::Trashing`.

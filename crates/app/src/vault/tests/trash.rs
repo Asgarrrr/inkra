@@ -8,9 +8,9 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{NoteClosed, TrashFailed};
+use crate::vault::{NoteClosed, Op};
 
-use crate::test_support::{detached_store, edit, opened, two_notes};
+use crate::test_support::{detached_store, edit, failures, opened, two_notes};
 
 /// A write pending when the delete is issued would otherwise land after
 /// it and recreate the note; `block_save` makes this reproducible.
@@ -110,19 +110,13 @@ async fn a_failed_trash_keeps_the_note_and_reports_it(cx: &mut TestAppContext) {
 
     opened(&store, cx, a).await;
 
-    let failed = Rc::new(RefCell::new(Vec::new()));
-    let _guard = cx.update(|cx| {
-        let failed = Rc::clone(&failed);
-        cx.subscribe(&store, move |_, event: &TrashFailed, _| {
-            failed.borrow_mut().push(*event);
-        })
-    });
+    let (failed, _failures) = failures(&store, cx);
 
     fs.remove(Path::new("/vault/a.md"));
     assert!(!store.update(cx, |store, cx| store.trash(a, cx)).await);
     cx.run_until_parked();
 
-    assert_eq!(*failed.borrow(), [TrashFailed(a)]);
+    assert_eq!(*failed.borrow(), [(a, Op::Trash)]);
     store.update(cx, |store, _| {
         assert!(store.buffer_for(a).is_some(), "the buffer is kept");
         assert_eq!(store.current(), Some(a));

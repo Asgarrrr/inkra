@@ -1016,10 +1016,10 @@ new to the vault at its last path.
   - A present dirty note whose trash waits on its preempted write
     (`block_save`), its folder removed outside meanwhile: the trash resolves
     `true`, the note leaves `open` and `current`, `NoteClosed` is emitted, and
-    no `TrashFailed`.
+    no trash failure.
   - A dirty gone note whose autosave recreated the file, trashed while the
     echo's swap is held (`block_read_dir`): the file is trashed, the note
-    closes, and no `TrashFailed`. Failed first: the file stayed on disk.
+    closes, and no trash failure. Failed first: the file stayed on disk.
   - A gone note with an unrelated file at its path, trashed while the swap is
     held: the note closes, and the file stays untouched.
 - Shell: the banner shows only while the note showing is gone, following

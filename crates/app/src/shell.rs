@@ -11,7 +11,7 @@ use crate::restore::Opened;
 use crate::settings::SettingsStore;
 use crate::sidebar::{Cursor, NewFolder, NewNote};
 use crate::theme;
-use crate::vault::{GoneChanged, NoteClosed, NoteStore, Save, TrashFailed};
+use crate::vault::{Failed, GoneChanged, NoteClosed, NoteStore, Op, Save};
 
 mod activation;
 mod closing;
@@ -184,8 +184,10 @@ impl AppShell {
         cx.subscribe_in(
             &notes,
             window,
-            |shell, _notes, event: &TrashFailed, window, cx| {
-                shell.trash_failed(event.0, window, cx);
+            |shell, _notes, event: &Failed, window, cx| {
+                if event.failure.op() == Op::Trash {
+                    shell.trash_failed(event.id, window, cx);
+                }
             },
         )
         .detach();
