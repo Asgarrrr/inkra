@@ -241,7 +241,7 @@ event alone, and a panel shown after the note opened stayed empty.
 |---|---|---|
 | `index()` | `Entity<IndexSync>` | quick open's `IndexDelegate` and `Runs`; backlinks' `backlinks`, `cached`, `reader`, `forget`, `stale` |
 | `vault()` | `Entity<Vault>` | display names |
-| `open_picker(delegate)` | a modal owned by the handle; closed on disable | `toggle_picker_with` |
+| `open_picker(delegate, on_pick)` | a modal owned by the feature (`Modal.owner`); closed on disable | `toggle_picker(owner, …)` |
 
 Quick open and backlinks lean on the whole index machinery: `Runs` and its
 `Ledger` (the deferred re-run), excerpts streamed through `reader(cx)`
@@ -266,6 +266,10 @@ keeps no list of its own.
 Deviation (slice 3): `open` takes the range to select, `open(file, at, Open)` with
 `at: Option<Range<ByteOffset>>`. A vault-search hit lands selected; quick open and
 backlinks pass `None`. The range is a plain value, so floor 1 can still mirror it.
+
+`Activation` reads `shown()`, `index()` and `vault()`; the calls that act, `open` and
+`open_picker`, are on `FeatureCx` only. So an activation opens nothing: a picker opens from a
+command's handler, once the activation is stored.
 
 `Activation` and `FeatureCx` are concrete structs with one implementation each. Tests drive it through a
 real `AppShell` on `MemFs`, as every app test does, so it needs no trait.
@@ -383,9 +387,10 @@ itself stale on `NotesChanged` and on a build applying while hidden, and rebuild
 
 Activation states, as built: off, dormant, or active (`Slot`, `feature/registry.rs`).
 `activate` is infallible, so there is no failed state; a feature that cannot start
-(no vault open, D4) returns early and stays inert. A panic in `activate` leaves the slot dormant
-and nothing wired: the handle and the panes it filled drop as the panic unwinds. In a release
-build the unwind probably aborts the process, since it reaches an AppKit callback.
+(no vault open, D4) returns early and stays inert. A panic in `activate` leaves the slot dormant,
+nothing wired and no modal: the handle and the panes it filled drop as the panic unwinds, and
+`Activation` has no call that opens a modal (D4). No build profile sets `panic`, so every build
+unwinds.
 
 ### D7. The switch, per vault
 
