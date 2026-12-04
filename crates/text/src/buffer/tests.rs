@@ -303,6 +303,129 @@ fn a_closed_step_stays_closed_across_undo_and_redo() {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Change {
+    Timed(u64, usize, usize, &'static str),
+    Untimed(&'static [(usize, usize, &'static str)]),
+    Finalize,
+    Undo,
+}
+
+/// "ab" plus one closed step that typed "c".
+fn abc() -> Buffer {
+    let mut buf = Buffer::new("ab");
+    buf.transact(|buf| buf.insert(at(2), "c"));
+    buf
+}
+
+fn apply(buf: &mut Buffer, changes: &[Change]) {
+    let t = Instant::now();
+    for change in changes {
+        match *change {
+            Change::Timed(ms, start, end, text) => {
+                buf.transact_at(t + Duration::from_millis(ms), |buf| {
+                    buf.replace(at(start)..at(end), text);
+                });
+            }
+            Change::Untimed(edits) => buf.transact(|buf| {
+                for &(start, end, text) in edits {
+                    buf.replace(at(start)..at(end), text);
+                }
+            }),
+            Change::Finalize => buf.finalize_transaction(),
+            Change::Undo => assert!(buf.undo().is_some()),
+        }
+    }
+}
+
+#[test]
+fn a_step_that_changes_nothing_is_no_undo_step() {
+    use Change::{Finalize, Timed, Untimed};
+
+    let rows: &[(&str, &[Change], &[&str])] = &[
+        (
+            "a transact that inserts then deletes",
+            &[Untimed(&[(0, 0, "x"), (0, 1, "")])],
+            &["ab"],
+        ),
+        (
+            "a replace by the same text",
+            &[Untimed(&[(0, 1, "a")])],
+            &["ab"],
+        ),
+        (
+            "a typed key erased in its run",
+            &[Timed(0, 3, 3, "x"), Timed(50, 3, 4, "")],
+            &["ab"],
+        ),
+        (
+            "a deleted key retyped in its run",
+            &[Timed(0, 2, 3, ""), Timed(50, 2, 2, "c")],
+            &["ab"],
+        ),
+        (
+            "a grapheme typed in two keys, erased in one",
+            &[
+                Timed(0, 3, 3, "e"),
+                Timed(50, 4, 4, "\u{301}"),
+                Timed(100, 3, 6, ""),
+            ],
+            &["ab"],
+        ),
+        (
+            "a run that cancels and goes on",
+            &[
+                Timed(0, 3, 3, "x"),
+                Timed(50, 3, 4, ""),
+                Timed(100, 3, 3, "y"),
+            ],
+            &["abc", "ab"],
+        ),
+        (
+            "a closed step erased by the next one",
+            &[Timed(0, 3, 3, "x"), Finalize, Timed(50, 3, 4, "")],
+            &["abcx", "abc", "ab"],
+        ),
+    ];
+
+    for (row, changes, after_each_undo) in rows {
+        let mut buf = abc();
+        apply(&mut buf, changes);
+        for expected in *after_each_undo {
+            assert!(buf.undo().is_some(), "{row}: nothing to undo");
+            assert_eq!(buf.text(), *expected, "{row}");
+        }
+        assert!(buf.undo().is_none(), "{row}: a step is left over");
+    }
+}
+
+#[test]
+fn a_step_that_changes_nothing_keeps_the_version() {
+    use Change::{Timed, Untimed};
+
+    for (row, changes) in [
+        ("transact", &[Untimed(&[(0, 0, "x"), (0, 1, "")])][..]),
+        ("run", &[Timed(0, 3, 3, "x"), Timed(50, 3, 4, "")][..]),
+    ] {
+        let mut buf = abc();
+        let before = buf.version();
+        apply(&mut buf, changes);
+        assert_eq!(buf.text(), "abc", "{row}");
+        assert_eq!(buf.version(), before, "{row}");
+    }
+}
+
+#[test]
+fn a_transact_that_changes_nothing_keeps_the_redo_stack() {
+    let mut buf = abc();
+    apply(
+        &mut buf,
+        &[Change::Undo, Change::Untimed(&[(0, 0, "x"), (0, 1, "")])],
+    );
+    assert!(buf.redo().is_some());
+    assert_eq!(buf.text(), "abc");
+}
+
 #[test]
 fn an_ungrouped_transaction_never_absorbs_a_later_one() {
     let mut buf = Buffer::new("");
