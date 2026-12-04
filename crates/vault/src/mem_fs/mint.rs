@@ -55,8 +55,7 @@ impl State {
         } = self;
         tree.write_file(path, bytes, |kept| {
             let identity = match (identity, kept) {
-                (Identity::Given(identity), _) => admit(next_inode, identity),
-                (Identity::Kept, Some(identity)) => identity,
+                (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
                 (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(next_inode),
             };
             let ticked = next_tick(clock);
@@ -71,6 +70,7 @@ pub(super) enum Identity {
     Kept,
     /// As `RealFs` renames a temp over the path.
     Fresh,
+    /// One `State::admit` let in first.
     Given(FileIdentity),
 }
 
@@ -91,12 +91,14 @@ fn next_identity(next_inode: &mut u64) -> FileIdentity {
     }
 }
 
-/// A given identity enters the tree: the counter rises past it, so no mint repeats it.
-fn admit(next_inode: &mut u64, identity: FileIdentity) -> FileIdentity {
-    if identity.device == DEVICE {
-        *next_inode = (*next_inode).max(identity.inode.saturating_add(1));
+impl State {
+    /// A given identity enters: the counter rises past it, so no mint repeats it.
+    pub(super) fn admit(&mut self, identity: FileIdentity) -> Identity {
+        if identity.device == DEVICE {
+            self.next_inode = self.next_inode.max(identity.inode.saturating_add(1));
+        }
+        Identity::Given(identity)
     }
-    identity
 }
 
 /// Advances one second. A fixed clock would make every write of a path

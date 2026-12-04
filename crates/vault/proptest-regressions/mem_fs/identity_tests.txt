@@ -5,6 +5,8 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 # The seeds below came from the fake before its counter rose past a given
-# identity: a later mint handed the same inode out again.
+# identity: a later mint handed the same inode out again. The last one came
+# from a fixture that admitted its identity after minting the note's parents.
 cc 07f244de8f1df1fb59ca9767d1a6c564c776f56411b58d72cf4801d3a8a7412b # shrinks to ops = [Insert(Given(0, FileIdentity { device: 1, inode: 3 })), Insert(File(0)), Insert(Given(0, FileIdentity { device: 1, inode: 4 })), Insert(File(0)), Save(0)]
 cc c36af6661e792b8c1dbd12058dfe0039801dc7e6829735c3beda910ebd31f161 # shrinks to inserts = [Given(0, FileIdentity { device: 1, inode: 3 }), Given(0, FileIdentity { device: 1, inode: 1 }), File(0), Dir(1)]
+cc 71386840454f3b8be4814fac1eaafb3ef6567b82976cf32e3971fe0c2c5f8aef # shrinks to ops = [Insert(Given(3, FileIdentity { device: 1, inode: 3 }))]

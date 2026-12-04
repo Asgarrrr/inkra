@@ -26,8 +26,9 @@ impl MemFs {
         text: impl Into<String>,
         identity: FileIdentity,
     ) {
-        let bytes = text.into().into_bytes();
-        self.insert(&path.into(), bytes, Identity::Given(identity), None);
+        // It enters before the parents mint, so none of them takes it.
+        let given = self.state().admit(identity);
+        self.insert(&path.into(), text.into().into_bytes(), given, None);
     }
 
     /// As `insert_file`, at a given mtime: a real disk's carries nanoseconds, a tick's does not.
