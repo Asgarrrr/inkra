@@ -1,4 +1,5 @@
-//! `find_notes` and `merge_notes` against a naive model sharing only `fold` (S1).
+//! `find_notes` and `merge_found` against a naive model. It counts every df, tf and length
+//! itself; it shares `fold`, `strip_md`, the query cut and BM25's formula (`score/tests.rs`).
 
 use std::cmp::Reverse;
 use std::sync::atomic::AtomicBool;

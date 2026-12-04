@@ -98,7 +98,7 @@ impl NoteTable {
         self.notes.get(&id).map_or(usize::MAX, |note| note.order)
     }
 
-    /// What `search` needs: it no longer depends on the source, so results can be shared.
+    /// What `search` needs, the source already joined in, so a result can be shared.
     /// `None` for a folder, or a relative path no join reaches: the link is unresolved.
     pub(crate) fn query(&self, source: Option<EntryId>, note: NoteRef<'_>) -> Option<Query> {
         let NoteRef { path, md, style } = note;

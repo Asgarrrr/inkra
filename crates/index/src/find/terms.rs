@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::words::{NoteQuery, fold, word_spans};
 
-pub(super) const CANCEL_EVERY: usize = 64 << 10;
+pub(super) const CANCEL_EVERY_BYTES: usize = 64 << 10;
 
 /// Each ASCII char's fold, by its byte.
 static ASCII_FOLDS: LazyLock<[Box<str>; 128]> = LazyLock::new(|| {
@@ -68,7 +68,7 @@ pub(crate) fn each_word(
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
-        let to = text.ceil_char_boundary(from + CANCEL_EVERY);
+        let to = text.ceil_char_boundary(from + CANCEL_EVERY_BYTES);
         for (at, word) in word_spans(&text[from..to]) {
             let word = from + at..from + at + word.len();
             let word = match open.take() {

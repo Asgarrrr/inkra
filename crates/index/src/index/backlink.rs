@@ -5,7 +5,7 @@ use inkra_vault::EntryId;
 
 use super::{Backlink, NoteIndex};
 use crate::notes::{Query, Resolution};
-use crate::search::Candidate;
+use crate::read::Candidate;
 use crate::source::Source;
 use crate::target::{NoteRef, Style};
 

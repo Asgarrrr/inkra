@@ -14,7 +14,7 @@ use crate::corpus::{Corpus, CorpusSnapshot};
 use crate::names::NamesSnapshot;
 use crate::note_set::NoteSet;
 use crate::notes::{NoteTable, Query, Resolution};
-use crate::search::Candidate;
+use crate::read::Candidate;
 use crate::seed::Seed;
 use crate::source::{Source, SourceLink};
 use crate::stems::Stems;

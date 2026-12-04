@@ -42,7 +42,7 @@ fn a_delete_during_a_running_merge_stays_deleted_after_it_applies() {
     assert_eq!(hit(&words.snapshot(), "plan", fresh), None);
     words.merge_all();
     assert_eq!(entries(&words), left);
-    assert_eq!(words.segment.notes(), 1);
+    assert_eq!(words.tiers.segment().notes(), 1);
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn an_insert_during_a_running_merge_is_visible_once_after_it() {
             whole: true
         })
     );
-    assert_eq!(words.fresh.len(), 1, "b is still fresh");
+    assert_eq!(words.tiers.fresh().len(), 1, "b is still fresh");
     words.merge_all();
     assert_eq!(entries(&words), both);
 }
@@ -112,7 +112,7 @@ fn a_stale_merge_is_dropped() {
         expected(&[("plan", ids[0], 1)]),
         "no merge runs"
     );
-    assert_eq!(words.fresh.len(), 1);
+    assert_eq!(words.tiers.fresh().len(), 1);
 
     words.merge_all();
     set(&mut words, ids[1], "autre");
@@ -122,10 +122,10 @@ fn a_stale_merge_is_dropped() {
         words.running.is_some(),
         "another store's result leaves the running merge"
     );
-    assert_eq!(words.segment.notes(), 1);
+    assert_eq!(words.tiers.segment().notes(), 1);
     let _ = words.apply(running.run());
     assert!(words.running.is_none());
-    assert_eq!(words.segment.notes(), 2);
+    assert_eq!(words.tiers.segment().notes(), 2);
     assert_eq!(
         entries(&words),
         expected(&[("autre", ids[1], 1), ("plan", ids[0], 1)])
@@ -140,11 +140,11 @@ fn another_store_s_first_merge_is_dropped_during_this_store_s_first() {
     let running = start(&mut words);
     let _ = words.apply(foreign(ids[2]));
     assert!(words.running.is_some(), "the running merge is kept");
-    assert_eq!(words.segment.notes(), 0);
+    assert_eq!(words.tiers.segment().notes(), 0);
     assert_eq!(entries(&words), expected(&[("plan", ids[0], 1)]));
     let _ = words.apply(running.run());
     assert!(words.running.is_none());
-    assert_eq!(words.segment.notes(), 1);
+    assert_eq!(words.tiers.segment().notes(), 1);
     assert_eq!(entries(&words), expected(&[("plan", ids[0], 1)]));
 }
 
@@ -161,9 +161,9 @@ fn a_dropped_merge_or_result_blocks_no_later_merge() {
     set(&mut words, ids[3], "late");
     assert!(words.start_merge().is_none(), "one live merge at a time");
     let _ = words.apply(running.run());
-    assert_eq!(words.segment.notes(), 3);
+    assert_eq!(words.tiers.segment().notes(), 3);
     assert_eq!(
-        words.fresh.len(),
+        words.tiers.fresh().len(),
         1,
         "the write during the merge stays fresh"
     );
@@ -243,7 +243,7 @@ fn a_merge_is_due_on_fresh_size_and_on_dead_share() {
     words.merge_all();
 
     // Dead notes: due at DEAD_PERCENT of the segment's.
-    let notes = words.segment.notes();
+    let notes = words.tiers.segment().notes();
     let due = (notes * DEAD_PERCENT).div_ceil(100);
     for &id in &ids[..due - 1] {
         words.remove(id);
@@ -254,7 +254,7 @@ fn a_merge_is_due_on_fresh_size_and_on_dead_share() {
         words.due(MergeWhen::Due),
         "a re-set kills its merged postings too"
     );
-    assert_eq!(words.fresh.len(), 1);
+    assert_eq!(words.tiers.fresh().len(), 1);
     let running = start(&mut words);
     assert!(!words.due(MergeWhen::Due), "not while a merge runs");
     drop(running);
@@ -271,10 +271,10 @@ fn writes_never_merge_on_their_own() {
     for &id in &ids {
         set(&mut words, id, "plan");
     }
-    assert_eq!(words.fresh.len(), ids.len());
+    assert_eq!(words.tiers.fresh().len(), ids.len());
     words.merge_all();
     words.remove_all(&ids.iter().copied().collect());
-    assert_eq!(words.dead(), ids.len());
+    assert_eq!(words.tiers.dead(), ids.len());
     assert_eq!(entries(&words), Entries::new());
 }
 
@@ -299,7 +299,7 @@ fn ordinals_are_not_reused() {
         3,
         "three minted, the removed one never reused"
     );
-    assert!(!words.alive.contains(first));
+    assert!(!words.tiers.alive().contains(first));
     assert_eq!(entries(&words), expected(&[("plan", a, 1), ("plan", b, 1)]));
 }
 

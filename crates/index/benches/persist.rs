@@ -105,8 +105,7 @@ fn bench_persist(c: &mut Criterion) {
     group.bench_function("seed", |b| {
         b.iter_batched(
             || {
-                let mut live = LiveIndex::new(4);
-                live.await_cache();
+                let mut live = LiveIndex::new(4, true);
                 let Ok(decoded) = decode(&bytes, root) else {
                     panic!("the bench file decodes");
                 };

@@ -8,7 +8,7 @@ use super::{NoteMatch, Ranked, highlight};
 use crate::index::IndexSnapshot;
 use crate::words::{Lookup, NoteQuery};
 
-const CANCEL_EVERY: usize = 1024;
+const CANCEL_EVERY_NOTES: usize = 1024;
 
 /// The best `limit` notes of `range`, for `merge_found` to order. Empty when `cancel` is set.
 #[must_use]
@@ -22,11 +22,11 @@ pub(crate) fn find_in(
 ) -> Vec<Ranked> {
     let mut kept: BinaryHeap<Rank> =
         BinaryHeap::with_capacity(limit.saturating_add(1).min(range.len()));
-    for block in range.clone().step_by(CANCEL_EVERY) {
+    for block in range.clone().step_by(CANCEL_EVERY_NOTES) {
         if cancel.load(Ordering::Relaxed) {
             return Vec::new();
         }
-        for order in block..(block + CANCEL_EVERY).min(range.end) {
+        for order in block..(block + CANCEL_EVERY_NOTES).min(range.end) {
             let Some(rank) = rank(snapshot, lookup, query, order) else {
                 continue;
             };

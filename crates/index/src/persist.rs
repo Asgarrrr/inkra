@@ -15,7 +15,7 @@ pub use scrub::{SCRUB, ScrubJob};
 pub use words::CachedWords;
 pub use writes::{CHANGES, Due, MAX_BACKOFF, QUIET, Writes};
 
-/// What the cache read gave the index: the turn input that ends `LiveIndex::await_cache` (P7).
+/// What the cache read gave the index: the turn input a `LiveIndex` built awaiting it waits for (P7).
 #[derive(Debug)]
 pub enum Outcome {
     Decoded(Decoded),

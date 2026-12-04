@@ -141,12 +141,6 @@ impl Layout {
 }
 
 impl LiveIndex {
-    /// Holds every queue and merge until `Turn::cached` lands the cache outcome (P7). Call it
-    /// before the first turn.
-    pub fn await_cache(&mut self) {
-        self.cache = Cache::Awaited;
-    }
-
     /// The cache outcome landed: the next build carries it.
     ///
     /// # Panics
@@ -154,7 +148,7 @@ impl LiveIndex {
     pub(super) fn cached(&mut self, outcome: Outcome) {
         assert!(
             matches!(self.cache, Cache::Awaited),
-            "a cache outcome lands once, after `await_cache`"
+            "a cache outcome lands once, on an index built awaiting it"
         );
         self.cache = Cache::Landed(match outcome {
             Outcome::Decoded(decoded) => Some(decoded),

@@ -48,7 +48,7 @@ impl Harness {
         Self {
             fs,
             vault,
-            live: LiveIndex::new(slots),
+            live: LiveIndex::new(slots, false),
             pending: Pending::default(),
         }
     }

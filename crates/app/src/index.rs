@@ -89,7 +89,11 @@ impl IndexSync {
             fs,
             vault,
             notes: notes.downgrade(),
-            live: LiveIndex::new(cx.background_executor().num_cpus() * loading::LOADS_PER_CORE),
+            // With a cache file, no note queues until its outcome lands (P7).
+            live: LiveIndex::new(
+                cx.background_executor().num_cpus() * loading::LOADS_PER_CORE,
+                cache.is_some(),
+            ),
             texts: Arc::new(Mutex::new(TextCache::new(TEXT_CACHE_BYTES))),
             writer: None,
             #[cfg(test)]
@@ -104,8 +108,6 @@ impl IndexSync {
             _subscriptions: subscriptions,
         };
         if let Some(file) = cache {
-            // Before the first turn: no note queues until the outcome lands (P7).
-            sync.live.await_cache();
             let root = sync.vault.read(cx).root().to_path_buf();
             sync.writer = Some(CacheWriter::new(
                 Arc::clone(&sync.fs),

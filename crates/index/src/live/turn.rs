@@ -111,7 +111,7 @@ impl Turn<'_> {
         self.changed = true;
     }
 
-    /// The cache outcome `LiveIndex::await_cache` waits for: the next build carries it.
+    /// The cache outcome a `LiveIndex` built awaiting it waits for: the next build carries it.
     ///
     /// # Panics
     /// If no outcome is awaited.
