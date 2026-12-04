@@ -110,7 +110,7 @@ fn a_batch_dropped_by_a_rename_is_followed_by_a_whole_read() {
     assert!(after.is_none());
 }
 
-/// Instance 1: the rename's own rescan fails; the vault keeps the rename all the same.
+/// The rename's own rescan fails; the vault keeps the rename all the same (quit-and-failures spec, Q7).
 #[test]
 fn a_failed_walk_after_a_rename_keeps_the_rename() {
     let fs = vault(&["a.md"]);
@@ -156,7 +156,7 @@ enum Op {
     Rename,
 }
 
-/// Red-team finding 1's sequence: a save and a rename in one session, the walk reading anywhere.
+/// A save and a rename in one session, the walk reading anywhere (open-first spec, O2).
 #[test]
 fn a_save_and_a_rename_in_one_session_leave_the_note_at_the_new_path() {
     for order in [[Op::Save, Op::Rename], [Op::Rename, Op::Save]] {
@@ -207,7 +207,7 @@ fn a_save_and_a_rename_in_one_session_leave_the_note_at_the_new_path() {
     }
 }
 
-/// Instance 6: the walk's base lists the note at its old path, where a stranger now is (watcher spec, F5).
+/// The walk's base lists the note at its old path, where a stranger now is (watcher spec, F5).
 #[test]
 fn a_rename_then_an_outside_replace_at_the_old_path_leaves_the_note_gone() {
     let fs = vault(&["a.md", "b.md"]);
@@ -236,7 +236,7 @@ fn a_rename_then_an_outside_replace_at_the_old_path_leaves_the_note_gone() {
     assert_eq!(id_of(&live, "z.md"), None);
 }
 
-/// First pass finding 3: a walk that read before an outside delete lists a stale row at the destination.
+/// A walk that read before an outside delete lists a stale row at the destination (open-first spec, O2).
 #[test]
 fn a_rename_onto_a_stale_entry_evicts_it_through_the_replaced_state() {
     let fs = vault(&["a.md", "z.md"]);
@@ -282,7 +282,7 @@ enum Read {
     AfterAnOutsideMove,
 }
 
-/// Second pass item 3: a swap lands between `Fs::rename` and `Scans::renamed`. A scan begun
+/// A swap lands between `Fs::rename` and `Scans::renamed` (open-first spec, O2). A scan begun
 /// after that swap is dropped only when the update changed the paths its base holds.
 #[test]
 fn a_swap_between_the_rename_call_and_its_update_is_covered() {
