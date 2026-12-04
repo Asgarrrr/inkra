@@ -446,28 +446,53 @@ fn a_transact_that_changes_nothing_keeps_the_redo_stack() {
 }
 
 #[test]
-fn keys_that_never_bring_the_run_level_replay_nothing() {
+fn keys_that_never_bring_the_run_level_compare_nothing() {
     let mut buf = abc();
-    let before = history::replay_count();
+    let before = hull::compared_count();
     let keys: Vec<Change> = (0..20)
         .map(|key| Change::Timed(10 * key, 3, 3, "x"))
         .collect();
     apply(&mut buf, &keys);
     apply(&mut buf, &[Change::Timed(300, 3, 4, "")]);
 
-    assert_eq!(history::replay_count() - before, 0);
+    assert_eq!(hull::compared_count() - before, 0);
 }
 
 #[test]
-fn a_key_that_brings_the_run_back_to_its_text_replays_once() {
-    let mut buf = abc();
-    let before = history::replay_count();
+fn a_key_that_brings_the_run_back_to_its_text_compares_the_hull_once_and_drops_the_step() {
+    let mut buf = Buffer::new("abcd");
+    let before = hull::compared_count();
     apply(
         &mut buf,
-        &[Change::Timed(0, 3, 3, "x"), Change::Timed(50, 3, 4, "")],
+        &[Change::Timed(0, 1, 3, ""), Change::Timed(50, 1, 1, "bc")],
     );
 
-    assert_eq!(history::replay_count() - before, 1);
+    assert_eq!(hull::compared_count() - before, 2);
+    assert_eq!(buf.undo(), None);
+}
+
+/// `⌫` at the end, then a key and `⌫` at the start, alternating in one run: the step's edits grow,
+/// its hull does not.
+#[test]
+fn a_level_key_compares_the_hull_however_many_edits_the_step_holds() {
+    let mut buf = Buffer::new("abcdefgh");
+    let t = Instant::now();
+    let mut ms = 0;
+    let mut key = |buf: &mut Buffer, f: &dyn Fn(&mut Txn<'_>)| {
+        ms += 50;
+        buf.transact_at(t + Duration::from_millis(ms), f);
+    };
+    key(&mut buf, &|txn| txn.delete(at(7)..at(8)));
+    let mut compared = Vec::new();
+    for _ in 0..200 {
+        let before = hull::compared_count();
+        key(&mut buf, &|txn| txn.insert(at(0), "x"));
+        compared.push(hull::compared_count() - before);
+        key(&mut buf, &|txn| txn.delete(at(0)..at(1)));
+    }
+
+    assert_eq!((compared[0], compared[199]), (8, 8));
+    assert_eq!(buf.text(), "abcdefg");
 }
 
 /// A save holds the version of `abcx`; once the step drops, `abcy` must not reach it again.

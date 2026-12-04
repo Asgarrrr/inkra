@@ -92,16 +92,22 @@ Redo follows one rule: a change of the text clears the redo stack, and a transac
 that changes nothing clears nothing. A run that cancels has already cleared redo with
 its first key, which did change the text.
 
-The open step keeps its edits composed into one hull `Splice`: one fold per key, O(1).
-While the hull's removed and inserted lengths differ, the step changed the text and
-the check ends there. When they match, the buffer copies the hull's bytes, replays the
-step's edits backwards on the copy, and compares it with the text: two passes over the
-hull, plus one per edit of the step. The hull runs from the step's first touched byte
-to its last, not over the document. A run that types at one end of a note and, within
-`GROUP_INTERVAL`, at the other spans the whole note, and each of its keys that brings
-the lengths level replays it. Measured 2026-12-04 on a 512 KB note, release build: a
-plain key costs 42 ns, before and after the rule; such a level key costs about 19 µs,
-linear in the hull. `docs/roadmap.md` holds the compare that does not copy.
+The open step keeps a `Hull`: its edits composed into one splice, with the text that
+splice replaced (`before`). Each edit folds into it as `Splice::then` folds lengths. An
+edit inside the hull changes nothing of `before`. An edit that reaches past either end
+adds the bytes it newly covers: no earlier edit of the step touched them, so they are
+old text. The step changes nothing when `before` equals the text under the hull. The
+lengths decide first, in O(1); only a level hull is compared, once, and the compare
+stops at the first byte that differs. No check replays an edit, so its cost does not
+grow with the step's edits.
+
+`before` lives only on the open step, and goes when the step closes or drops. A typing
+run holds nothing in it. Select-all then type holds the note until the step closes. A
+run that types at one end of a note and, within `GROUP_INTERVAL`, at the other also
+holds the note: its first far edit copies the gap once. Measured 2026-12-04 on a 512 KB
+note, release build: a plain key costs 34–35 ns, as before the rule; the first far edit
+costs about 20 µs; a level key that compares the whole note costs 17–23 µs, the same at
+the 1st and the 1000th key.
 
 ### Re-entrancy
 

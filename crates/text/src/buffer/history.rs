@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::offset::ByteOffset;
 
+use super::hull::Hull;
 use super::{Buffer, Splice};
 
 pub const GROUP_INTERVAL: Duration = Duration::from_millis(300);
@@ -41,34 +42,6 @@ impl Edit {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Replays by `changes_nothing` so far on this thread; a key that leaves the run uneven costs none.
-#[cfg(test)]
-pub(super) fn replay_count() -> usize {
-    REPLAYS.with(std::cell::Cell::get)
-}
-
-/// Whether `edits`, composed into `hull`, left `text` as they found it: O(1) unless the hull
-/// keeps the length, then a replay over it.
-fn changes_nothing(text: &str, edits: &[Edit], hull: Splice) -> bool {
-    if hull.removed_len != hull.inserted_len {
-        return false;
-    }
-    #[cfg(test)]
-    REPLAYS.set(REPLAYS.get() + 1);
-    let after = &text[hull.at.get()..(hull.at + hull.inserted_len).get()];
-    let mut before = after.to_owned();
-    for edit in edits.iter().rev() {
-        let at = edit.at - hull.at;
-        before.replace_range(at..at + edit.inserted.len(), &edit.removed);
-    }
-    before == after
-}
-
 #[derive(Debug)]
 pub(super) struct Transaction {
     pub(super) edits: Vec<Edit>,
@@ -78,8 +51,8 @@ pub(super) struct Transaction {
 pub(super) struct Open {
     step: Transaction,
     last_edit_at: Instant,
-    /// The step's edits composed: one splice from the text before it to the text now.
-    hull: Splice,
+    /// The step's edits composed, from the text before it to the text now.
+    hull: Hull,
 }
 
 /// An edit stamp: two equal versions mean the same text, and no version orders another.
@@ -163,20 +136,20 @@ impl Buffer {
         let mut txn = Txn {
             buffer: self,
             edits: Vec::new(),
+            hull: None,
         };
         let result = f(&mut txn);
-        let edits = txn.edits;
-        self.record(now, edits);
+        let Txn { edits, hull, .. } = txn;
+        if let Some(hull) = hull {
+            self.record(now, edits, hull);
+        }
         result
     }
 
     /// A step exists only while it changes the text: a transaction that changes nothing records
     /// nothing, and an open step that comes back to its text drops, its version with it.
-    fn record(&mut self, now: Option<Instant>, edits: Vec<Edit>) {
-        let Some(hull) = Splice::compose(edits.iter().map(Edit::splice)) else {
-            return;
-        };
-        if changes_nothing(&self.text, &edits, hull) {
+    fn record(&mut self, now: Option<Instant>, edits: Vec<Edit>, hull: Hull) {
+        if hull.changes_nothing(&self.text) {
             return;
         }
         self.redo_stack.clear();
@@ -186,8 +159,8 @@ impl Buffer {
         {
             open.step.edits.extend(edits);
             open.last_edit_at = now;
-            open.hull = open.hull.then(hull);
-            if changes_nothing(&self.text, &open.step.edits, open.hull) {
+            open.hull.merge(hull, &self.text);
+            if open.hull.changes_nothing(&self.text) {
                 self.open = None;
             }
             return;
@@ -276,6 +249,7 @@ impl Buffer {
 pub struct Txn<'a> {
     buffer: &'a mut Buffer,
     edits: Vec<Edit>,
+    hull: Option<Hull>,
 }
 
 impl Deref for Txn<'_> {
@@ -290,7 +264,15 @@ impl Txn<'_> {
     /// # Panics
     /// If `range` is out of bounds or a bound splits a char; in debug builds, also if it is inverted.
     pub fn replace(&mut self, range: Range<ByteOffset>, text: &str) {
-        self.edits.extend(self.buffer.edit(range, text));
+        let Some(edit) = self.buffer.edit(range, text) else {
+            return;
+        };
+        let removed = edit.removed.as_bytes();
+        match &mut self.hull {
+            Some(hull) => hull.then(edit.splice(), removed, &self.buffer.text),
+            None => self.hull = Some(Hull::new(edit.splice(), removed)),
+        }
+        self.edits.push(edit);
     }
 
     /// # Panics

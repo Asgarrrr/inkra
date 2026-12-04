@@ -8,6 +8,7 @@ use crate::offset::{ByteOffset, Utf16Offset};
 mod anchors;
 mod graphemes;
 mod history;
+mod hull;
 mod lines;
 mod log;
 mod utf16;
