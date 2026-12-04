@@ -75,6 +75,29 @@ type that behaves differently under test than in production is exactly where
 bugs hide. Zed takes the override approach (`text.rs:226-230`); we took the
 injection one.
 
+### A step changes the text
+
+A step exists only while its net effect changes the text. A transaction whose edits
+leave the text as they found it records nothing, as an empty one does. An open step
+that comes back to the text it started from drops, so typing `x` then `⌫` in one run
+leaves no step. The editor restores no selection on undo (see "The range undo and redo
+return"), so a step that changed no text would undo into nothing visible. Zed keeps
+such a step (`end_transaction` pops an entry only when it holds no edit,
+`text.rs:263-286`) because its undo restores the selections from before the step
+(`editor.rs:8016-8027`).
+
+Redo follows one rule: a change of the text clears the redo stack, and a transaction
+that changes nothing clears nothing. A run that cancels has already cleared redo with
+its first key, which did change the text.
+
+The open step keeps two sums: the bytes its edits removed and the bytes they inserted.
+A transaction adds its own edits to them, O(1) for a keystroke. While the sums differ,
+the step changed the text and the check ends there. When they match, the buffer replays
+the step's edits backwards over the span they touched and compares, O(span + the step's
+edits). The span runs from the step's first touched byte to its last, not over the
+document. A run that types at one end of a note and, within `GROUP_INTERVAL`, at the
+other spans the whole note, and each of its keys that brings the sums level replays it.
+
 ### Re-entrancy
 
 Re-entrancy is unrepresentable. A `Txn` derefs to `&Buffer` and never to
@@ -102,9 +125,12 @@ Before the `Txn`, a depth counter joined nested transactions, and `undo` and
 
 ### Version
 
-`Buffer::version` returns a `Version`: the id of the last edit on the undo
-stack. Equal versions mean equal text. A `Version` has no `Ord`: an undo moves
+`Buffer::version` returns a `Version`: the id of the newest step's last edit.
+Equal versions mean equal text. A `Version` has no `Ord`: an undo moves
 the version back to an older id, so a smaller version can name the newer text.
+A step that drops moves it back the same way, to the step below, whose text is the
+text again. Every edit mints a fresh id, a dropped one too, and no id is minted
+twice, so a version a save recorded never names a later text.
 
 ### The range undo and redo return
 

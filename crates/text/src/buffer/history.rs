@@ -9,7 +9,8 @@ pub const GROUP_INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Edit {
-    /// Monotonic across the buffer's life; `Buffer::version` is the id of the last applied edit.
+    /// Minted once in the buffer's life, even for an edit whose step drops; `Buffer::version` is
+    /// the id of the newest step's last edit.
     /// Lives on the edit, not the `Transaction`: `record` merges by extending the open step's edits in place.
     id: Version,
     at: ByteOffset,
