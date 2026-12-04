@@ -133,14 +133,15 @@ proptest! {
         let gutter = gutter_on(&markdown, open + 3);
         prop_assume!(gutter.quotes.len() == open);
         let written = super::Written::quotes(Some(gutter), &text, depth);
+        let indent = written.indent() - super::Indent(0);
+        let written = written.into_string();
         let mut count = 0;
-        let (end, quote) = super::scan_quotes(written.text.as_bytes(), depth, |_| count += 1);
-        prop_assert_eq!((count, end, quote.open), (depth, written.text.len(), false), "{:?}", written.text);
+        let (end, quote) = super::scan_quotes(written.as_bytes(), depth, |_| count += 1);
+        prop_assert_eq!((count, end, quote.open), (depth, written.len(), false), "{:?}", written);
         let (_, at_source) = super::scan_quotes(source.as_bytes(), depth, |_| {});
         prop_assert_eq!(quote.column, at_source.column + usize::from(at_source.open));
-        let indent = written.indent() - super::Indent(0);
         for k in 0..=4 {
-            let probe = format!("{text}\n{}\n{}{}y", ">".repeat(depth), written.text, " ".repeat(k));
+            let probe = format!("{text}\n{}\n{}{}y", ">".repeat(depth), written, " ".repeat(k));
             let read = reading_of_y(&probe);
             prop_assert_eq!(read, (depth, indent + k.cast_signed() >= 4), "{:?} k={}", probe, k);
         }

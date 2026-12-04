@@ -98,7 +98,7 @@ impl Indent {
 
 /// Text a command writes at a line's start, with its quote part's end known as `gutter` knows one.
 pub(crate) struct Written {
-    pub(super) text: String,
+    text: String,
     pen: Pen,
 }
 
