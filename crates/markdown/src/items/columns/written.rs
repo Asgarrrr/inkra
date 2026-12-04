@@ -1,0 +1,184 @@
+//! Text a command writes at a line's start, and the indent it reaches (list editing spec, D2, D9).
+
+use super::{Indent, QuoteEnd, scan_quotes};
+use crate::gutters::Gutter;
+use crate::items::kind::Kind;
+use crate::items::{Content, column_after};
+
+/// The columns of text written at a line's start, with its quote part's end as a gutter knows one.
+#[derive(Clone, Copy)]
+struct Pen {
+    column: usize,
+    quote: QuoteEnd,
+}
+
+impl Pen {
+    /// `bytes`, a line's start through its `depth`th `>`, as they scan.
+    fn through(bytes: &[u8], depth: usize) -> Self {
+        Self {
+            column: column_after(0, bytes),
+            quote: scan_quotes(bytes, depth, |_| {}).1,
+        }
+    }
+
+    /// `bytes` written next.
+    fn push(&mut self, bytes: &[u8]) {
+        if let Some(&first) = bytes.first() {
+            self.close(matches!(first, b' ' | b'\t'));
+        }
+        self.column = column_after(self.column, bytes);
+    }
+
+    /// `count` spaces written next.
+    fn spaces(&mut self, count: usize) {
+        if count > 0 {
+            self.close(true);
+            self.column += count;
+        }
+    }
+
+    /// Text written next, starting with a blank or not: a blank right past an open quote is the
+    /// quote's.
+    fn close(&mut self, blank: bool) {
+        if self.quote.open {
+            self.quote = QuoteEnd {
+                column: self.quote.column + usize::from(blank),
+                open: false,
+            };
+        }
+    }
+
+    /// The spaces that take it to `columns` more columns of indent, after the blank an open quote
+    /// takes.
+    fn pad(self, columns: usize) -> usize {
+        columns + usize::from(self.quote.open)
+    }
+
+    /// The spaces that take its indent to `target`.
+    fn pad_to(self, target: Indent) -> usize {
+        self.pad(usize::try_from(target - self.indent()).unwrap_or(0))
+    }
+
+    /// Where the content of a marker `width` columns wide, written next with `blanks` after it,
+    /// starts (`CommonMark` 5.2).
+    fn content(mut self, width: usize, blanks: &[u8]) -> Indent {
+        self.close(false);
+        Indent(Content::column(self.column + width, blanks) - self.quote.column)
+    }
+
+    fn indent(self) -> Indent {
+        Indent(self.column - self.quote.column)
+    }
+}
+
+/// `line`'s bytes through its `depth`th `>`.
+fn quote_part<'t>(line: Option<&Gutter>, text: &'t str, depth: usize) -> &'t str {
+    line.zip(depth.checked_sub(1)).map_or("", |(gutter, last)| {
+        &text[gutter.range.start.get()..=gutter.quotes[last].get()]
+    })
+}
+
+/// The quotes `line` shows.
+fn shown(line: Option<&Gutter>) -> usize {
+    line.map_or(0, |gutter| gutter.quotes.len())
+}
+
+impl Indent {
+    /// Where the content of the `step`th marker past `kind`, with `blanks` after it, starts on
+    /// `line` written anew from its last `>` with the marker at `target`: what
+    /// `Written::push_marker` gives, with no text written.
+    pub(crate) fn of_marker(
+        line: Option<&Gutter>,
+        text: &str,
+        target: Indent,
+        (kind, step): (Kind, u64),
+        blanks: &str,
+    ) -> Self {
+        let shown = shown(line);
+        let mut pen = Pen::through(quote_part(line, text, shown).as_bytes(), shown);
+        pen.spaces(pen.pad_to(target));
+        pen.content(kind.width(step), blanks.as_bytes())
+    }
+}
+
+/// Text a command writes at a line's start, with its quote part's end known as `gutter` knows one.
+pub(crate) struct Written {
+    pub(super) text: String,
+    pen: Pen,
+}
+
+impl Written {
+    /// `source`'s bytes through its `depth`th `>`, then a space when that `>` has no blank there.
+    /// A prefix of a line scans as the line did, so every `>` keeps the columns it took.
+    pub(crate) fn quotes(source: Option<&Gutter>, text: &str, depth: usize) -> Self {
+        let mut written = Self::through(source, text, depth);
+        if written.pen.quote.open {
+            written.push_str(" ");
+        }
+        written
+    }
+
+    /// `line`'s bytes through its last `>`, as they scan: open when that `>`'s blank lies past it.
+    pub(crate) fn reopened(line: Option<&Gutter>, text: &str) -> Self {
+        Self::through(line, text, shown(line))
+    }
+
+    fn through(line: Option<&Gutter>, text: &str, depth: usize) -> Self {
+        let text = quote_part(line, text, depth);
+        Self {
+            text: text.to_owned(),
+            pen: Pen::through(text.as_bytes(), depth),
+        }
+    }
+
+    /// `text` written next.
+    pub(super) fn push_str(&mut self, text: &str) {
+        self.pen.push(text.as_bytes());
+        self.text.push_str(text);
+    }
+
+    fn spaces(&mut self, count: usize) {
+        self.pen.spaces(count);
+        self.text.extend(std::iter::repeat_n(' ', count));
+    }
+
+    /// `columns` more columns of indent, as spaces, after the blank an open quote takes: a command
+    /// writes text past them.
+    pub(crate) fn pad(&mut self, columns: usize) {
+        let spaces = self.pen.pad(columns);
+        self.spaces(spaces);
+    }
+
+    /// Spaces until its indent reaches `target`.
+    pub(crate) fn pad_to(&mut self, target: Indent) {
+        let spaces = self.pen.pad_to(target);
+        self.spaces(spaces);
+    }
+
+    /// The `step`th marker past `kind` and the `blanks` after it, written last: the text, and
+    /// where its content starts (`CommonMark` 5.2).
+    pub(crate) fn push_marker(
+        mut self,
+        (kind, step): (Kind, u64),
+        blanks: &str,
+    ) -> (String, Indent) {
+        let marker = kind.nth(step);
+        let content = self.pen.content(marker.len(), blanks.as_bytes());
+        self.push_str(&marker);
+        self.push_str(blanks);
+        (self.text, content)
+    }
+
+    /// The indent at its end.
+    pub(crate) fn indent(&self) -> Indent {
+        self.pen.indent()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    pub(crate) fn into_string(self) -> String {
+        self.text
+    }
+}
