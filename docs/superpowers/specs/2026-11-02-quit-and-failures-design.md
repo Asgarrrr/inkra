@@ -469,8 +469,8 @@ listing, for the `open-failed` scene and its test.
 
 - `TrashFailed` is gone. A failed trash emits `Failed` with `Op::Trash` once;
   the shell's tabs rebind on it (`AppShell::trash_failed`), beside the notice's
-  subscriber. Before, one failure was two events, and a trash failure path that
-  emitted only `Failed` left the tab on `Shown::Trashing`.
+  subscriber. Before, one failure was two events, and a new failure path that
+  emitted only `Failed` would have left the tab on `Shown::Trashing`.
 - `open_note` loads on the note's chain (`queue`, `PendingSave::Keep`); a bound note still
   answers at once. Measured on a restored 50 KB note, release build, 25 interleaved launches
   each: `opening` to `landed` median 1231 µs before, 1234 µs after.
