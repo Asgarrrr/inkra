@@ -325,7 +325,7 @@ reduced to what a note app's docks use.
 
 As built, `Activation::register_pane(&'static PaneDecl, entity)` takes the pane's declaration and
 asserts in every build that the manifest declares it. The shell inserts the entry once
-`activate` returns, after calling `hidden` if the pane does not show.
+`activate` returns, then calls `hidden`, timed (D11), if the pane does not show.
 
 Focus is optional: backlinks has no `FocusHandle` today, and this spec does not
 give it one. `hidden` replaces Files' special case in `change_layout`
@@ -592,20 +592,87 @@ behaviour change.
 
 Native code cannot be preempted, so for built-ins the budget is measured, not
 enforced. Benches are "before/after comparison, not a gate" (CLAUDE.md), so the
-gates are deterministic count tests, in the style of `shape_count`:
+gates are deterministic count tests, in the style of `shape_count`.
 
-- launch with every feature on: no feature activates before the first frame;
-- hidden backlinks: zero rebuilds across `NotesChanged` and build applies; one rebuild when shown;
-- a feature adds no work to the keystroke path: no feature hears a keystroke
-  event in this spec.
+**The rule.** The door (`shell/features/`) times every call it makes into a
+feature, against one budget, and a call past it logs one line naming the feature
+and the call. Timing is for diagnosis: it stops nothing.
 
-Timing is for diagnosis: each activation and each feature event handler is timed,
-and one over 2 ms logs a line with the feature id. The `Timeline` marks of D6 show
-in `bench-compare.sh`.
+**What is timed.** Seven kinds of call, one variant each of the closed enum
+`Call` (`shell/features/mod.rs`):
 
-The keystroke budget for decorations (one shared foreground budget per keystroke)
-moves to the decorations spec. Auto-disable after repeated overruns, and preemption
-by epoch deadline, belong to the external tier.
+| `Call` | The feature code it runs |
+|---|---|
+| `activate` | the manifest's `activate`, through `Activation` |
+| `on_command` | a command's handler, wired by `Activation::on_command` |
+| `subscribe` | a callback wired by `Activation::subscribe` |
+| `on_note_shown` | a callback wired by `Activation::on_note_shown` |
+| `on_pick` | a picker's pick, wired by `FeatureCx::toggle_picker` |
+| `shown` | a feature pane's `Pane::shown` |
+| `hidden` | a feature pane's `Pane::hidden` |
+
+Each runs inside `AppShell::timed`, which measures the wall time from the call's
+start to its return.
+
+**What enforces it.** The first five callbacks take a `FeatureCx`, or an
+`Activation` that holds one. Its fields are private to `shell::features`, and
+`timed` is its one builder, so a callback that takes one cannot run untimed. A
+pane hook takes a `Door` instead: `PaneEntry::shown` and `PaneEntry::hidden` ask
+for one, and only `call_pane` makes one. `call_pane` runs a feature's pane through
+`timed`; a core pane, Files, is no feature's call and runs untimed. The module
+boundary is the guard: inside `shell::features`, a second `FeatureCx` literal or
+`Door(())` would compile, and a new `PaneEntry` hook must take a `Door` by choice.
+
+**The budget.** 2 ms, from `over_budget` (`feature/mod.rs`). The decoration layer
+times its listener and open functions against the same function.
+
+**The line.** One `log::warn!` per call past the budget, formatted in `timed`
+only:
+
+```text
+feature {id} {call} took {took:.1?}, over its 2 ms budget
+```
+
+`{id}` is the manifest's `FeatureId`, and `{call}` is the `Call`'s name from the
+table. The app's logger writes it to stderr as, for example,
+`WARN inkra_app::shell::features: feature backlinks shown took 3.1ms, over its 2 ms budget`.
+
+**What the budget does not cover, and why.**
+
+- A pane's `render` and `header`. gpui's frame calls them, and the frame's cost is
+  the layout bench's subject.
+- A pane's `focus`. It is a read, as `header` is, and two of its callers
+  (`active_group`, `pane_focus`) hold only `&self`, where no `FeatureCx` can be
+  built.
+- A feature's own subscriptions and tasks. The feature takes them in its entity's
+  `Context`, which the door does not see. Backlinks rebuilds from two of them
+  (`backlinks/mod.rs:125-126`), and highlighting lands its lexes from a task.
+  Routing every subscription through the door is the owner's open question.
+- A layer's listener and its open function. The decoration layer times them in
+  `decorations/listen.rs` (`listen::timed`), and its line names the layer and its
+  feature (decoration layer spec, D11).
+
+**The gates.**
+
+| Gate | Test |
+|---|---|
+| launch with every feature on: no feature activates before the first frame | `no_built_in_feature_activates_before_the_first_frame` on `BUILTIN`, `eager_feature_activates_after_the_first_draw` on a fake (`shell/tests/feature_launch.rs`) |
+| hidden backlinks: zero rebuilds across `NotesChanged` and build applies; one rebuild when shown | `hidden_backlinks_rebuild_zero_times_then_once_on_show` (`shell/tests/backlinks_feature.rs`) |
+| a feature without layers adds no work to the keystroke path (decoration layer spec, D4); a layer's listener hears each edit and is timed by the decoration layer | `a_feature_without_layers_tracks_no_buffer` (`shell/tests/decorations.rs`) pins the first half; the decoration layer spec's D11 gates the second |
+| a call past the budget logs one line naming its call | `an_activation_and_a_command_past_the_budget_each_log_a_line_naming_it`, `a_pane_hidden_then_shown_past_the_budget_logs_a_line_naming_each` (`shell/tests/feature_budget.rs`); no test overruns in `subscribe`, `on_note_shown` or `on_pick`, which `FeatureCx` times by construction |
+| a call under the budget logs nothing | `a_call_under_the_budget_logs_nothing` (same file) |
+
+The budget tests read the line through a test logger that keeps each line on the
+thread that logged it, and they fail with a message when another logger was
+installed first. The `Timeline` marks of D6 show in `bench-compare.sh`.
+
+**Deviation from Zed.** Zed bounds a WASM extension's call by wasmtime's epoch
+interruption, every 100 ms
+(`vendor/zed-reference/crates/extension_host/src/wasm_host.rs:570-598`, `:685-687`),
+and logs no slow call. We found no timer on its panels' calls
+(`vendor/zed-reference/crates/workspace/src/dock.rs` reads no clock). We time
+native built-ins because they cannot be preempted. Auto-disable after repeated
+overruns, and preemption by epoch deadline, belong to the external tier.
 
 ### D12. Known future hooks
 
