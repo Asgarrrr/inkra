@@ -8,7 +8,8 @@ use inkra_vault::EntryId;
 use inkra_vault::mem_fs::MemFs;
 
 use super::{
-    at, check, click_row, editor, open, select, shell_focused, showing, tab_files, text_of, trash,
+    at, check, click_row, editor, has_modal, open, select, shell_focused, showing, tab_files,
+    text_of, trash,
 };
 use crate::picker::runs::SEARCH_DEBOUNCE;
 use crate::shell::AppShell;
@@ -253,12 +254,6 @@ fn cmd_click_on_a_backlink_opens_its_source_in_a_new_tab(cx: &mut TestAppContext
 
     assert_eq!(tab_files(&window, &mut cx), (vec![Some(b), Some(a)], 1));
     check(&window, &mut cx);
-}
-
-fn has_modal(window: &WindowHandle<AppShell>, cx: &mut TestAppContext) -> bool {
-    window
-        .update(cx, |shell, _, _| shell.modal.is_some())
-        .unwrap()
 }
 
 #[gpui::test]

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, Point, Task, TestAppContext, VisualTestContext,
+    AppContext, Bounds, Entity, Modifiers, Pixels, Point, Task, TestAppContext, VisualTestContext,
     WindowBounds, WindowHandle, WindowOptions,
 };
 use inkra_text::ByteOffset;
@@ -587,6 +587,13 @@ pub(super) fn click_row(cx: &mut VisualTestContext, row: f32, modifiers: Modifie
     let at = row_point(cx, row);
     cx.simulate_click(at, modifiers);
     cx.run_until_parked();
+}
+
+/// A picker or a menu is open over the window.
+pub(super) fn has_modal(window: &WindowHandle<AppShell>, cx: &mut impl AppContext) -> bool {
+    window
+        .update(cx, |shell, _, _| shell.modal.is_some())
+        .expect("the shell is open")
 }
 
 pub(super) fn editor_focused(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {

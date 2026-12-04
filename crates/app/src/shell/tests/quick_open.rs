@@ -5,7 +5,7 @@ use gpui::{Focusable, Modifiers, TestAppContext, VisualTestContext, WindowHandle
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, Vault};
 
-use super::{activate, editor, no_vault, open_vault, showing, tree_focused};
+use super::{activate, editor, has_modal, no_vault, open_vault, showing, tree_focused};
 use crate::keymap::key_bindings;
 use crate::shell::{AppShell, RECENT, remember};
 use crate::test_support::entry_id;
@@ -36,21 +36,15 @@ fn three_shown(
     (window, visual, ids)
 }
 
-fn has_modal(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
-    window
-        .update(cx, |shell, _, _| shell.modal.is_some())
-        .expect("the shell is open")
-}
-
 #[gpui::test]
 fn cmd_p_opens_quick_open_and_cmd_p_again_closes_it(cx: &mut TestAppContext) {
     let (window, mut visual, _) = three_shown(cx);
 
     visual.simulate_keystrokes("cmd-p");
-    assert!(has_modal(window, &mut visual));
+    assert!(has_modal(&window, &mut visual));
 
     visual.simulate_keystrokes("cmd-p");
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     let editor_focused = window
         .update(&mut visual, |shell, window, cx| {
             shell.focus_handle(cx).is_focused(window)
@@ -65,7 +59,7 @@ fn cmd_p_does_nothing_without_a_vault(cx: &mut TestAppContext) {
 
     visual.simulate_keystrokes("cmd-p");
 
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
 }
 
 #[gpui::test]
@@ -77,7 +71,7 @@ fn enter_opens_the_first_recent_note(cx: &mut TestAppContext) {
     visual.simulate_keystrokes("enter");
 
     assert_eq!(showing(&window, &mut visual), Some(b));
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
 }
 
 #[gpui::test]
@@ -107,7 +101,7 @@ fn escape_closes_quick_open_and_the_editor_keeps_its_caret(cx: &mut TestAppConte
 
     visual.simulate_keystrokes("cmd-p escape");
 
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     assert_eq!(showing(&window, &mut visual), Some(c));
     assert_eq!(
         editor(&window, &mut visual).update(&mut visual, |editor, _| editor.cursor()),
@@ -145,7 +139,7 @@ fn cmd_p_during_a_rename_keeps_the_rename_open(cx: &mut TestAppContext) {
     assert!(sidebar.read_with(&visual, |sidebar, _| sidebar.is_editing()));
 
     visual.simulate_keystrokes("cmd-p");
-    assert!(has_modal(window, &mut visual));
+    assert!(has_modal(&window, &mut visual));
     assert!(sidebar.read_with(&visual, |sidebar, _| sidebar.is_editing()));
 
     visual.simulate_keystrokes("escape");
@@ -191,7 +185,7 @@ fn from_the_tree_picking_the_note_showing_focuses_the_editor(cx: &mut TestAppCon
     visual.simulate_keystrokes("enter");
 
     assert_eq!(showing(&window, &mut visual), Some(a));
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     let editor_focused = window
         .update(&mut visual, |shell, window, cx| {
             shell.focus_handle(cx).is_focused(window)
@@ -210,7 +204,7 @@ fn a_click_on_a_row_opens_it_and_leaves_the_editor_selection_alone(cx: &mut Test
     visual.run_until_parked();
 
     assert_eq!(showing(&window, &mut visual), Some(b));
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
 }
 
 #[test]
@@ -256,7 +250,7 @@ fn cmd_p_then_enter_at_once_opens_the_previous_note(cx: &mut TestAppContext) {
     visual.simulate_keystrokes("cmd-p enter");
 
     assert_eq!(showing(&window, &mut visual), Some(b));
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
 }
 
 /// A slow note clicked in the tree, then `cmd-p` and a query: the load's focus move must not
@@ -284,7 +278,7 @@ fn a_load_landing_while_the_picker_is_open_does_not_take_its_keystrokes(cx: &mut
         editor.buffer().read(cx).text().to_string()
     });
     assert_eq!(text, "beta", "the query went into the note");
-    assert!(has_modal(window, &mut visual));
+    assert!(has_modal(&window, &mut visual));
 }
 
 #[gpui::test]
@@ -304,7 +298,7 @@ fn escape_after_a_load_landed_under_the_picker_focuses_the_editor(cx: &mut TestA
     gate.release();
     visual.run_until_parked();
     assert!(
-        has_modal(window, &mut visual),
+        has_modal(&window, &mut visual),
         "the load left the picker open"
     );
     visual.simulate_keystrokes("escape");
@@ -362,7 +356,7 @@ fn escape_after_the_note_showing_was_trashed_leaves_the_shell_reachable(cx: &mut
 
     // Focus went back to the dropped editor's handle: no key reaches `AppShell` any more.
     visual.simulate_keystrokes("cmd-p");
-    assert!(has_modal(window, &mut visual), "cmd-p reaches the shell");
+    assert!(has_modal(&window, &mut visual), "cmd-p reaches the shell");
 }
 
 #[gpui::test]
@@ -382,5 +376,5 @@ fn trashing_the_note_showing_while_it_has_focus_leaves_the_shell_reachable(
     assert_eq!(showing(&window, &mut visual), None);
 
     visual.simulate_keystrokes("cmd-p");
-    assert!(has_modal(window, &mut visual), "cmd-p reaches the shell");
+    assert!(has_modal(&window, &mut visual), "cmd-p reaches the shell");
 }
