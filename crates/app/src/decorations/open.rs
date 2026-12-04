@@ -37,13 +37,13 @@ pub(crate) fn openers(cx: &App) -> Vec<(LayerId, OpenFn)> {
         })
 }
 
-/// Runs `openers` in order on `parsed`, all within one deadline from `ready`, each timed against it.
+/// Runs `openers` in order on `parsed`, each timed against one deadline it reads from the clock, so
+/// the deadline cannot start before the parse.
 pub(crate) fn run_openers(
     parsed: &ParsedText,
     openers: &[(LayerId, OpenFn)],
-    ready: Instant,
 ) -> Vec<(LayerId, Vec<Chunk>)> {
-    let deadline = ready + LANDING;
+    let deadline = Instant::now() + LANDING;
     openers
         .iter()
         .map(|&(layer, open)| (layer, timed(layer, deadline, || open(parsed, deadline))))

@@ -442,11 +442,11 @@ fn the_declared_open_function_lands_colours_the_first_hearing_keeps(cx: &mut Tes
     let buffer = cx.new(|_| Buffer::new(PROSE_RUST_NOPE));
     let listening = cx.update(|cx| {
         decorations::install(MANIFEST.layers, [FEATURE], cx);
-        let mut opened = decorations::run_openers(
-            &ParsedText::new(PROSE_RUST_NOPE.into()),
-            &decorations::openers(cx),
-            far(),
-        );
+        let parsed = ParsedText::new(PROSE_RUST_NOPE.into());
+        let mut opened: Vec<_> = decorations::openers(cx)
+            .into_iter()
+            .map(|(layer, open)| (layer, open(&parsed, far())))
+            .collect();
         for (_, opened) in &mut opened {
             plant(opened);
         }

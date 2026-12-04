@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{App, Context, Entity, Subscription, Task, prelude::*};
 use inkra_markdown::ParsedText;
@@ -212,7 +212,7 @@ impl NoteStore {
                 .background_spawn(async move {
                     let loaded = fs.load(&path).await?;
                     let parsed = ParsedText::new(loaded.text);
-                    let opened = decorations::run_openers(&parsed, &openers, Instant::now());
+                    let opened = decorations::run_openers(&parsed, &openers);
                     Ok::<_, VaultError>((parsed, loaded.stamp, opened))
                 })
                 .await

@@ -332,11 +332,10 @@ fn an_open_past_its_deadline_returns_early_and_the_rest_publishes_after_landing(
 ) {
     let text = "TODO a TODO\n";
     let past = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
-    let opened = decorations::run_openers(
-        &ParsedText::new(text.into()),
-        &[(TODO_LAYER, fakes::open_todo)],
-        past,
-    );
+    let opened = vec![(
+        TODO_LAYER,
+        fakes::open_todo(&ParsedText::new(text.into()), past),
+    )];
     let (_, early) = &opened[0];
     assert!(early.iter().all(|(_, _, marks)| marks.is_empty()));
     let stops: Vec<_> = early.iter().map(|(chunk, _, _)| chunk.end).collect();
@@ -365,13 +364,20 @@ fn record_deadline(_: &ParsedText, deadline: Instant) -> Vec<decorations::Chunk>
 }
 
 #[test]
-fn every_open_function_of_a_note_shares_one_deadline_8_ms_after_the_text() {
-    let ready = Instant::now();
+fn every_open_function_of_a_note_shares_one_deadline_8_ms_after_its_parse() {
     let openers = [(TODO_LAYER, record_deadline as decorations::OpenFn); 2];
-    decorations::run_openers(&ParsedText::new(String::new()), &openers, ready);
+    let parsed = ParsedText::new(String::new());
+    let parsed_at = Instant::now();
+    decorations::run_openers(&parsed, &openers);
+    let returned = Instant::now();
 
-    let deadline = ready + Duration::from_millis(8);
-    assert_eq!(DEADLINES.take(), [deadline, deadline]);
+    let deadlines = DEADLINES.take();
+    let landing = Duration::from_millis(8);
+    assert_eq!(deadlines, [deadlines[0]; 2]);
+    assert!(
+        (parsed_at + landing..=returned + landing).contains(&deadlines[0]),
+        "the deadline is 8 ms after the call"
+    );
 }
 
 #[gpui::test]
@@ -384,7 +390,6 @@ fn a_seed_waits_for_the_listener(cx: &mut TestAppContext) {
             let opened = decorations::run_openers(
                 &ParsedText::new("TODO\n".into()),
                 &[(TODO_LAYER, fakes::open_todo)],
-                Instant::now(),
             );
             decorations::seed(&buffer, opened, cx);
         });
@@ -414,12 +419,11 @@ fn a_seed_after_a_frame_colours_the_next_one(cx: &mut TestAppContext) {
     cx.update(fakes::install_todo);
     cx.run_until_parked();
 
+    fakes::set_unbounded(true);
     cx.update(|cx| {
-        let ready = Instant::now() + Duration::from_secs(3600);
         let opened = decorations::run_openers(
             &ParsedText::new(text.into()),
             &[(TODO_LAYER, fakes::open_todo)],
-            ready,
         );
         decorations::seed(&buffer, opened, cx);
     });
@@ -435,14 +439,11 @@ fn a_seed_for_a_layer_switched_off_since_its_open_draws_nothing(cx: &mut TestApp
     let text = "TODO a\n";
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
+    fakes::set_unbounded(true);
     cx.update(|cx| {
         fakes::install_todo(cx);
-        let ready = Instant::now() + Duration::from_secs(3600);
-        let opened = decorations::run_openers(
-            &ParsedText::new(text.into()),
-            &decorations::openers(cx),
-            ready,
-        );
+        let opened =
+            decorations::run_openers(&ParsedText::new(text.into()), &decorations::openers(cx));
         decorations::install([&TODO_DECL], [], cx);
         decorations::seed(&buffer, opened, cx);
     });

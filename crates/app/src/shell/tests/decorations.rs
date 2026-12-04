@@ -192,11 +192,7 @@ fn a_landing_after_the_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
     cx.update(fakes::install_todo);
     let buffer = cx.new(|_| Buffer::new("TODO\n"));
     let opened = cx.update(|cx| {
-        decorations::run_openers(
-            &ParsedText::new("TODO\n".into()),
-            &decorations::openers(cx),
-            Instant::now(),
-        )
+        decorations::run_openers(&ParsedText::new("TODO\n".into()), &decorations::openers(cx))
     });
 
     cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
