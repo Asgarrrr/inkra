@@ -1,41 +1,18 @@
-//! `RealFs` against a real temporary directory. Separate from the unit tests
-//! because it touches the disk.
-
-#![expect(
-    clippy::expect_used,
-    reason = "a harness setup failure should panic; allow-expect-in-tests skips helpers outside #[test] and #[cfg(test)]"
-)]
+//! `RealFs` against a real temporary directory.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
 use futures::StreamExt;
 use futures::executor::block_on;
 use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{Fs, Kind, MAX_TEXT_BYTES, Mtime, New, RealFs, Stamp, VaultError, Watch};
+use inkra_vault::{Fs, Kind, MAX_TEXT_BYTES, New, RealFs, Stamp, VaultError, Watch};
 
-/// A temp directory that removes itself.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("inkra-vault-test-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).expect("create temp dir");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::{TempDir, absent, kind_of, listed};
 
 fn stamp_of(path: &Path) -> Stamp {
     block_on(RealFs.load(path)).expect("load").stamp
@@ -51,15 +28,6 @@ fn rewrite(path: &Path, text: &str) {
         .expect("open")
         .set_modified(before + Duration::from_secs(2))
         .expect("set mtime");
-}
-
-/// For a save of a path that does not exist yet. Never compared: no file
-/// means nothing to stat.
-fn absent() -> Stamp {
-    Stamp {
-        mtime: Mtime(SystemTime::UNIX_EPOCH),
-        size: 0,
-    }
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -477,20 +445,6 @@ fn read_dir_separates_directories_from_notes_and_skips_dotfiles() {
     assert_eq!(entries[1].kind, Kind::Dir);
 }
 
-/// `dir`'s listing as sorted child names and kinds.
-fn listed(fs: &dyn Fs, dir: &Path) -> Vec<(String, Kind)> {
-    let mut listed: Vec<_> = block_on(fs.read_dir(dir))
-        .expect("read_dir")
-        .into_iter()
-        .map(|entry| {
-            let name = entry.path.strip_prefix(dir).expect("a child");
-            (name.to_string_lossy().into_owned(), entry.kind)
-        })
-        .collect();
-    listed.sort_by(|a, b| a.0.cmp(&b.0));
-    listed
-}
-
 #[test]
 fn read_dir_maps_md_in_any_case_to_notes_and_the_rest_to_assets() {
     let dir = TempDir::new("md-case");
@@ -790,18 +744,6 @@ fn check_dir_accepts_a_folder_and_refuses_the_rest() {
     assert!(block_on(RealFs.check_dir(&dir.0.join("missing"))).is_err());
 }
 
-/// The kind `walk_changed` reads as gone, and `MemFs` matches.
-#[test]
-fn read_dir_of_a_file_is_not_a_directory() {
-    let dir = TempDir::new("read-dir-file");
-    fs::write(dir.0.join("a.md"), "").expect("write");
-
-    let Err(VaultError::Io { source, .. }) = block_on(RealFs.read_dir(&dir.0.join("a.md"))) else {
-        panic!("a file is not a folder");
-    };
-    assert_eq!(source.kind(), std::io::ErrorKind::NotADirectory);
-}
-
 /// `FSEvents` reports resolved paths: the event strips against the canonical root, not the link.
 #[test]
 fn watch_through_a_symlink_reports_a_new_note_under_one_of_its_roots() {
@@ -920,94 +862,6 @@ fn remove_file_removes_the_file_and_a_missing_file_is_ok() {
     block_on(RealFs.remove_file(&file)).expect("a missing file is Ok");
 }
 
-fn kind_of<T>(result: inkra_vault::Result<T>) -> Option<ErrorKind> {
-    result.err().and_then(|error| error.io_kind())
-}
-
-/// The kind of each failure the app or the walk branches on, set up through `fs` alone.
-fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<(&'static str, Option<ErrorKind>)> {
-    let (a, b, folder) = (root.join("a.md"), root.join("b.md"), root.join("f"));
-    block_on(fs.create(&a, New::Note)).expect("create a");
-    block_on(fs.create(&b, New::Note)).expect("create b");
-    block_on(fs.create(&folder, New::Dir)).expect("create f");
-    block_on(fs.create(&folder.join("child.md"), New::Note)).expect("create f/child.md");
-    vec![
-        (
-            "create onto a note",
-            kind_of(block_on(fs.create(&a, New::Note))),
-        ),
-        (
-            "create onto a folder",
-            kind_of(block_on(fs.create(&folder, New::Dir))),
-        ),
-        ("rename onto a note", kind_of(block_on(fs.rename(&a, &b)))),
-        (
-            "rename onto a folder",
-            kind_of(block_on(fs.rename(&a, &folder))),
-        ),
-        (
-            "load a missing note",
-            kind_of(block_on(fs.load(&root.join("gone.md")))),
-        ),
-        (
-            "load under a missing folder",
-            kind_of(block_on(fs.load(&root.join("gone").join("a.json")))),
-        ),
-        (
-            "read_dir a missing folder",
-            kind_of(block_on(fs.read_dir(&root.join("gone")))),
-        ),
-        ("read_dir a note", kind_of(block_on(fs.read_dir(&a)))),
-        (
-            "remove_file a folder",
-            kind_of(block_on(fs.remove_file(&folder))),
-        ),
-        (
-            "rename a folder under itself",
-            kind_of(block_on(fs.rename(&folder, &folder.join("inner")))),
-        ),
-        (
-            "rename a note under itself",
-            kind_of(block_on(fs.rename(&a, &a.join("inner.md")))),
-        ),
-        (
-            "rename a folder onto its own child",
-            kind_of(block_on(fs.rename(&folder, &folder.join("child.md")))),
-        ),
-    ]
-}
-
-/// App tests run on `MemFs` only: a kind it reports differently from `RealFs` passes them and breaks on disk.
-#[test]
-fn mem_fs_reports_the_io_kinds_real_fs_does() {
-    let expected = vec![
-        ("create onto a note", Some(ErrorKind::AlreadyExists)),
-        ("create onto a folder", Some(ErrorKind::AlreadyExists)),
-        ("rename onto a note", Some(ErrorKind::AlreadyExists)),
-        ("rename onto a folder", Some(ErrorKind::AlreadyExists)),
-        ("load a missing note", Some(ErrorKind::NotFound)),
-        ("load under a missing folder", Some(ErrorKind::NotFound)),
-        ("read_dir a missing folder", Some(ErrorKind::NotFound)),
-        ("read_dir a note", Some(ErrorKind::NotADirectory)),
-        ("remove_file a folder", Some(ErrorKind::PermissionDenied)),
-        (
-            "rename a folder under itself",
-            Some(ErrorKind::InvalidInput),
-        ),
-        ("rename a note under itself", Some(ErrorKind::NotADirectory)),
-        (
-            "rename a folder onto its own child",
-            Some(ErrorKind::AlreadyExists),
-        ),
-    ];
-    let dir = TempDir::new("io-kinds");
-    let mem = MemFs::new();
-    mem.insert_dir("/vault");
-
-    assert_eq!(failure_kinds(&RealFs, &dir.0), expected, "RealFs");
-    assert_eq!(failure_kinds(&mem, Path::new("/vault")), expected, "MemFs");
-}
-
 #[test]
 fn read_dir_reports_a_notes_size_and_identity_from_its_metadata() {
     let dir = TempDir::new("read-dir-size");
@@ -1051,13 +905,4 @@ fn load_refuses_a_file_over_the_cap() {
 
     assert_eq!(error.io_kind(), Some(ErrorKind::FileTooLarge));
     assert_eq!(loaded.text, "four");
-}
-
-#[test]
-fn read_bytes_of_a_missing_file_is_not_found() {
-    let dir = TempDir::new("read-bytes-missing");
-
-    let error = block_on(RealFs.read_bytes(&dir.0.join("gone.idx"), 64)).expect_err("missing");
-
-    assert_eq!(error.io_kind(), Some(ErrorKind::NotFound));
 }

@@ -1,11 +1,10 @@
 use std::io::ErrorKind;
 use std::path::Path;
-use std::time::SystemTime;
 
 use futures::executor::block_on;
 
 use super::MemFs;
-use crate::fs::{Fs, Mtime, New, Stamp, VaultError};
+use crate::fs::{Fs, New, Stamp, VaultError};
 use crate::temp::is_temp;
 
 #[test]
@@ -171,13 +170,6 @@ fn a_save_that_fails_to_write_names_its_temp_as_real_fs_does() {
     failing.fail_next_saves(path, 1, ErrorKind::Interrupted);
     let (after_preserve, _, stale) = note(true);
     after_preserve.fail_next_saves_after_preserve(path, 1, ErrorKind::Interrupted);
-    let missing = MemFs::new();
-    missing.insert_dir("/vault");
-    let unfiled = Path::new("/vault/f/a.md");
-    let absent = Stamp {
-        mtime: Mtime(SystemTime::UNIX_EPOCH),
-        size: 0,
-    };
     let cases = [
         ("make_unwritable", path, unwritable.save(path, "x", stamp)),
         ("fail_next_saves", path, failing.save(path, "x", stamp)),
@@ -185,11 +177,6 @@ fn a_save_that_fails_to_write_names_its_temp_as_real_fs_does() {
             "fail_next_saves_after_preserve",
             path,
             after_preserve.save(path, "x", stale),
-        ),
-        (
-            "a missing folder",
-            unfiled,
-            missing.save(unfiled, "x", absent),
         ),
     ];
 

@@ -509,29 +509,6 @@ fn rename_into_a_missing_folder_is_not_found_and_moves_nothing() {
 }
 
 #[test]
-fn read_dir_of_a_missing_folder_is_not_found() {
-    let fs = MemFs::new();
-    fs.insert_dir("/vault");
-
-    let Err(VaultError::Io { source, .. }) = block_on(fs.read_dir(Path::new("/vault/gone"))) else {
-        panic!("a missing folder must fail");
-    };
-    assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
-}
-
-/// As `RealFs`: a file where a folder was is not a missing folder.
-#[test]
-fn read_dir_of_a_file_is_not_a_directory() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/a.md", "");
-
-    let Err(VaultError::Io { source, .. }) = block_on(fs.read_dir(Path::new("/vault/a.md"))) else {
-        panic!("a file is not a folder");
-    };
-    assert_eq!(source.kind(), std::io::ErrorKind::NotADirectory);
-}
-
-#[test]
 fn insert_dir_creates_its_parents() {
     let fs = MemFs::new();
     fs.insert_dir("/vault/a/b");
