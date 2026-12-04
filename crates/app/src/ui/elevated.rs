@@ -13,7 +13,7 @@ pub(crate) enum Elevation {
     High,
 }
 
-/// The elevated background, a 1 px border, the elevated radius and `elevation`'s shadow.
+/// The elevated background, a `RULE_WIDTH` border, the elevated radius and `elevation`'s shadow.
 pub(crate) fn elevated<E: Styled>(surface: E, elevation: Elevation, cx: &App) -> E {
     let colors = theme::current(cx).colors;
     let surface = surface
