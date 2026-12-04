@@ -302,6 +302,25 @@ fn a_layer_declared_again_at_another_rank_keeps_its_listener(cx: &mut TestAppCon
     assert_eq!(fakes::heard(), ["edited"]);
 }
 
+/// `todo` and `other` swap ranks: another list, so `todo` keeps its own listener, which hears the
+/// note at once and colours it again.
+#[gpui::test]
+fn the_same_layers_in_another_order_keep_their_own_listeners(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    visual.update(|_, cx| decorations::install([&TODO_DECL, &OTHER], [TODO_FAKE.id], cx));
+    visual.run_until_parked();
+    fakes::heard();
+
+    visual.update(|_, cx| decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id], cx));
+    visual.run_until_parked();
+
+    assert_eq!(fakes::heard(), ["opened"]);
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+}
+
 /// The set the shell declared, installed again: no mark drops, no switch moves and no window
 /// redraws, so an edit no view was told of stays unheard until the typing, then each is heard.
 #[gpui::test]
