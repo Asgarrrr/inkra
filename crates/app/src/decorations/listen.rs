@@ -16,11 +16,11 @@ pub(crate) type Listener = dyn Fn(&Entity<Buffer>, TextChange, &mut App);
 /// redraws, so each note shown hears it now.
 ///
 /// # Panics
-/// If `layer` is not declared.
+/// If `layer` is not declared, or its last listener is still held.
 pub(crate) fn listen(layer: LayerId, listener: Rc<Listener>, cx: &mut App) -> Subscription {
     let rank = rank(layer, cx);
     let held = &mut cx.global_mut::<Decorations>().declared[rank].listener;
-    debug_assert!(
+    assert!(
         held.as_ref().is_none_or(|old| old.strong_count() == 0),
         "layer {} of feature {} already has a listener",
         layer.name,

@@ -1,7 +1,10 @@
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use super::overrun;
-use crate::feature::fakes::TODO_LAYER;
+use gpui::TestAppContext;
+
+use super::{listen, overrun};
+use crate::feature::fakes::{TODO_LAYER, install_todo, todo_listener};
 
 const MS: Duration = Duration::from_millis(1);
 const OVER_2_MS: Duration = Duration::from_micros(2001);
@@ -42,4 +45,15 @@ fn a_listener_call_logs_once_it_runs_over_2_ms() {
     let called = Instant::now();
     assert_eq!(overrun(TODO_LAYER, called, called, called + 2 * MS), None);
     assert!(overrun(TODO_LAYER, called, called, called + OVER_2_MS).is_some());
+}
+
+/// A second listener would take the first's place, and the first would hear nothing more.
+#[gpui::test]
+#[should_panic(expected = "layer todo of feature todo_fake already has a listener")]
+fn a_second_listener_on_a_layer_is_refused(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        install_todo(cx);
+        let _first = listen(TODO_LAYER, Rc::new(todo_listener), cx);
+        let _second = listen(TODO_LAYER, Rc::new(todo_listener), cx);
+    });
 }
