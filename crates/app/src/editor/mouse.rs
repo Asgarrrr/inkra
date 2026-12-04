@@ -54,7 +54,7 @@ impl EditorView {
         let snap = self.snap();
         if !(event.modifiers.platform || event.modifiers.shift || event.first_mouse)
             && let Some((flip, text_start)) = self.task_under(event.position)
-            && self.edit_buffer(window, cx, |state, buffer| {
+            && self.edit_buffer(window, cx, |state, buffer, _| {
                 let applied = state.apply_diff(buffer, &flip);
                 if applied {
                     state.move_to(buffer, flip.map(text_start, Bias::Right), false, &snap);

@@ -194,18 +194,20 @@ pub(crate) trait InputHost: Render + Sized {
     /// Where a caret may rest in the text as last parsed, for `EditorState`'s moves and deletions.
     fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static;
 
-    /// The only path that mutates the text. The lease notifies the buffer's
-    /// observers on drop; it is dropped before `after_edit`, which may read the buffer.
+    /// The only path that mutates the text, and the only input stamp: the executor clock, which
+    /// tests advance. The lease notifies the buffer's observers on drop; it is dropped before
+    /// `after_edit`, which may read the buffer.
     fn edit_buffer<R>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&mut EditorState, &mut Buffer) -> R,
+        f: impl FnOnce(&mut EditorState, &mut Buffer, Instant) -> R,
     ) -> R {
+        let now = cx.background_executor().now();
         let input = self.input_mut();
         let before = input.buffer.read(cx).version();
         let mut buffer = input.buffer.as_mut(cx);
-        let result = f(&mut input.state, &mut buffer);
+        let result = f(&mut input.state, &mut buffer, now);
         // A second lease panics, so this one ends before anything reads the buffer.
         drop(buffer);
         let edited = input.buffer.read(cx).version() != before;
@@ -278,8 +280,7 @@ pub(crate) trait InputHost: Render + Sized {
         cx: &mut Context<Self>,
     ) {
         let text = self.input().mode.admit(new_text);
-        let now = Instant::now();
-        self.edit_buffer(window, cx, |state, buffer| {
+        self.edit_buffer(window, cx, |state, buffer, now| {
             state.replace_in_range(
                 buffer,
                 now,
@@ -298,8 +299,7 @@ pub(crate) trait InputHost: Render + Sized {
         cx: &mut Context<Self>,
     ) {
         let text = self.input().mode.admit(new_text);
-        let now = Instant::now();
-        self.edit_buffer(window, cx, |state, buffer| {
+        self.edit_buffer(window, cx, |state, buffer, now| {
             state.mark_and_replace_in_range(
                 buffer,
                 now,

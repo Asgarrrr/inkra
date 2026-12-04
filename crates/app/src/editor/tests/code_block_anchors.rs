@@ -25,7 +25,7 @@ fn swiped(cx: &mut TestAppContext, x: f32) -> (WindowHandle<EditorView>, VisualT
 fn insert_above(window: WindowHandle<EditorView>, cx: &mut VisualTestContext, text: &str) {
     window
         .update(cx, |view, window, cx| {
-            view.edit_buffer(window, cx, |_, buffer| {
+            view.edit_buffer(window, cx, |_, buffer, _| {
                 buffer.transact(|buffer| buffer.insert(at(0), text));
             });
             view.refresh(cx);

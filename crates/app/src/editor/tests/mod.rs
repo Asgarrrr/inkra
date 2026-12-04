@@ -49,6 +49,7 @@ mod task_gutter;
 mod task_key;
 mod task_marks;
 mod task_widths;
+mod undo_window;
 mod wrap;
 
 pub(super) type Handle = gpui::WindowHandle<EditorView>;

@@ -2,7 +2,6 @@
 //! and applies it as one step (list editing spec, D9).
 
 use std::ops::Range;
-use std::time::Instant;
 
 use gpui::{App, Context, Window};
 use inkra_markdown::{ListEdit, Markdown};
@@ -36,8 +35,7 @@ impl EditorView {
             let caret = edit.caret;
             (self.seeded(parsed_at, edit, cx), caret)
         });
-        let now = Instant::now();
-        self.edit_buffer(window, cx, |state, buffer| match edit {
+        self.edit_buffer(window, cx, |state, buffer, now| match edit {
             Some((diff, caret)) => {
                 // The new parse snaps the caret in `refresh`; the old one would read old atoms.
                 if state.apply_diff(buffer, &diff) {
@@ -95,11 +93,14 @@ impl EditorView {
         match edit {
             Some(diff) if diff.hunks().is_empty() => {}
             Some(diff) => {
-                self.edit_buffer(window, cx, |state, buffer| state.apply_diff(buffer, &diff));
+                self.edit_buffer(window, cx, |state, buffer, _| {
+                    state.apply_diff(buffer, &diff)
+                });
             }
             None if plain => {
-                let now = Instant::now();
-                self.edit_buffer(window, cx, |state, buffer| state.insert(buffer, now, "\t"));
+                self.edit_buffer(window, cx, |state, buffer, now| {
+                    state.insert(buffer, now, "\t")
+                });
             }
             None => {}
         }
