@@ -219,3 +219,11 @@ fn each_leaf_block_has_its_kind() {
         assert_eq!(leaves(text), want, "{text:?}");
     }
 }
+
+/// A fallback pass from a tab stop pads nothing, so three blanks before a marker still open an item.
+#[test]
+fn a_fallback_read_from_a_tab_stop_pads_nothing() {
+    let text = "p\n   - ";
+    let fallback = super::Fallback::read(text, &(2..text.len()), 2);
+    assert_eq!(fallback.map(|fallback| fallback.marker), Some(3));
+}
