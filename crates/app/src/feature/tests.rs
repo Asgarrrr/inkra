@@ -10,7 +10,7 @@ use super::fakes::late::LATE_CATALOG;
 use super::fakes::wiring::{COUNT_CATALOG, FOREIGN_CATALOG, HOLD_CATALOG, PICK_CATALOG};
 use super::fakes::{
     CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, PANE_FAKE_VIEW,
-    PING_FAKE, PingFake, TODO_CATALOG, TODO_FAKE,
+    PING_FAKE, PingFake, SLOW_CATALOG, TODO_CATALOG, TODO_FAKE,
 };
 use super::registry::Slot;
 use super::{
@@ -23,11 +23,12 @@ use crate::shell::FILES_PANE;
 use crate::ui::IconName;
 
 /// The built-in catalog and every fake one.
-fn catalogs() -> [&'static Catalog; 10] {
+fn catalogs() -> [&'static Catalog; 11] {
     [
         &BUILTIN,
         &CATALOG,
         &EAGER_CATALOG,
+        &SLOW_CATALOG,
         &LATE_CATALOG,
         &PANE_CATALOG,
         &TODO_CATALOG,

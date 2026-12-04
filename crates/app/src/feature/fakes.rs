@@ -1,5 +1,5 @@
 //! Test features: one that counts its command, one that counts its activations after the
-//! first frame, one with a pane holding an input, one that colours each to-do marker through a layer,
+//! first frame, one that overruns its budget, one with a pane holding an input, one that colours each to-do marker through a layer,
 //! and key-conflict fakes the keymap tests check.
 
 use std::cell::{Cell, RefCell};
@@ -24,6 +24,7 @@ pub(crate) mod late;
 pub(crate) mod wiring;
 
 actions!(ping_fake, [PingFake]);
+actions!(slow_fake, [SlowFake]);
 actions!(pane_fake, [MovePaneFakeToOtherDock]);
 actions!(fakes, [ClashFake]);
 
@@ -99,6 +100,24 @@ pub(crate) static EAGER_FAKE: Manifest = Manifest {
     activate: |_| EAGER.set(EAGER.get() + 1),
 };
 
+/// Past the 2 ms budget twice: its activation and its command each sleep 3 ms.
+pub(crate) static SLOW_FAKE: Manifest = Manifest {
+    id: FeatureId::new("slow_fake"),
+    default_on: true,
+    after_first_frame: false,
+    commands: &[CommandDecl::new::<SlowFake>(&[])],
+    panes: &[],
+    layers: &[],
+    activate: |fcx| {
+        overrun();
+        fcx.on_command::<SlowFake>(|_| overrun());
+    },
+};
+
+fn overrun() {
+    std::thread::sleep(Duration::from_millis(3));
+}
+
 pub(crate) static UNDO_FAKE: Manifest = Manifest {
     id: FeatureId::new("undo_fake"),
     default_on: true,
@@ -171,6 +190,7 @@ pub(crate) static TODO_FAKE: Manifest = Manifest {
 
 pub(crate) static CATALOG: Catalog = Catalog::new(&[&PING_FAKE]);
 pub(crate) static EAGER_CATALOG: Catalog = Catalog::new(&[&EAGER_FAKE]);
+pub(crate) static SLOW_CATALOG: Catalog = Catalog::new(&[&SLOW_FAKE]);
 /// Backlinks first, so the fake pane docks right after it, as a second feature pane would.
 pub(crate) static PANE_CATALOG: Catalog = Catalog::new(&[&crate::backlinks::MANIFEST, &PANE_FAKE]);
 pub(crate) static TODO_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &TODO_FAKE]);

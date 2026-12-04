@@ -44,6 +44,7 @@ mod dragging;
 mod drop_marker;
 mod edge_drops;
 mod failed_trash;
+mod feature_budget;
 mod feature_defaults;
 mod feature_launch;
 mod feature_modals;
