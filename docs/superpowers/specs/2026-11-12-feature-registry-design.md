@@ -132,7 +132,7 @@ pub(crate) struct Manifest {
     default_on: bool,
     commands: &'static [CommandDecl], // action name, label, default keys, hidden
     panes: &'static [PaneDecl],       // ViewId, title, icon, default dock
-    buttons: &'static [PaneButton],   // buttons added to other panes' headers
+    buttons: &'static [PaneButton],   // buttons added to other panes' headers (as built, on the command: D5)
     triggers: &'static [Trigger],     // PaneShown, CommandRun, AfterFirstFrame
     activate: fn(&mut FeatureCx) -> FeatureHandle,
 }
@@ -161,15 +161,15 @@ and puts the handle back. The handler reaches its state through the entity it
 captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window, an
 event subscription does not.
 
-As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/registry.rs`, `shell/features/`):
+As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/command.rs`, `feature/registry.rs`, `shell/features/`):
 `activate` is `fn(&mut Activation)` and returns nothing. The manifest has no `name`, and `after_first_frame: bool` replaces
 `triggers` (D6). A catalog is `Catalog::new(&[...])`, a `const fn` evaluated in a `static`, and
 `FeatureId::new` is a `const fn` too. A broken rule fails the build: the id form `[a-z_]+`,
 distinct ids, distinct pane ids, a pane id that is not a core pane's, distinct layer names, a
 layer that is its manifest's, and layers that imply `after_first_frame`. `TypeId ==` is not
 const, so `Registry::new` asserts in every build that no two commands or move actions share an
-action type, core panes' included. Every shell test builds a registry, so each test catalog meets
-the assert. A command is its
+action type, core panes' included, and that each lies in its feature's namespace (D8). Every shell
+test builds a registry, so each test catalog meets both asserts. A command is its
 action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. A handler is
 `Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
 the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` for a dormant
@@ -450,6 +450,21 @@ skips the rest. Core keeps its hide array; a feature command carries `hidden`.
 As built, `CommandDecl` carries no `hidden`: it waits for a command that needs it. A
 command's action is a unit action (`UnitAction::of`, checked at compile time), since
 `on_boxed_action` hands its listener the registered default, never the dispatched value.
+`CommandDecl` keeps its fields private behind `const fn` getters, so the keys bind the action
+type the adapter listens to.
+
+A feature's actions are its own. The name of each command's action and of each feature pane's
+move action lies in the feature's namespace, `<feature id>::`: the first argument of gpui's
+`actions!`. `Registry::new` asserts it in every build and names the action that breaks it. Core
+code names no feature action. Together, no listener is shared between the core and a feature,
+whatever has focus. Without the rule, quick open's command could be `sidebar::Rename`: the
+sidebar's listener runs first while the sidebar has focus, and the command dies there. A core
+pane is not a feature, so its move action keeps its core namespace (`docks::MoveFilesToOtherDock`);
+the action type assert refuses a feature that takes it. The rule renamed
+`docks::MoveBacklinksToOtherDock` to `backlinks::MoveBacklinksToOtherDock`. The palette drops
+the namespace, so its label stays "Move backlinks to other dock"; no session or settings file
+holds an action name. "Core code names no feature action" is a convention: no rule checks it.
+`no_feature_action_is_a_core_action` checks the editor's dispatch path with every feature off.
 
 Tests: a cross-feature test that no two commands share a key in one context, with
 the list checked before deduplication. `simulate_keystrokes` for `⌘P` with quick
@@ -635,7 +650,8 @@ and count tests.
    `open(file, at, Open)`; the core action and binding go. Tests: `⌘⇧F` on, off, on
    again; disable with the picker open and a query outstanding. The shots unchanged;
    `./scripts/test-names.sh` before and after shows only the added tests. Vault
-   search adds its Files header button through `Manifest.buttons`; tests: the
+   search adds its Files header button through `Manifest.buttons` (as built,
+   `CommandDecl::with_buttons`: D5); tests: the
    button follows the switch, every contributed button runs a command of its
    feature.
 
