@@ -6,6 +6,7 @@ use gpui::KeyBindingContextPredicate;
 use inkra_layout::ViewId;
 use inkra_vault::mem_fs::MemFs;
 
+use super::fakes::late::LATE_CATALOG;
 use super::fakes::wiring::{COUNT_CATALOG, FOREIGN_CATALOG, HOLD_CATALOG, PICK_CATALOG};
 use super::fakes::{
     CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, PANE_FAKE_VIEW,
@@ -22,11 +23,12 @@ use crate::shell::FILES_PANE;
 use crate::ui::IconName;
 
 /// The built-in catalog and every fake one.
-fn catalogs() -> [&'static Catalog; 9] {
+fn catalogs() -> [&'static Catalog; 10] {
     [
         &BUILTIN,
         &CATALOG,
         &EAGER_CATALOG,
+        &LATE_CATALOG,
         &PANE_CATALOG,
         &TODO_CATALOG,
         &HOLD_CATALOG,

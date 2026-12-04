@@ -20,6 +20,7 @@ use crate::shell::Activation;
 use crate::theme::ColorToken;
 use crate::ui::IconName;
 
+pub(crate) mod late;
 pub(crate) mod wiring;
 
 actions!(ping_fake, [PingFake]);

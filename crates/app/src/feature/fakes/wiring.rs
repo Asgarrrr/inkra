@@ -139,7 +139,7 @@ pub(crate) static FOREIGN_CATALOG: Catalog = Catalog::new(&[&FOREIGN_FAKE]);
 pub(crate) static PICK_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &PICK_FAKE]);
 pub(crate) static COUNT_CATALOG: Catalog = Catalog::new(&[&COUNT_FAKE]);
 
-fn input(fcx: &mut Activation) -> Entity<InputPane> {
+pub(super) fn input(fcx: &mut Activation) -> Entity<InputPane> {
     fcx.new(|cx| InputPane {
         focus: cx.focus_handle(),
         hidden: 0,
