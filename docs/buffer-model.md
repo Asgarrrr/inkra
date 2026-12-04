@@ -92,8 +92,10 @@ Redo follows one rule: a change of the text clears the redo stack, and a transac
 that changes nothing clears nothing. A run that cancels has already cleared redo with
 its first key, which did change the text.
 
-The open step keeps a `Hull`: its edits composed into one splice, with the text that
-splice replaced (`before`). Each edit folds into it as `Splice::then` folds lengths. An
+A transaction and the open step each hold a `Hull`: their edits, composed into one splice,
+with the text that splice replaced (`before`). The edits and `before` live in one value,
+so no check reads one step's `before` against another step's edits. Each edit folds into
+it as `Splice::then` folds lengths. An
 edit inside the hull changes nothing of `before`. An edit that reaches past either end
 adds the bytes it newly covers: no earlier edit of the step touched them, so they are
 old text. The step changes nothing when `before` equals the text under the hull. The

@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use super::Splice;
+use super::history::Edit;
 
 #[cfg(test)]
 thread_local! {
@@ -20,25 +21,51 @@ pub(super) fn copied_count() -> usize {
     COPIED.with(std::cell::Cell::get)
 }
 
-/// Edits composed into one splice, with the text that splice replaced. Every method takes
-/// `first`, the removed text of the hull's first edit, which the edit owns.
+/// A step's edits, composed into one splice, with the text that splice replaced.
 pub(super) struct Hull {
+    /// Never empty: a hull starts at its first edit.
+    edits: Vec<Edit>,
     splice: Splice,
     /// The text the splice replaced, once an edit reached outside it: bytes no earlier edit
-    /// touched, so old text too. `None` while that text is `first`.
+    /// touched, so old text too. `None` while that text is the first edit's removed text.
     grown: Option<VecDeque<u8>>,
 }
 
 impl Hull {
-    pub(super) fn new(splice: Splice) -> Self {
+    pub(super) fn new(edit: Edit) -> Self {
         Self {
-            splice,
+            splice: edit.splice(),
+            edits: vec![edit],
             grown: None,
         }
     }
 
+    pub(super) fn edits(&self) -> &[Edit] {
+        &self.edits
+    }
+
+    pub(super) fn into_edits(self) -> Vec<Edit> {
+        self.edits
+    }
+
+    /// Folds `edit`, made on the text this hull led to; `text` is the text after it.
+    pub(super) fn push(&mut self, edit: Edit, text: &str) {
+        self.then(edit.splice(), edit.removed.as_bytes(), text);
+        self.edits.push(edit);
+    }
+
+    /// Folds `next`, made on the text this hull led to; `text` is the text after it.
+    pub(super) fn merge(&mut self, mut next: Self, text: &str) {
+        let removed: &[u8] = match &mut next.grown {
+            Some(grown) => grown.make_contiguous(),
+            None => next.edits[0].removed.as_bytes(),
+        };
+        self.then(next.splice, removed, text);
+        self.edits.extend(next.edits);
+    }
+
     /// Folds `next`, which replaced `removed` in the text this hull led to; `text` is the text after it.
-    pub(super) fn then(&mut self, first: &[u8], next: Splice, removed: &[u8], text: &str) {
+    fn then(&mut self, next: Splice, removed: &[u8], text: &str) {
         let hull = self.splice.then(next);
         let text = text.as_bytes();
         let (start, end) = (
@@ -50,7 +77,7 @@ impl Hull {
             let front = &removed[..start.min(past) - at];
             // A gap before the hull sits after `next`, so `text` holds it shifted.
             let gap = &text[at + next.inserted_len..][..start.saturating_sub(past)];
-            let before = self.grown(first);
+            let before = self.grown();
             before.extend(front.iter().chain(gap));
             before.rotate_right(front.len() + gap.len());
             #[cfg(test)]
@@ -60,30 +87,20 @@ impl Hull {
             // `end` can lie past the text `next` shortened; `at` never does.
             let gap = &text[end.min(at)..at];
             let back = &removed[end.max(at) - at..];
-            self.grown(first).extend(gap.iter().chain(back));
+            self.grown().extend(gap.iter().chain(back));
             #[cfg(test)]
             COPIED.set(COPIED.get() + gap.len() + back.len());
         }
         self.splice = hull;
         debug_assert_eq!(
-            self.before(first).0.len() + self.before(first).1.len(),
+            self.before().0.len() + self.before().1.len(),
             hull.removed_len,
             "the old text and the hull disagree"
         );
     }
 
-    /// Folds `next`, made on the text this hull led to; `next_first` is its first edit's removed
-    /// text and `text` the text after it.
-    pub(super) fn merge(&mut self, first: &[u8], mut next: Self, next_first: &[u8], text: &str) {
-        let removed: &[u8] = match &mut next.grown {
-            Some(grown) => grown.make_contiguous(),
-            None => next_first,
-        };
-        self.then(first, next.splice, removed, text);
-    }
-
     /// Whether the text under the hull, in `text`, is the text the hull replaced.
-    pub(super) fn changes_nothing(&self, first: &[u8], text: &str) -> bool {
+    pub(super) fn changes_nothing(&self, text: &str) -> bool {
         let Splice {
             at,
             removed_len,
@@ -95,19 +112,21 @@ impl Hull {
         #[cfg(test)]
         COMPARED.set(COMPARED.get() + inserted_len);
         let now = &text.as_bytes()[at.get()..(at + inserted_len).get()];
-        let (head, tail) = self.before(first);
+        let (head, tail) = self.before();
         now[..head.len()] == *head && now[head.len()..] == *tail
     }
 
-    fn before<'a>(&'a self, first: &'a [u8]) -> (&'a [u8], &'a [u8]) {
+    fn before(&self) -> (&[u8], &[u8]) {
         match &self.grown {
             Some(grown) => grown.as_slices(),
-            None => (first, &[]),
+            None => (self.edits[0].removed.as_bytes(), &[]),
         }
     }
 
-    fn grown(&mut self, first: &[u8]) -> &mut VecDeque<u8> {
-        self.grown.get_or_insert_with(|| {
+    fn grown(&mut self) -> &mut VecDeque<u8> {
+        let Self { edits, grown, .. } = self;
+        grown.get_or_insert_with(|| {
+            let first = edits[0].removed.as_bytes();
             #[cfg(test)]
             COPIED.set(COPIED.get() + first.len());
             first.to_vec().into()
