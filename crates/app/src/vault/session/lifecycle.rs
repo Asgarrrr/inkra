@@ -3,7 +3,7 @@
 use std::mem;
 use std::path::PathBuf;
 
-use inkra_vault::Mtime;
+use inkra_vault::Stamp;
 
 use super::Folder;
 
@@ -107,13 +107,13 @@ impl<B> Lifecycle<B> {
         matches!(self, Self::Open(..))
     }
 
-    /// After a swap (watcher spec, F7 and F9): `now` is the live entry's mtime, `before` the replaced
+    /// After a swap (watcher spec, F7 and F9): `now` is the live entry's stamp, `before` the replaced
     /// state's, `last` the replaced state's path. A trashing note still flips back: its own save's re-key
     /// can return the entry mid-trash.
     pub(in crate::vault) fn swapped(
         &mut self,
-        now: Option<Mtime>,
-        before: Option<Mtime>,
+        now: Option<Stamp>,
+        before: Option<Stamp>,
         last: impl FnOnce() -> Option<PathBuf>,
     ) -> Swap {
         let trashing = matches!(self, Self::Trashing(_));

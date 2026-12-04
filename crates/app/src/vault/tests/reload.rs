@@ -238,6 +238,20 @@ async fn a_touch_reloads_nothing_and_the_next_save_preserves_nothing(cx: &mut Te
     assert!(preserved.borrow().is_empty(), "{:?}", preserved.borrow());
 }
 
+/// A coarse clock can keep the mtime across an outside write: the size still tells the change.
+#[gpui::test]
+async fn a_write_that_keeps_the_mtime_and_changes_the_size_reloads(cx: &mut TestAppContext) {
+    let (fs, notes, a, buffer) = open_a(cx, "alpha").await;
+    let (reloaded, _reloads) = reloads(&buffer, cx);
+    let opened = expected(&notes, cx, a);
+
+    fs.insert_with_mtime(A, "alphabet", opened.mtime);
+    cx.run_until_parked();
+
+    assert_eq!(text(&buffer, cx), "alphabet");
+    assert_eq!(reloaded.get(), 1);
+}
+
 /// The reload parses its text beside its diff, so the read after it parses nothing.
 #[gpui::test]
 async fn a_reload_parses_off_the_main_thread(cx: &mut TestAppContext) {
