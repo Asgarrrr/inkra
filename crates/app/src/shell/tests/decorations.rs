@@ -10,10 +10,12 @@ use inkra_text::Buffer;
 use inkra_vault::mem_fs::MemFs;
 
 use super::features::{shell_with, switch};
+use super::splits::split;
 use super::{at, editor, open};
 use crate::decorations::{self, LayerDecl, LayerId};
 use crate::feature::fakes::{self, CATALOG, TODO_CATALOG, TODO_DECL, TODO_FAKE, TODO_LAYER};
 use crate::feature::{FeatureId, Manifest, Registry};
+use crate::open::Open;
 use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::test_support;
@@ -357,6 +359,54 @@ fn a_layer_left_out_loses_its_listener(cx: &mut TestAppContext) {
 
     assert_eq!(fakes::heard(), Vec::<&str>::new());
     assert_eq!(warning_runs(window, &mut visual), [(8, false)]);
+}
+
+/// Four notes tracked, `b` and `d` shown in two groups. The switch off drops every entry and typing
+/// makes none; the switch on lets each shown note hear one `opened` (deviation 12).
+#[gpui::test]
+fn the_last_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(TODO_CATALOG, &Switches::default()));
+    for name in ["a", "b", "c", "d"] {
+        fs.insert_file(format!("/vault/{name}.md"), "a TODO b\n");
+    }
+    visual.run_until_parked();
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    let [a, b, c, d] =
+        ["a", "b", "c", "d"].map(|name| test_support::entry_id(&notes, &mut visual, name));
+    let new_tab = |id, visual: &mut VisualTestContext| {
+        window
+            .update(visual, |shell, _, cx| {
+                shell.open(id, None, Open::NewTab, cx)
+            })
+            .unwrap();
+        visual.run_until_parked();
+    };
+    open(&window, &mut visual, a);
+    new_tab(b, &mut visual);
+    split(&mut visual);
+    new_tab(c, &mut visual);
+    new_tab(d, &mut visual);
+    let tracked = |visual: &mut VisualTestContext| visual.update(|_, cx| decorations::tracked(cx));
+    assert_eq!(tracked(&mut visual), 4);
+
+    switch(&fs, "todo_fake", false, &mut visual);
+    assert_eq!(tracked(&mut visual), 0);
+    let editor = editor(&window, &mut visual);
+    window
+        .update(&mut visual, |_, window, cx| {
+            window.focus(&editor.focus_handle(cx), cx);
+        })
+        .unwrap();
+    visual.simulate_input("x");
+    visual.run_until_parked();
+    assert_eq!(tracked(&mut visual), 0);
+
+    fakes::heard();
+    switch(&fs, "todo_fake", true, &mut visual);
+    assert_eq!(fakes::heard(), ["opened", "opened"]);
 }
 
 /// Switched off before the note opens: `sync` leaves the buffer untracked, typing included.
