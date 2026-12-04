@@ -15,7 +15,8 @@ pub(super) fn compared_count() -> usize {
     COMPARED.with(std::cell::Cell::get)
 }
 
-/// Bytes copied into a hull's old text so far on this thread.
+/// Bytes `Hull::grown` and `Hull::then` copied into a hull's owned old text so far on this
+/// thread. A copy made anywhere else, such as a `to_vec` in `merge`, is not counted.
 #[cfg(test)]
 pub(super) fn copied_count() -> usize {
     COPIED.with(std::cell::Cell::get)
