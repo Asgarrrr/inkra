@@ -186,6 +186,35 @@ fn closing_a_view_tab_in_the_centre_returns_it_to_its_dock(cx: &mut TestAppConte
     close(&mut cx);
 }
 
+/// L3: the centre keeps its group, which shows an empty tab.
+#[gpui::test]
+fn moving_the_centres_only_tab_to_a_dock_leaves_an_empty_tab(cx: &mut TestAppContext) {
+    let (window, mut cx, _a, _b) = files_in_the_centre(cx);
+    click(&mut cx, "tab-close-0");
+    let group = centre(&window, &mut cx)[0];
+    let before = window
+        .update(&mut cx, |shell, _, _| shell.group(group).tabs.active())
+        .unwrap();
+
+    window
+        .update(&mut cx, |shell, window, cx| {
+            shell.append(FILES, Side::Left, window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(docks(&window, &mut cx), default_docks());
+    assert_eq!(centre(&window, &mut cx), [group]);
+    assert_eq!(tabs_in(&window, &mut cx, 0), [None]);
+    assert_eq!(shown_view(&window, &mut cx, 0), None);
+    let after = window
+        .update(&mut cx, |shell, _, _| shell.group(group).tabs.active())
+        .unwrap();
+    assert_ne!(after, before, "the empty tab has a fresh id");
+    check_layout(&window, &mut cx);
+    close(&mut cx);
+}
+
 fn layout(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) -> Layout {
     window
         .update(cx, |shell, _, _| shell.layout.clone())

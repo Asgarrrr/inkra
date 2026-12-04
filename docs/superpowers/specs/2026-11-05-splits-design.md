@@ -118,7 +118,9 @@ A `Tabs` stays one group. Two changes:
   id is unique in its group *(delegated, S11)*;
 - `take(id) -> Detached` and `put(detached, at)` move a tab between groups with
   its back and forward stacks. `take` on the active tab runs the leave's `park`
-  as `activate` does; the tabs spec's H8 holds on both sides.
+  as `activate` does; the tabs spec's H8 holds on both sides. `take` on a
+  group's only tab leaves an empty one with a fresh id, as `close` does (tabs
+  spec, invariant 1), so the centre's last group needs no stand-in tab.
 
 The closed stack stays per group. `⌘⇧T` reopens into the focused group
 *(delegated)*. `forget(note)` runs on every group.

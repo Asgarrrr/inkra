@@ -15,32 +15,26 @@ type Taken<P, Q> = (Detached<P, Q>, Option<(TabId, Q)>);
 
 impl<P: Place + Clone, Q: Place<File = P::File>> Tabs<P, Q> {
     /// Tab `id` out of the group, with its slot, or what `leave` returns if it is active (H8); the
-    /// MRU's next then takes over and its slot comes back to show. The closed stack is untouched.
-    ///
-    /// # Panics
-    /// If `id` is the only tab: the caller removes the group instead.
+    /// MRU's next then takes over and its slot comes back to show, an empty tab's if `id` was the
+    /// only one. The closed stack is untouched.
     pub fn take(&mut self, id: TabId, leave: impl FnOnce() -> Q) -> Option<Taken<P, Q>> {
         let (_, tab) = self.remove(id)?;
-        assert!(
-            !self.list.is_empty(),
-            "the only tab leaves with its group, never alone"
-        );
         let Tab { place, history, .. } = tab;
         let shown = place.is_none().then(|| self.show_next());
         let place = place.unwrap_or_else(leave);
         Some((Detached { place, history }, shown))
     }
 
-    /// The group's one tab, its place what `leave` returns.
+    /// The group's one tab, on `place`, the place it showed.
     ///
     /// # Panics
     /// Unless the group holds exactly one tab.
     #[must_use]
-    pub fn into_detached(mut self, leave: impl FnOnce() -> Q) -> Detached<P, Q> {
+    pub fn into_detached(mut self, place: Q) -> Detached<P, Q> {
         assert_eq!(self.count(), 1, "only a group of one tab detaches whole");
         let tab = self.list.remove(0);
         Detached {
-            place: leave(),
+            place,
             history: tab.history,
         }
     }
