@@ -1,5 +1,5 @@
-//! Reading a note at the stamp the index holds for it, as vault search, quick open's excerpts
-//! and the backlinks panel do: what a read gave, when reads stop, the texts kept between reads.
+//! Reading a note at the stamp the index holds for it: what a read gave, when reads stop, the
+//! texts kept between reads.
 
 use std::io::ErrorKind;
 use std::sync::Arc;
