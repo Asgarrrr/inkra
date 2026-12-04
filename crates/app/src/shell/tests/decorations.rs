@@ -322,6 +322,24 @@ fn installing_the_declared_layers_again_changes_nothing(cx: &mut TestAppContext)
     );
 }
 
+/// `other` left out and `todo` off in one install: no switch moves, but the dropped marks redraw.
+#[gpui::test]
+fn an_install_that_drops_the_marks_redraws(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    visual.update(|_, cx| decorations::install([&TODO_DECL, &OTHER], [TODO_FAKE.id], cx));
+    visual.run_until_parked();
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+
+    visual.update(|_, cx| decorations::install([&TODO_DECL], [], cx));
+    visual.run_until_parked();
+
+    assert_eq!(visual.update(|_, cx| decorations::tracked(cx)), 0);
+    assert_eq!(warning_runs(window, &mut visual), [(8, false)]);
+}
+
 /// `todo` with no open function, then with one.
 static TODO_SHUT: LayerDecl = LayerDecl {
     id: TODO_LAYER,
