@@ -66,20 +66,15 @@ impl FeatureCx<'_, '_> {
         D: PickerDelegate,
         Picker<D>: EventEmitter<E>,
     {
-        let Some(picker) = self.shell.toggle_picker(self.window, self.cx, delegate) else {
-            return;
-        };
         let id = self.feature;
-        let subscription = self.cx.subscribe_in(
-            &picker,
+        self.shell.toggle_picker(
             self.window,
-            move |shell, _, event: &E, window, cx| {
+            self.cx,
+            Some(id),
+            delegate,
+            move |shell, event: &E, window, cx| {
                 shell.with_feature(id, window, cx, |mut fcx| on_pick(event, &mut fcx));
             },
         );
-        if let Some(modal) = &mut self.shell.modal {
-            modal.hold(subscription);
-            modal.owner = Some(id);
-        }
     }
 }

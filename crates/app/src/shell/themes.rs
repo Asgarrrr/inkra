@@ -63,11 +63,12 @@ impl AppShell {
         );
         let current = self.settings.adopted().theme.choice.clone();
         let before = (!theme::follows_system(cx)).then(|| theme::current(cx).clone());
-        self.toggle_picker_with(
+        self.toggle_picker(
             window,
             cx,
+            None,
             |cx| ThemeDelegate::new(rows, current, before, cx),
-            |shell, event: &ThemeChosen, cx| shell.choose_theme(&event.0, cx),
+            |shell, event: &ThemeChosen, _, cx| shell.choose_theme(&event.0, cx),
         );
     }
 

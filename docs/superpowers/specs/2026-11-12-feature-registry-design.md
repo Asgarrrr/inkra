@@ -501,6 +501,10 @@ As built, step 3 calls `detach` on each of the feature's tabs, and step 4 needs 
 each pane last and inactive to its side's first dock group, or to one new dock
 group. The dock stays shown or hidden as it was.
 
+As built, step 2 closes only the modal the feature opened. `toggle_picker` takes the modal's
+owner and builds the `Modal` with it, its dismissal and its pick in one call, so no caller sets
+the owner afterwards. The palette and the theme picker have no owner.
+
 Tests, each a `#[gpui::test]` on `MemFs`:
 
 - disable quick open with its picker open and a query outstanding: no modal, focus

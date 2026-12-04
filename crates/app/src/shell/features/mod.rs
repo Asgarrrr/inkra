@@ -210,7 +210,7 @@ impl AppShell {
             if self
                 .modal
                 .as_ref()
-                .is_some_and(|modal| modal.owner == Some(feature))
+                .is_some_and(|modal| modal.owner() == Some(feature))
             {
                 self.dismiss_modal(window, cx);
             }

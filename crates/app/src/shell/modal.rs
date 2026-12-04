@@ -21,14 +21,14 @@ pub(super) struct Modal {
     focus: FocusHandle,
     /// `None` centres a picker; a menu is anchored here.
     at: Option<Point<Pixels>>,
-    subscriptions: Vec<Subscription>,
+    _subscriptions: Vec<Subscription>,
     /// The feature that opened it: switching that feature off closes it.
-    pub(super) owner: Option<FeatureIx>,
+    owner: Option<FeatureIx>,
 }
 
 impl Modal {
-    pub(super) fn hold(&mut self, subscription: Subscription) {
-        self.subscriptions.push(subscription);
+    pub(super) fn owner(&self) -> Option<FeatureIx> {
+        self.owner
     }
 
     pub(super) fn restore_to(&mut self, focus: FocusHandle) {
@@ -41,13 +41,20 @@ impl Modal {
 }
 
 impl AppShell {
-    /// Opens a picker over the window, or closes it if one of the same kind is showing.
-    pub(super) fn toggle_picker<D: PickerDelegate>(
+    /// Opens a picker over the window, or closes it if one of the same kind is showing. Each `E`
+    /// it emits reaches `on_pick` while it is open; switching `owner` off closes it.
+    pub(super) fn toggle_picker<D, E: 'static>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
+        owner: Option<FeatureIx>,
         delegate: impl FnOnce(&mut Context<Picker<D>>) -> D,
-    ) -> Option<Entity<Picker<D>>> {
+        on_pick: impl Fn(&mut Self, &E, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Option<Entity<Picker<D>>>
+    where
+        D: PickerDelegate,
+        Picker<D>: EventEmitter<E>,
+    {
         if self.modal_is::<D>() {
             self.dismiss_modal(window, cx);
             return None;
@@ -58,16 +65,20 @@ impl AppShell {
             Picker::new(delegate, window, cx)
         });
         let focus = picker.focus_handle(cx);
-        let dismissed = cx.subscribe_in(&picker, window, |shell, _, _: &Dismissed, window, cx| {
-            shell.dismiss_modal(window, cx);
+        let dismissed =
+            cx.subscribe_in::<_, Dismissed>(&picker, window, |shell, _, _, window, cx| {
+                shell.dismiss_modal(window, cx);
+            });
+        let chosen = cx.subscribe_in(&picker, window, move |shell, _, event: &E, window, cx| {
+            on_pick(shell, event, window, cx);
         });
         self.modal = Some(Modal {
             view: picker.clone().into(),
             restore,
             focus: focus.clone(),
             at: None,
-            subscriptions: vec![dismissed],
-            owner: None,
+            _subscriptions: vec![dismissed, chosen],
+            owner,
         });
         window.focus(&focus, cx);
         cx.notify();
@@ -104,33 +115,11 @@ impl AppShell {
             restore,
             focus: focus.clone(),
             at: Some(at),
-            subscriptions: vec![closed],
+            _subscriptions: vec![closed],
             owner: None,
         });
         window.focus(&focus, cx);
         cx.notify();
-    }
-
-    /// As `toggle_picker`, and maps each `E` the picker emits to the shell for as long as it is open.
-    pub(super) fn toggle_picker_with<D, E: 'static>(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        delegate: impl FnOnce(&mut Context<Picker<D>>) -> D,
-        on_pick: impl Fn(&mut Self, &E, &mut Context<Self>) + 'static,
-    ) where
-        D: PickerDelegate,
-        Picker<D>: EventEmitter<E>,
-    {
-        let Some(picker) = self.toggle_picker(window, cx, delegate) else {
-            return;
-        };
-        let subscription = cx.subscribe(&picker, move |shell, _, event: &E, cx| {
-            on_pick(shell, event, cx);
-        });
-        if let Some(modal) = &mut self.modal {
-            modal.hold(subscription);
-        }
     }
 
     pub(super) fn modal_picker<D: PickerDelegate>(&self) -> Option<Entity<Picker<D>>> {

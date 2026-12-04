@@ -5,8 +5,8 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::{activate, editor, row_point, showing, tree_focused, two_notes};
 use crate::open::Open;
-use crate::picker::Picker;
 use crate::picker::letters::{DELAY, Letters};
+use crate::picker::{Dismissed, Picker};
 use crate::shell::{AppShell, LEFT_DOCK_WIDTH};
 
 const ROWS: &[&str] = &["apple", "apricot", "beet"];
@@ -17,7 +17,13 @@ fn open_letters<const KIND: u8>(
 ) -> Option<Entity<Picker<Letters<KIND>>>> {
     let picker = window
         .update(cx, |shell, window, cx| {
-            shell.toggle_picker(window, cx, |_| Letters::<KIND>::new(ROWS))
+            shell.toggle_picker(
+                window,
+                cx,
+                None,
+                |_| Letters::<KIND>::new(ROWS),
+                |_, _: &Dismissed, _, _| {},
+            )
         })
         .expect("the shell is open");
     cx.run_until_parked();
