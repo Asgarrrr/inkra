@@ -34,7 +34,7 @@ true today.
 
 The score already exists. `⌘P` ranks a text match by BM25
 (`2026-09-28-ranking-idf-design.md`, R1). `Lookup::score` returns one term's
-weight (`crates/index/src/words/lookup.rs:51-59`).
+weight (`crates/index/src/words/lookup.rs:52-60`).
 
 ## Design
 
