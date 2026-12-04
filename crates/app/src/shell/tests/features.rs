@@ -11,8 +11,10 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::theme_picker::pick;
 use super::{editor, open, open_vault_with};
+use crate::feature::fakes::PingFake;
 use crate::feature::{self, CommandDecl, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;
+use crate::pane::UnitAction;
 use crate::settings::{self, Switches};
 use crate::shell::{AppShell, Left, NoteStore};
 use crate::theme;
@@ -133,6 +135,25 @@ fn ping_on_off_on_by_keystroke(cx: &mut TestAppContext) {
     switch_ping(&fs, true, &mut visual);
     press_ping(&mut visual);
     assert_eq!(ping(&mut visual), Some(1), "the key did nothing while off");
+}
+
+/// A palette opened before the switch went off runs the command it listed.
+#[gpui::test]
+fn a_command_on_an_off_feature_activates_and_runs_nothing(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = ping_shell(cx);
+    let (feature, _) = window
+        .update(&mut visual, |shell, _, _| shell.features.enabled().next())
+        .unwrap()
+        .expect("ping starts on");
+    switch_ping(&fs, false, &mut visual);
+
+    window
+        .update(&mut visual, |shell, window, cx| {
+            shell.run_command(feature, UnitAction::of::<PingFake>(), window, cx);
+        })
+        .unwrap();
+    visual.run_until_parked();
+    assert_eq!(ping(&mut visual), None);
 }
 
 #[gpui::test]
