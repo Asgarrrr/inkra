@@ -88,7 +88,7 @@ fn listed_identity(fs: &dyn Fs, path: &Path) -> Option<FileIdentity> {
         .map(|entry| entry.identity)
 }
 
-/// `dir`'s listing as sorted child names and kinds.
+/// `dir`'s listing as child names and kinds, sorted: `read_dir` promises no order.
 fn listed(fs: &dyn Fs, dir: &Path) -> Vec<(String, Kind)> {
     let mut listed: Vec<_> = block_on(fs.read_dir(dir))
         .expect("read_dir")

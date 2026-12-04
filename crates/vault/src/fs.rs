@@ -170,8 +170,8 @@ impl Watcher {
 /// file ancestor `NotADirectory`. The rules both backends share are the tests in `vault/tests/fs`.
 #[async_trait]
 pub trait Fs: Send + Sync {
-    /// Direct children only. Skips what `listable` refuses, and skips symlinks itself so the walk
-    /// avoids link loops without detecting them.
+    /// Direct children only, in no order. Skips what `listable` refuses, and skips symlinks itself
+    /// so the walk avoids link loops without detecting them.
     async fn read_dir(&self, path: &Path) -> Result<Vec<DirEntry>>;
 
     /// `dir`'s direct children that are regular files, any extension, sorted by path. Skips what
