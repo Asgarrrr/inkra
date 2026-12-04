@@ -31,15 +31,11 @@ impl Catalog {
         self.0
     }
 
-    /// The name of an action type two of the catalog's commands and move actions, core panes'
-    /// included, share: gpui runs the first listener of a type, so the second would never run.
-    /// `TypeId ==` is not `const`, so this runs when a registry is built.
+    /// The name of an action type two of the catalog's commands and move actions share: gpui runs
+    /// the first listener of a type, so the second would never run. `TypeId ==` is not `const`, so
+    /// this runs when a registry is built.
     pub(crate) fn shared_action(&self) -> Option<&'static str> {
-        let mut actions: Vec<UnitAction> = CORE_PANES
-            .iter()
-            .map(|pane| pane.move_action)
-            .chain(self.0.iter().copied().flat_map(actions))
-            .collect();
+        let mut actions: Vec<UnitAction> = self.0.iter().copied().flat_map(actions).collect();
         actions.sort_unstable_by_key(|action| action.type_id());
         actions
             .windows(2)

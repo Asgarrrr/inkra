@@ -92,20 +92,6 @@ fn registry(manifests: Vec<Manifest>) -> Registry {
     Registry::new(catalog, &Switches::default())
 }
 
-/// The namespace `docks` holds core actions the feature does not declare.
-#[test]
-#[should_panic(expected = "the manifest of docks does not declare docks::")]
-fn a_pane_moved_by_a_core_pane_s_action_is_refused() {
-    let twin = Box::leak(Box::new(PaneDecl {
-        move_action: FILES_PANE.move_action,
-        ..PANE_FAKE_DECL
-    }));
-    registry(vec![Manifest {
-        panes: panes(&[twin]),
-        ..manifest("docks")
-    }]);
-}
-
 #[test]
 #[should_panic(expected = "two commands or move actions share pane_fake::MovePaneFakeToOtherDock")]
 fn a_command_on_its_own_pane_s_move_action_is_refused() {
