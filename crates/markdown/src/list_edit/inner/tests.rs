@@ -4,6 +4,7 @@
 use proptest::prelude::*;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
+use crate::items::columns::InnerWalk;
 use crate::list_edit::Doc;
 use crate::{cmark::options, parse};
 
@@ -14,10 +15,9 @@ fn inner_markers(text: &str, line: usize) -> Vec<usize> {
         text,
         markdown: &markdown,
     };
-    doc.line_at(line)
-        .inner_markers()
-        .map(|(at, _)| at)
-        .collect()
+    let line = doc.line_at(line);
+    let walk = line.inner().walk.iter();
+    walk.flat_map(InnerWalk::marks).map(|(at, _)| at).collect()
 }
 
 /// A tab the holder splits leaves its other columns before the `>`: four of them make it text.
@@ -114,7 +114,7 @@ proptest! {
             };
             let leading = line.gutter.map_or(0, |gutter| gutter.quotes.len());
             let read = read_markers(&text, line.range.clone()) - leading;
-            prop_assert_eq!(line.inner_markers().count(), read, "{:?} at {}", text, at);
+            prop_assert_eq!(line.inner().shown, read, "{:?} at {}", text, at);
             // With no holder, the line's quotes open inside the item opening on it: none holds a
             // new line under it (D2).
             if line.holder().is_none() {

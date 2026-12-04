@@ -11,7 +11,6 @@ use crate::items::marker_end;
 use crate::spans::line_start;
 
 /// What the walk to a line's inner `>`s reads, once per line.
-#[derive(Clone, Copy)]
 pub(super) struct Inner {
     /// The quotes that open inside its innermost gutter holder and hold it.
     quotes: usize,
@@ -19,6 +18,8 @@ pub(super) struct Inner {
     shown: usize,
     /// The first byte past its text start and the inner `>`s it shows, each with its blank.
     quoted_start: usize,
+    /// The walk, when an item opens on it or holds it.
+    walk: Option<InnerWalk>,
 }
 
 impl<'a> Line<'a> {
@@ -40,26 +41,30 @@ impl<'a> Line<'a> {
         inner.shown < inner.quotes
     }
 
-    fn inner(&self) -> Inner {
-        *self.inner.get_or_init(|| self.read_inner())
+    fn inner(&self) -> &Inner {
+        self.inner.get_or_init(|| self.read_inner())
     }
 
     /// One walk to its inner `>`s; a line that shows none allocates nothing.
     fn read_inner(&self) -> Inner {
-        let marks: Vec<_> = self.inner_markers().collect();
+        let walk = self.inner_walk();
+        let marks = || walk.iter().flat_map(InnerWalk::marks);
+        let shown = marks().count();
         let line = ByteOffset::new(self.range.start);
-        let last = ByteOffset::new(marks.last().map_or(self.range.start, |&(at, _)| at));
+        let last = ByteOffset::new(marks().next_back().map_or(self.range.start, |(at, _)| at));
         let quotes = self
             .quotes_in_holder()
             .iter()
             .take_while(|quote| quote.start <= last)
             .filter(|quote| quote.end >= line)
             .count();
-        let read_through = quotes.min(marks.len()).checked_sub(1);
+        let read_through = quotes.min(shown).checked_sub(1);
+        let quoted_start = read_through.and_then(|at| marks().nth(at));
         Inner {
             quotes,
-            shown: marks.len(),
-            quoted_start: read_through.map_or(self.text_start(), |at| marks[at].1),
+            shown,
+            quoted_start: quoted_start.map_or(self.text_start(), |(_, end)| end),
+            walk,
         }
     }
 
@@ -73,15 +78,6 @@ impl<'a> Line<'a> {
         let marker = doc.markdown.structure.items[holder].marker.get();
         let content = ByteOffset::new(doc.line_at(marker).text_start());
         &quotes[quotes.partition_point(|quote| quote.start < content)..]
-    }
-
-    /// The `>`s of the quotes inside its holder's content that it shows, each with the byte past
-    /// its blank, as pulldown-cmark reads them.
-    pub(super) fn inner_markers(&self) -> impl Iterator<Item = (usize, usize)> + use<'a> {
-        let text = self.doc.text;
-        self.inner_walk()
-            .into_iter()
-            .flat_map(move |walk| walk.marks(text))
     }
 
     /// The walk to its inner `>`s, when an item opens on it or holds it.
@@ -98,6 +94,7 @@ impl<'a> Line<'a> {
             .filter(|quote| quote.end >= line)
             .count();
         Some(InnerWalk::new(
+            doc.text,
             self.range.clone(),
             self.gutter.map_or(0, |gutter| gutter.depth),
             item.map(|at| marker_end(doc.text, items[at].marker.get())),
@@ -132,8 +129,8 @@ impl<'a> Line<'a> {
             found = line;
             &found
         };
-        if let Some(walk) = source.inner_walk() {
-            walk.write(doc.text, quotes, prefix);
+        if let Some(walk) = &source.inner().walk {
+            walk.write(quotes, prefix);
         }
     }
 }
