@@ -116,12 +116,12 @@ impl Activation<'_, '_> {
         entity: &Entity<T>,
         f: impl Fn(&E, &mut FeatureCx) + 'static,
     ) {
-        let id = self.fcx.feature;
+        let feature = self.fcx.feature;
         let subscription = self.fcx.cx.subscribe_in(
             entity,
             self.fcx.window,
             move |shell, _, event: &E, window, cx| {
-                shell.with_feature(id, window, cx, |mut fcx| f(event, &mut fcx));
+                shell.with_feature(feature, window, cx, |mut fcx| f(event, &mut fcx));
             },
         );
         self.wired.handle.keep(subscription);
@@ -129,13 +129,13 @@ impl Activation<'_, '_> {
 
     /// Each change of the file shown reaches `f` once while the feature is on, never a repeat; `shown()` reads the last.
     pub(crate) fn on_note_shown(&mut self, f: impl Fn(Option<EntryId>, &mut FeatureCx) + 'static) {
-        let id = self.fcx.feature;
+        let feature = self.fcx.feature;
         let shell = self.fcx.cx.entity();
         let subscription = self.fcx.cx.subscribe_in(
             &shell,
             self.fcx.window,
             move |shell, _, event: &NoteShown, window, cx| {
-                shell.with_feature(id, window, cx, |mut fcx| f(event.0, &mut fcx));
+                shell.with_feature(feature, window, cx, |mut fcx| f(event.0, &mut fcx));
             },
         );
         self.wired.handle.keep(subscription);

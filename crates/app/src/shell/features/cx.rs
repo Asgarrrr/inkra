@@ -66,14 +66,14 @@ impl FeatureCx<'_, '_> {
         D: PickerDelegate,
         Picker<D>: EventEmitter<E>,
     {
-        let id = self.feature;
+        let feature = self.feature;
         self.shell.toggle_picker(
             self.window,
             self.cx,
-            Some(id),
+            Some(feature),
             delegate,
             move |shell, event: &E, window, cx| {
-                shell.with_feature(id, window, cx, |mut fcx| on_pick(event, &mut fcx));
+                shell.with_feature(feature, window, cx, |mut fcx| on_pick(event, &mut fcx));
             },
         );
     }
