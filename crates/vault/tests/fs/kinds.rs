@@ -23,6 +23,9 @@ fn notes_and_a_folder(fs: &dyn Fs, root: &Path) -> (PathBuf, PathBuf, PathBuf) {
 /// The outcome of each call the app or the walk branches on.
 fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<Row> {
     let (a, b, folder) = notes_and_a_folder(fs, root);
+    let (empty, inner) = (root.join("e"), folder.join("g"));
+    block_on(fs.create(&empty, New::Dir)).expect("create e");
+    block_on(fs.create(&inner, New::Dir)).expect("create f/g");
     vec![
         (
             "create onto a note",
@@ -36,6 +39,18 @@ fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<Row> {
         (
             "rename onto a folder",
             outcome(block_on(fs.rename(&a, &folder))),
+        ),
+        (
+            "rename a folder onto a note",
+            outcome(block_on(fs.rename(&folder, &b))),
+        ),
+        (
+            "rename a folder onto an empty folder",
+            outcome(block_on(fs.rename(&folder, &empty))),
+        ),
+        (
+            "rename a folder onto its parent",
+            outcome(block_on(fs.rename(&inner, &folder))),
         ),
         (
             "load a missing note",
@@ -170,6 +185,18 @@ fn io_kinds() {
             ("create onto a folder", failed(ErrorKind::AlreadyExists)),
             ("rename onto a note", failed(ErrorKind::AlreadyExists)),
             ("rename onto a folder", failed(ErrorKind::AlreadyExists)),
+            (
+                "rename a folder onto a note",
+                failed(ErrorKind::AlreadyExists),
+            ),
+            (
+                "rename a folder onto an empty folder",
+                failed(ErrorKind::AlreadyExists),
+            ),
+            (
+                "rename a folder onto its parent",
+                failed(ErrorKind::AlreadyExists),
+            ),
             ("load a missing note", failed(ErrorKind::NotFound)),
             ("load under a missing folder", failed(ErrorKind::NotFound)),
             ("read_bytes a missing file", failed(ErrorKind::NotFound)),
