@@ -88,9 +88,8 @@ impl<'a> Line<'a> {
         let items = &doc.markdown.structure.items;
         let line = ByteOffset::new(self.range.start);
         let quotes = self.quotes_in_holder();
-        let above = quotes
-            .binary_search_by_key(&line, |quote| quote.start)
-            .unwrap_or_else(|at| at);
+        // No such quote starts at a line's start (`no_holder_quote_starts_a_line`): one arm serves.
+        let (Ok(above) | Err(above)) = quotes.binary_search_by_key(&line, |quote| quote.start);
         let open = quotes[..above]
             .iter()
             .filter(|quote| quote.end >= line)
