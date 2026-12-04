@@ -259,32 +259,36 @@ line it starts: the bytes that keep that line inside every container that holds 
 `Line::container_prefix(indent)`. No rule writes a quote marker or an indent of its
 own.
 
-- **The quote part.** The source line's bytes from its start through the `>` of the innermost
-  leading quote that holds the new line, then a space when that `>` took no blank there. A prefix
-  of a line scans as the line did, so every `>` keeps the columns it took, a split tab's included,
-  and the quote part is written as the user wrote it: `>>a|` gives `>>a\n>> |`. Rebuilding it `>`
-  by `>` moved the tab stops of the tabs after a changed blank (History). The written line's quote
-  end comes from the scan the parse makes, run on what is written. The source is the nearest line
-  at or above that shows all of the `>`s: the caret's line, or its holder's marker line. A lazy
-  line shows fewer, so it is never the source.
+**The writing rule.** Each `>` that holds the new line is written at the columns it has in its
+source line, counted from its container's origin, with the one blank it takes. The source is the
+nearest line at or above that shows all of the `>`s: the caret's line, or its holder's marker line.
+A lazy line shows fewer, so it is never the source. The rule has two encodings, one per origin:
+
+- **The quote part**, the leading quotes' `>`s, whose origin is the line's start: the source line's
+  bytes from its start through the `>` of the innermost leading quote that holds the new line, then
+  a space when that `>` took no blank there. Both lines start at the same origin, so the bytes keep
+  every column, a split tab's included: `>>a|` gives `>>a\n>> |`. Spaces could not: `\t>`
+  continues a quote, and `    >` does not. The written line's quote end comes from the scan the
+  parse makes, run on what is written.
 - **The item part.** Spaces past the written quote part to the holder's content indent (task
   boxes spec, D11: one blank slot per holding item). With no holder, none. The holder's marker
   line may show a wider quote part than the one written: its indent is copied, not its column.
-- **The inner quote part.** A quote that opens inside the holder, past its content indent, holds
-  the new line too, and no gutter counts it. A line's inner `>`s are read as pulldown-cmark's
-  container walk reads them, from the line's start: its leading quotes, its holder's content
-  indent, a split tab's rest included, then each `>` within three columns, as a leading one. A
-  `>` that opens a quote needs fewer than four columns before it; one that continues an open
-  quote may follow a tab's rest. So `- a\n\n \t> q\n \t  > r` holds `> r` as text of `q`'s
-  paragraph. The `>`s follow the item part, read from the nearest line that shows them all and
-  written anew: each at the columns past the content it stood at, in spaces, with one space after
-  it. A code line's item part may already reach past the content, toward its first `>`. Spaces
-  read the same at any tab stop; the source's bytes would not, as the written item part may end
-  at another one. `- a\n\n  > q\n  > r|` gives `- a\n\n  > q\n  > r\n  > |`. A line
-  that shows fewer is lazy, as a leading quote's lazy line is. With no holder, no quote holds
-  the new line past the item part: the quotes inside an item that opens on the line hold no line
-  under it. Such a line's text start lies past its inner `>`s, so rule 9 takes
-  the plain key before them. The line an inner quote opens on still takes rule 10.
+- **The inner quote part**, the `>`s of the quotes that open inside the holder, past its content
+  indent, which is their origin; no gutter counts them. They follow the item part, each in spaces
+  at the columns past the content it stood at, with one space after it. The written item part may
+  end at another tab phase than the source's, so the source's bytes could read otherwise; spaces
+  read the same at any tab stop. A code line's item part may already reach past the content,
+  toward its first `>`. `- a\n\n  > q\n  > r|` gives `- a\n\n  > q\n  > r\n  > |`.
+
+  A line's inner `>`s are read as pulldown-cmark's container walk reads them, from the line's
+  start: its leading quotes, its holder's content indent, a split tab's rest included, then each
+  `>` within three columns, as a leading one. A `>` that opens a quote needs fewer than four
+  columns before it; one that continues an open quote may follow a tab's rest. So
+  `- a\n\n \t> q\n \t  > r` holds `> r` as text of `q`'s paragraph. A line that shows fewer is
+  lazy, as a leading quote's lazy line is. With no holder, no quote holds the new line past the
+  item part: the quotes inside an item that opens on the line hold no line under it. Such a
+  line's text start lies past its inner `>`s, so rule 9 takes the plain key before them. The line
+  an inner quote opens on still takes rule 10.
 - **A blank line** takes the quote part alone, with its trailing space trimmed: `>`. A `>` line
   keeps the quote open, and a blank line needs no indent to stay in an item.
 
@@ -1775,12 +1779,14 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   quote scan stops and kept only bytes. `list_edit` re-derived it in `quote_scan`, which drifted
   once (the partial tab), and elsewhere compared columns from the line's start across lines, or
   against a line it wrote. `Gutter` now keeps `QuoteEnd`, from the one scan `scan_quotes`;
-  `Indent` is the one column that crosses lines; `Written` scans what a command writes. Fixed on
-  the way: the prefix's pad under a wider quote part, `is_lazy` and the sibling's shift across two
-  quote parts, and `⇧⇥` on a marker inside an inner quote, which made a second top-level quote.
-  The fallback now reads only a line's item part; nested fallback markers stay fallback items
-  (D8-N). The judge reads the same rule, so `- a\n\n  > p\n  > * ` with its `> ` deleted now fails
-  condition 1, an unnamed item where no fallback stood, where it failed condition 3.
+  `Indent` is the one column that crosses lines, and a raw column is private to `items` (D9). The
+  written `>`s follow one rule with two encodings (D2): the quote part copies the source line's
+  bytes, and an inner quote's `>`s, read by pulldown-cmark's container walk, are written in spaces.
+  Two properties pin both against pulldown-cmark. An indent read past an inner `>`, or at a byte
+  off its line, panics (D9). The fallback now reads only a line's item part; nested fallback
+  markers stay fallback items (D8-N). The judge reads the same rule, so `- a\n\n  > p\n  > * ` with
+  its `> ` deleted now fails condition 1, an unnamed item where no fallback stood, where it failed
+  condition 3.
   - A sibling's shift may now be negative, as a tab after the new marker reads anew:
     `>-\ta|\n>    b` gives `>-\ta\n> -\t|\n>   b`. Marker moves take a target indent, so `⇥` and
     `⇧⇥` land every item of a run on it, misaligned siblings included.
@@ -1789,36 +1795,39 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     `>   10. a\n>   11. |\n  >       a`.
   - A cut inside a tab past a `>` writes the quote's blank even when no column of indent is left,
     so an over-cut line reads `> b`, where it read `>b`.
-  - The quote part `↩` writes is the source line's bytes through its last holding `>`, closed by a
-    space when that `>` took no blank, not a `>` and a space per quote. Rebuilt, a changed blank
-    moved the stops of the tabs after it: `>\n \t> > |q` refused, and `> > a\n>\t\t> b|` wrote
-    `> \t>`, which reads open. A property against pulldown-cmark pins the copy. The quote part
-    keeps the user's spelling: `>>a|` gives `>>a\n>> |` where it gave `> > `. Against S2, on 5.2
-    million generated cases: about 9,700 `↩` refusals now split, 200 of them into the two gaps
-    under Known limits; about 7,000 carets at a marker line's text start now get rule 7's empty
-    sibling, as `>>- |a` gives `>> - \n>>- a`; about 50,000 edits change only blanks; about 300
-    edits become refusals (Known limits).
-  - An inner quote's `>`s were the run of `>` and blanks past the line's text start, which counted
-    a `>` four columns or more past the content, after a split tab's rest or past a line indented
-    less than the content. They are now read by pulldown-cmark's container walk, which a property
-    pins: `- a\n\n  > q\n      > r|` gives `- a\n\n  > q\n      > r\n  > |`, where it wrote
-    `      > `, which reads as text. The inner quote part is written in spaces from what the walk
-    read: `- a\n\n \t> q\n \t> r|` gives `    > ` where it gave `  > `, keeping the columns before
-    the `>`.
   - `⇥` and `⇧⇥` on a line whose fallback pass reads a quote, with no holder, found no caret item
     and answered an edit with no hunks, so `⇥` did nothing. They now answer none: `⇥` types the
     plain tab, which D4's "Off a list" gives a line with no caret item, so `b\n|\t> 1.` gives
-    `b\n\t|\t> 1.`. About 720 of 5.2 million generated cases, half for each key.
-  - `code_below`, a skip of the `↩` properties, counted a quote part's end from its bytes, so a tab
-    before the last `>` hid the indent that made code: `> > a\n>\t\t>   b`. It now counts from
-    the quote part's end, `Indent::ORIGIN`, a test-only value.
-  - `.ast-grep/rules/list-edit-columns.yml` is gone: a raw column is private to `items`, so the
-    rule could match no code that compiles.
+    `b\n\t|\t> 1.`.
   - `⇧⇥` adopted a child list inside an inner quote as the outdented item's sibling list, and
     moved its markers past the quote's `>`: `- a\n  - |b\n  > 1. c` gave `- a\n- b\n> 1. c`, which
-    left `c` outside the item. Adopted siblings are now gutter items only.
-  - An indent read past an inner `>`, or at a byte off its line, returned a value; `Markdown::indent`
-    and `Line::indent` now panic there (D9).
+    left `c` outside the item. Adopted siblings are now gutter items only, and an item inside an
+    inner quote is never moved on its own: `-\n\t> |- ` writes nothing.
+  - `code_below`, a skip of the `↩` properties, counted a quote part's end from its bytes, so a tab
+    before the last `>` hid the indent that made code: `> > a\n>\t\t>   b`.
+
+  Measured against base `357d2335` on 59,952 generated notes: 1,706,325 `↩` cases, and 1,766,277
+  each for `⇥` and `⇧⇥`. A break is text whose quotes change.
+
+  - `↩`, a refusal → an edit that holds: 17,275. `>>|a\na` gives `>>\n>> |a\na`.
+  - `↩`, an edit → another that holds: 80,712. `>>a|` gives `>>a\n>> |`, where base wrote `> > `.
+  - `↩`, a break → an edit that holds: 1,292. `> \n\t>|   ```` gives `> \n\t>\n\t>|   ````,
+    where base's `\t> ` broke it.
+  - `↩`, a break → a refusal: 83. `a\n \t>1. |` takes the plain key, where base deleted the quote.
+  - `↩`, an edit that holds → a refusal: 3,736. Known limits, the tab before the last `>`.
+  - `↩`, an edit that holds or a refusal → a break: 588. Known limits: 281 D8 headings, 211 gap A
+    fences, 96 tails whose kind the written prefix's width decides.
+  - `↩`, a break → another break: 655. `>>* a|\n \t-` writes `>> ` where base wrote `> > `.
+  - `⇥`, no hunks → a refusal: 360. `a\n \t>1. |` types the plain tab.
+  - `⇥`, no hunks → an edit: 110, of which 9 break (Known limits, J2).
+  - `⇥`, an edit → another: 314. Blanks only (305), or a break that now holds (9).
+  - `⇥`, an edit that holds → no hunks: 1.
+  - `⇧⇥`, no hunks → a refusal: 360. `a\n \t>1. |`.
+  - `⇧⇥`, an edit that holds → no hunks: 2,248. `-\n\t> |- `, an item inside an inner quote.
+  - `⇧⇥`, a break → no hunks: 1,194. `> - a\n>\t\t>|-`.
+  - `⇧⇥`, no hunks → an edit that holds: 19.
+  - `⇧⇥`, an edit → another: 1,822. 77 breaks now hold, 9 edits that held now break (Known
+    limits, J2), and 589 breaks stay.
 
 ## Deviations
 
@@ -1868,7 +1877,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
 - From L1's property skips: `↩` that splits a line before text that opens an item or a quote, or
   inside its code indent, opens a block the plan does not name, so it takes the plain `\n`
   (`splits_opener`). Before any other opener (`#`, `***`, `---`) the judge commits the block the
-  writer typed: `- a|# h` gives `- a\n- |# h`. Condition 3 checks no new line.
+  writer typed: `- a|# h` gives `- a\n- |# h`. The judge does not check the tail a `↩` splits
+  off: the tail is the block its text opens under the written prefix.
 - From J1's review: a split inside a fence's run of backticks or tildes breaks the fence, and a
   rest that opens a fence takes the lines below into it: `- a\n  `|``\n  x\n  ````, `- a|```\n  x`
   (`splits_fence`).
@@ -1910,36 +1920,56 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
     alone: `- [| ] b c\n  - ` (`splits_unread_box`).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
   `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
-- From S2 and S2b: a tab before the last `>` can leave columns past the quote part that no copy of
-  the line's bytes removes, and a written prefix can move the stop of a tab in the text after it.
-  Where the edit would then change a leaf's kind, the judge refuses. `>>- a\n>\t\t>- b|` with `⇧⇥`
-  writes nothing, as on base and S2. `>>a\n>\t\t>    |   a` with `↩` takes the plain key, where
-  base wrote `> \t>` and kept the paragraph. A caret in the blanks a continuation line has past
-  its content indent refuses for the same reason: `>2. a\n  >  |     code`. About 3,700 `↩` cases
-  in 5.2 million generated ones edit on base and refuse here, 3,500 of them since S2.
+- The tab before the last `>`: a copied quote part keeps the columns that tab leaves past it, and
+  no copy of the line's bytes removes them. Where a kept line would then change, the judge
+  refuses: `>>a\n>\t\t>    |   a` with `↩` takes the plain key, where base wrote `> \t>` and kept
+  the paragraph. A caret in the blanks a continuation line has past its content indent refuses
+  for the same reason: `>2. a\n  >  |     code`. `>>- a\n>\t\t>- b|` with `⇧⇥` writes nothing, as
+  on base. Against base, 3,736 of 1,706,325 generated `↩` cases edit on base and refuse here.
+- After a refusal the plain `\n` goes in, and it writes no container prefix, so the text after the
+  caret can leave its quotes or its code: `>>     -|\t> a` gives `>>     -\n\t> a`, where `a` was
+  code in two quotes and becomes a paragraph in one. The behaviour review counts 12,286 such
+  breaks in the 12,533 `↩` cases, of 25.0 million, that edit on base and refuse here.
 
 **Remaining.** The judge passes these, since the structure holds.
 
 - The transient heading (D8): the judge's one exemption, accepted by decision 3 of 2026-11-19
-  (Risks).
-  `↩` can make one from a lazy line it moves under the new item: `- a|\nb\n  -` gives
+  (Risks). `↩` can make one from a lazy line it moves under the new item: `- a|\nb\n  -` gives
   `- a\n- \n  b\n  -`, where `b` and the fallback line read as a heading until the item gets text.
+  Base does the same; the input already reads as a heading (gap B). A lazy `-` that a split
+  leaves under a paragraph is an underline too: `> a\n>\t\t>|- ` gives `> a\n>\t\t>\n> - `,
+  where `a` and `>` read as a heading. Base refuses that one; 281 of 1,706,325 generated `↩`
+  cases commit such a heading where base refused.
 - One that breaks the structure: the judge reads indented and fenced code as one leaf kind, so a
   split in the blanks before indented code that leaves its rest under four columns opens a fence:
   `>     |  ```` gives `>\n>   ````. Where a line below would change kind, the judge refuses.
-  Splitting `Code` into two kinds in the parse closes it; base and S2 commit it too.
+  Base commits it too (gap A). The written quote part reaches it on 211 of 1,706,325 generated `↩`
+  cases where base refused, as `>>   |   ```\n* a`. Splitting `Code` into two kinds in the parse
+  closes it (roadmap).
 - Quoted indented code that no item holds loses its code indent under rule 2: the parse records a
   leaf text start only while a list is open (task boxes spec, D11), so `>     x|` gives
-  `>     x\n> |`, a paragraph line after the code. The new line is blank, which the judge does not
-  check. P5 skips it (`unheld_quoted_code`). At the code's text start the split moves the text
-  out of the code, and the judge refuses it (J1 amendment 6).
-- D2's rule 3 fires on an indented code block that opens on a marker line. Its new line is blank
-  too.
+  `>     x\n> |`, a paragraph line after the code. P5 skips it (`unheld_quoted_code`). At the
+  code's text start the split moves the text out of the code, and the judge refuses it (J1
+  amendment 6).
+- D2's rule 3 fires on an indented code block that opens on a marker line. Its new line is blank.
+- The written prefix's width decides the kind of a split's tail where a tab follows the caret, or
+  stands before a `>` of the copied quote part: a tab's stop is absolute. `>>  \t-|\tb` gives
+  `>>  \t-\n>> |\tb`, where `b` turns from code into a paragraph. Base wrote `> > \tb` and kept it
+  code, as `> > ` happens to be four columns wide. Against base, on the 1,706,325 generated `↩`
+  cases, it differs both ways where both edit. 747 tails leave code (523 into a paragraph, 221
+  into a fence, 3 into no leaf), 70 with a tab right after the caret and 677 with a tab before a
+  `>`. 96 of them break quotes too, 90 where the tail opens a fence. 6 tails enter
+  code, as `>>  - \n>>  \t    co|de` gives `>>  - \n>>  \t    co\n>>        de`, where base left
+  `de` as item text. A split inside indented code that keeps the code's indent waits (roadmap).
+- An item inside an inner quote gets no item part, and the judge checks gutter holders only:
+  `- a\n  > - b\n  >   - c\n  >  |   d` takes `d` out of `b` and `c`, as on base.
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
   only the markers a command rewrites read their blanks anew (L2 amendment 6). Where that changes
   the structure, the judge refuses the edit; elsewhere the text only moves.
 
 **Unjudged until J2.** `⇥` commits these, on main as on this branch; the varied forms reach them.
+Against base, on 1,766,277 generated cases each, `⇥` and `⇧⇥` each make 9 breaks base does not
+make, as `⇧⇥` at 31 in `  > - - a\n  > 2. a\n\t>    - > q\n>\t\t>  \t-` does.
 
 - A marker narrowed from `10.` to `1.` moves the item's content column left, so a quote below
   joins the item: `1. a\n10. a\n   >    > - a` at 5.

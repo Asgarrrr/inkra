@@ -91,6 +91,30 @@ fn a_quote_and_an_item_open_in_document_order() {
     assert_eq!((quotes("- > a"), items("- > a")), (vec![2], vec![0]));
 }
 
+/// A quote's range starts at its `>`, past the blanks and containers before it: the inner walk's
+/// `open` count compares a quote's start with a line start, which no `>` of an inner quote is.
+#[test]
+fn a_quote_starts_at_its_marker() {
+    for text in [
+        "> a",
+        "   > a",
+        ">>a",
+        "> > > a",
+        ">\t> a",
+        "> \t> a",
+        "- > a",
+        "1. > - > a",
+        "- a\n\n  > q\n  > r",
+        "- a\n\n \t> q",
+    ] {
+        let starts = quotes(text);
+        assert!(!starts.is_empty(), "{text:?}");
+        for start in starts {
+            assert_eq!(text.as_bytes()[start], b'>', "{text:?} at {start}");
+        }
+    }
+}
+
 #[test]
 fn a_block_is_skipped_from_its_first_lines_start_without_its_last_newline() {
     for (text, want) in [

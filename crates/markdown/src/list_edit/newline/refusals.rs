@@ -157,6 +157,13 @@ fn a_known_limit_that_refuses_takes_the_plain_key() {
     check(&[("- a|# h", "- a\n- |# h")]);
 }
 
+/// The judge does not check a split's tail: with a tab after the caret, the written prefix's width
+/// decides its kind, here code turned into a paragraph (Known limits).
+#[test]
+fn a_known_limit_where_the_prefix_width_decides_a_tails_kind() {
+    check(&[(">>  \t-|\tb", ">>  \t-\n>> |\tb")]);
+}
+
 /// Continuation text that looks like a marker, which the generator never writes, so P0b does not
 /// measure it, refuses (Known limits).
 #[test]
