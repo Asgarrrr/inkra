@@ -225,7 +225,8 @@ guards are then unreachable without a vault, but they read the store's
 3. A detached note never shares a store with a vault. Held by `NoteStore`'s
    two constructors and `adopt` becoming private.
 4. A feature exists only in vault mode (registry audit 2026-12-03). `VaultPanes`
-   owns the feature `Registry`; the shell keeps only its `Catalog`, for `⌘O`. A
+   owns the feature `Registry`; the shell keeps only its `Catalog`, for `⌘O` and for
+   the layers `install_layers` declares. A
    shell with no vault drops the registry it is given, so no settings switch can
    turn a feature on, and every `FeatureCx` holds the vault and its index
    (feature registry spec, D3 and D4).

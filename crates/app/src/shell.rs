@@ -120,7 +120,8 @@ pub(crate) struct AppShell {
     /// The vault's themes, listed before the picker opens.
     theme_listing: Option<Task<()>>,
     settings: SettingsStore,
-    /// What `⌘O` builds the next shell's registry from; the registry itself is the vault's.
+    /// What `⌘O` builds the next shell's registry from, and `install_layers` reads the layers from;
+    /// the registry itself is the vault's.
     catalog: &'static Catalog,
 }
 

@@ -156,9 +156,9 @@ pub(crate) struct FeatureHandle {
 }
 ```
 
-An action adapter (D8) takes the handle out of the registry, calls the handler,
-and puts the handle back. The handler reaches its state through the entity it
-captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window, an
+Superseded by the "As built" paragraph below: an action adapter (D8) takes the handle out of
+the registry, calls the handler, and puts the handle back. The handler reaches its state through
+the entity it captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window, an
 event subscription does not.
 
 As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/command.rs`, `feature/registry.rs`, `shell/features/`):
@@ -177,9 +177,12 @@ the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` 
 feature only, and `Registry::finish` takes it with the handle: it is the one writer of an active
 slot. A `Begun` carries its manifest, so the shell activates a feature without a second registry
 lookup. `Activation` fills its own handle and pane list, and the shell stores them once `activate`
-returns, so the slot stays dormant while `activate` runs. An activation wires only what its
-manifest declares: `on_command`, `register_pane` and `on_text_change` assert it in every build,
-and an ast-grep rule bans `debug_assert!` under `feature/` and `shell/features/`. The handle
+returns, so the slot stays dormant while `activate` runs. An activation wires exactly what its
+manifest declares, each item once: `on_command`, `register_pane` and `on_text_change` assert in
+every build that the item is declared and not yet wired, and `Activation::wired`, where the
+activation ends, asserts that no command, pane or layer is missing. A layer is in the rule because
+its listener is the one way its marks follow an edit (decoration layer spec, D4). An ast-grep rule
+bans `debug_assert!` under `feature/` and `shell/features/`. The handle
 holds handlers, entities and subscriptions, and no tasks: a feature's tasks live in its own
 entity and end with it.
 `FeatureCx` holds a `&mut Window`, not an `Option`, since every activation and handler runs
@@ -189,8 +192,9 @@ The registry is owned by the shell's `VaultPanes`, one per shell with a vault: `
 a fresh shell by `replace_root` (`shell/open_vault.rs`), and a feature holds vault-specific
 entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds the next shell's
 registry from it. `AppShell::new` builds `VaultPanes` first, then installs the layers and restores
-the layout from the registry it holds, so no second value says whether a registry exists. Zed's features register per workspace through `observe_new::<Workspace>`;
-see "What Zed does" for where we differ. The wiring lives in `shell/features/mod.rs`.
+the layout from the registry it holds, so no second value says whether a registry exists. Zed's
+features register per workspace through `observe_new::<Workspace>`; see "What Zed does" for where
+we differ. The wiring lives in `shell/features/mod.rs`.
 
 A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
@@ -198,13 +202,14 @@ registration (D5), everything the handle tracks. `FeatureCx` (`shell/features/cx
 a command handler, a pick or an event receives: host calls (D4), `update` and owned modals. It
 registers nothing, so a handler cannot grow the handle on each call; the compiler, not review,
 enforces the split. `Activation` does not deref to `FeatureCx`: it repeats the reads and leaves
-out the calls that act (D4). Neither hides gpui: `Activation::new` and `FeatureCx::update` hand the feature its entity's
-`Context`, which derefs to `App`. Neither hands out the `AppShell` or the handle. The ast-grep rule below is the
-real guard. Dropping the `FeatureHandle` drops every subscription and entity, and
+out the calls that act (D4). Neither hides gpui: `Activation::new` and `FeatureCx::update` hand
+the feature its entity's `Context`, which derefs to `App`. Neither hands out the `AppShell` or the
+handle. The ast-grep rule below is the real guard. Dropping the `FeatureHandle` drops every subscription and entity, and
 with them the tasks those entities hold, since a dropped gpui `Task` is cancelled.
 
 An ast-grep rule in `.ast-grep/rules/`, scoped by path to the feature modules
-(`backlinks/`, `quick_open/`, `vault_search/`, `feature/`), bans the registrations that outlive
+(`backlinks/`, `quick_open/`, `vault_search/`, `highlighting/`, `feature/`), bans the
+registrations that outlive
 every entity: `cx.on_action(`, `set_global(`, `bind_keys(`, `observe_global(`,
 `observe_new(`, `observe_keystrokes(`. `App::on_action` returns no `Subscription`
 (gpui `app.rs:2750-2763`), so a feature that called it could never be switched off.
@@ -254,8 +259,8 @@ tuned path for a tier not yet designed. The WASM spec designs the index's value
 API against a real guest. Floor-2 features may also import the row helpers
 `row_text`, `LitText` and `ui::ListItem`.
 
-With no vault open, no feature activates and no adapter renders: today quick open
-already returns early without panes (`shell.rs:298`).
+With no vault open, no feature activates and no adapter renders: the shell holds no registry
+(see "As built" below).
 
 Revision 2 listed `follow(spot)`. It is dropped: `Spot` and `LinkActivated` come
 from the link-landing spec, which is not implemented. The call joins this table
@@ -318,8 +323,8 @@ asserts in every build that the manifest declares it. The shell inserts the entr
 
 Focus is optional: backlinks has no `FocusHandle` today, and this spec does not
 give it one. `hidden` replaces Files' special case in `change_layout`
-(`shell/workspace.rs:54-69`): when a pane stops being visible, the shell lands
-focus if the pane held it, then calls `hidden`. Files cancels its name edit there.
+(`shell/workspace.rs:54-69`): when a pane stops being visible, the shell calls `hidden`,
+then lands focus if the pane held it. Files cancels its name edit there.
 The fake pane's test checks that its input loses keyboard focus when hidden. Pane
 navigation's special case for Files (`shell/split.rs:113`) moves behind `focus`.
 
@@ -365,12 +370,13 @@ index change while hidden (`backlinks/mod.rs:73-74`).
 
 Triggers:
 
-- `PaneShown`: the pane becomes visible. A pane visible at launch activates from a
-  `window.defer` queued by the shell's first render, so it runs after that frame is
-  drawn; for one frame the pane draws its empty state. Not `on_next_frame`: its
+- `PaneShown`: the pane becomes visible. A pane visible at launch activates from the task
+  `AppShell::new` spawns (`start_launch`), as an `AfterFirstFrame` feature does (deviation
+  below), so it runs after the first frame is drawn; for one frame the pane draws its empty
+  state. Not `on_next_frame`: its
   callbacks run only inside the platform frame callback (gpui `window.rs:2008-2023`),
   and `TestWindow` never calls it unless a test simulates a frame request, so every
-  `#[gpui::test]` would see an inert pane. The shot stage must run the defer before
+  `#[gpui::test]` would see an inert pane. The shot stage must drain that task before
   it captures, or the scenes with backlinks rows (`shot/scenes.rs:189,243-245,637`)
   change; slice 2 checks it.
 - `CommandRun`: the first run of one of its commands (D8).
@@ -456,8 +462,8 @@ and `bindings_for_action` respects the context (`key_dispatch.rs:401-433`), so t
 palette's key hints follow the switch.
 
 Dispatch and the palette: the palette lists the listeners rendered on the dispatch
-path, not the bindings. `shell/features.rs` therefore renders one `on_action`
-adapter per command of each **enabled** feature. The first run activates the
+path, not the bindings. `AppShell::render` (`shell/render.rs`) therefore renders one
+`on_boxed_action` adapter per command of each **enabled** feature. The first run activates the
 feature; the adapter then calls the handle's handler (D3). A disabled feature renders no adapter, so it
 has no palette entry and no dispatch. Listeners are rebuilt every frame, so the
 switch takes effect on the next frame. A palette already open dispatches a stale
@@ -498,8 +504,7 @@ open on, off, and on again. The existing `no_key_is_bound_both_shared_and_per_ho
 
 ### D9. The disable transaction
 
-Dropping the handle is the last step, not the whole of it. Three facts make that
-necessary:
+Dropping the handle is not the whole of it. Three facts make that necessary:
 
 - the modal holds a strong clone of the picker (`shell/modal.rs:62`);
 - the layout, inactive tabs' parked slots and the closed stack keep the pane's
@@ -630,8 +635,8 @@ stable API promise, a marketplace, multiple instances of one pane.
   (`vendor/zed-reference/crates/extension_host/src/extension_host.rs:416-453`).
   Built-in manifests here are `const`, so there is no file at all.
 - Zed registers features per workspace (`observe_new::<Workspace>`), and a workspace
-  exists with no worktree. We follow it with one registry per vault, held by the shell's
-  `VaultPanes`: a shell with no vault holds none, so no feature can need a vault it lacks.
+  exists with no worktree. We deviate: one registry per vault, held by the shell's
+  `VaultPanes`, so a shell with no vault holds none and no feature can need a vault it lacks.
 - Zed loads its panels from a task spawned while the workspace is set up
   (`vendor/zed-reference/crates/zed/src/zed.rs:778-818`). We follow it for
   `AfterFirstFrame` (D6), in place of a `window.defer` from the first render.
@@ -642,8 +647,16 @@ stable API promise, a marketplace, multiple instances of one pane.
 - Zed compiles every WASM extension at each launch, cache in RAM only
   (`wasm_host.rs:1003-1022`). The WASM spec will instantiate on first use from a
   disk cache.
-- Zed has no disabled state: disable means uninstall (`extension_host.rs:198-204`).
-  We have a switch and a disable transaction.
+- Zed's extensions have no disabled state: disable means uninstall
+  (`extension_host.rs:198-204`). Its built-ins do switch off: `disable_ai` hides their
+  namespaces from the palette (`CommandPaletteFilter::hide_namespace`, `agent_ui.rs:916-921`),
+  and a panel reports itself off through `Panel::enabled`, which its dock reads
+  (`workspace/src/dock.rs:134`); their action handlers stay registered. We deviate: our switch removes the feature's dispatch, its keys and
+  its handle, through the disable transaction (D9).
+- Zed's `ModalLayer::toggle_modal` (`workspace/src/modal_layer.rs:152`) knows no owner: it
+  closes a modal of the same type, and nothing closes a modal when a feature goes off. We
+  deviate: `toggle_picker` records the feature that opened the modal, so its switch-off closes
+  it (D9).
 - Zed's built-ins do not use the extension API; only the sinks are shared
   (`crates/extension/src/extension_host_proxy.rs:26-35`). We dogfood (B1).
 - Zed's extensions draw no UI. We plan a declarative UI (B5), in a later spec.

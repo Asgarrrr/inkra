@@ -435,7 +435,8 @@ number.
    in debug builds that its layer belongs to its feature (D12).
 7. **A note launched alone gets no colours.** A note opened from the command
    line (`bootstrap.rs`, `Launch::Note`) has no vault, and with no vault no
-   feature activates (`vault_features`). No layer is on, so no open function
+   feature activates: the shell holds no registry (registry spec, D4). No layer
+   is on, so no open function
    runs and no listener hears the note. D8 holds for every note of a vault.
 8. **`ColorToken` comes from `tokens!`** (`theme/colors.rs`). The macro now
    takes `name => Variant` pairs and emits the enum and its lookup (O1).
@@ -497,9 +498,14 @@ number.
     `decorations::install` by path, and a `use` that imports `install`, renames
     the module or globs it; a function pointer, or a re-export made inside
     `decorations`, stays outside the rule. `apply_switches` calls
-    `install_layers` after a switched-off feature's handle dropped and before
-    a switched-on one activates. So a layer's listener, and every task it
-    owns, lives only while the layer is on, and no publisher asks the switch.
+    `install_layers` after every switched-off feature's handle dropped, and
+    before `activate_due` activates a switched-on feature that waits for the
+    first frame. A switched-on feature whose pane returns into a shown dock
+    activates earlier, inside its arm's `change_layout`, before
+    `install_layers`: for the rest of that call its listener exists while its
+    layer is still off, then hears the switch-on (D10). So a layer's listener,
+    and every task it owns, lives only while its feature is on, and no
+    publisher asks the switch.
     The list `install` takes is the truth for the decls. An id names a layer,
     and the newest decl wins: the same ids in the same order keep every mark,
     listener and switch, and each layer takes its new decl; no address is
