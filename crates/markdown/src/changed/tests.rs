@@ -267,15 +267,15 @@ fn a_gutter_before_the_edit_that_changes_any_field_is_a_change() {
         digits,
         delimiter: b'.',
     };
-    let item = |start, indent, numbers: &'static [u8], task| Some((start, indent, numbers, task));
+    let item = |start, slots, numbers: &'static [u8], task| Some((start, slots, numbers, task));
     let gutter = |end, quotes: &[usize], depth, item: Option<(_, _, &[u8], _)>| Markdown {
         gutters: vec![{
             let mut gutter = gutter_at(0, depth);
             gutter.range = offsets(0..end);
             gutter.quotes = quotes.iter().copied().map(ByteOffset::new).collect();
-            gutter.item = item.clone().map(|(start, indent, numbers, task)| ItemPart {
+            gutter.item = item.clone().map(|(start, slots, numbers, task)| ItemPart {
                 start: ByteOffset::new(start),
-                indent,
+                slots,
                 keys: 0..numbers.len(),
                 task,
                 marked: true,
@@ -398,7 +398,7 @@ fn on_line(markdown: &Markdown, line: &Range<usize>) -> Vec<String> {
                 .as_ref()
                 .map(|task| (span(&task.checkbox), task.checked));
             let numbers = &markdown.width_keys[part.keys.clone()];
-            (rel(part.start), part.indent, numbers, task)
+            (rel(part.start), part.slots, numbers, task)
         });
         push(&(span(&item.range), quotes, item.depth, part));
     }

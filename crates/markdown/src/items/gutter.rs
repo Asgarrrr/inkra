@@ -27,8 +27,8 @@ pub struct ItemPart {
     /// Where it starts: past the quote part's last `>` and its blank, or the line's start.
     pub start: ByteOffset,
     /// Its blank slots: one per column of each gutter item holding the line whose marker stands
-    /// on an earlier line (D11). Slots, not an `Indent`.
-    pub indent: usize,
+    /// on an earlier line (D11).
+    pub slots: usize,
     /// Where `Markdown::width_keys` holds the width key of each number slot on the line, blank or
     /// marked, in slot order; empty under no ordered list (D1, D3).
     pub keys: Range<usize>,
