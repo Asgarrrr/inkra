@@ -202,6 +202,108 @@ fn finalize_transaction_stops_the_next_edit_from_merging() {
 }
 
 #[test]
+fn a_closed_step_stays_closed_across_undo_and_redo() {
+    #[derive(Clone, Copy)]
+    enum Step {
+        Timed(u64, &'static str),
+        Untimed(&'static str),
+        Finalize,
+        Undo,
+        Redo,
+        Empty,
+    }
+    use Step::{Empty, Finalize, Redo, Timed, Undo, Untimed};
+
+    let rows: &[(&str, &[Step], &[&str])] = &[
+        (
+            "paste below",
+            &[Timed(0, "a"), Untimed("P"), Undo, Timed(150, "c")],
+            &["a", ""],
+        ),
+        (
+            "finalize below",
+            &[
+                Timed(0, "a"),
+                Finalize,
+                Timed(50, "b"),
+                Undo,
+                Timed(150, "c"),
+            ],
+            &["a", ""],
+        ),
+        (
+            "tab-switch shape",
+            &[Timed(0, "a"), Finalize, Timed(50, "c")],
+            &["a", ""],
+        ),
+        (
+            "two undos",
+            &[
+                Timed(0, "a"),
+                Finalize,
+                Timed(50, "b"),
+                Finalize,
+                Timed(60, "d"),
+                Undo,
+                Undo,
+                Timed(150, "c"),
+            ],
+            &["a", ""],
+        ),
+        (
+            "undo, redo, type",
+            &[Timed(0, "a"), Undo, Redo, Timed(100, "c")],
+            &["a", ""],
+        ),
+        (
+            "closed step redone",
+            &[
+                Timed(0, "a"),
+                Finalize,
+                Timed(50, "b"),
+                Undo,
+                Undo,
+                Redo,
+                Timed(150, "c"),
+            ],
+            &["a", ""],
+        ),
+        (
+            "empty step closes nothing",
+            &[Timed(0, "a"), Empty, Timed(100, "c")],
+            &[""],
+        ),
+        ("run still merges", &[Timed(0, "a"), Timed(100, "c")], &[""]),
+    ];
+
+    let t = Instant::now();
+    for (row, steps, after_each_undo) in rows {
+        let mut buf = Buffer::new("");
+        for step in *steps {
+            match *step {
+                Timed(ms, text) => {
+                    let end = buf.len();
+                    buf.transact_at(t + Duration::from_millis(ms), |buf| buf.insert(end, text));
+                }
+                Untimed(text) => {
+                    let end = buf.len();
+                    buf.transact(|buf| buf.insert(end, text));
+                }
+                Finalize => buf.finalize_transaction(),
+                Undo => assert!(buf.undo().is_some(), "{row}: nothing to undo"),
+                Redo => assert!(buf.redo().is_some(), "{row}: nothing to redo"),
+                Empty => buf.transact(|_| {}),
+            }
+        }
+        for expected in *after_each_undo {
+            buf.undo();
+            assert_eq!(buf.text(), *expected, "{row}");
+        }
+        assert!(buf.undo().is_none(), "{row}: a step is left over");
+    }
+}
+
+#[test]
 fn an_ungrouped_transaction_never_absorbs_a_later_one() {
     let mut buf = Buffer::new("");
     buf.transact(|buf| buf.insert(at(0), "a"));
@@ -339,7 +441,7 @@ fn a_mark_from_the_future_panics() {
     let _ = Buffer::new("").edits_since(edited.edit_mark());
 }
 
-/// Regression pin: `close` merges by extending the previous transaction, so its id must live
+/// Regression pin: `record` merges by extending the previous transaction, so its id must live
 /// on the edit, not the transaction — else a merged edit would report "saved" over unsaved text.
 #[test]
 fn version_moves_when_an_edit_merges_into_the_previous_transaction() {
@@ -353,12 +455,13 @@ fn version_moves_when_an_edit_merges_into_the_previous_transaction() {
     });
 
     assert_eq!(buffer.text(), "abcxy");
-    assert_eq!(buffer.undo_stack.len(), 1, "the edits must have merged");
     assert_ne!(
         buffer.version(),
         saved,
         "a merged edit still changes the text, so the version must move"
     );
+    buffer.undo();
+    assert_eq!(buffer.text(), "abc", "the edits must have merged");
 }
 
 #[test]
@@ -415,6 +518,45 @@ fn a_utf16_offset_inside_a_surrogate_pair_snaps_forward() {
 fn utf16_offset_past_the_end_clamps_to_the_end() {
     let buf = Buffer::new("ab");
     assert_eq!(buf.from_utf16(Utf16Offset::new(99)), at(2));
+}
+
+#[test]
+fn a_utf16_range_within_a_span_is_rebased_on_its_start() {
+    let buf = Buffer::new("😀ab😀c");
+    assert_eq!(
+        buf.from_utf16_within(&(at(4)..at(10)), &(1..4)),
+        at(5)..at(10)
+    );
+}
+
+#[test]
+fn a_utf16_range_within_a_span_never_leaves_it() {
+    let buf = Buffer::new("xabyz");
+    let span = at(1)..at(3);
+    assert_eq!(
+        buf.from_utf16_within(&span, &(1..5)),
+        at(2)..at(3),
+        "end past"
+    );
+    assert_eq!(
+        buf.from_utf16_within(&span, &(4..5)),
+        at(3)..at(3),
+        "start past"
+    );
+    assert_eq!(
+        buf.from_utf16_within(&span, &(usize::MAX..usize::MAX)),
+        at(3)..at(3),
+        "usize::MAX"
+    );
+}
+
+#[test]
+fn an_empty_span_resolves_to_its_start() {
+    let buf = Buffer::new("xyz");
+    assert_eq!(
+        buf.from_utf16_within(&(at(1)..at(1)), &(0..3)),
+        at(1)..at(1)
+    );
 }
 
 #[test]

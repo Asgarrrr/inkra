@@ -394,6 +394,9 @@ Deviations from the plan above, each with its reason:
 - **`flatten_newlines` is `Mode::admit`.** It still replaces `\n` only, not
   every ASCII control char as `one_line` does: that would change what a
   name field accepts.
+- `replace_and_mark_text_in_range` sets the selection to the input method's
+  whole selected range, inside the marked text, on both hosts (CORE-13). A
+  non-empty one paints as a selection with no caret, as in Zed.
 
 Verification:
 

@@ -119,7 +119,6 @@ impl EditorState {
         self.edit(buffer, now, range, text);
     }
 
-    /// `selected_utf16` is rebased in UTF-16 before converting once; converting first would double-count it.
     pub fn mark_and_replace_in_range(
         &mut self,
         buffer: &mut Buffer,
@@ -129,17 +128,12 @@ impl EditorState {
         selected_utf16: Option<Range<usize>>,
     ) {
         let range = self.target_range(buffer, range_utf16);
-        let start = range.start;
+        let inserted = range.start..range.start + text.len();
         self.edit(buffer, now, range, text);
-
-        self.set_marked_range((!text.is_empty()).then(|| start..start + text.len()));
-
         if let Some(selected) = selected_utf16 {
-            let inserted_at = buffer.to_utf16(start);
-            let cursor = buffer.from_utf16(inserted_at + selected.end);
-            // On the new text, which the host snaps once it parses it.
-            self.move_to(buffer, cursor, false, no_snap);
+            self.selection = Selection::new(buffer.from_utf16_within(&inserted, &selected), false);
         }
+        self.set_marked_range((!inserted.is_empty()).then_some(inserted));
     }
 
     /// `snap` moves an offset where no caret may rest to the edge its bias picks, so a step over
