@@ -72,7 +72,7 @@ link has run. So the write waits behind a pending rename, a reload or a trash,
 and resolves the note's path after them. A note mid-trash is not open, so
 `unsaved` never lists it; its trash already preempted its write.
 
-`flush_all` cannot chain. It runs from `on_app_quit`, inside gpui's
+`flush_all` cannot chain. It runs from `on_app_quit`, through `close`, inside gpui's
 `shutdown`, which holds the `AppCell` borrowed. A link needs the store again
 (`this.update`) after an `await`, and that borrow would panic. So `flush_all`
 keeps its synchronous shape: it copies each dirty buffer out at once and
@@ -291,7 +291,9 @@ another view.
   `Failed { id, failure }`. `Failure { op, title, cause }` is built only by
   `Failure::report`, which logs it at `error`. `NoteStore::fail(id, op,
   cause)` titles it from the id it emits for, so a title and an id cannot
-  disagree; `flush_all` builds through the same `NoteStore::failure`. A failed save
+  disagree. `flush_all` titles its no-path failures through the same
+  `NoteStore::failure`; each of its writes calls `Failure::report` with the
+  title it copied before the write, as `NoteStore::failure` would. A failed save
   logged at `warn` before; it now logs at `error` once per attempt, up to
   `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
   `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
@@ -301,8 +303,8 @@ another view.
   words it.
 - **The note is the caller's, never the error's.** `VaultError::Io.path` is the
   path the failing call touched (a temp, a conflict copy, a folder): diagnosis
-  for the log. No reader titles a note from it. The leave's `flush_all` returns
-  `Vec<Failure>`, titled by the old store when it copied the buffers.
+  for the log. No reader titles a note from it. The leave's `NoteStore::close`
+  returns `Vec<Failure>`, titled by the old store when it copied the buffers.
 - **A failed trash** reads "Couldn't move “a” to the Trash: <reason>".
 - **One line, no path.** The text names the note by the `Failure`'s title,
   for every op and for the left-behind list alike, and gives the OS reason
@@ -343,7 +345,7 @@ listing, for the `open-failed` scene and its test.
 
 ## Accepted limits
 
-- **Dock quit, app-menu quit, logout and restart** run only `flush_all` and
+- **Dock quit, app-menu quit, logout and restart** run only `NoteStore::close` and
   the session's `on_app_quit`, with 200 ms. A slow disk can lose the write,
   and a note whose rename runs is skipped (Q7). Closing this
   needs `applicationShouldTerminate:` in the vendored `gpui_macos`.
@@ -432,14 +434,12 @@ listing, for the `open-failed` scene and its test.
 ## As built (audit 2026-12-03, VAULT-B1 and VAULT-04)
 
 - `vault/events.rs`: `Op`, `Cause`, `Failure` and `Failed` replace `SaveFailed`,
-  `RenameFailed` and `OpenFailed`. `TrashFailed` keeps its type, its emit and its
-  subscriber.
+  `RenameFailed` and `OpenFailed`; the quality pass below removes `TrashFailed`.
 - `vault/store.rs`: `NoteStore::fail(id, op, cause)` titles a `Failure` from
   `id` and emits it; `save.rs`, `tree_ops.rs` and `store.rs` report through it.
-  Only `flush_all`, which returns its failures, calls the builder,
-  `NoteStore::failure`, directly. The
-  trash keeps its `Result`: on `Err` it runs `Lifecycle::trash_failed`,
-  reports `Op::Trash`, then emits `TrashFailed`.
+  Only `flush_all`, which returns its failures, builds them without emitting:
+  see "One failure event". The trash keeps its `Result`: on `Err` it runs
+  `Lifecycle::trash_failed`, then reports `Op::Trash`.
 - `vault/tree_ops.rs`: `Owner::of` classifies the file at a gone note's last
   path in one `match`: ours, theirs (absent, another stamp, not UTF-8) or
   unknown (any other load error), which fails the trash (watcher spec, F9).
@@ -448,7 +448,7 @@ listing, for the `open-failed` scene and its test.
   be `Fs::stamp(path) -> Result<Stamp>`.
 - `shell/notice.rs`: one `Failed` subscriber and `failure_text`.
 - `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
-  holds one row per `Op`, and one for the leave's `flush_all`.
+  holds one row per `Op`, and one for the leave's `NoteStore::close`.
 - `vault/save.rs`: `flush_all` returns `Vec<Failure>`, a dirty note with no
   path included (`write_path` answers its `Cause::NoPath`, shared with
   `write`). The quit hook and
