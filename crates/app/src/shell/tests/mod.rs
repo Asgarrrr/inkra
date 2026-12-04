@@ -68,6 +68,7 @@ mod list_seed;
 mod modal;
 mod nav;
 mod no_vault_paths;
+mod no_vault_splits;
 mod note_activation;
 mod notices;
 mod open;

@@ -36,7 +36,7 @@ impl AppShell {
     pub(super) fn is_group_drawn(&self, group: GroupId) -> bool {
         match self.layout.surface_of(group) {
             Surface::Center => true,
-            Surface::Dock(side) => self.is_dock_drawn(side),
+            Surface::Dock(side) => self.layout.is_drawn(side),
         }
     }
 
@@ -60,9 +60,6 @@ impl AppShell {
     ) {
         if self.modal_menu().is_some() {
             self.dismiss_modal(window, cx);
-        }
-        if self.panes.is_none() {
-            return;
         }
         let (layout, tabs) = (self.layout.clone(), self.tab_state());
         let visible = self.visible_views();

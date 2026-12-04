@@ -57,23 +57,13 @@ fn side_column(selector: &'static str, width: Pixels) -> Div {
 }
 
 impl AppShell {
-    /// With no vault nothing draws a dock, whatever the layout holds.
-    pub(super) fn is_dock_drawn(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.is_drawn(side)
-    }
-
-    /// No vault or an empty dock: there is no dock to toggle (rule 3).
-    pub(super) fn has_dock_toggle(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.dock(side).is_some()
-    }
-
-    /// `None` with no vault or an undrawn dock. A hidden view keeps its entity, so it comes back as it was left.
+    /// `None` for an undrawn dock. A hidden view keeps its entity, so it comes back as it was left.
     pub(super) fn render_dock(
         &self,
         side: Side,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_dock_drawn(side) {
+        if !self.layout.is_drawn(side) {
             return None;
         }
         let root = self.layout.dock(side)?;
@@ -123,19 +113,18 @@ impl AppShell {
         let body = self.group_body(
             group,
             selector(format_args!("dock-{}-drop-overlay", name(side)), k),
-            view.and_then(|view| self.render_view_body(view)),
+            view.map(|view| self.render_view_body(view)),
             cx,
         );
         Self::group_column(base, (slot, path), k, header, rows, body, cx)
     }
 
-    /// What `view` draws under its header: an empty body until its feature registers it; `None` with no vault.
-    pub(super) fn render_view_body(&self, view: ViewId) -> Option<AnyElement> {
-        let panes = self.panes.as_ref()?;
-        Some(match panes.entries.get(&view) {
-            Some(entry) => entry.view().into_any_element(),
-            None => div().into_any_element(),
-        })
+    /// What `view` draws under its header: an empty body until its feature registers it.
+    pub(super) fn render_view_body(&self, view: ViewId) -> AnyElement {
+        self.pane_entry(view).map_or_else(
+            || div().into_any_element(),
+            |entry| entry.view().into_any_element(),
+        )
     }
 
     /// The view's own first row. A press keeps the focus, as every header's does.
@@ -194,7 +183,7 @@ impl AppShell {
         k: usize,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_dock_drawn(side) {
+        if !self.layout.is_drawn(side) {
             return None;
         }
         let active = self.group(group).shown.view();

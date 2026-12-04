@@ -4,8 +4,8 @@ use gpui::{Action, AppContext, Context, Pixels, Point, Window, actions};
 use inkra_layout::{Side, SplitDirection, Surface, ViewId};
 
 use super::AppShell;
-use crate::feature::Registry;
-use crate::pane::{CORE_PANES, PaneDecl, UnitAction};
+use super::panes::VaultPanes;
+use crate::pane::{PaneDecl, UnitAction};
 use crate::ui::{ContextMenu, IconName, MenuEntry};
 
 actions!(
@@ -50,10 +50,8 @@ impl AppShell {
         self.toggle_dock(Side::Right, window, cx);
     }
 
-    /// The core panes, then each enabled feature's.
     pub(super) fn pane_decls(&self) -> impl Iterator<Item = &'static PaneDecl> + '_ {
-        let features = self.features().into_iter().flat_map(Registry::panes);
-        CORE_PANES.iter().copied().chain(features)
+        self.panes.iter().flat_map(VaultPanes::decls)
     }
 
     pub(super) fn pane(&self, view: ViewId) -> Option<&'static PaneDecl> {
@@ -80,9 +78,6 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.panes.is_none() {
-            return;
-        }
         let (Some(side), Some(pane), Some((group, _))) =
             (self.side_of(view), self.pane(view), self.tab_of(view))
         else {
