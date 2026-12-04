@@ -67,10 +67,15 @@ enum GroupOp {
     EmptyTimed(u64),
 }
 
+/// Mostly one short key, so a run that types and erases comes back to its text.
+fn key_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![3 => "[ab]", 1 => text_strategy()]
+}
+
 /// Delays straddle `GROUP_INTERVAL` so a timed edit both merges and starts a step.
 fn group_op_strategy() -> impl Strategy<Value = GroupOp> {
     prop_oneof![
-        4 => (0u64..600, any::<usize>(), text_strategy())
+        4 => (0u64..600, any::<usize>(), key_strategy())
             .prop_map(|(delay, at, text)| GroupOp::Timed(delay, at, text)),
         3 => (0u64..600).prop_map(GroupOp::TimedErase),
         1 => (any::<usize>(), text_strategy()).prop_map(|(at, text)| GroupOp::Untimed(at, text)),
