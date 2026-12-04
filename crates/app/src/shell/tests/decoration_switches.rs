@@ -34,8 +34,8 @@ fn switching_off_removes_the_colours_and_on_restores_them(cx: &mut TestAppContex
 }
 
 /// The count fake's pane returns alone into the shown right dock, so its feature activates inside
-/// the layout change, while its layer is still off (deviation 18): its new listener hears the note
-/// once and colours it again.
+/// the switch's layout change (deviation 18): its new listener hears the note once and colours it
+/// again.
 #[gpui::test]
 fn a_feature_woken_by_its_returning_pane_colours_the_note_again(cx: &mut TestAppContext) {
     let (fs, window, mut visual) = opened(cx, &COUNT_CATALOG, "a TODO b\n");

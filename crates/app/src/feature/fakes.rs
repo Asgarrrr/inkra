@@ -1,6 +1,7 @@
 //! Test features: one that counts its command, one that counts its activations after the
-//! first frame, one that overruns its budget, one bound to a typed chord, one with a pane holding an input, one that colours each to-do marker through a layer,
-//! and key-conflict fakes the keymap tests check.
+//! first frame, one that overruns its budget, one bound to a typed chord, one with a pane holding
+//! an input, one that colours each to-do marker through a layer, and key-conflict fakes the keymap
+//! tests check.
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -22,6 +23,7 @@ use crate::theme::ColorToken;
 use crate::ui::IconName;
 
 pub(crate) mod late;
+pub(crate) mod slow;
 pub(crate) mod wiring;
 
 actions!(ping_fake, [PingFake]);

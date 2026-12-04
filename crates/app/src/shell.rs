@@ -57,7 +57,7 @@ use session::{Restore, SessionFile};
 use shown::{Bound, Shown};
 
 pub(crate) use docks::{FILES, FILES_PANE, ToggleLeftDock, ToggleRightDock};
-pub(crate) use features::{Activation, FeatureCx};
+pub(crate) use features::{Activation, Door, FeatureCx};
 pub(crate) use leave::Left;
 pub(crate) use notice::couldnt_open;
 pub(crate) use open_vault::OpenVault;

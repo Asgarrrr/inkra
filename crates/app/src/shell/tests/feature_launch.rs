@@ -10,7 +10,7 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::features::{SETTINGS, bind, focus_root, open_b};
 use super::{open_vault_with, vault_switches};
-use crate::feature::{Catalog, Registry, fakes};
+use crate::feature::{BUILTIN, Catalog, Registry, fakes};
 use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::timeline::Timeline;
@@ -59,6 +59,36 @@ fn the_launch_line_names_the_feature_it_activated(cx: &mut TestAppContext) {
 
     let line = visual.update(|_, cx| cx.global::<Timeline>().line());
     assert!(line.contains("activated eager_fake "), "{line}");
+}
+
+/// Registry spec, D11's first gate, on the built-in catalog: its panes and its `after_first_frame`
+/// features all wait for the launch task.
+#[gpui::test]
+fn no_built_in_feature_activates_before_the_first_frame(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    let on: Vec<_> = BUILTIN
+        .manifests()
+        .iter()
+        .map(|manifest| format!(r#""{}":true"#, manifest.id.name()))
+        .collect();
+    fs.insert_file(SETTINGS, format!(r#"{{"features":{{{}}}}}"#, on.join(",")));
+    let features = Registry::new(&BUILTIN, &vault_switches(&*fs));
+    assert_eq!(features.enabled().count(), BUILTIN.manifests().len());
+    cx.update(|cx| cx.set_global(Timeline::new(Instant::now())));
+    let (window, _sidebar, _notes) = open_vault_with(cx, Arc::clone(&fs) as Arc<dyn Fs>, features);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let none = |visual: &mut VisualTestContext| {
+        visual.update(|_, cx| cx.global::<Timeline>().line().ends_with("activated -"))
+    };
+    assert!(
+        none(&mut visual),
+        "a feature activated before the first frame"
+    );
+
+    visual.run_until_parked();
+
+    assert!(!none(&mut visual), "the launch task activated nothing");
 }
 
 #[gpui::test]

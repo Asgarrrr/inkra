@@ -502,12 +502,18 @@ number.
     `decorations::install` by path, and a `use` that imports `install`, renames
     the module or globs it; a function pointer, or a re-export made inside
     `decorations`, stays outside the rule. `apply_switches` calls
-    `install_layers` after every switched-off feature's handle dropped, and
-    before `activate_due` activates a switched-on feature that waits for the
-    first frame. A switched-on feature whose pane returns into a shown dock
-    activates earlier, inside its arm's `change_layout`, before
-    `install_layers`: for the rest of that call its listener exists while its
-    layer is still off, then hears the switch-on (D10). So a layer's listener,
+    `install_layers` once, and its place in that call is free.
+    `Registry::apply` drops each switched-off feature's handle, and with it
+    its listener and subscriptions, before either switch arm runs. A
+    switched-on feature may activate anywhere in the call: in its pane's
+    `change_layout` or in `activate_due`. gpui delivers the events it
+    subscribes to at the effect flush, after the call. Its listener hears a
+    note when a view syncs it (`EditorView::refresh`). The switch-on sends
+    `Lost` at the first sync after `install_layers` (D10). `install` and
+    `listen` each request a redraw, which syncs every view shown. The order is
+    not observable. With `install_layers` before the arms or after
+    `activate_due`, the suite reads the same heard lists, tracked set, drawn
+    revision and warnings. So a layer's listener,
     and every task it owns, lives only while its feature is on, and no
     publisher asks the switch.
     The list `install` takes is the truth for the decls. An id names a layer,

@@ -8,7 +8,7 @@ use inkra_layout::ViewId;
 use inkra_text::Buffer;
 use inkra_vault::{EntryId, Vault};
 
-use super::{FeatureCx, NoteShown};
+use super::{Call, FeatureCx, NoteShown};
 use crate::decorations::{self, LayerId, TextChange};
 use crate::feature::{FeatureHandle, Manifest};
 use crate::index::IndexSync;
@@ -162,7 +162,9 @@ impl Activation<'_, '_> {
             entity,
             self.fcx.window,
             move |shell, _, event: &E, window, cx| {
-                shell.timed(feature, window, cx, |mut fcx| f(event, &mut fcx));
+                shell.timed(feature, Call::Subscribe, window, cx, |mut fcx| {
+                    f(event, &mut fcx);
+                });
             },
         );
         self.wired.handle.keep(subscription);
@@ -176,7 +178,9 @@ impl Activation<'_, '_> {
             &shell,
             self.fcx.window,
             move |shell, _, event: &NoteShown, window, cx| {
-                shell.timed(feature, window, cx, |mut fcx| f(event.0, &mut fcx));
+                shell.timed(feature, Call::OnNoteShown, window, cx, |mut fcx| {
+                    f(event.0, &mut fcx);
+                });
             },
         );
         self.wired.handle.keep(subscription);

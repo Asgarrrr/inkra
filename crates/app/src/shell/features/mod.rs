@@ -11,7 +11,7 @@ use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
 use crate::feature::{Begun, Catalog, FeatureIx, Manifest, Registry, Switched, over_budget};
-use crate::pane::{PaneDecl, UnitAction};
+use crate::pane::{PaneDecl, PaneEntry, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
 
@@ -23,6 +23,35 @@ pub(crate) use cx::FeatureCx;
 
 /// The file `last_center` shows, emitted only by `publish_shown`, on a change.
 pub(crate) struct NoteShown(Option<EntryId>);
+
+/// A kind of call the door makes into a feature, named in its budget line (registry spec, D11).
+#[derive(Clone, Copy)]
+enum Call {
+    Activate,
+    OnCommand,
+    Subscribe,
+    OnNoteShown,
+    OnPick,
+    Shown,
+    Hidden,
+}
+
+impl Call {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Activate => "activate",
+            Self::OnCommand => "on_command",
+            Self::Subscribe => "subscribe",
+            Self::OnNoteShown => "on_note_shown",
+            Self::OnPick => "on_pick",
+            Self::Shown => "shown",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
+/// Proof a pane hook's call came through the door: only `call_pane` makes one (registry spec, D11).
+pub(crate) struct Door(());
 
 impl EventEmitter<NoteShown> for AppShell {}
 
@@ -89,38 +118,77 @@ impl AppShell {
             self.activate(begun, window, cx);
         }
         if let Some(handler) = self.panes().features.handler(feature, action) {
-            self.timed(feature, window, cx, |mut fcx| handler(&mut fcx));
+            self.timed(feature, Call::OnCommand, window, cx, |mut fcx| {
+                handler(&mut fcx);
+            });
         }
     }
 
     /// Its slot stays dormant until `finish` stores what it wired.
     fn activate(&mut self, begun: Begun, window: &mut Window, cx: &mut Context<Self>) {
         let manifest = begun.manifest();
-        let wired = self.timed(begun.feature(), window, cx, |fcx| {
+        let wired = self.timed(begun.feature(), Call::Activate, window, cx, |fcx| {
             let mut activation = Activation::wiring(fcx, manifest);
             (manifest.activate)(&mut activation);
             activation.wired()
         });
-        for (view, entry) in &wired.panes {
-            if !self.is_visible(*view) {
-                entry.hidden(cx);
-            }
-        }
-        if !wired.panes.is_empty() {
-            // Its docks drew an empty body until now, and a settled vault notifies nothing else.
-            cx.notify();
-        }
+        let views: Vec<ViewId> = wired.panes.iter().map(|(view, _)| *view).collect();
         let panes = self.panes_mut();
         panes.features.finish(begun, wired.handle);
         panes.entries.extend(wired.panes);
+        for &view in &views {
+            if !self.is_visible(view) {
+                self.call_hidden(view, window, cx);
+            }
+        }
+        if !views.is_empty() {
+            // Its docks drew an empty body until now, and a settled vault notifies nothing else.
+            cx.notify();
+        }
         Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
-    /// Logs a line past the budget (spec D11). `feature` is active or activating: a command runs
-    /// only from its handle, and its subscriptions and its modal end at its switch-off.
+    pub(super) fn call_shown(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
+        self.call_pane(view, Call::Shown, PaneEntry::shown, window, cx);
+    }
+
+    pub(super) fn call_hidden(
+        &mut self,
+        view: ViewId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.call_pane(view, Call::Hidden, PaneEntry::hidden, window, cx);
+    }
+
+    /// Timed for a feature's pane; a core pane is not a feature's call.
+    fn call_pane(
+        &mut self,
+        view: ViewId,
+        call: Call,
+        hook: fn(&PaneEntry, Door, &mut App),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let run = |shell: &Self, cx: &mut App| {
+            if let Some(entry) = shell.pane_entry(view) {
+                hook(entry, Door(()), cx);
+            }
+        };
+        match self.features().and_then(|features| features.owner(view)) {
+            Some(feature) => self.timed(feature, call, window, cx, |fcx| run(fcx.shell, fcx.cx)),
+            None => run(self, cx),
+        }
+    }
+
+    /// The one builder of `FeatureCx`, so every call that takes one is timed; a call past the
+    /// budget logs a line naming its feature and `call` (spec D11). `feature` is on, activating,
+    /// or closing its panes at its switch-off: a command runs only from its handle, and its
+    /// subscriptions and its modal end at its switch-off.
     fn timed<R>(
         &mut self,
         feature: FeatureIx,
+        call: Call,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(FeatureCx) -> R,
@@ -139,7 +207,8 @@ impl AppShell {
         });
         let took = started.elapsed();
         if over_budget(took) {
-            log::warn!("feature {name} took {took:.1?}, over its 2 ms budget");
+            let call = call.name();
+            log::warn!("feature {name} {call} took {took:.1?}, over its 2 ms budget");
         }
         result
     }

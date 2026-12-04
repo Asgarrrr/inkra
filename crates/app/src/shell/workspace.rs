@@ -91,16 +91,17 @@ impl AppShell {
         let focused = entry
             .focus(cx)
             .is_some_and(|focus| focus.contains_focused(window, cx));
-        entry.hidden(cx);
+        self.call_hidden(view, window, cx);
         if focused {
             self.land_focus(window, cx);
         }
     }
 
     fn pane_shown(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
-        match self.pane_entry(view) {
-            Some(entry) => entry.shown(cx),
-            None => self.wake_pane(view, window, cx),
+        if self.pane_entry(view).is_some() {
+            self.call_shown(view, window, cx);
+        } else {
+            self.wake_pane(view, window, cx);
         }
     }
 
