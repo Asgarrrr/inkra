@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::ptr;
 use std::rc::Weak;
 
 use gpui::{App, BorrowAppContext, Entity, EntityId, Global, Subscription, WeakEntity};
@@ -92,20 +91,23 @@ pub(crate) fn install(
     enable(features, cx);
 }
 
-/// Replaces the declared layers with `layers`, each off, dropping every published mark, unless
-/// they are the same decls in the same order. A layer declared again keeps its listener; one left
-/// out loses it.
+/// Declares `layers`: an id names a layer, and the newest decl wins. With the declared ids in the
+/// same order, each layer takes its decl and keeps its listener, switch and marks. Any other list
+/// declares each layer off and drops every published mark; a layer declared again keeps its
+/// listener, one left out loses it.
 /// Relies on distinct ids: the first layer with an id takes its listener, and `rank` finds only it.
 fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
-    // By address: a decl lives once, in a static; a fn pointer is no reliable identity.
     if decorations
         .declared
         .iter()
-        .map(|declared| ptr::from_ref(declared.decl))
-        .eq(layers.iter().map(|&decl| ptr::from_ref(decl)))
+        .map(|declared| declared.decl.id)
+        .eq(layers.iter().map(|decl| decl.id))
     {
+        for (declared, decl) in decorations.declared.iter_mut().zip(layers) {
+            declared.decl = decl;
+        }
         return;
     }
     let mut old = std::mem::take(&mut decorations.declared);

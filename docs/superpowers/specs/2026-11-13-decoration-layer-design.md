@@ -500,11 +500,15 @@ number.
     `install_layers` after a switched-off feature's handle dropped and before
     a switched-on one activates. So a layer's listener, and every task it
     owns, lives only while the layer is on, and no publisher asks the switch.
-    The list `install` takes is the truth for the decls. The same decls in the
-    same order change nothing; decls compare by address, as each lives once,
-    in a static. Any other list drops every mark, keeps each layer's listener
-    by `LayerId`, declares every layer off, and lets the switches be written
-    again from the features. A layer left out loses its listener. Two live
+    The list `install` takes is the truth for the decls. An id names a layer,
+    and the newest decl wins: the same ids in the same order keep every mark,
+    listener and switch, and each layer takes its new decl; no address is
+    compared. An entry opened under the old decl keeps its marks and its
+    listener, the new `open` runs at the next load, and a load in flight lands
+    the old function's chunks; the product never gives one id two decls. Any
+    other list drops every mark, keeps each layer's listener by `LayerId`,
+    declares every layer off, and lets the switches be written again from the
+    features. A layer left out loses its listener. Two live
     shells on two vaults would share one switch per layer: multi-window must
     key layers by shell first (D9, D10).
 

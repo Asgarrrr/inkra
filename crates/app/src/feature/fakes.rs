@@ -155,7 +155,7 @@ pub(crate) static PANE_FAKE: Manifest = Manifest {
 
 pub(crate) const TODO_LAYER: LayerId = LayerId::new(FeatureId::new("todo_fake"), "todo");
 
-pub(crate) static TODO_DECL: LayerDecl = LayerDecl {
+pub(crate) const TODO_DECL: LayerDecl = LayerDecl {
     id: TODO_LAYER,
     open: Some(open_todo),
 };
@@ -167,7 +167,7 @@ pub(crate) static TODO_FAKE: Manifest = Manifest {
     commands: &[],
     panes: &[],
     buttons: &[],
-    layers: std::slice::from_ref(&TODO_DECL),
+    layers: &[TODO_DECL],
     activate: |fcx| fcx.on_text_change(TODO_LAYER, todo_listener),
 };
 
