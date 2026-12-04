@@ -121,8 +121,9 @@ impl AppShell {
         }
     }
 
-    /// Every feature's layers, in catalog then manifest order (decoration layer spec, D10).
-    pub(super) fn declare_layers(features: &Registry, cx: &mut App) {
+    /// Every feature's layers, in catalog then manifest order, each on while its feature is
+    /// (decoration layer spec, D10 and deviation 18).
+    pub(super) fn install_layers(features: &Registry, cx: &mut App) {
         let catalog = features.catalog();
         debug_assert!(
             catalog
@@ -130,8 +131,9 @@ impl AppShell {
                 .all(|manifest| manifest.layers.is_empty() || manifest.after_first_frame),
             "a feature with layers activates after the first frame (decoration layer spec, D8)"
         );
-        decorations::declare(
+        decorations::install(
             catalog.iter().flat_map(|manifest| manifest.layers.iter()),
+            features.enabled().map(|manifest| manifest.id),
             cx,
         );
     }
@@ -158,7 +160,6 @@ impl AppShell {
         if replaced.is_empty() {
             return;
         }
-        decorations::enable(self.features.enabled().map(|manifest| manifest.id), cx);
         for (id, old) in replaced {
             let panes = self.features.manifest(id).panes;
             if matches!(old, Slot::Off) {
@@ -192,6 +193,8 @@ impl AppShell {
             // The handle goes last: its entities outlive their modal and their tabs.
             drop(old);
         }
+        // Off after its listener dropped, on before it listens: no listener lives on an off layer.
+        Self::install_layers(&self.features, cx);
         self.activate_due(window, cx);
         cx.notify();
     }

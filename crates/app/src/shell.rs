@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Rgba, Task, Window, px};
 use inkra_vault::{EntryId, New};
 
-use crate::decorations;
 use crate::editor::EditorView;
 use crate::feature::Registry;
 use crate::pane::{CORE_PANES, sides};
@@ -140,8 +139,7 @@ impl AppShell {
                 (Some(file), session)
             });
         let features = Self::vault_features(features, notes.read(cx).vault().is_some());
-        Self::declare_layers(&features, cx);
-        decorations::enable(features.enabled().map(|manifest| manifest.id), cx);
+        Self::install_layers(&features, cx);
         let (layout, mut groups, pending) = Self::restored_groups(
             read,
             &sides(CORE_PANES.iter().copied().chain(features.panes())),

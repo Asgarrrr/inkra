@@ -405,7 +405,8 @@ the context `AppShell && <feature id>`. The shell root's key context adds one
 identifier per enabled feature. Zed sets runtime identifiers the same way
 (`workspace/src/workspace.rs:8354-8376`, `debugger_running`). A disabled feature's
 keys stop matching in that shell, and the keymap is never rebuilt. Two windows on
-two vaults then need no second keymap. Revision 1's `clear_key_bindings` rebuild is
+two vaults then need no second keymap. Decoration layers do not follow: they are per
+App (decoration layer spec, deviation 18). Revision 1's `clear_key_bindings` rebuild is
 dropped. Binding before the settings load (`bootstrap.rs:265`) becomes harmless.
 
 Verified in gpui: an `And` predicate tests both identifiers on the same context
@@ -660,8 +661,8 @@ Where they diverged:
   Codex's (validation, revisions, out-of-order completion) are inputs to the
   decorations spec.
 - **Keys.** The red team and Codex accepted the rebuild; the advisor proposed key
-  context gating. Gating is adopted: no rebuild, per-shell switches, multi-window
-  ready.
+  context gating. Gating is adopted: no rebuild, per-shell switches; keys are
+  multi-window ready, decoration layers are not.
 - **Activation timing.** The red team: no work while hidden. The advisor and Codex:
   no main-thread time before the first frame, plus an after-first-frame trigger.
   Both are adopted (D6).

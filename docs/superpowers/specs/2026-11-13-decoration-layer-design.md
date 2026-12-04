@@ -413,9 +413,11 @@ number.
    `FeatureCx::edit_mark` is not built. `publish` takes a `WeakEntity`, so a
    background task does not keep a closed note alive (D12, O3).
 3. **The listener hooks in `EditorView::refresh`.** `decorations::sync` runs
-   first there, and the listeners run after the global is released. `refresh`
-   runs for every change a view draws, reloads included, outside any lease. A
-   buffer that no view shows hears its changes when a view binds it (O2).
+   first there. The listeners run after the buffer's lease and the global are
+   released, but inside the view's own update: a listener must not update the
+   buffer or any `EditorView` (`listen.rs`). `refresh` runs for every change a
+   view draws, reloads included. A buffer that no view shows hears its changes
+   when a view binds it (O2).
 4. **`LayerDecl` has no kind field.** It is `{ id, open }`. Mark is the one
    kind; the field arrives with a second kind (D1, D12).
 5. **A chunk grows over a splice strictly inside it.** D3's rule would cut the
@@ -448,7 +450,7 @@ number.
 12. **Every layer starts off.** `decorations::enable` turns a feature's layers
     on and off. A layer that is off takes no publish, hears nothing, runs no
     open function and lands nothing. Turning it off clears its marks; turning
-    it on sends `Lost` (D10).
+    it on sends `Lost`, or a first `Opened { fresh: false }` (D10).
 13. **`sync` bumps the revision too.** A non-empty layer behind the edit mark
     draws something else once it catches up, so the revision moves. An undo
     can otherwise bring back a version the layout shaped with older marks (D9).
@@ -477,6 +479,18 @@ number.
     chunk and republishes it. From S2a the syntax layer never loops on it: a
     block over `BLOCK_LIMIT` gets an empty chunk, which keeps its tag (code
     highlighting spec, deviation 11).
+18. **Layers are per App.** One `Decorations` global holds the declared layers,
+    their switches and one listener slot each, for every window. One shell
+    function, `install_layers`, writes the declared set and the switches from
+    the shell's registry. It calls `decorations::install`, which writes both at
+    once; the `decorations-one-writer` ast-grep rule keeps its other callers to
+    the `todo_marks` scene and tests. `apply_switches` calls it after a
+    switched-off feature's handle dropped and before a switched-on one
+    activates. So a layer's listener, and every task it owns, lives only while
+    the layer is on, and no publisher asks the switch. A re-declaration keeps
+    each layer's listener and switch by `LayerId`; a layer left out loses both.
+    Two live shells on two vaults would share one switch per layer:
+    multi-window must key layers by shell first (D9, D10).
 
 ## Deferred
 

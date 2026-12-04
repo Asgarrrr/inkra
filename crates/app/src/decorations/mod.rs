@@ -80,10 +80,21 @@ impl Entry {
     }
 }
 
+/// Declares `layers`, each on while its feature is in `features`. The one writer of both, so no
+/// caller sees a layer declared with its switch not yet written (deviation 18).
+pub(crate) fn install(
+    layers: impl IntoIterator<Item = &'static LayerDecl>,
+    features: impl IntoIterator<Item = FeatureId>,
+    cx: &mut App,
+) {
+    declare(layers, cx);
+    enable(features, cx);
+}
+
 /// Replaces the declared layers, dropping every published mark, unless they are unchanged. A layer
 /// declared again keeps its listener and its switch; one left out loses both.
 /// Relies on distinct ids: the first layer with an id takes its state, and `rank` finds only it.
-pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
+fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
     if decorations
@@ -116,7 +127,7 @@ pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: 
 
 /// Switches each layer on when its feature is in `features`. A layer switched off drops its marks
 /// and redraws; one switched either way is heard as lost, so a listener publishes it all again.
-pub(crate) fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
+fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
     let features: Vec<_> = features.into_iter().collect();
     let Decorations {
         declared,
@@ -140,14 +151,6 @@ pub(crate) fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App
     if switched {
         cx.refresh_windows();
     }
-}
-
-/// Whether `layer`'s feature is on.
-///
-/// # Panics
-/// If `layer` is not declared.
-pub(crate) fn enabled(layer: LayerId, cx: &App) -> bool {
-    cx.global::<Decorations>().declared[rank(layer, cx)].enabled
 }
 
 /// # Panics

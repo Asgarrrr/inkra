@@ -1,0 +1,21 @@
+# Decoration layer spec, deviation 18: one shell function writes the declared layers and their switches.
+id: decorations-one-writer
+language: Rust
+severity: error
+message: "a second writer of the declared layers and their switches; call `AppShell::install_layers`"
+note: "The `todo_marks` scene declares its own layer on a shell with no vault, and tests reset the global."
+files:
+  - crates/app/src/**/*.rs
+ignores:
+  - crates/app/src/shell/features/mod.rs
+  - crates/app/src/shot/scenes/decorations.rs
+  - crates/app/src/feature/fakes.rs
+  - '**/tests.rs'
+  - '**/*_tests.rs'
+  - '**/test_support.rs'
+  - '**/tests/**'
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(^|::)decorations::install$'

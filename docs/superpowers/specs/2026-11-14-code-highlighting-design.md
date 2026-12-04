@@ -1134,11 +1134,10 @@ Code cites these as "S2c deviation N".
    the listener does.
 7. **D8's skip spends no deadline check,** as an `unlexed` block does not.
    So one block over the budget cannot stop the blocks after it.
-8. **A landing on a layer switched off stops after step 2.** The publish
-   would land nothing, and step 5 would then find the same blocks pending,
-   forever. Step 1 alone does not cover it: a layer can be off while its
-   listener, and so its map, still lives. `decorations::enabled` reads the
-   switch; with the entry removed, a later switch-on spawns again.
+8. **Step 1 is the switch-off check.** A layer's listener, and so its map,
+   lives only while the layer is on (decoration layer deviation 18). When the
+   feature goes off, its handle drops the map and each `Task` with it, so no
+   landing runs on an off layer. The landing reads no switch.
 
 No figure changed: S2c moves work between threads and adds no lex. The
 landing bench and the listener bench measure the same pure parts as in S2b.

@@ -53,7 +53,7 @@ pub(super) fn spawn(
 }
 
 /// D10's landing, in its order: `chunks` at `at`, where the layer can still map them, then a replan
-/// of the current text that spawns the next task.
+/// of the current text that spawns the next task. Gone with the listener once the feature is off.
 fn land(
     flights: &Weak<RefCell<Flights>>,
     buffer: &WeakEntity<Buffer>,
@@ -67,10 +67,6 @@ fn land(
     // Its own task: dropped after the borrow ends, and never seen by the replan below.
     let landing = flights.borrow_mut().tasks.remove(&buffer.entity_id());
     drop(landing);
-    // Off, the publish lands nothing and the replan would respawn this task forever (S2c deviation 8).
-    if !decorations::enabled(SYNTAX, cx) {
-        return;
-    }
     let Some(strong) = buffer.upgrade() else {
         return;
     };
