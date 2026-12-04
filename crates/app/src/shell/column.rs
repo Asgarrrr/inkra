@@ -109,7 +109,7 @@ impl AppShell {
                 let body = div()
                     .flex_1()
                     .min_h_0()
-                    .children(self.render_view_body(view))
+                    .child(self.render_view_body(view))
                     .into_any_element();
                 self.render_view_header(view, cx)
                     .into_iter()

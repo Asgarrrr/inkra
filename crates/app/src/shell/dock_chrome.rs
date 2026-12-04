@@ -113,19 +113,18 @@ impl AppShell {
         let body = self.group_body(
             group,
             selector(format_args!("dock-{}-drop-overlay", name(side)), k),
-            view.and_then(|view| self.render_view_body(view)),
+            view.map(|view| self.render_view_body(view)),
             cx,
         );
         Self::group_column(base, (slot, path), k, header, rows, body, cx)
     }
 
-    /// What `view` draws under its header: an empty body until its feature registers it; `None` with no vault.
-    pub(super) fn render_view_body(&self, view: ViewId) -> Option<AnyElement> {
-        let panes = self.panes.as_ref()?;
-        Some(match panes.entries.get(&view) {
-            Some(entry) => entry.view().into_any_element(),
-            None => div().into_any_element(),
-        })
+    /// What `view` draws under its header: an empty body until its feature registers it.
+    pub(super) fn render_view_body(&self, view: ViewId) -> AnyElement {
+        self.pane_entry(view).map_or_else(
+            || div().into_any_element(),
+            |entry| entry.view().into_any_element(),
+        )
     }
 
     /// The view's own first row. A press keeps the focus, as every header's does.
