@@ -125,6 +125,7 @@ fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
 
 /// Switches each layer on when its feature is in `features`. A layer switched off drops its marks
 /// and redraws; one switched either way is heard as lost, so a listener publishes it all again.
+/// With every layer off, no buffer stays tracked: each is heard as opened at its next sync.
 fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
     let features: Vec<_> = features.into_iter().collect();
     let Decorations {
@@ -146,9 +147,17 @@ fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
             }
         }
     }
+    if !any_on(declared) {
+        entries.clear();
+    }
     if switched {
         cx.refresh_windows();
     }
+}
+
+/// Whether a layer is on: while none is, `Decorations` tracks no buffer (deviation 12).
+fn any_on(declared: &[Declared]) -> bool {
+    declared.iter().any(|declared| declared.enabled)
 }
 
 /// # Panics
@@ -254,7 +263,7 @@ pub(crate) fn chunks(
 pub(crate) fn sync(buffer: &Entity<Buffer>, cx: &mut App) {
     if cx
         .try_global::<Decorations>()
-        .is_none_or(|decorations| !decorations.declared.iter().any(|declared| declared.enabled))
+        .is_none_or(|decorations| !any_on(&decorations.declared))
     {
         return;
     }

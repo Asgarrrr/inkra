@@ -10,7 +10,7 @@ use inkra_text::Buffer;
 use inkra_vault::mem_fs::MemFs;
 
 use super::features::{shell_with, switch};
-use super::splits::split;
+use super::splits::{close, split};
 use super::{at, editor, open};
 use crate::decorations::{self, LayerDecl, LayerId};
 use crate::feature::fakes::{self, CATALOG, TODO_CATALOG, TODO_DECL, TODO_FAKE, TODO_LAYER};
@@ -193,7 +193,7 @@ fn switching_off_removes_the_colours_and_on_restores_them(cx: &mut TestAppContex
 
     fakes::heard();
     switch(&fs, "todo_fake", true, &mut visual);
-    assert_eq!(fakes::heard().last(), Some(&"lost"));
+    assert_eq!(fakes::heard().last(), Some(&"opened"));
     assert_eq!(
         warning_runs(window, &mut visual),
         [(2, false), (4, true), (3, false), (4, true)]
@@ -407,6 +407,7 @@ fn the_last_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
     fakes::heard();
     switch(&fs, "todo_fake", true, &mut visual);
     assert_eq!(fakes::heard(), ["opened", "opened"]);
+    close(&mut visual);
 }
 
 /// Switched off before the note opens: `sync` leaves the buffer untracked, typing included.

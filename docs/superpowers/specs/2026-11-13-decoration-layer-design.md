@@ -451,11 +451,14 @@ number.
     arrived, the listener hears `Opened { fresh: false }`, a full recompute
     (D8). `HeardLayer` keeps that edit mark inside its unheard state, so a
     switch or a lost layer drops it by construction.
-12. **Every layer starts off.** `decorations::enable` turns a feature's layers
-    on and off. A layer that is off takes no publish, hears nothing, runs no
-    open function and lands nothing. Turning it off clears its marks; turning
-    it on sends `Lost`, or a first `Opened { fresh: false }` (D10). With every
-    layer off, `sync` returns at once and tracks no buffer.
+12. **Every layer starts off.** `decorations::install` writes the switches
+    with the declared layers (deviation 18). A layer that is off takes no
+    publish, hears nothing, runs no open function and lands nothing. Turning it
+    off clears its marks in every entry; the entries stay while another layer
+    is on. Turning it on sends `Lost`, or a first `Opened { fresh: false }` to
+    a note the core does not track (D10). The last switch-off drops every
+    entry, so with every layer off the core tracks no buffer: `sync` returns
+    at once and makes none.
 13. **`sync` bumps the revision too.** A non-empty layer behind the edit mark
     draws something else once it catches up, so the revision moves. An undo
     can otherwise bring back a version the layout shaped with older marks (D9).
