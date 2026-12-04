@@ -1187,8 +1187,19 @@ mapped to D5's classes by the 2026-11-11 spec's capture table.
    lines. `for NAME` takes `do` with no `in`, on its line or the next. `$(`
    and a backtick open a command, `$((` and `((` arithmetic, whose names are
    plain. The look-behind holds the parse position: `Prev` gains Bash's
-   states, and the nesting stack gains `Arith`, `Backtick` and `Array`, and a
-   `Paren` for each `$(`, so an array closes on its own `)`.
+   states, and the nesting stack gains `Arith`, `ArithParen` for a `(` inside
+   arithmetic, `Backtick` and `Array`, and a `Paren` for each `$(`, so an array
+   closes on its own `)`. The innermost entry gives the mode: arithmetic under
+   `Arith` or `ArithParen`, commands otherwise. `$((`, `$(` and a backtick open
+   in both modes, so a command inside arithmetic lexes as a command (audit
+   HL-B1). The mode is right only if each `)` pops the entry its own `(`
+   pushed. So every `(` that a later `)` closes pushes an entry. A subshell
+   pushes a `Paren`, and a `(` inside a test pushes a `TestParen`. The entry
+   gives the look-behind after its `)`. Two `(` push nothing: `f()` closes on
+   the spot, and a case pattern's `(` has no `)` of its own, because the `)`
+   after a pattern ends the pattern with or without it. Past the stack's 16
+   entries, a line lexes as commands. There a `)` pops the unknown top, as in
+   JavaScript and CSS, so the stack unwinds back into a known mode.
 6. **Bash strings light simple parameters only.** In a double-quoted string
    and an unquoted heredoc body, `$name`, `${…}`, `$1` and the special
    parameters are lit; `$(…)`, `$((…))` and backticks stay `String`. A
@@ -1341,6 +1352,57 @@ Zed's `highlights.scm` for its language, as in S3.
     one (Cost). Its cost per byte is still about 15 times prose's: every `<`
     walks the operator table. A first cut, 2026-11-16, stopped at 64 bytes,
     so a longer list was not lit.
+    - In Rust, a group opened inside a list hides its bytes from the list
+      (audit HL-B2, 2026-12-03). A group is what a `(` or `[` opens after
+      the `<`, or a `{` inside one. In a group, a `;`, `{`, `}` or `>`
+      reaches the list only once the group closes, as the lexer's nesting
+      stack reads them. So the `;` of `cast::<[u8; 4]>(x)` ends no list, and
+      `cast` is a `Function`. The walk before it counted `<` and `>` only.
+    - In Rust, a literal hides its bytes from every list. The walk skips a
+      string, a char literal, a lifetime or a comment whole, to the end the
+      lexer gives it: the lexer and the walk call one dispatch,
+      `rust::literals::start`, so they agree on every literal by
+      construction. So `f::<'('>()` and `f::<';'>()` light their lists. A
+      line comment, or a literal left open at the line end, closes no list
+      on its line, and answers without the line's pairing: `f::<A // >()`
+      stays unlit. A letter `r`, `b` or `c` costs the walk a call only at a
+      word start with a `"`, `'` or `#` after its prefix (`scan::prefix_end`,
+      the dispatch's first step).
+    - A bracket is a group only where literals are opaque: a walk that
+      cannot see a literal cannot tell the `(` of `Exclude<K, "(">` from a
+      group's. `Generics::with_literals` takes the lexer's literal function
+      and sees both; `Generics::new` sees neither, and its stack reduces to
+      the flat count of `<` and `>` from before HL-B2.
+    - TypeScript's walk is as before HL-B2 and still reads inside literals
+      and groups: the audited class stays open there. In
+      `let x: Exclude<K, ";">;` the quoted `;` ends the list, so `<` is an
+      `Operator`. Three rounds of review fuzzed a TypeScript walk that skips
+      literals, and each found lines worse than before HL-B2: a regex needs
+      the lexer's look-behind (D4), a template nested in `${…}` needs its
+      nesting, and a pairing started inside `${…}` needs the template state.
+      The frozen lexer holds that state; `docs/roadmap.md` records the fix.
+    - The line's pairing starts at the first `<` whose look-ahead is
+      undecided. Lexers ask in the line's order, from code, so a `"` that
+      closes a string carried from the line above opens nothing.
+    - Deviation: the walk does not tell group kinds apart. In the
+      mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
+    - At the list's own level the walk follows the lexer's stack: a `{`
+      ends the list, so `f::<{ N }>()` stays unlit, as an object type does,
+      and so does a `)` or `]`, which drops the lists above its group before
+      popping it. So `(f::<A) > (c)` compares, where the walk before let the
+      `)` pass and lit `f`. That pass served only the frozen TypeScript pin
+      `(X<B) > (c)`; TypeScript's walk has no groups, so it keeps the pin.
+      Measured over 300,000 fuzzed Rust lines, each `<` against the lexer's
+      reading: 8,264 lists better than `cfd546c1`, none worse, and none
+      worse than before HL-B2.
+    - The look-ahead's stack is a `u64`, one bit per entry; the pairing's
+      stack holds the groups beside the lists.
+    - Measured for the group rule beside the parent commit on 2026-12-03,
+      the two bench binaries alternated six times at load average 5 to 24,
+      the minimum of each: `lex_rust_long_line` −6% to −9%, `lex` +2% to
+      +5%, `lex_typescript` +5% to +9%, and the TypeScript line groups +7%
+      to +13%; TypeScript now walks as before HL-B2. The literal rule is not
+      measured yet.
 17. **JSX tag edges.** A self-closing `/ >` with spaces is one `Punctuation`,
     and a `/` not followed by `>` ends no tag. A child tag past the nesting
     room stays text: the stack could not store it, so its attributes would

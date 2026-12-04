@@ -164,6 +164,7 @@ Deferred table of its own.
 | Inline images | Images need an element beside text. | — |
 | ~~Code blocks: horizontal scroll per block, a wrap setting~~ | **Shipped 2026-11-07** (`98b4acfd`): a long code line scrolls sideways, and the `code_block_wrap` setting wraps it instead. See `superpowers/specs/2026-11-07-code-block-scroll-design.md`. | — |
 | ~~Code blocks: highlighting~~ | **Shipped 2026-11-16**, S1a to S4: our own lexers in `inkra-highlight`, neither tree-sitter nor syntect. See `superpowers/specs/2026-11-14-code-highlighting-design.md`, whose Deferred table holds what highlighting left out. | — |
+| Highlighting: one literal dispatch shared by the TypeScript lexer and its generic-list walk | The owner lifts the TypeScript lexer's freeze. It closes the three forms a walk without the lexer's state gets wrong: a regex (look-behind), a template nested in `${…}`, a pairing started inside `${…}`. Rust has it since HL-B2; code highlighting spec, S4 deviation 16. | — |
 | Code blocks: copy button on hover, editing comforts (Tab, closing fence, Enter keeps indent) | Asked 2026-11-07; the button needs a per-block hover state. | — |
 
 Known limits, accepted:

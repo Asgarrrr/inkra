@@ -2,10 +2,11 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
-use super::lex;
+use super::{lex, literals};
 use crate::TokenClass::{
     self, Comment, Constant, Function, Keyword, Operator, Property, Punctuation, String, Type,
 };
+use crate::scan::Generics;
 use crate::state::LineState;
 use crate::{Language, highlight};
 
@@ -393,6 +394,97 @@ fn every_other_token_resets_the_look_behind() {
         ("fn r#fn x", &[(0, 2, Keyword), (3, 7, Function)]),
         (". \"s\" x", &[(0, 1, Operator), (2, 5, String)]),
     ]);
+}
+
+#[test]
+fn a_name_before_a_turbofish_holding_brackets_is_a_function() {
+    for (text, name) in [
+        ("let v = cast::<[u8; 4]>(x);", "cast"),
+        ("x.into::<(A, [B; 2])>()", "into"),
+        ("f::<fn(A) -> [B; 2]>()", "f"),
+        ("f::<[[u8; 2]; 3]>()", "f"),
+    ] {
+        let at = text.find(name).unwrap();
+        assert!(
+            tokens(text).contains(&(at, at + name.len(), Function)),
+            "{text:?}"
+        );
+    }
+    // A `{` on the list's level drops it, in the lexer's stack too, so `f` is no call.
+    assert_eq!(tokens("f::<{ N }>()")[0], (1, 3, Punctuation));
+    for text in ["cast::<[u8; 4>(x)", "cast::<[u8;"] {
+        assert!(!tokens(text).contains(&(0, 4, Function)), "{text:?}");
+    }
+}
+
+#[test]
+fn a_literal_or_a_comment_in_a_turbofish_hides_its_bytes_from_it() {
+    for text in [
+        "f::<'('>()",
+        "f::<A /* ( */>()",
+        "f::<'>'>()",
+        "f::<';'>()",
+        "f::<b'('>()",
+        "f::<\";\">()",
+        "f::<r#\">\"#>()",
+        "f::<r\"\\\">()",
+    ] {
+        assert_eq!(tokens(text)[0], (0, 1, Function), "{text:?}");
+    }
+    // A literal left open, or a line comment, closes no list on its line; the `r` of `xr` is no
+    // prefix, so its `"` opens an escaped string.
+    for text in ["f::<'(>()", "f::<\">()", "f::<A // >()", "f::<xr\"\\\">()"] {
+        assert_ne!(tokens(text)[0], (0, 1, Function), "{text:?}");
+    }
+}
+
+/// The generic-list walk of a Rust line, which skips its literals.
+fn walk(line: &str) -> Generics<'_> {
+    Generics::with_literals(line.as_bytes(), literals::end)
+}
+
+#[test]
+fn a_literal_in_a_list_hides_its_bytes_from_it() {
+    for (line, end) in [
+        ("<\"(\", T>(x)", Some("<\"(\", T>")),
+        ("<'>' > b", Some("<'>' >")),
+        ("<\"\\\";\" > b", Some("<\"\\\";\" >")),
+        ("<a /* ; */ > b", Some("<a /* ; */ >")),
+        ("<\";\" ; b > c", None),
+        // A line comment, or a literal left open, closes no list on its line.
+        ("<a // > b", None),
+        ("<\"> b", None),
+        ("<a /* > b", None),
+    ] {
+        let end = end.map(str::len);
+        assert_eq!(walk(line).end(0), end, "{line:?}");
+        let long = format!("<{}{}", " ".repeat(80), &line[1..]);
+        let generics = walk(&long);
+        assert_eq!(generics.end(0), end.map(|end| end + 80), "{long:?}");
+        assert!(generics.paired(), "{long:?}");
+    }
+}
+
+#[test]
+fn a_line_comment_or_a_literal_left_open_answers_without_pairing() {
+    let pad = " ".repeat(80);
+    for line in [
+        format!("<a // {pad}> b"),
+        format!("<\"{pad}> b"),
+        format!("<a /* {pad}> b"),
+    ] {
+        let generics = walk(&line);
+        assert_eq!(generics.end(0), None, "{line:?}");
+        assert!(!generics.paired(), "{line:?}");
+    }
+}
+
+#[test]
+fn a_long_turbofish_after_a_string_closed_from_the_line_above_is_a_call() {
+    // The second line's `"` closes a string; read as an opener, it would hide the list.
+    let text = format!("\"a\nb\" + f::<A{}>()", " ".repeat(80));
+    let f = text.find('f').unwrap();
+    assert!(tokens(&text).contains(&(f, f + 1, Function)), "{text:?}");
 }
 
 #[test]
