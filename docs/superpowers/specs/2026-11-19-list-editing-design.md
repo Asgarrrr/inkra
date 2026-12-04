@@ -764,11 +764,22 @@ column (`column_after`, `Content::column`, `content_column`) is private to `item
 cannot compile one. An indent is read at a byte of its own line, past its quote part and before any
 inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both.
 
-Three rules rest on convention, since a `Written` measures any text it is given. `push_str` and
-`push_marker` take only text the command writes at a line's start. `pad` takes only a count of
-columns that a shift gave. A shift, one `Indent` less another, is a number (D4), so a command passes
-it to `pad` or a hunk and never back into an `Indent`. Reading the digits and the delimiter at a
-marker found that way is `marker_end`'s job (`items.rs:285-290`).
+A `Written` takes text only as a marker (`push_marker`, from a `Kind` and a step, which ends it),
+or as spaces (`pad`, `pad_to`). A marker that is measured but not written gives its content indent
+through `Indent::of_marker`, with no text built. A gutter's quote end is read through
+`Gutter::quote`, and `Gutter::indent` is private to `items`. Four rules rest on convention, since no
+cheap type closes them:
+
+- `Kind` comes from a marker the parse found (`Kind::at`) or from `Kind::first`; an enum's variants
+  let any module build one from any byte.
+- `pad` takes only a count of columns that a shift gave.
+- A shift, one `Indent` less another, is a number (D4), so a command passes it to `pad` or a hunk
+  and never back into an `Indent`.
+- `InnerWalk::new` takes the walk's inputs from `list_edit`'s reads of the line's holder and item,
+  which `items` cannot make, and checks none of them.
+
+Reading the digits and the delimiter at a marker found that way is `marker_end`'s job
+(`items.rs:285-290`).
 
 ## D10. Checked list edits
 

@@ -55,6 +55,19 @@ impl Kind {
         }
     }
 
+    /// The length of `nth(step)`.
+    pub(crate) fn width(self, step: u64) -> usize {
+        match self {
+            Self::Bullet(_) => 1,
+            Self::Number { value, digits, .. } => {
+                let shown = (value + step)
+                    .checked_ilog10()
+                    .map_or(1, |log| log as usize + 1);
+                shown.max(digits) + 1
+            }
+        }
+    }
+
     /// The marker `step` siblings past it, a number zero-padded to its digit count.
     pub(crate) fn nth(self, step: u64) -> String {
         match self {

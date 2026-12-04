@@ -31,7 +31,7 @@ fn the_quote_end_counts_the_columns_the_scan_takes_and_one_per_marker() {
         ("   > a", 0, 5, false),
         ("> q\na", 4, 0, false),
     ] {
-        let quote = gutter_on(&parse(text), line).quote;
+        let quote = gutter_on(&parse(text), line).quote();
         assert_eq!(quote, QuoteEnd { column, open }, "{text:?} at {line}");
     }
 }
@@ -79,8 +79,8 @@ proptest! {
             .into_offset_iter()
             .any(|(event, range)| matches!(event, Event::Start(Tag::Item)) && range.contains(&b));
         let marker = opening.len();
-        let content = Marker::at(&text, 0, marker).content_column - gutter_on(&markdown, 0).quote.column;
-        let indent = column_after(0, &text.as_bytes()[line..b]) - gutter_on(&markdown, line).quote.column;
+        let content = Marker::at(&text, 0, marker).content_column - gutter_on(&markdown, 0).quote().column;
+        let indent = column_after(0, &text.as_bytes()[line..b]) - gutter_on(&markdown, line).quote().column;
         prop_assert_eq!(held, indent >= content, "{:?}", text);
     }
 }
@@ -154,4 +154,48 @@ proptest! {
 fn an_indent_past_an_inner_quote_marker_panics() {
     let text = "- a\n  > - b";
     let _ = parse(text).indent(text, inkra_text::ByteOffset::new(8));
+}
+
+/// A marker's content indent measured on its line equals the one its written line gives, and a
+/// marker's width is its text's length.
+#[test]
+fn a_measured_marker_content_matches_the_written_one() {
+    use super::{Indent, Written};
+    use crate::items::kind::Kind;
+    let kinds = [
+        (Kind::Bullet(b'-'), 0),
+        (Kind::at("9. ", 0), 1),
+        (Kind::at("09) ", 0), 1),
+        (Kind::at("99. ", 0), 1),
+    ];
+    for (kind, step) in kinds {
+        assert_eq!(kind.width(step), kind.nth(step).len());
+    }
+    for text in [
+        "- a",
+        "> - a",
+        ">\t- a",
+        ">\t\t>- a",
+        "> > \t- a",
+        ">>  - a",
+    ] {
+        let markdown = parse(text);
+        let gutter = markdown.gutters.first();
+        for (target, (kind, blanks)) in (0..6).zip(
+            kinds
+                .into_iter()
+                .cycle()
+                .zip([" ", "\t", "  "].into_iter().cycle()),
+        ) {
+            let target = Indent(target);
+            let mut written = Written::reopened(gutter, text);
+            written.pad_to(target);
+            let (_, content) = written.push_marker(kind, blanks);
+            assert_eq!(
+                Indent::of_marker(gutter, text, target, kind, blanks),
+                content,
+                "{text:?} {target:?}"
+            );
+        }
+    }
 }

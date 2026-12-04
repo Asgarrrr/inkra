@@ -222,13 +222,13 @@ struct Continuation {
 fn continuation(line: &Line<'_>, item: usize, step: u64) -> Continuation {
     let doc = line.doc;
     let at = doc.markdown.structure.items[item].marker.get();
-    let mut out = line.container_prefix(Some(doc.marker_indent(item)));
-    let written = out.len();
+    let prefix = line.container_prefix(Some(doc.marker_indent(item)));
+    let written = prefix.len();
     let blanks = match doc.marker(item).content {
         Content::Blanks(blanks) => &doc.text[blanks],
         Content::Empty | Content::Indented => " ",
     };
-    let content = out.push_marker(&Kind::at(doc.text, at).nth(step), blanks);
+    let (mut out, content) = prefix.push_marker((Kind::at(doc.text, at), step), blanks);
     let task = line
         .gutter
         .and_then(|gutter| gutter.item.as_ref())
@@ -237,7 +237,7 @@ fn continuation(line: &Line<'_>, item: usize, step: u64) -> Continuation {
         out.push_str("[ ] ");
     }
     Continuation {
-        line: out.into_string(),
+        line: out,
         marker: written,
         content,
     }

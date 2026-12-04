@@ -21,7 +21,7 @@ pub struct Gutter {
     pub depth: usize,
     /// The bytes past the quote part on a line a gutter item holds (D11).
     pub item: Option<ItemPart>,
-    pub(crate) quote: QuoteEnd,
+    quote: QuoteEnd,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +69,11 @@ impl Gutter {
     #[must_use]
     pub fn quote_end(&self) -> ByteOffset {
         self.item.as_ref().map_or(self.range.end, |item| item.start)
+    }
+
+    /// Where the scan of its `>`s stopped.
+    pub(crate) fn quote(&self) -> QuoteEnd {
+        self.quote
     }
 }
 

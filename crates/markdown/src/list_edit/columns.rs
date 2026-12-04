@@ -5,6 +5,7 @@ use inkra_text::ByteOffset;
 
 use super::{Doc, Line};
 use crate::gutters::{Indent, Written};
+use crate::items::kind::Kind;
 
 impl Doc<'_> {
     /// The indent of `at`, a byte past its line's quote part.
@@ -39,5 +40,11 @@ impl Line<'_> {
     /// Its bytes through its last `>`, to write it anew from there.
     pub(super) fn reopened(&self) -> Written {
         Written::reopened(self.gutter, self.doc.text)
+    }
+
+    /// Where the content of `marker`, with `blanks` after it, starts once this line is written
+    /// anew from its last `>` with the marker at `target`.
+    pub(super) fn content_at(&self, target: Indent, marker: (Kind, u64), blanks: &str) -> Indent {
+        Indent::of_marker(self.gutter, self.doc.text, target, marker, blanks)
     }
 }

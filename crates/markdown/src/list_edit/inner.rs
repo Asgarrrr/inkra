@@ -61,13 +61,13 @@ impl<'a> Line<'a> {
             .take_while(|quote| quote.start < line)
             .filter(|quote| quote.end >= line)
             .count();
-        Some(InnerWalk {
-            line: self.range.clone(),
-            quotes: self.gutter.map_or(0, |gutter| gutter.depth),
-            marker_end: item.map(|at| marker_end(doc.text, items[at].marker.get())),
+        Some(InnerWalk::new(
+            self.range.clone(),
+            self.gutter.map_or(0, |gutter| gutter.depth),
+            item.map(|at| marker_end(doc.text, items[at].marker.get())),
             content,
             open,
-        })
+        ))
     }
 
     /// Its inner quotes' `>`s as the nearest line at or above it in its holder that shows them all
