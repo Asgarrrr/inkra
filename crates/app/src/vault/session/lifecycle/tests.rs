@@ -280,14 +280,15 @@ fn a_load_opens_a_closed_note() {
 }
 
 #[test]
-fn a_second_load_replaces_the_bound_note_in_its_phase() {
-    let mut life = Lifecycle::Open(Location::Vault, 1);
-    life.open(detached(), 2);
-    assert_eq!(life, Lifecycle::Open(detached(), 2));
+#[should_panic(expected = "a lifecycle binds once")]
+fn opening_an_open_note_again_panics() {
+    open(Location::Vault).open(detached(), ());
+}
 
-    let mut life = Lifecycle::Trashing(Some((Location::Vault, 1)));
-    life.open(gone(), 2);
-    assert_eq!(life, Lifecycle::Trashing(Some((gone(), 2))));
+#[test]
+#[should_panic(expected = "a lifecycle binds once")]
+fn opening_a_bound_trashing_note_again_panics() {
+    trashing(Location::Vault).open(gone(), ());
 }
 
 #[test]
@@ -410,7 +411,8 @@ fn event() -> impl Strategy<Value = Event> {
 
 proptest! {
     /// As in the store: one id loads at one kind of location, `EntryId::DETACHED` never has an entry,
-    /// and failed and done follow a begun trash. Everything else comes in any order.
+    /// failed and done follow a begun trash, and a load lands only on an unbound lifecycle.
+    /// Everything else comes in any order.
     #[test]
     fn no_event_sequence_reaches_a_wrong_state(
         detached_id in any::<bool>(),
@@ -421,7 +423,9 @@ proptest! {
         for event in events {
             let was_gone = life.is_gone();
             match event {
-                Event::Open => life.open(if detached_id { detached() } else { Location::Vault }, ()),
+                Event::Open if life.bound().is_none() => {
+                    life.open(if detached_id { detached() } else { Location::Vault }, ());
+                }
                 Event::Swapped(now, before, last) => {
                     let swap = life.swapped(
                         now.map(|secs| stamp(secs.into())),
@@ -443,7 +447,7 @@ proptest! {
                     life.trash_done();
                     (in_flight, done) = (false, true);
                 }
-                Event::TrashFailed | Event::TrashDone => {}
+                Event::Open | Event::TrashFailed | Event::TrashDone => {}
             }
             prop_assert!(!matches!(life, Lifecycle::Trashing(Some((Location::Detached(_), ())))));
             prop_assert_eq!(in_flight || done, matches!(life, Lifecycle::Trashing(_)));

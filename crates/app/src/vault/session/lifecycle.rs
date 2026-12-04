@@ -64,10 +64,14 @@ impl Swap {
 
 impl<B> Lifecycle<B> {
     /// A load that lands during our trash opens trashing.
+    ///
+    /// # Panics
+    /// If a note is already bound: a lifecycle binds once, and a second binding would drop its edits.
     pub(in crate::vault) fn open(&mut self, location: Location, bound: B) {
         *self = match mem::replace(self, Self::Closed) {
-            Self::Closed | Self::Open(..) => Self::Open(location, bound),
-            Self::Trashing(_) => Self::Trashing(Some((location, bound))),
+            Self::Closed => Self::Open(location, bound),
+            Self::Trashing(None) => Self::Trashing(Some((location, bound))),
+            Self::Open(..) | Self::Trashing(Some(_)) => panic!("a lifecycle binds once"),
         };
     }
 
