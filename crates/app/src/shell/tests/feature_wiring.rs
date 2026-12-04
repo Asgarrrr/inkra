@@ -10,6 +10,7 @@ use inkra_vault::{EntryId, Fs};
 
 use super::features::{shell_with, switch};
 use super::{open, open_vault_with, showing};
+use crate::feature::fakes::late::{FirstLateFake, LATE_CATALOG, SecondLateFake, late_ran};
 use crate::feature::fakes::wiring::{
     self, COUNT_CATALOG, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW, Held, ONCE, Rang,
     Times,
@@ -145,6 +146,22 @@ fn a_switch_off_s_own_note_change_reaches_no_listener_it_released(cx: &mut TestA
 
     assert_eq!(showing(&window, &mut visual), Some(a));
     assert_eq!(wiring::shown_heard(), heard);
+}
+
+/// Each command runs the handler its activation wired for it, whichever was wired first.
+#[gpui::test]
+fn each_command_runs_its_own_handler(cx: &mut TestAppContext) {
+    let (fs, _window, mut visual) =
+        shell_with(cx, Registry::new(&LATE_CATALOG, &Switches::default()));
+    switch(&fs, "late_fake", true, &mut visual);
+
+    visual.dispatch_action(SecondLateFake);
+    visual.run_until_parked();
+    assert_eq!(late_ran(), [0, 1]);
+
+    visual.dispatch_action(FirstLateFake);
+    visual.run_until_parked();
+    assert_eq!(late_ran(), [1, 1]);
 }
 
 #[test]

@@ -65,6 +65,11 @@ fn ran(command: usize) {
     RAN.set(ran);
 }
 
+/// How many times each command, first then second, ran on this thread.
+pub(crate) fn late_ran() -> [usize; 2] {
+    RAN.get()
+}
+
 /// How many times the live pane was hidden; `None` once no feature holds it.
 pub(crate) fn late_hidden(cx: &App) -> Option<usize> {
     let input = LATE_INPUT.with_borrow(|input| input.as_ref()?.upgrade())?;
