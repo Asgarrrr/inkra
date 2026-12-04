@@ -243,7 +243,9 @@ pub(super) fn run(
         }
         Op::HardLink { pick, folder, name } => {
             let to = folders[folder % folders.len()].join(format!("{}.md", NAMES[name]));
+            // A pick can be stale: the note it names may be gone since the last walk.
             if let Some((_, from, Kind::Note)) = picks.get(pick)
+                && fs.read_to_string(from).is_some()
                 && !exists(&to)
             {
                 fs.hard_link(from, to);
@@ -320,7 +322,7 @@ fn run_across(fs: &MemFs, vault: &Vault, under: &Path, cross: &Cross) -> Option<
     };
     let exists = fs.read_to_string(&to).is_some() || block_on(fs.read_dir(&to)).is_ok();
     if cross.link {
-        if entry.kind == Kind::Note && !exists {
+        if entry.kind == Kind::Note && fs.read_to_string(&from).is_some() && !exists {
             fs.hard_link(&from, to);
             return leaving.then_some(from);
         }

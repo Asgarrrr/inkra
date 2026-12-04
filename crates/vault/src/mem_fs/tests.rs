@@ -250,6 +250,15 @@ fn a_fixture_folder_over_a_file_panics() {
     fs.insert_dir("/vault/a.md");
 }
 
+/// As `ln`: a link from nothing fails, so a test cannot think it made one.
+#[test]
+#[should_panic(expected = "MemFs fixture")]
+fn a_fixture_link_from_nothing_panics() {
+    let fs = MemFs::new();
+    fs.insert_dir("/vault");
+    fs.hard_link(Path::new("/vault/gone.md"), "/vault/link.md");
+}
+
 #[test]
 fn insert_dir_creates_its_parents() {
     let fs = MemFs::new();

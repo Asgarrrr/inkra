@@ -6,7 +6,7 @@ use super::{Identity, MemFs, State};
 use crate::fs::{FileIdentity, Mtime};
 
 // Each fixture panics on a disk that cannot exist: a file over a folder, a folder over a file,
-// anything under a file, a link from a folder or onto a taken name.
+// anything under a file, a link from nothing, from a folder or onto a taken name.
 impl MemFs {
     /// Creates every parent directory. Reuses the identity if the path
     /// already exists, so writing to a file does not change what it is.
@@ -60,15 +60,11 @@ impl MemFs {
     }
 
     /// `to` holds a copy of `from`'s file and its identity; a save through one does not reach the
-    /// other. Links nothing when nothing is at `from`.
+    /// other.
     pub fn hard_link(&self, from: &Path, to: impl Into<PathBuf>) {
         let to = to.into();
         let mut state = self.state();
-        let (node, bytes) = match state.tree.file(from) {
-            Ok(file) => file,
-            Err(ErrorKind::IsADirectory) => fixture(from, Err(ErrorKind::IsADirectory)),
-            Err(_) => return,
-        };
+        let (node, bytes) = fixture(from, state.tree.file(from));
         let (stamped, body) = ((node.mtime, node.identity), Body::File(bytes.to_vec()));
         state.make_parents(&to);
         fixture(&to, state.tree.put(&to, body, || stamped));
