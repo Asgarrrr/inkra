@@ -90,7 +90,7 @@ impl Timeline {
         }
         let timeline = cx.global_mut::<Self>();
         if timeline.record(step, Instant::now()) && cfg!(not(debug_assertions)) {
-            eprintln!("{}", timeline.line());
+            crate::logger::stderr(timeline.line());
         }
     }
 

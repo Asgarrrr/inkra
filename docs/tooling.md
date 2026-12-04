@@ -63,6 +63,8 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   `file-wide-expect` fails a `#![expect]`, or a `#[expect]` on a `mod`, `impl` or `trait`, of a
   denied lint: either covers every later line. `no-print-below-app` bans `print!`, `eprint!` and their `ln` forms and `process::exit`
   outside `app` and build scripts; `app` prints on purpose (`timeline`, `vault_search`) and exits at launch.
+  `no-eprint-in-app` bans `eprint!` and `eprintln!` in `app`: they panic on a closed stderr, so
+  `app` writes each stderr line through `logger::stderr`.
   `shortcut-comment` fails the markers `TODO`, `XXX`, `todo:` and `fixme`, not words such as
   "workaround": banning honest words only teaches rewording.
 - **The hook waits on cargo's lock.** When another cargo process holds it past the hook's
