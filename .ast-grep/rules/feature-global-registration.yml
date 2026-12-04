@@ -4,17 +4,22 @@ language: Rust
 severity: error
 message: "a registration that outlives the feature: a switched-off feature could never release it; register through `Activation`"
 note: "`App::on_action` returns no `Subscription`, and the window-level `Context::on_action` matches too, on purpose."
+# Every module is a feature until listed below as not one, so a new feature is checked by default.
 files:
-  - crates/app/src/feature/**/*.rs
-  - crates/app/src/quick_open/**/*.rs
-  - crates/app/src/backlinks/**/*.rs
-  - crates/app/src/vault_search/**/*.rs
-  - crates/app/src/highlighting/**/*.rs
+  - crates/app/src/**/*.rs
 ignores:
   - '**/tests.rs'
   - '**/*_tests.rs'
   - '**/test_support.rs'
   - '**/tests/**'
+  # Not features: the launch, the off-screen shot harness, and the globals every view reads.
+  - crates/app/src/bootstrap.rs
+  - crates/app/src/bootstrap/**
+  - crates/app/src/shot/**
+  - crates/app/src/settings.rs
+  - crates/app/src/settings/**
+  - crates/app/src/theme.rs
+  - crates/app/src/theme/**
 rule:
   kind: call_expression
   has:

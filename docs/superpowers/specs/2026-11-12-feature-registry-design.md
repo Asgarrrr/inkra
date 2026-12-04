@@ -213,9 +213,10 @@ the feature its entity's `Context`, which derefs to `App`. Neither hands out the
 handle. The ast-grep rule below is the real guard. Dropping the `FeatureHandle` drops every subscription and entity, and
 with them the tasks those entities hold, since a dropped gpui `Task` is cancelled.
 
-An ast-grep rule in `.ast-grep/rules/`, scoped by path to the feature modules
-(`backlinks/`, `quick_open/`, `vault_search/`, `highlighting/`, `feature/`), bans the
-registrations that outlive
+An ast-grep rule in `.ast-grep/rules/` checks every module of `app` but those it lists as not
+features: `bootstrap`, `shot`, `settings` and `theme`. A new feature is checked by default. It also
+skips test files, by name (`tests.rs`, `*_tests.rs`, `test_support.rs`, `tests/`). The rule
+bans the registrations that outlive
 every entity: `cx.on_action(`, `set_global(`, `bind_keys(`, `observe_global(`,
 `observe_new(`, `observe_keystrokes(`. `App::on_action` returns no `Subscription`
 (gpui `app.rs:2750-2763`), so a feature that called it could never be switched off.

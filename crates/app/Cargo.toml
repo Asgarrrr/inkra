@@ -78,7 +78,7 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "a1f2e21c2c95c6679
 ] }
 # `MemFs` — tests must never reach the real filesystem.
 inkra-vault = { workspace = true, features = ["test-support"] }
-# For the scroll geometry and the index's snapshot diff: pure logic, no window.
+# Property tests of the pure logic in `app`, the parts that need no window.
 proptest = { workspace = true }
 # `#[gpui::bench]` expands to `criterion` paths.
 criterion = { workspace = true }
