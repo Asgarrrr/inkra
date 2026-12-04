@@ -270,7 +270,7 @@ fn a_layer_declared_again_keeps_its_listener_and_its_switch(cx: &mut TestAppCont
     let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
     fakes::heard();
 
-    visual.update(|_, cx| decorations::declare([&OTHER, &TODO_DECL], cx));
+    visual.update(|_, cx| decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id], cx));
     visual.simulate_input("x");
     visual.run_until_parked();
 
@@ -288,10 +288,7 @@ fn a_layer_left_out_loses_its_listener(cx: &mut TestAppContext) {
     fakes::heard();
 
     for (layers, typed) in [([&OTHER], "x"), ([&TODO_DECL], "y")] {
-        visual.update(|_, cx| {
-            decorations::declare(layers, cx);
-            decorations::enable([TODO_FAKE.id], cx);
-        });
+        visual.update(|_, cx| decorations::install(layers, [TODO_FAKE.id], cx));
         visual.simulate_input(typed);
         visual.run_until_parked();
     }

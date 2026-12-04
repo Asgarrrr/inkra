@@ -247,8 +247,7 @@ fn the_later_layer_in_the_catalog_wins_whatever_the_publish_order(cx: &mut TestA
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
     cx.update(|cx| {
-        decorations::declare([&TODO_DECL, &LATER], cx);
-        decorations::enable([TODO_FAKE.id], cx);
+        decorations::install([&TODO_DECL, &LATER], [TODO_FAKE.id], cx);
     });
 
     publish_color(LATER.id, ColorToken::Warning, &buffer, 0..4, cx);
@@ -268,7 +267,7 @@ fn switching_off_a_layer_without_marks_keeps_the_layout(cx: &mut TestAppContext)
     cx.run_until_parked();
     let before = shape_count();
 
-    cx.update(|cx| decorations::enable([], cx));
+    cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
     window.update(cx, |_, _, cx| cx.notify()).unwrap();
     cx.run_until_parked();
 
@@ -288,7 +287,7 @@ fn switching_off_reshapes_a_buffer_another_published_after(cx: &mut TestAppConte
     let tracked = cx.update(|cx| cx.new(|_| Buffer::new("")));
     cx.update(|cx| decorations::sync(&tracked, cx));
 
-    cx.update(|cx| decorations::enable([], cx));
+    cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
     cx.run_until_parked();
 
     assert_eq!(warning_runs(window, cx), [(9, false)]);
@@ -431,7 +430,7 @@ fn a_seed_for_a_layer_switched_off_since_its_open_draws_nothing(cx: &mut TestApp
         fakes::declare_todo(cx);
         let ready = Instant::now() + Duration::from_secs(3600);
         let opened = decorations::run_openers(text, &decorations::openers(cx), ready);
-        decorations::enable([], cx);
+        decorations::install([&TODO_DECL], [], cx);
         decorations::seed(&buffer, opened, cx);
     });
     window.update(cx, |_, _, cx| cx.notify()).unwrap();

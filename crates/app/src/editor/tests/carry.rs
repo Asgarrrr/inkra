@@ -251,8 +251,7 @@ fn a_layout_drawn_while_a_layer_trails_is_never_reused(cx: &mut TestAppContext) 
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("aaaa\nbbbb\n")));
     let window = cx.add_empty_window();
     window.update(|window, cx| {
-        decorations::declare([&TODO_DECL, &LATER], cx);
-        decorations::enable([TODO_FAKE.id], cx);
+        decorations::install([&TODO_DECL, &LATER], [TODO_FAKE.id], cx);
         recolour(
             TODO_LAYER,
             &buffer,
@@ -309,7 +308,7 @@ fn switching_a_layer_rebuilds_the_whole_note(cx: &mut TestAppContext) {
     let window = cx.add_empty_window();
     window.update(|window, cx| {
         let previous = coloured(&buffer, None, window, cx);
-        decorations::enable([], cx);
+        decorations::install([&TODO_DECL], [], cx);
         let (_, built) = builds(|| coloured(&buffer, Some(&previous), window, cx));
         assert_eq!(built, TWO_BLOCKS.split('\n').count());
     });
