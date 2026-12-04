@@ -9,6 +9,7 @@ use gpui::{App, AppContext as _, Context, Global, Task};
 use inkra_vault::{CONFIG_DIR, Fs};
 use serde_json::{Map, Value};
 
+use crate::theme::Theme;
 use crate::theme::store::{Choice, Chosen, describe, read_text, resolve};
 
 const FILE: &str = "settings.json";
@@ -247,6 +248,21 @@ impl SettingsStore {
             }
         }));
     }
+}
+
+/// Hands each global setting to its readers, for the launch's first frame and for every adoption
+/// alike. Returns the theme for the caller to place: an open theme picker previews over it.
+#[must_use]
+pub(crate) fn hand_out(settings: &Settings, cx: &mut App) -> Option<Arc<Theme>> {
+    // Destructured with no `..`: a new field does not compile until it is handed out here.
+    let Settings {
+        theme,
+        code_block_wrap,
+        // Not a global: the shell's registry takes them, built from them or switched by them.
+        features: _,
+    } = settings;
+    set_code_block_wrap(*code_block_wrap, cx);
+    theme.theme.clone()
 }
 
 /// Whether a code block wraps at the column rather than scrolling; `settings.json` sets it.

@@ -260,12 +260,12 @@ non-boolean keeps the adopted value, with a notice. The watcher re-reads it on
 an edit. `write_theme` preserves the other keys.
 
 The value reaches the layout through a sibling global, `CodeBlockWrap(bool)`
-in `settings.rs`, set where `adopt_settings` applies the settings.
-`GlobalTheme::set` returns early on an unchanged theme, so a change of
+in `settings.rs`, set by `settings::hand_out`. Both `adopt_settings` and
+`bootstrap::install_settings` call it, so the first window shapes with the
+right wrap. `GlobalTheme::set` returns early on an unchanged theme, so a change of
 `CodeBlockWrap` calls `refresh_windows` itself. It is set outside the branch
-that skips `install` while the theme picker is open. `bootstrap::install_settings`
-installs it from the loaded `Settings` beside the theme, so the first window
-shapes with the right wrap.
+that skips `install` while the theme picker is open: `hand_out` returns the
+theme for its caller to place.
 `Settings::default()` carries `false`. The layout reads it with
 `try_global`, so tests and the shot harness need not set it. There is no palette command yet
 (Deferred).
