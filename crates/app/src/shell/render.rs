@@ -109,18 +109,19 @@ impl Render for AppShell {
                 })
             })
             .map(|root| {
-                self.features.enabled().fold(root, |root, manifest| {
-                    let id = manifest.id;
-                    manifest.commands.iter().fold(root, |root, decl| {
-                        let action = decl.action;
-                        root.on_boxed_action(
-                            &*action.build(),
-                            cx.listener(move |shell, _: &dyn Action, window, cx| {
-                                shell.run_command(id, action, window, cx);
-                            }),
-                        )
+                self.features
+                    .enabled()
+                    .fold(root, |root, (feature, manifest)| {
+                        manifest.commands.iter().fold(root, |root, decl| {
+                            let action = decl.action;
+                            root.on_boxed_action(
+                                &*action.build(),
+                                cx.listener(move |shell, _: &dyn Action, window, cx| {
+                                    shell.run_command(feature, action, window, cx);
+                                }),
+                            )
+                        })
                     })
-                })
             })
             .on_action(cx.listener(Self::split_view))
             .on_action(cx.listener(Self::select_theme))

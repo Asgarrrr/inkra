@@ -32,10 +32,10 @@ actions!(quick_open, [QuickOpen]);
 /// Zed's file finder lists 100 too.
 const LIMIT: usize = 100;
 
-const QUICK_OPEN: FeatureId = FeatureId::new("quick_open");
+const FEATURE: FeatureId = FeatureId::new("quick_open");
 
 pub(crate) static MANIFEST: Manifest = Manifest {
-    id: QUICK_OPEN,
+    id: FEATURE,
     default_on: true,
     after_first_frame: false,
     commands: &[CommandDecl::new::<QuickOpen>(&["cmd-p"])],

@@ -36,10 +36,10 @@ mod tests;
 
 actions!(vault_search, [SearchVault]);
 
-const VAULT_SEARCH: FeatureId = FeatureId::new("vault_search");
+const FEATURE: FeatureId = FeatureId::new("vault_search");
 
 pub(crate) static MANIFEST: Manifest = Manifest {
-    id: VAULT_SEARCH,
+    id: FEATURE,
     default_on: true,
     after_first_frame: false,
     commands: &[

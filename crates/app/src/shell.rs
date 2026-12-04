@@ -143,7 +143,7 @@ impl AppShell {
             });
         let features = Self::vault_features(features, notes.read(cx).vault().is_some());
         Self::declare_layers(&features, cx);
-        decorations::enable(features.enabled().map(|manifest| manifest.id), cx);
+        decorations::enable(features.enabled().map(|(_, manifest)| manifest.id), cx);
         let (layout, mut groups, pending) = Self::restored_groups(
             read,
             &sides(CORE_PANES.iter().copied().chain(features.panes())),

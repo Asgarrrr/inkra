@@ -17,7 +17,7 @@ mod registry;
 mod tests;
 
 pub(crate) use catalog::Catalog;
-pub(crate) use registry::{FeatureHandle, Registry, Slot};
+pub(crate) use registry::{FeatureHandle, FeatureIx, Registry, Slot, Switched};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FeatureId(&'static str);

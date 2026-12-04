@@ -6,7 +6,7 @@ use gpui::{Context, Entity, EventEmitter, Window};
 use inkra_text::ByteOffset;
 use inkra_vault::{EntryId, Vault};
 
-use crate::feature::FeatureId;
+use crate::feature::FeatureIx;
 use crate::index::IndexSync;
 use crate::open::Open;
 use crate::picker::{Picker, PickerDelegate};
@@ -17,7 +17,7 @@ pub(crate) struct FeatureCx<'a, 'b> {
     pub(super) shell: &'a mut AppShell,
     pub(super) window: &'a mut Window,
     pub(super) cx: &'a mut Context<'b, AppShell>,
-    pub(super) feature: FeatureId,
+    pub(super) feature: FeatureIx,
 }
 
 impl FeatureCx<'_, '_> {

@@ -63,7 +63,7 @@ impl Activation<'_, '_> {
                 .iter()
                 .any(|pane| pane.id == view),
             "{view:?} is not a pane of {}",
-            self.0.feature.name()
+            self.0.shell.features.manifest(self.0.feature).id.name()
         );
         let entry = PaneEntry::new(entity);
         if !self.0.shell.is_visible(view) {
@@ -122,7 +122,7 @@ impl Activation<'_, '_> {
                 .iter()
                 .any(|decl| decl.id == layer),
             "{layer:?} is not a layer of {}",
-            self.0.feature.name()
+            self.0.shell.features.manifest(self.0.feature).id.name()
         );
         let subscription = decorations::listen(layer, Rc::new(f), self.0.cx);
         self.handle().keep(subscription);

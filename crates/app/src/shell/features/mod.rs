@@ -10,7 +10,7 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{FeatureHandle, FeatureId, Registry, Slot, over_budget};
+use crate::feature::{FeatureHandle, FeatureIx, Registry, Slot, Switched, over_budget};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -55,54 +55,57 @@ impl AppShell {
 
     /// Activates the dormant feature whose pane `view` is, once that pane shows (spec D6).
     pub(super) fn wake_pane(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.features.dormant_owner(view) {
-            self.activate(id, window, cx);
+        if let Some(feature) = self.features.dormant_owner(view) {
+            self.activate(feature, window, cx);
         }
     }
 
     fn activate_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for id in self.features.due() {
-            self.activate(id, window, cx);
+        for feature in self.features.due() {
+            self.activate(feature, window, cx);
         }
     }
 
     pub(super) fn run_command(
         &mut self,
-        id: FeatureId,
+        feature: FeatureIx,
         action: UnitAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.features.slot(id) {
+        match self.features.slot(feature) {
             // A palette opened before the switch went off.
             Slot::Off => return,
-            Slot::Dormant => self.activate(id, window, cx),
+            Slot::Dormant => self.activate(feature, window, cx),
             Slot::Active(_) => {}
         }
-        let Some(handler) = self.features.handler(id, action.type_id()) else {
+        let Some(handler) = self.features.handler(feature, action.type_id()) else {
+            let id = self.features.manifest(feature).id;
             let name = action.build().name();
             log::warn!("feature {} has no handler for {name}", id.name());
             return;
         };
-        self.with_feature(id, window, cx, |mut fcx| handler(&mut fcx));
+        self.with_feature(feature, window, cx, |mut fcx| handler(&mut fcx));
     }
 
-    fn activate(&mut self, id: FeatureId, window: &mut Window, cx: &mut Context<Self>) {
+    fn activate(&mut self, feature: FeatureIx, window: &mut Window, cx: &mut Context<Self>) {
         // Active before `activate` runs, so `Activation` has a handle to write into.
-        *self.features.slot_mut(id) = Slot::Active(FeatureHandle::default());
-        let activate = self.features.manifest(id).activate;
-        self.with_feature(id, window, cx, |fcx| activate(&mut Activation(fcx)));
-        Timeline::mark(Step::Activated(id.name()), cx);
+        *self.features.slot_mut(feature) = Slot::Active(FeatureHandle::default());
+        let manifest = self.features.manifest(feature);
+        self.with_feature(feature, window, cx, |fcx| {
+            (manifest.activate)(&mut Activation(fcx));
+        });
+        Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
     fn with_feature<R>(
         &mut self,
-        id: FeatureId,
+        feature: FeatureIx,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(FeatureCx) -> R,
     ) -> Option<R> {
-        if !matches!(self.features.slot(id), Slot::Active(_)) {
+        if !matches!(self.features.slot(feature), Slot::Active(_)) {
             return None;
         }
         let started = Instant::now();
@@ -110,10 +113,11 @@ impl AppShell {
             shell: self,
             window,
             cx,
-            feature: id,
+            feature,
         });
         let took = started.elapsed();
         if over_budget(took) {
+            let id = self.features.manifest(feature).id;
             log::warn!(
                 "feature {} took {took:.1?}, over its 2 ms budget",
                 id.name()
@@ -144,7 +148,7 @@ impl AppShell {
     pub(super) fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add("AppShell");
-        for manifest in self.features.enabled() {
+        for (_, manifest) in self.features.enabled() {
             context.add(manifest.id.name());
         }
         context
@@ -158,25 +162,29 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let replaced = self.features.apply(switches);
-        if replaced.is_empty() {
+        let changed = self.features.apply(switches);
+        if changed.is_empty() {
             return;
         }
-        decorations::enable(self.features.enabled().map(|manifest| manifest.id), cx);
-        for (id, old) in replaced {
-            let panes = self.features.manifest(id).panes;
-            if matches!(old, Slot::Off) {
-                self.change_layout(window, cx, |shell, _, cx| {
-                    for &pane in panes {
-                        shell.return_pane(pane, cx);
-                    }
-                });
-                continue;
-            }
+        decorations::enable(self.features.enabled().map(|(_, manifest)| manifest.id), cx);
+        for change in changed {
+            let (feature, handle) = match change {
+                Switched::On(feature) => {
+                    let panes = self.features.manifest(feature).panes;
+                    self.change_layout(window, cx, |shell, _, cx| {
+                        for &pane in panes {
+                            shell.return_pane(pane, cx);
+                        }
+                    });
+                    continue;
+                }
+                Switched::Off(feature, handle) => (feature, handle),
+            };
+            let panes = self.features.manifest(feature).panes;
             if self
                 .modal
                 .as_ref()
-                .is_some_and(|modal| modal.owner == Some(id))
+                .is_some_and(|modal| modal.owner == Some(feature))
             {
                 self.dismiss_modal(window, cx);
             }
@@ -194,7 +202,7 @@ impl AppShell {
                 }
             }
             // The handle goes last: its entities outlive their modal and their tabs.
-            drop(old);
+            drop(handle);
         }
         self.activate_due(window, cx);
         cx.notify();

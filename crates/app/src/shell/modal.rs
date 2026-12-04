@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use super::AppShell;
-use crate::feature::FeatureId;
+use crate::feature::FeatureIx;
 use crate::picker::{Dismissed, Picker, PickerDelegate};
 use crate::ui::{ContextMenu, Elevation, MenuClosed, elevated};
 
@@ -23,7 +23,7 @@ pub(super) struct Modal {
     at: Option<Point<Pixels>>,
     subscriptions: Vec<Subscription>,
     /// The feature that opened it: switching that feature off closes it.
-    pub(super) owner: Option<FeatureId>,
+    pub(super) owner: Option<FeatureIx>,
 }
 
 impl Modal {

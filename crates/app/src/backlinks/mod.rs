@@ -43,8 +43,10 @@ pub(crate) static BACKLINKS_PANE: PaneDecl = PaneDecl {
     move_action: UnitAction::of::<MoveBacklinksToOtherDock>(),
 };
 
+const FEATURE: FeatureId = FeatureId::new("backlinks");
+
 pub(crate) static MANIFEST: Manifest = Manifest {
-    id: FeatureId::new("backlinks"),
+    id: FEATURE,
     default_on: true,
     after_first_frame: false,
     commands: &[],

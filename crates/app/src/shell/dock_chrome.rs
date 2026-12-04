@@ -153,7 +153,7 @@ impl AppShell {
         let contributed = self
             .features
             .enabled()
-            .flat_map(|manifest| manifest.commands)
+            .flat_map(|(_, manifest)| manifest.commands)
             .flat_map(|decl| {
                 let buttons = decl
                     .buttons

@@ -193,7 +193,11 @@ fn switches(features: &str) -> Switches {
     let fs = MemFs::new();
     let json = format!(r#"{{"features":{features}}}"#);
     fs.insert_file("/vault/.inkra/settings.json", json);
-    let loaded = block_on(settings::load(&fs, Path::new("/vault"), &Settings::default()));
+    let loaded = block_on(settings::load(
+        &fs,
+        Path::new("/vault"),
+        &Settings::default(),
+    ));
     loaded.settings.features
 }
 

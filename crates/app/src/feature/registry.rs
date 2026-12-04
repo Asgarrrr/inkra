@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::{AnyEntity, Subscription};
 use inkra_layout::ViewId;
 
-use super::{BUILTIN, Catalog, FeatureId, Manifest};
+use super::{BUILTIN, Catalog, Manifest};
 use crate::pane::PaneDecl;
 use crate::settings::Switches;
 use crate::shell::FeatureCx;
@@ -21,11 +21,22 @@ pub(crate) struct Registry {
     launched: bool,
 }
 
+/// A feature of one registry: its position in that registry's catalog. Only the registry makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FeatureIx(usize);
+
 pub(crate) enum Slot {
     Off,
     /// On, not yet activated: its first command activates it.
     Dormant,
     Active(FeatureHandle),
+}
+
+/// What one `apply` changed for one feature.
+pub(crate) enum Switched {
+    On(FeatureIx),
+    /// The handle it held if it was active, for the caller to drop once its modal and panes are gone.
+    Off(FeatureIx, Option<FeatureHandle>),
 }
 
 /// Dropped when the feature is switched off, and its entities with it.
@@ -93,31 +104,34 @@ impl Registry {
         self.catalog
     }
 
-    pub(crate) fn enabled(&self) -> impl Iterator<Item = &'static Manifest> + '_ {
-        self.catalog
-            .manifests()
-            .iter()
+    /// Each feature with its manifest and slot, in catalog order.
+    fn features(&self) -> impl Iterator<Item = (FeatureIx, &'static Manifest, &Slot)> + '_ {
+        let manifests = self.catalog.manifests().iter().copied();
+        manifests
             .zip(&self.slots)
-            .filter(|(_, slot)| !matches!(slot, Slot::Off))
-            .map(|(&manifest, _)| manifest)
+            .enumerate()
+            .map(|(i, (manifest, slot))| (FeatureIx(i), manifest, slot))
+    }
+
+    pub(crate) fn enabled(&self) -> impl Iterator<Item = (FeatureIx, &'static Manifest)> + '_ {
+        self.features()
+            .filter(|(_, _, slot)| !matches!(slot, Slot::Off))
+            .map(|(feature, manifest, _)| (feature, manifest))
     }
 
     /// Each enabled feature's panes, in catalog order.
     pub(crate) fn panes(&self) -> impl Iterator<Item = &'static PaneDecl> + '_ {
         self.enabled()
-            .flat_map(|manifest| manifest.panes.iter().copied())
+            .flat_map(|(_, manifest)| manifest.panes.iter().copied())
     }
 
     /// The dormant feature that declares `view`; `None` if it is core, off or active.
-    pub(crate) fn dormant_owner(&self, view: ViewId) -> Option<FeatureId> {
-        self.catalog
-            .manifests()
-            .iter()
-            .zip(&self.slots)
-            .find(|(manifest, slot)| {
+    pub(crate) fn dormant_owner(&self, view: ViewId) -> Option<FeatureIx> {
+        self.features()
+            .find(|(_, manifest, slot)| {
                 matches!(slot, Slot::Dormant) && manifest.panes.iter().any(|pane| pane.id == view)
             })
-            .map(|(manifest, _)| manifest.id)
+            .map(|(feature, _, _)| feature)
     }
 
     pub(crate) fn launch(&mut self) {
@@ -125,49 +139,52 @@ impl Registry {
     }
 
     /// The dormant `after_first_frame` features, once launched; none before.
-    pub(crate) fn due(&self) -> Vec<FeatureId> {
+    pub(crate) fn due(&self) -> Vec<FeatureIx> {
         if !self.launched {
             return Vec::new();
         }
-        self.catalog
-            .manifests()
-            .iter()
-            .zip(&self.slots)
-            .filter(|(manifest, slot)| manifest.after_first_frame && matches!(slot, Slot::Dormant))
-            .map(|(manifest, _)| manifest.id)
+        self.features()
+            .filter(|(_, manifest, slot)| {
+                manifest.after_first_frame && matches!(slot, Slot::Dormant)
+            })
+            .map(|(feature, _, _)| feature)
             .collect()
     }
 
-    /// Each slot it changed, with the value it replaced: a feature switched off hands its handle back,
-    /// for the caller to drop once its modal is closed.
-    pub(crate) fn apply(&mut self, switches: &Switches) -> Vec<(FeatureId, Slot)> {
-        let mut replaced = Vec::new();
-        for (manifest, slot) in self.catalog.manifests().iter().zip(&mut self.slots) {
+    /// Each feature whose switch changed, in catalog order.
+    pub(crate) fn apply(&mut self, switches: &Switches) -> Vec<Switched> {
+        let mut changed = Vec::new();
+        let manifests = self.catalog.manifests().iter();
+        for (i, (manifest, slot)) in manifests.zip(&mut self.slots).enumerate() {
             let wanted = wanted(manifest, switches);
             if wanted == matches!(slot, Slot::Off) {
                 let new = if wanted { Slot::Dormant } else { Slot::Off };
-                replaced.push((manifest.id, std::mem::replace(slot, new)));
+                let feature = FeatureIx(i);
+                changed.push(match std::mem::replace(slot, new) {
+                    Slot::Off => Switched::On(feature),
+                    Slot::Dormant => Switched::Off(feature, None),
+                    Slot::Active(handle) => Switched::Off(feature, Some(handle)),
+                });
             }
         }
-        replaced
+        changed
     }
 
-    pub(crate) fn manifest(&self, id: FeatureId) -> &'static Manifest {
-        self.catalog.manifests()[self.index(id)]
+    pub(crate) fn manifest(&self, feature: FeatureIx) -> &'static Manifest {
+        self.catalog.manifests()[feature.0]
     }
 
-    pub(crate) fn slot(&self, id: FeatureId) -> &Slot {
-        &self.slots[self.index(id)]
+    pub(crate) fn slot(&self, feature: FeatureIx) -> &Slot {
+        &self.slots[feature.0]
     }
 
-    pub(crate) fn slot_mut(&mut self, id: FeatureId) -> &mut Slot {
-        let index = self.index(id);
-        &mut self.slots[index]
+    pub(crate) fn slot_mut(&mut self, feature: FeatureIx) -> &mut Slot {
+        &mut self.slots[feature.0]
     }
 
     /// `None` unless the feature is active and handles `action`.
-    pub(crate) fn handler(&self, id: FeatureId, action: TypeId) -> Option<Rc<Handler>> {
-        let Slot::Active(handle) = self.slot(id) else {
+    pub(crate) fn handler(&self, feature: FeatureIx, action: TypeId) -> Option<Rc<Handler>> {
+        let Slot::Active(handle) = self.slot(feature) else {
             return None;
         };
         handle
@@ -175,18 +192,6 @@ impl Registry {
             .iter()
             .find(|(type_id, _)| *type_id == action)
             .map(|(_, handler)| handler.clone())
-    }
-
-    fn index(&self, id: FeatureId) -> usize {
-        let Some(index) = self
-            .catalog
-            .manifests()
-            .iter()
-            .position(|manifest| manifest.id == id)
-        else {
-            panic!("{} is not in this registry's catalog", id.name());
-        };
-        index
     }
 }
 
