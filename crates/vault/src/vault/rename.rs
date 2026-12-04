@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::order::{Key, compare};
+use super::order::{self, Key, compare};
 use super::{Entry, EntryId, Vault};
 use crate::RelPath;
 use crate::fs::Kind;
@@ -24,35 +24,23 @@ impl Vault {
             return false;
         }
         let moving = subtree(entries, at);
-        let Some(moved) = entries[moving.clone()]
+        let moved: Vec<Entry> = entries[moving.clone()]
             .iter()
             .map(|entry| {
-                let rest = entry.path.as_path().strip_prefix(from.as_path()).ok()?;
-                let path = RelPath::new(&to.as_path().join(rest))?;
+                let path = entry.path.moved(from, to);
                 // A file's kind is its name's: a rename can turn an asset into a note.
                 let kind = match entry.kind {
                     Kind::Note | Kind::Asset => Kind::of_file(path.as_path()),
                     Kind::Dir => Kind::Dir,
                 };
-                Some(Entry {
+                Entry {
                     path,
                     kind,
                     ..entry.clone()
-                })
+                }
             })
-            .collect::<Option<Vec<Entry>>>()
-        else {
-            return false;
-        };
-        // `compare` reads a kind only where components diverge, so the row at `to` is `Equal` under
-        // the query of its own kind; a stale row's kind is unknown.
-        let displaced = [Kind::Dir, Kind::Note].into_iter().find_map(|kind| {
-            let query = Key::new(to, kind);
-            let at = entries
-                .binary_search_by(|entry| compare(&Key::new(&entry.path, entry.kind), &query))
-                .ok()?;
-            Some(subtree(entries, at))
-        });
+            .collect();
+        let displaced = order::at(entries, to).map(|at| subtree(entries, at));
         let gone: Vec<EntryId> = displaced
             .clone()
             .map(|block| entries[block].iter().map(|entry| entry.id).collect())

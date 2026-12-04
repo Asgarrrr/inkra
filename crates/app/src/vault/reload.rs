@@ -49,14 +49,16 @@ impl NoteStore {
         last: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let now = self
+        let listed = self
             .vault
             .as_ref()
-            .and_then(|vault| vault.read(cx).entry(id))
-            .map(|entry| entry.mtime);
+            .is_some_and(|vault| vault.read(cx).entry(id).is_some());
+        if listed {
+            return;
+        }
         let swap = self
             .sessions
-            .update(id, |life| life.swapped(now, now, || Some(last)));
+            .update(id, |life| life.swapped(None, None, || Some(last)));
         if swap.flipped {
             cx.emit(GoneChanged(id));
         }

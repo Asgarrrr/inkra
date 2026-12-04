@@ -57,10 +57,21 @@ pub(super) fn sorted(rows: Vec<Row>) -> Vec<Row> {
 
 /// The index of the row at `path` in `entries`, sorted by `compare`, unless that row is not a `kind`.
 pub(super) fn position(entries: &[Entry], path: &RelPath, kind: Kind) -> Option<usize> {
+    search(entries, path, kind).filter(|&at| entries[at].kind == kind)
+}
+
+/// The index of the row at `path` in `entries`, sorted by `compare`, whatever its kind.
+pub(super) fn at(entries: &[Entry], path: &RelPath) -> Option<usize> {
+    [Kind::Dir, Kind::Note]
+        .into_iter()
+        .find_map(|kind| search(entries, path, kind))
+}
+
+/// The query's kind places `path` among its siblings, so a row of another kind there may be missed.
+fn search(entries: &[Entry], path: &RelPath, kind: Kind) -> Option<usize> {
     let query = Key::new(path, kind);
     // `compare` reads a kind only where components diverge, so a row at exactly `path` is `Equal`.
-    let at = entries
+    entries
         .binary_search_by(|entry| compare(&Key::new(&entry.path, entry.kind), &query))
-        .ok()?;
-    (entries[at].kind == kind).then_some(at)
+        .ok()
 }
