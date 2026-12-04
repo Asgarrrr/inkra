@@ -4,13 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use gpui::{App, Context, Entity, Priority, SharedString, Subscription};
+use gpui::{App, Context, Entity, SharedString, Subscription};
 use inkra_index::live::Status;
 use inkra_index::{IndexSnapshot, NoteQuery};
-use inkra_vault::Jobs;
 
 use super::{Arrival, Picker, PickerDelegate, Update};
-use crate::background::Background;
 use crate::count::thousands;
 use crate::index::{IndexSync, IndexWatch};
 
@@ -45,7 +43,7 @@ pub(crate) trait IndexDelegate: PickerDelegate {
     type Found: Send + 'static;
     /// A row's identity across refreshes: what a refresh keeps selected.
     type Key: PartialEq;
-    /// What `search` reads notes through, taken on the foreground.
+    /// What `search` works with besides the snapshot and the query, taken on the foreground.
     type Reads: Send + 'static;
 
     fn runs(&mut self) -> &mut Runs;
@@ -58,7 +56,6 @@ pub(crate) trait IndexDelegate: PickerDelegate {
         reads: Self::Reads,
         snapshot: &IndexSnapshot,
         query: &NoteQuery,
-        jobs: &dyn Jobs,
         cancel: &AtomicBool,
     ) -> impl Future<Output = Option<Self::Found>> + Send;
     /// Replaces the rows with a run's answer, before the picker lands it.
@@ -159,18 +156,15 @@ impl Runs {
         } = started;
         let (snapshot, query) = (sync.read(cx).index().snapshot(), Arc::new(query));
         let reads = delegate.reads(cx);
-        let jobs = Background {
-            executor: cx.background_executor().clone(),
-            priority: Priority::default(),
-        };
+        let executor = cx.background_executor().clone();
         let begun = Instant::now();
         // Off the foreground: dropping it drops the scans' scope on a background thread.
         Update::Pending(cx.background_executor().spawn(async move {
             if let Some(wait) = wait {
-                jobs.executor.timer(wait).await;
+                executor.timer(wait).await;
             }
             released.await;
-            let found = D::search(reads, &snapshot, &query, &jobs, &cancel).await?;
+            let found = D::search(reads, &snapshot, &query, &cancel).await?;
             Some(Ran::Found(Box::new(Landed {
                 id,
                 run,
