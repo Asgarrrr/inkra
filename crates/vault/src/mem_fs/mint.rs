@@ -79,26 +79,25 @@ fn mint(next_inode: &mut u64, clock: &mut u64) -> Stamped {
     (next_tick(clock), identity)
 }
 
-/// The device every minted identity is on; a fixture may give another.
-const DEVICE: u64 = 1;
-
 fn next_identity(next_inode: &mut u64) -> FileIdentity {
     let inode = *next_inode;
-    *next_inode += 1;
-    FileIdentity {
-        device: DEVICE,
-        inode,
-    }
+    *next_inode = past(inode);
+    FileIdentity { device: 1, inode }
 }
 
 impl State {
-    /// A given identity enters: the counter rises past it, so no mint repeats it.
+    /// A given identity enters: the counter rises past its inode, so no mint repeats it.
     pub(super) fn admit(&mut self, identity: FileIdentity) -> Identity {
-        if identity.device == DEVICE {
-            self.next_inode = self.next_inode.max(identity.inode.saturating_add(1));
-        }
+        self.next_inode = self.next_inode.max(past(identity.inode));
         Identity::Given(identity)
     }
+}
+
+/// The inode after `inode`; only a fixture's given inode can leave none.
+fn past(inode: u64) -> u64 {
+    inode
+        .checked_add(1)
+        .unwrap_or_else(|| panic!("MemFs fixture: inode {inode} leaves no inode to mint"))
 }
 
 /// Advances one second. A fixed clock would make every write of a path

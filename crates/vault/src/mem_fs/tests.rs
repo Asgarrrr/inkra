@@ -282,6 +282,19 @@ fn a_fixture_link_onto_a_taken_name_panics() {
     fs.hard_link(Path::new("/vault/a.md"), "/vault/b.md");
 }
 
+/// A given inode that leaves no inode to mint makes a disk that cannot exist.
+#[test]
+#[should_panic(expected = "MemFs fixture")]
+fn a_fixture_identity_that_leaves_no_inode_to_mint_panics() {
+    let fs = MemFs::new();
+    fs.insert_dir("/vault");
+    let last = crate::fs::FileIdentity {
+        device: 1,
+        inode: u64::MAX,
+    };
+    fs.insert_file_with_identity("/vault/a.md", "a", last);
+}
+
 #[test]
 fn insert_dir_creates_its_parents() {
     let fs = MemFs::new();
