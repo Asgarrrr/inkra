@@ -330,11 +330,13 @@ before it, and the deadline starts after that parse. The function lexes the
 blocks in document order until the deadline. A text's size gates nothing: the
 core's parse runs for every note, and the first frame needs it anyway. On a
 note over 500 000 bytes, which an earlier size limit kept from the open
-function, the first frame comes coloured, and later than before by at most the
-landing budget (8 ms), plus one block's lex past the deadline (0.42 ms seen),
-plus the landing's seed on the main thread, which the deadline does not bound.
-On 4 MB of 60 KB rust blocks, a release build saw the seed take 2.65 ms and the
-first frame come at 13.16 ms against 2.28 ms before. The core's parse, by
+function, the first frame comes with the blocks lexed before the deadline
+coloured. The note lands later than before by at most the landing budget
+(8 ms), plus one block's lex per open function past the deadline (0.42 ms
+seen), plus the landing's seed on the main thread, which the deadline does not
+bound. On 4 MB of 60 KB rust blocks, a release build saw the seed take 2.65 ms
+and the note land with its parse 13.16 ms after its load, against 2.28 ms
+before. The core's parse, by
 `cargo bench -p inkra-markdown --bench
 parse` medians on 2026-11-15:
 

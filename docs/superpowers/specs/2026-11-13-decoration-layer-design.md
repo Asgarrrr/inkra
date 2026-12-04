@@ -519,19 +519,21 @@ number.
     thread, with or without a layer. A note launched by path (`Launch::Note`)
     parses on the main thread in `build_shell`, where its load already ran,
     before the first frame. The `note-buffer-born-parsed` ast-grep rule refuses
-    a `Buffer::new` elsewhere in `app` outside `NameField`, the bench and tests.
+    a `Buffer::new`, a renamed import or a type alias of `Buffer`, and
+    `<Buffer>::new` elsewhere in `app` outside `NameField`, the bench and tests.
     A reload parses its new text beside its diff when the diff edits something;
     `parses::adopt` keeps that parse at the version the apply makes. Zed also
     builds its text buffer in the load task (`project/src/buffer_store.rs:710-719`),
     but parses after the buffer exists, keyed by version, with a 1 ms main-thread
     wait; we parse in the load task, because a first frame without the parse
     draws raw markup and then reflows. The deadline starts after the parse. On a
-    note over 500 000 bytes the first frame comes coloured, and later than
-    before by at most the landing budget (8 ms), plus one block's lex past the
+    note over 500 000 bytes the first frame comes with the blocks lexed before
+    the deadline coloured. The note lands later than before by at most the
+    landing budget (8 ms), plus one block's lex per open function past the
     deadline (0.42 ms seen), plus the landing's `decorations::seed` on the main
     thread, which the deadline does not bound. On 4 MB of 60 KB rust blocks, a
-    release build saw the seed take 2.65 ms and the first frame come at
-    13.16 ms against 2.28 ms before.
+    release build saw the seed take 2.65 ms and the note land with its parse
+    13.16 ms after its load, against 2.28 ms before.
 
 ## Deferred
 
