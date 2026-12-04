@@ -90,11 +90,19 @@ An item a scene needs widens its **cfg**, not its visibility:
 `#[cfg(any(test, feature = "shot"))]` when tests read it too, else
 `#[cfg(feature = "shot")]`. Such items are probes of where something was drawn
 (`Sidebar::row_center`, `AppShell::tab_center`), fixtures (`images::png`,
-`Registry`'s `Default`) and the backdrop (`AppShell::set_backdrop`). The first
-was `sidebar::row_center`, which was `#[cfg(test)]`: the runner clicks sidebar
-rows from a normal build, and two callers must not each hard-code the row
-pitch. On 2026-12-04, 17 such attributes sat in 13 product files, `lib.rs`'s
-`mod shot` aside.
+`Registry`'s `Default`) and the backdrop's setter (`AppShell::set_backdrop`).
+The first was `sidebar::row_center`, which was `#[cfg(test)]`: the runner
+clicks sidebar rows from a normal build, and two callers must not each
+hard-code the row pitch. On 2026-12-04, `crates/app/src` held 18
+`feature = "shot"` attributes in 14 files. One is `lib.rs`'s `mod shot`; the
+other 17 sit in 13 product files.
+
+The backdrop breaks this rule. `AppShell.backdrop` is a field of the product
+type, ungated, and the shell's root element paints it. Only the stage sets it,
+through the gated `set_backdrop`. It sits in `AppShell` because nothing else
+can paint behind the root view. gpui's `Window::draw_roots` draws the root view
+first, and everything else paints on top of it. The Metal renderer clears each
+frame to black, and gpui exposes no clear colour. The fix is deferred below.
 
 ### What is shared, and what is only mirrored
 
@@ -242,6 +250,7 @@ and no signal.
 | Driving the real binary (system keyboard, AX output) | When something must be proven that only the real `MacPlatform` does — IME, menus, the accessibility tree. `scripts/ax-text-probe.swift` is the existing precedent and stays the tool for it. |
 | A scene script language | When writing a scene in Rust is demonstrably the bottleneck. It has not been tried yet. |
 | Forcing a 1× capture | When a shot has to be compared across machines. |
+| The stage as the window root, owning the backdrop | When `AppShell` stops being the window root, for example with multi-window. The stage's root view then paints the backdrop, and `AppShell` loses the field. Cost: every scene's `WindowHandle<AppShell>` in `shot/` becomes a stage handle. `shell/leave.rs` (`window.root::<AppShell>()`) and `shell/open_vault.rs` (`replace_root`) stop assuming the shell is the root. |
 
 ## What this does not change
 
