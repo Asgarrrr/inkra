@@ -57,7 +57,8 @@ impl Hull {
             COPIED.set(COPIED.get() + front.len() + gap.len());
         }
         if past > end {
-            let gap = &text[end..end.max(at)];
+            // `end` can lie past the text `next` shortened; `at` never does.
+            let gap = &text[end.min(at)..at];
             let back = &removed[end.max(at) - at..];
             self.grown(first).extend(gap.iter().chain(back));
             #[cfg(test)]

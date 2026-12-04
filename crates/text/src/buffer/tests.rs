@@ -524,6 +524,21 @@ fn a_backspace_run_into_old_text_copies_each_erased_byte_once() {
     assert_eq!(buf.text(), "abc");
 }
 
+/// The hull ends past the shorter text the erase leaves.
+#[test]
+fn an_erase_over_a_run_and_text_on_both_sides_folds_into_one_step() {
+    let mut buf = Buffer::new("abcd");
+    apply(
+        &mut buf,
+        &[Change::Timed(0, 2, 2, "xyz"), Change::Timed(50, 1, 7, "")],
+    );
+
+    assert_eq!(buf.text(), "a");
+    assert!(buf.undo().is_some());
+    assert_eq!(buf.text(), "abcd");
+    assert!(buf.undo().is_none());
+}
+
 /// `⌫` at the end, then a key and `⌫` at the start, alternating in one run: the step's edits grow,
 /// its hull does not.
 #[test]
