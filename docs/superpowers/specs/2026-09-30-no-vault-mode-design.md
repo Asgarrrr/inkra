@@ -224,6 +224,11 @@ guards are then unreachable without a vault, but they read the store's
    built once in `AppShell::new`.
 3. A detached note never shares a store with a vault. Held by `NoteStore`'s
    two constructors and `adopt` becoming private.
+4. A feature exists only in vault mode (registry audit 2026-12-03). `VaultPanes`
+   owns the feature `Registry`; the shell keeps only its `Catalog`, for `⌘O`. A
+   shell with no vault drops the registry it is given, so no settings switch can
+   turn a feature on, and every `FeatureCx` holds the vault and its index
+   (feature registry spec, D3 and D4).
 
 ## Deviations from Zed
 
@@ -238,6 +243,10 @@ guards are then unreachable without a vault, but they read the store's
   sidebar entity does not exist without a vault; the shell draws its empty
   column. Reason: with no folder, `⌘N` has nowhere to create, and an existing
   but empty tree is what let the dead name field happen.
+- Zed's features register per workspace, which exists with zero worktrees. Ours
+  live in `VaultPanes` (invariant 4). Reason: every built-in feature reads the
+  index or the vault, and a registry kept beside no vault let a settings switch
+  revive a feature with nothing to read.
 
 ## Tests
 

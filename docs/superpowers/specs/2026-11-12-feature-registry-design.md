@@ -175,7 +175,8 @@ action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. 
 `Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
 the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` for a dormant
 feature only, and `Registry::finish` takes it with the handle: it is the one writer of an active
-slot. `Activation` fills its own handle and pane list, and the shell stores them once `activate`
+slot. A `Begun` carries its manifest, so the shell activates a feature without a second registry
+lookup. `Activation` fills its own handle and pane list, and the shell stores them once `activate`
 returns, so the slot stays dormant while `activate` runs. An activation wires only what its
 manifest declares: `on_command`, `register_pane` and `on_text_change` assert it in every build,
 and an ast-grep rule bans `debug_assert!` under `feature/` and `shell/features/`. The handle
@@ -184,19 +185,19 @@ entity and end with it.
 `FeatureCx` holds a `&mut Window`, not an `Option`, since every activation and handler runs
 with a window.
 
-The registry is owned by the
-`AppShell`, one per shell: `⌘O` builds a fresh shell by `replace_root`
-(`shell/open_vault.rs:125`), and a feature holds vault-specific entities. Zed does
-the same: its features register per workspace through `observe_new::<Workspace>`.
-The wiring lives in `shell/features/mod.rs`; `shell.rs` is at 388 lines.
+The registry is owned by the shell's `VaultPanes`, one per shell with a vault: `⌘O` builds
+a fresh shell by `replace_root` (`shell/open_vault.rs`), and a feature holds vault-specific
+entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds the next shell's
+registry from it. Zed's features register per workspace through `observe_new::<Workspace>`;
+see "What Zed does" for where we differ. The wiring lives in `shell/features/mod.rs`.
 
 A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
 registration (D5), everything the handle tracks. `FeatureCx` (`shell/features/cx.rs`) is what
 a command handler, a pick or an event receives: host calls (D4), `update` and owned modals. It
 registers nothing, so a handler cannot grow the handle on each call; the compiler, not review,
-enforces the split. `Activation` derefs to `FeatureCx`, as gpui's `Context` derefs to `App`.
-Neither hides gpui: `Activation::new` and `FeatureCx::update` hand the feature its entity's
+enforces the split. `Activation` does not deref to `FeatureCx`: it repeats the reads and leaves
+out the calls that act (D4). Neither hides gpui: `Activation::new` and `FeatureCx::update` hand the feature its entity's
 `Context`, which derefs to `App`. Neither hands out the `AppShell` or the handle. The ast-grep rule below is the
 real guard. Dropping the `FeatureHandle` drops every subscription and entity, and
 with them the tasks those entities hold, since a dropped gpui `Task` is cancelled.
@@ -259,10 +260,10 @@ Revision 2 listed `follow(spot)`. It is dropped: `Spot` and `LinkActivated` come
 from the link-landing spec, which is not implemented. The call joins this table
 when that spec lands.
 
-Deviation (slice 1b): `index()` and `vault()` return an `Option`, `None` with no vault
-open, so a feature's `activate` returns early instead of the host checking first. Quick
-open's most-recent order is the shell's `recent`, read through `recent()`; the feature
-keeps no list of its own.
+As built (registry audit 2026-12-03): with no vault open, the shell holds no registry, so no
+feature exists, activates or switches on. `index()` and `vault()` return entities: `FeatureCx`
+exists only with a vault, and it holds clones of both. Quick open's most-recent order is the
+shell's `recent`, read through `recent()`; the feature keeps no list of its own.
 
 Deviation (slice 3): `open` takes the range to select, `open(file, at, Open)` with
 `at: Option<Range<ByteOffset>>`. A vault-search hit lands selected; quick open and
@@ -394,8 +395,8 @@ A feature that owns a pane stops work when the pane is hidden. Backlinks marks
 itself stale on `NotesChanged` and on a build applying while hidden, and rebuilds once when shown.
 
 Activation states, as built: off, dormant, or active (`Slot`, `feature/registry.rs`).
-`activate` is infallible, so there is no failed state; a feature that cannot start
-(no vault open, D4) returns early and stays inert.
+`activate` is infallible, so there is no failed state. With no vault open no feature
+exists (D4), so none waits for one.
 
 In the running app, a panic in `activate` aborts the process, in every build. No build profile
 sets `panic`, so the panic unwinds, but every activation runs under one of gpui's `extern "C"`
@@ -627,8 +628,9 @@ stable API promise, a marketplace, multiple instances of one pane.
 - Zed reads one `index.json` at startup and registers contributions from it as data
   (`vendor/zed-reference/crates/extension_host/src/extension_host.rs:416-453`).
   Built-in manifests here are `const`, so there is no file at all.
-- Zed registers features per workspace (`observe_new::<Workspace>`). We follow it:
-  one registry per `AppShell`.
+- Zed registers features per workspace (`observe_new::<Workspace>`), and a workspace
+  exists with no worktree. We follow it with one registry per vault, held by the shell's
+  `VaultPanes`: a shell with no vault holds none, so no feature can need a vault it lacks.
 - Zed loads its panels from a task spawned while the workspace is set up
   (`vendor/zed-reference/crates/zed/src/zed.rs:778-818`). We follow it for
   `AfterFirstFrame` (D6), in place of a `window.defer` from the first render.
