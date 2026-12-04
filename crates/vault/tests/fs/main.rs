@@ -1,5 +1,4 @@
 //! The `Fs` contract: each shared rule runs on `RealFs`, in a temporary folder, and on `MemFs`.
-//! Separate from the unit tests because it touches the disk.
 
 #![expect(
     clippy::expect_used,
@@ -49,19 +48,18 @@ fn absent() -> Stamp {
     }
 }
 
-fn kind_of<T>(result: inkra_vault::Result<T>) -> Option<ErrorKind> {
-    result.err().and_then(|error| error.io_kind())
-}
-
 /// A call's result as a contract row states it.
 fn outcome<T>(result: inkra_vault::Result<T>) -> Result<(), Option<ErrorKind>> {
     result.map(drop).map_err(|error| error.io_kind())
 }
 
 /// `rule` on `RealFs` in a fresh temp folder, and on `MemFs` at `/vault`; both must observe `expected`.
-fn on_both<T: PartialEq + Debug>(name: &str, rule: impl Fn(&dyn Fs, &Path) -> T, expected: &T) {
-    // Its own prefix, so a rule's folder never collides with a `real_fs` test's running beside it.
-    let dir = TempDir::new(&format!("rule-{name}"));
+fn on_both<T: PartialEq + Debug>(rule: impl Fn(&dyn Fs, &Path) -> T, expected: &T) {
+    // libtest names a test's thread by its path, so no two rules share a folder; the prefix keeps
+    // a rule's folder apart from a `real_fs` test's.
+    let test = std::thread::current();
+    let name = test.name().expect("on_both runs inside a #[test]");
+    let dir = TempDir::new(&format!("rule-{}", name.replace("::", "-")));
     assert_eq!(&rule(&RealFs, &dir.0), expected, "RealFs");
     let mem = MemFs::new();
     mem.insert_dir("/vault");

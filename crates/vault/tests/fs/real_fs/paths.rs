@@ -8,7 +8,7 @@ use futures::executor::block_on;
 use inkra_vault::{Fs, RealFs};
 
 use super::names;
-use crate::{TempDir, kind_of};
+use crate::{TempDir, outcome};
 
 /// APFS is case-insensitive-but-preserving by default, so this only exercises
 /// the same-identity branch on real disk, never on the case-sensitive `MemFs`.
@@ -73,7 +73,7 @@ fn rename_of_a_symlink_refuses_to_destroy_a_different_note() {
 
     let result = block_on(RealFs.rename(&link, &other));
 
-    assert_eq!(kind_of(result), Some(ErrorKind::AlreadyExists));
+    assert_eq!(outcome(result), Err(Some(ErrorKind::AlreadyExists)));
     assert_eq!(fs::read_to_string(&other).expect("read"), "theirs");
     assert!(
         fs::symlink_metadata(&link).expect("stat").is_symlink(),

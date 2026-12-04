@@ -1,17 +1,15 @@
-//! Reading through `Fs`: what `load`, `read_bytes`, `read_dir`, `list_files` and `check_dir`
-//! observe, the same on both backends.
+//! What the reading calls of `Fs` observe, the same on both backends.
 
 use std::io::ErrorKind;
 
 use futures::executor::block_on;
 use inkra_vault::{Kind, New, VaultError};
 
-use crate::{absent, kind_of, listed, on_both, put, read};
+use crate::{absent, listed, on_both, outcome, put, read};
 
 #[test]
 fn load_folds_line_endings_and_stamps_the_stored_bytes() {
     on_both(
-        "load-folds",
         |fs, root| {
             let note = root.join("note.md");
             block_on(fs.save(&note, "été\r\ntwo\r\n", absent())).expect("save");
@@ -37,7 +35,6 @@ fn load_folds_line_endings_and_stamps_the_stored_bytes() {
 fn bytes_that_are_not_utf8_read_as_bytes_and_do_not_load() {
     const BYTES: &[u8] = b"\x89PNG\r\n\x1a\n\xff\x00";
     on_both(
-        "not-utf8",
         |fs, root| {
             let file = root.join("photo.png");
             put(fs, &file, BYTES);
@@ -54,18 +51,17 @@ fn bytes_that_are_not_utf8_read_as_bytes_and_do_not_load() {
 #[test]
 fn read_bytes_reads_max_len_and_refuses_one_byte_more() {
     on_both(
-        "read-bytes-cap",
         |fs, root| {
             let file = root.join("index.idx");
             put(fs, &file, b"\x00\xffcache");
             (
                 block_on(fs.read_bytes(&file, 7)).ok(),
-                kind_of(block_on(fs.read_bytes(&file, 6))),
+                outcome(block_on(fs.read_bytes(&file, 6))),
             )
         },
         &(
             Some(b"\x00\xffcache".to_vec()),
-            Some(ErrorKind::FileTooLarge),
+            Err(Some(ErrorKind::FileTooLarge)),
         ),
     );
 }
@@ -74,7 +70,6 @@ fn read_bytes_reads_max_len_and_refuses_one_byte_more() {
 #[test]
 fn read_dir_lists_direct_children_by_kind() {
     on_both(
-        "read-dir",
         |fs, root| {
             for file in [
                 "a.md",
@@ -116,7 +111,6 @@ fn read_dir_lists_direct_children_by_kind() {
 #[test]
 fn read_dir_reports_the_size_and_identity_load_reports() {
     on_both(
-        "read-dir-size",
         |fs, root| {
             let note = root.join("a.md");
             put(fs, &note, "four");
@@ -132,7 +126,6 @@ fn read_dir_reports_the_size_and_identity_load_reports() {
 #[test]
 fn list_files_lists_direct_files_sorted_without_dotfiles_or_temps() {
     on_both(
-        "list-files",
         |fs, root| {
             for file in ["b.json", "a.txt", ".hidden", "sub/nested.json", "index.idx"] {
                 put(fs, &root.join(file), "x");
@@ -144,11 +137,11 @@ fn list_files_lists_direct_files_sorted_without_dotfiles_or_temps() {
                 .iter()
                 .map(|file| file.strip_prefix(root).expect("a child").to_owned())
                 .collect();
-            (names, kind_of(block_on(fs.list_files(&root.join("gone")))))
+            (names, outcome(block_on(fs.list_files(&root.join("gone")))))
         },
         &(
             ["a.txt", "b.json", "index.idx"].map(Into::into).to_vec(),
-            Some(ErrorKind::NotFound),
+            Err(Some(ErrorKind::NotFound)),
         ),
     );
 }
@@ -156,7 +149,6 @@ fn list_files_lists_direct_files_sorted_without_dotfiles_or_temps() {
 #[test]
 fn check_dir_accepts_a_folder_and_refuses_the_rest() {
     on_both(
-        "check-dir",
         |fs, root| {
             put(fs, &root.join("a.md"), "");
             [root.to_owned(), root.join("a.md"), root.join("missing")]

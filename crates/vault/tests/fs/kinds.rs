@@ -8,14 +8,21 @@ use inkra_vault::{Fs, Kind, MAX_TEXT_BYTES, New, VaultError};
 
 use crate::{absent, listed, on_both, outcome};
 
-/// The outcome of each call the app or the walk branches on, set up through `fs` alone.
-fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<(&'static str, Result<(), Option<ErrorKind>>)> {
+type Row = (&'static str, Result<(), Option<ErrorKind>>);
+
+/// `a.md`, `b.md`, and folder `f` holding `child.md`, made through `fs` alone.
+fn notes_and_a_folder(fs: &dyn Fs, root: &Path) -> (PathBuf, PathBuf, PathBuf) {
     let (a, b, folder) = (root.join("a.md"), root.join("b.md"), root.join("f"));
-    let gone = root.join("gone.md");
     block_on(fs.create(&a, New::Note)).expect("create a");
     block_on(fs.create(&b, New::Note)).expect("create b");
     block_on(fs.create(&folder, New::Dir)).expect("create f");
     block_on(fs.create(&folder.join("child.md"), New::Note)).expect("create f/child.md");
+    (a, b, folder)
+}
+
+/// The outcome of each call the app or the walk branches on.
+fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<Row> {
+    let (a, b, folder) = notes_and_a_folder(fs, root);
     vec![
         (
             "create onto a note",
@@ -64,6 +71,14 @@ fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<(&'static str, Result<(), Opti
             "rename a folder onto its own child",
             outcome(block_on(fs.rename(&folder, &folder.join("child.md")))),
         ),
+    ]
+}
+
+/// A folder where a file is expected, a path under a note, and a missing rename source.
+fn resolution_kinds(fs: &dyn Fs, root: &Path) -> Vec<Row> {
+    let (a, b, folder) = notes_and_a_folder(fs, root);
+    let gone = root.join("gone.md");
+    vec![
         (
             "save onto a folder",
             outcome(block_on(fs.save(&folder, "ours", absent()))),
@@ -149,7 +164,6 @@ fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<(&'static str, Result<(), Opti
 fn io_kinds() {
     let failed = |kind| Err(Some(kind));
     on_both(
-        "io-kinds",
         failure_kinds,
         &vec![
             ("create onto a note", failed(ErrorKind::AlreadyExists)),
@@ -174,6 +188,17 @@ fn io_kinds() {
                 "rename a folder onto its own child",
                 failed(ErrorKind::AlreadyExists),
             ),
+        ],
+    );
+}
+
+/// As the kernel resolves a path: `Owner::of` and the save's step rule branch on these kinds.
+#[test]
+fn a_path_resolves_as_the_kernel_resolves_it() {
+    let failed = |kind| Err(Some(kind));
+    on_both(
+        resolution_kinds,
+        &vec![
             ("save onto a folder", failed(ErrorKind::IsADirectory)),
             (
                 "replace_bytes onto a folder",
@@ -228,8 +253,7 @@ fn io_kinds() {
     );
 }
 
-/// The path a failed save names, by its role: never compared as a path, since a temp's name
-/// carries a process-wide counter.
+/// The path a failed save names, by role: a temp's name carries a process-wide counter.
 #[derive(Debug, PartialEq)]
 enum Named {
     Note,
@@ -262,7 +286,6 @@ fn failed_save(fs: &dyn Fs, note: &Path) -> (ErrorKind, Named) {
 #[test]
 fn a_failed_save_names_the_step_that_failed() {
     on_both(
-        "failed-save",
         |fs, root| {
             let (a, folder) = (root.join("a.md"), root.join("f"));
             block_on(fs.create(&a, New::Note)).expect("create a");

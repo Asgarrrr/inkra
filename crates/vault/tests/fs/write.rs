@@ -1,5 +1,4 @@
-//! Writing through `Fs`: what `save`, `create_parents`, `create`, `replace_bytes`,
-//! `remove_file` and `rename` leave behind, the same on both backends.
+//! What the writing calls of `Fs` leave behind, the same on both backends.
 
 use std::io::ErrorKind;
 use std::time::Duration;
@@ -7,7 +6,7 @@ use std::time::Duration;
 use futures::executor::block_on;
 use inkra_vault::{Kind, Mtime, New, Stamp};
 
-use crate::{absent, kind_of, listed, listed_identity, on_both, outcome, put, read};
+use crate::{absent, listed, listed_identity, on_both, outcome, put, read};
 
 /// `(name, kind)` pairs as `listed` reports them.
 fn entries<const N: usize>(entries: [(&str, Kind); N]) -> Vec<(String, Kind)> {
@@ -17,7 +16,6 @@ fn entries<const N: usize>(entries: [(&str, Kind); N]) -> Vec<(String, Kind)> {
 #[test]
 fn a_save_gives_a_new_identity_and_reports_it() {
     on_both(
-        "save-identity",
         |fs, root| {
             let note = root.join("note.md");
             block_on(fs.save(&note, "before", absent())).expect("save");
@@ -37,7 +35,6 @@ fn a_save_gives_a_new_identity_and_reports_it() {
 #[test]
 fn a_stale_stamp_preserves_the_bytes_beside_the_note_as_md() {
     on_both(
-        "stale-stamp",
         |fs, root| {
             let note = root.join("note.md");
             let ours = block_on(fs.save(&note, "before", absent())).expect("save");
@@ -65,7 +62,6 @@ fn a_stale_stamp_preserves_the_bytes_beside_the_note_as_md() {
 #[test]
 fn a_stamp_off_in_either_direction_preserves() {
     on_both(
-        "stamp-off",
         |fs, root| {
             [("past.md", false), ("future.md", true)].map(|(name, later)| {
                 let note = root.join(name);
@@ -93,7 +89,6 @@ fn a_stamp_off_in_either_direction_preserves() {
 #[test]
 fn the_stamp_a_save_returns_is_accepted_by_the_next() {
     on_both(
-        "stamp-chain",
         |fs, root| {
             let note = root.join("note.md");
             let stamp = block_on(fs.save(&note, "before", absent()))
@@ -118,7 +113,6 @@ fn the_stamp_a_save_returns_is_accepted_by_the_next() {
 #[test]
 fn a_save_of_a_missing_note_recreates_it_and_preserves_nothing() {
     on_both(
-        "save-missing",
         |fs, root| {
             let note = root.join("note.md");
             let stamp = block_on(fs.save(&note, "before", absent()))
@@ -136,10 +130,9 @@ fn a_save_of_a_missing_note_recreates_it_and_preserves_nothing() {
 #[test]
 fn a_save_under_missing_folders_fails_until_create_parents() {
     on_both(
-        "missing-folders",
         |fs, root| {
             let (folder, note) = (root.join("f/g"), root.join("f/g/note.md"));
-            let refused = kind_of(block_on(fs.save(&note, "ours", absent())));
+            let refused = outcome(block_on(fs.save(&note, "ours", absent())));
             let after_refusal = listed(fs, root);
             let parents = [
                 outcome(block_on(fs.create_parents(&note))),
@@ -158,7 +151,7 @@ fn a_save_under_missing_folders_fails_until_create_parents() {
             )
         },
         &(
-            Some(ErrorKind::NotFound),
+            Err(Some(ErrorKind::NotFound)),
             Vec::new(),
             [Ok(()), Ok(())],
             [entries([("f", Kind::Dir)]), entries([("g", Kind::Dir)])],
@@ -173,16 +166,15 @@ fn a_save_under_missing_folders_fails_until_create_parents() {
 #[test]
 fn create_and_rename_into_a_missing_folder_make_nothing() {
     on_both(
-        "missing-parent",
         |fs, root| {
             put(fs, &root.join("a.md"), "alpha");
             put(fs, &root.join("projects/plan.md"), "p");
             let gone = root.join("gone");
             let kinds = [
-                kind_of(block_on(fs.create(&gone.join("x"), New::Note))),
-                kind_of(block_on(fs.create(&gone.join("x"), New::Dir))),
-                kind_of(block_on(fs.rename(&root.join("a.md"), &gone.join("a.md")))),
-                kind_of(block_on(
+                outcome(block_on(fs.create(&gone.join("x"), New::Note))),
+                outcome(block_on(fs.create(&gone.join("x"), New::Dir))),
+                outcome(block_on(fs.rename(&root.join("a.md"), &gone.join("a.md")))),
+                outcome(block_on(
                     fs.rename(&root.join("projects"), &gone.join("projects")),
                 )),
             ];
@@ -194,7 +186,7 @@ fn create_and_rename_into_a_missing_folder_make_nothing() {
             )
         },
         &(
-            [Some(ErrorKind::NotFound); 4],
+            [Err(Some(ErrorKind::NotFound)); 4],
             entries([("a.md", Kind::Note), ("projects", Kind::Dir)]),
             Some("alpha".to_owned()),
             Some("p".to_owned()),
@@ -205,13 +197,12 @@ fn create_and_rename_into_a_missing_folder_make_nothing() {
 #[test]
 fn create_makes_an_empty_note_or_folder_and_refuses_a_taken_name() {
     on_both(
-        "create",
         |fs, root| {
             let new = root.join("new.md");
             let identity = block_on(fs.create(&new, New::Note)).expect("create");
-            let again = kind_of(block_on(fs.create(&new, New::Note)));
+            let again = outcome(block_on(fs.create(&new, New::Note)));
             put(fs, &root.join("a.md"), "alpha");
-            let taken = kind_of(block_on(fs.create(&root.join("a.md"), New::Note)));
+            let taken = outcome(block_on(fs.create(&root.join("a.md"), New::Note)));
             block_on(fs.create(&root.join("projects"), New::Dir)).expect("create a folder");
             (
                 read(fs, &new),
@@ -224,7 +215,7 @@ fn create_makes_an_empty_note_or_folder_and_refuses_a_taken_name() {
         &(
             Some(String::new()),
             true,
-            [Some(ErrorKind::AlreadyExists); 2],
+            [Err(Some(ErrorKind::AlreadyExists)); 2],
             Some("alpha".to_owned()),
             entries([
                 ("a.md", Kind::Note),
@@ -238,7 +229,6 @@ fn create_makes_an_empty_note_or_folder_and_refuses_a_taken_name() {
 #[test]
 fn replace_bytes_creates_missing_folders_and_overwrites_any_bytes() {
     on_both(
-        "replace-bytes",
         |fs, root| {
             let (sessions, file) = (root.join("sessions"), root.join("sessions/a.json"));
             let writes = [
@@ -269,7 +259,6 @@ fn replace_bytes_creates_missing_folders_and_overwrites_any_bytes() {
 #[test]
 fn replace_bytes_gives_the_file_a_new_identity() {
     on_both(
-        "replace-identity",
         |fs, root| {
             let file = root.join("a.json");
             put(fs, &file, "one");
@@ -285,7 +274,6 @@ fn replace_bytes_gives_the_file_a_new_identity() {
 #[test]
 fn remove_file_removes_a_file_and_a_missing_one_is_ok() {
     on_both(
-        "remove-file",
         |fs, root| {
             let file = root.join("index.idx");
             put(fs, &file, "index");
@@ -300,7 +288,6 @@ fn remove_file_removes_a_file_and_a_missing_one_is_ok() {
 #[test]
 fn a_rename_carries_the_identity_and_the_bytes() {
     on_both(
-        "rename-identity",
         |fs, root| {
             let (from, to) = (root.join("before.md"), root.join("after.md"));
             put(fs, &from, "text");
@@ -316,7 +303,6 @@ fn a_rename_carries_the_identity_and_the_bytes() {
 #[test]
 fn a_rename_refuses_to_destroy_a_different_file() {
     on_both(
-        "rename-collision",
         |fs, root| {
             let (from, to) = (root.join("a.md"), root.join("b.md"));
             put(fs, &from, "mine");
@@ -331,7 +317,6 @@ fn a_rename_refuses_to_destroy_a_different_file() {
 #[test]
 fn a_folder_rename_moves_its_subtree_with_its_identity() {
     on_both(
-        "rename-folder",
         |fs, root| {
             let (from, to) = (root.join("projects"), root.join("archive"));
             put(fs, &from.join("plan.md"), "p");
@@ -361,13 +346,12 @@ fn a_folder_rename_moves_its_subtree_with_its_identity() {
 #[test]
 fn a_folder_renamed_into_itself_moves_nothing() {
     on_both(
-        "rename-into-itself",
         |fs, root| {
             let (folder, note) = (root.join("projects"), root.join("projects/plan.md"));
             put(fs, &note, "p");
             let folder_identity = listed_identity(fs, &folder);
             let note_identity = block_on(fs.load(&note)).expect("load").identity;
-            let refused = kind_of(block_on(fs.rename(&folder, &folder.join("inner"))));
+            let refused = outcome(block_on(fs.rename(&folder, &folder.join("inner"))));
             let kept = block_on(fs.load(&note)).expect("load");
             (
                 refused,
@@ -378,7 +362,7 @@ fn a_folder_renamed_into_itself_moves_nothing() {
             )
         },
         &(
-            Some(ErrorKind::InvalidInput),
+            Err(Some(ErrorKind::InvalidInput)),
             entries([("projects", Kind::Dir)]),
             true,
             ("p".to_owned(), true),
