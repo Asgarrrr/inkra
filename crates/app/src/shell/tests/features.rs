@@ -202,7 +202,7 @@ fn no_vault_renders_no_feature(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn open_vault_b_never_builds_a_disabled_feature(cx: &mut TestAppContext) {
+fn the_new_vault_switches_off_a_feature_its_settings_disable(cx: &mut TestAppContext) {
     let (fs, window, mut visual) = ping_shell(cx);
     fs.insert_file("/b/x.md", "x");
     fs.insert_file(
@@ -259,7 +259,7 @@ fn eager_feature_activates_after_the_first_draw(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn open_vault_b_keeps_a_disabled_eager_feature_off(cx: &mut TestAppContext) {
+fn the_new_vault_never_activates_an_eager_feature_it_disables(cx: &mut TestAppContext) {
     let (fs, window, mut visual) = eager_shell(cx, None);
     focus_root(window, &mut visual);
     assert_eq!(fakes::eager_count(), 1);

@@ -13,14 +13,17 @@ use inkra_vault::mem_fs::MemFs;
 use super::dock_menu::side_of;
 use super::dragging::drag;
 use super::pane_features::{SETTINGS, right_dock, switch};
-use super::restore_lands::{backlinks_left, launch_as, save_docks, vault};
-use super::session_writes::SESSION;
+use super::restore_lands::{
+    backlinks_left, launch, launch_as, notes_group, save_docks, save_text, vault,
+};
+use super::session_writes::{SESSION, tab};
 use super::splits::{centre, check_layout, close};
 use super::tab_bar::click;
 use super::{keys, open, shell_focused};
 use crate::backlinks::{BACKLINKS, BacklinksPanel};
 use crate::bootstrap::Launch;
 use crate::feature::{BUILTIN, Registry};
+use crate::restore::Session;
 use crate::settings;
 use crate::shell::docks::{MoveFilesToOtherDock, SplitView};
 use crate::shell::{AppShell, FILES};
@@ -205,6 +208,40 @@ fn hidden_backlinks_rebuild_zero_times_then_once_on_show(cx: &mut TestAppContext
 
     assert_eq!(rebuilds(&mut cx), before + 1);
     assert_eq!(sources(&window, &mut cx), ["a", "c"]);
+}
+
+#[gpui::test]
+fn backlinks_switched_on_while_a_note_shows_lists_its_backlinks(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = linked_shell(cx);
+    switch(&fs, "backlinks", false, &mut cx);
+    open_named(&window, &mut cx, "b");
+
+    switch(&fs, "backlinks", true, &mut cx);
+
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+}
+
+#[gpui::test]
+fn restored_hidden_backlinks_list_the_shown_note_once_revealed(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha [[b]]");
+    fs.insert_file("/vault/b.md", "beta");
+    let center = notes_group(vec![tab("b.md", 0, 0)], 0);
+    let session = Session::new(
+        "/vault".into(),
+        0,
+        center,
+        Some(backlinks_left()),
+        None,
+        [false, true],
+    );
+    save_text(&fs, session.encode().unwrap());
+    let (window, mut cx) = launch(cx, &fs);
+    cx.run_until_parked();
+
+    keys(&mut cx, "cmd-\\");
+
+    assert_eq!(sources(&window, &mut cx), ["a"]);
 }
 
 #[gpui::test]

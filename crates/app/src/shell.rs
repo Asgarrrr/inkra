@@ -97,7 +97,7 @@ pub(crate) struct AppShell {
     modal: Option<Modal>,
     /// The notes shown, newest first; see `remember`.
     recent: Vec<EntryId>,
-    /// The file the last `NoteShown` carried; written only by `publish_shown`.
+    /// The file the last `NoteShown` carried; set from `showing()` at build, then written only by `publish_shown`.
     shown_file: Option<EntryId>,
     /// The commands run from the palette, by action name, newest first.
     recent_commands: Vec<&'static str>,
@@ -210,7 +210,7 @@ impl AppShell {
                 },
             );
         }
-        let shell = Self {
+        let mut shell = Self {
             layout,
             groups,
             notes,
@@ -233,6 +233,8 @@ impl AppShell {
             settings: SettingsStore::default(),
             features,
         };
+        // No listener exists yet, so the build's value is stored, not emitted.
+        shell.shown_file = shell.showing();
         if cfg!(debug_assertions) {
             shell.check_layout(cx);
         }
