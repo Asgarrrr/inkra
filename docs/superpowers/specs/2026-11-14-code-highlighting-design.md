@@ -1,7 +1,7 @@
 # Code highlighting: our own lexers on the decoration layer
 
 Status: **built 2026-11-16**, S1a to S4. Proposed 2026-11-14; D10 rewritten and deviations 10 to 12 added
-for S2 on 2026-11-15. Replaces the engine choice of
+for S2 on 2026-11-15; D15, the TypeScript freeze, written 2026-12-04. Replaces the engine choice of
 `2026-11-11-code-highlighting-design.md` (tree-sitter), which stays as the
 measured evidence for the fallback (D14). Builds on the decoration layer
 (`2026-11-13-decoration-layer-design.md`) and the feature registry
@@ -576,6 +576,36 @@ capture names match D5's classes through the 2026-11-11 spec's capture table.
 Nothing in `app` or in the theme changes for such a switch.
 
 No engine trait is built ahead of that day: there is one engine.
+
+### D15. The TypeScript lexer is frozen
+
+The owner froze the TypeScript lexer after S4 deviation 20 (#72, `d5f304e0`,
+2026-11-16). Its behaviour stays as that commit left it until the owner lifts
+the freeze.
+
+The frozen lexer is JavaScript's lexer under the `types` dialect:
+`javascript.rs`, `javascript/` and `typescript.rs` in `inkra-highlight`. Its
+type rules are in S4 deviations 4, 5 and 18 to 20: the type positions, the
+`Nest` entries `Alias`, `TypeGeneric`, `FnGeneric`, `Params`, `ReturnType`
+and `TypeBody`, and the `Prev` states they leave.
+
+What follows for a contributor:
+
+- No new TypeScript case, and no `Nest` entry or `Prev` state for TypeScript.
+- A type region's end is not patched arm by arm. Today each region ends in
+  the arms of every byte that can end it: `ReturnType` at a `{`, a `;`, a
+  `,`, a closer and the line end. The 2026-12-03 audit (HL-01) proposed one
+  end rule per region in their place. Such a rule also reads the `Prev`: a
+  `{` right after an annotation's `:` opens an object type and ends no
+  return type. It edits the frozen code, so it waits for the freeze to lift.
+- A change to code TypeScript shares keeps TypeScript's output. HL-B2 did so
+  in the generic-list walk, now `scan/generics.rs`: TypeScript's walk is as
+  before it (S4 deviation 16).
+- D14 stays open: TypeScript alone can switch to a tree-sitter grammar.
+
+Only the owner lifts the freeze. Two changes wait for it: the one literal
+dispatch the lexer and its walk would share (`docs/roadmap.md`,
+Highlighting), and the end rule per type region above.
 
 ## Languages
 
@@ -1411,7 +1441,8 @@ Zed's `highlights.scm` for its language, as in S3.
       literals, and each found lines worse than before HL-B2: a regex needs
       the lexer's look-behind (D4), a template nested in `${…}` needs its
       nesting, and a pairing started inside `${…}` needs the template state.
-      The frozen lexer holds that state; `docs/roadmap.md` records the fix.
+      The frozen lexer (D15) holds that state; `docs/roadmap.md` records the
+      fix.
     - The line's pairing starts at the first `<` whose look-ahead is
       undecided. Lexers ask in the line's order, from code, so a `"` that
       closes a string carried from the line above opens nothing. The

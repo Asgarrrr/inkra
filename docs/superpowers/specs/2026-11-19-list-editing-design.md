@@ -1,10 +1,17 @@
 # List editing: `↩`, `⇥`, `⇧⇥` and `⌫` in lists and quotes
 
-Date: 2026-11-19. Status: **approved**, revised after a red-team review (History). L1 is built;
-L2 is under review. Revised on 2026-11-27 by D10, checked list edits: J1 is next, and L3 is rebuilt
-on it as L3' (History).
+Date: 2026-11-19. Status: **approved**, revised after a red-team review (History), on 2026-11-27
+by D10, checked list edits, and realigned on the code as built on 2026-12-04. L1 (`↩`), L2 (`⇥`
+and `⇧⇥`, #86), J1 (the judge and `↩`, #87) and the narrowing (#88) are on `main`. The
+simplification (2026-11-29) and the quote part's end (2026-12-04) are built, not yet on `main`
+(History). Not built: J2, which judges `⇥` and `⇧⇥`; L3', `⌫` on the judge; L4, renumbering
+(Slices).
 The owner approved the scope ("chantier A") on 2026-11-19, and decided every Open question the same
 day.
+
+**Citations.** A decision cited without a date is one of the Decisions taken below, of 2026-11-19;
+any other decision carries its date. An amendment carries its slice: L2 amendment 1, L3 amendment 1
+and J1 amendment 1 are three amendments (History).
 
 ## Why
 
@@ -370,7 +377,8 @@ First match wins.
 7. **A caret at a marker line's text start, with text after it.** Two candidates, in order. Each
    writes at the marker line's start, so the old line keeps its own prefix after the inserted `\n`:
    1. an empty sibling above: the continuation and a `\n`. The new item takes the caret item's
-      number, and the caret item and those below renumber (D6). `- a\n- |b` gives `- a\n- \n- |b`.
+      number, and from L4 the caret item and those below renumber (D6). `- a\n- |b` gives
+      `- a\n- \n- |b`.
       Its plan adds the sibling before the caret item.
    2. a blank line above: the trimmed container prefix of the marker line's quote part and a `\n`.
       Its plan changes no item. `para\n- |abc` gives `para\n\n- |abc`, `- p\n  - |abc` gives
@@ -398,7 +406,7 @@ First match wins.
 Quote and list combine through the container prefix: `> - a|` gives `> - a\n> - |`, and
 `> 1. [x] a|` gives `> 1. [x] a\n> 2. [ ] |`.
 
-An ordered continuation renumbers the siblings below it (D6).
+From L4, an ordered continuation renumbers the siblings below it (D6).
 
 The plans, per rule: rules 2, 3 and 8 change no item. Rule 8's exit removes a quote, whose opener
 its hunk deletes. Rule 6 adds one sibling after the caret item, and gives it the children and the
@@ -448,10 +456,15 @@ Two editor actions, `editor::IndentItem` on `tab` and `editor::OutdentItem` on `
 editor context. Both go on the palette's hide list: from the palette, they would act on whatever
 line the caret sits on.
 
-`indent_items(text, markdown, selection) -> Option<ItemEdit>` and `outdent_items(...)`. `None`
-means the selection touches no item. `ItemEdit::Nothing` means it touches one and nothing moves:
-no item can move by the rules below, or the candidate does not hold (D10). `⇥` and `⇧⇥` insert no
-`\n`, so the container prefix's invariant (D2) holds trivially.
+`indent_items(text, markdown, selection) -> Option<ListEdit>` and `outdent_items(...)`. `None`
+means the selection touches no item and no empty fallback item. An edit with no hunks means it
+touches one and no item can move by the rules below. `⇥` and `⇧⇥` insert no `\n`, so the container
+prefix's invariant (D2) holds trivially.
+
+**Until J2, no judge.** As built, `⇥` and `⇧⇥` commit their edit unchecked: its `parsed` is a parse
+of the result, which the app seeds, and no plan exists (D9, Known limits). J2 builds the candidate
+below, so a candidate that does not hold writes nothing too. J2 also replaces the edit with no hunks
+by `ItemEdit::Nothing`, so a `ListEdit` always has hunks:
 
 ```rust
 pub enum ItemEdit {
@@ -460,10 +473,10 @@ pub enum ItemEdit {
 }
 ```
 
-**The candidate.** The whole selection is one candidate (Open question 11): its plan changes every
-run's items and the siblings they adopt, and gives each outdented run's last item the lines it
-takes from the old parent (D10). When it does not hold, the key writes
-nothing, and no run moves alone. A selection where no item can move builds no candidate and parses
+**The candidate.** From J2, the whole selection is one candidate (Open question 11): its plan
+changes every run's items and the siblings they adopt, and gives each outdented run's last item the
+lines it takes from the old parent (D10). When it does not hold, the key writes nothing, and no run
+moves alone. A selection where no item can move builds no candidate and parses
 nothing.
 
 **The items.** The lines the selection touches, by `⌘L`'s rule: the first, then each later line
@@ -496,8 +509,8 @@ run's parent.
   and `- a\n- [ ] \n\n- c|` with `⇥` write nothing (owner decision, 2026-11-25).
 - `⇥` on an empty fallback item writes nothing: its marker already sits where the parse will read
   a child once text arrives.
-- `⇥` on an empty item under a paragraph makes the transient heading of D8. Its plan marks the item
-  transient, the judge's one exemption (D10).
+- `⇥` on an empty item under a paragraph makes the transient heading of D8. From J2, its plan marks
+  the item transient, the judge's one exemption (D10).
 
 **`⇧⇥` on a run.** The run's items need a parent; they become its siblings, right after it in the
 source.
@@ -521,7 +534,8 @@ source.
 - An item on its parent's marker line, as `b` in `- - b`, does not move, and nor does a run that
   starts on such a line (L2 amendment 1, owner decision 2 of 2026-11-25).
 - An empty fallback item outdents to its holder's marker column with the holder's kind (D8). Its
-  plan adds the item it becomes, which always opens there (J1 amendment 7).
+  plan, under D3's `↩` and from J2 under `⇧⇥`, adds the item it becomes, which always opens there
+  (J1 amendment 7).
 - When the outdented item is an empty item above a blank line, the siblings it would adopt stay
   past the blank line, outside it. The judge refuses that candidate, so `⇧⇥` writes nothing (Known
   limits).
@@ -540,6 +554,9 @@ a line's start moves a caret on that line to the right.
 An ordered item that changes level renumbers the siblings it leaves and the ones it joins (D6).
 
 ## D5. `⌫` at the text start
+
+Not built: L3' builds it on the judge (Slices). Until then `⌫` is the plain key everywhere, and
+`list-editing-l3` holds the frozen L3.
 
 `remove_markup(text, markdown, caret) -> Option<ListEdit>`, for an empty selection with the caret
 at a marker line's text start, a fallback item's included. `None` means the plain key: no rule
@@ -626,6 +643,10 @@ sidebar's).
 
 ## D6. Renumbering
 
+Built in part. `⇥` and `⇧⇥` number the markers they move, and `⇧⇥` renumbers the adopted siblings
+from `1` (D4). `↩` writes the next number. On an empty nested item it renumbers the
+adopted siblings, as `⇧⇥` does (D3). It renumbers no other sibling. L4 builds the rest (Slices).
+
 After an edit adds, removes or moves an ordered item, the siblings of that item's list below the
 edit get new digits, CodeMirror's rule (decision 5):
 
@@ -707,15 +728,19 @@ Every list command returns a `ListEdit`:
 
 ```rust
 pub struct ListEdit {
-    /// In order and disjoint, as `Diff::new` asserts; never empty.
+    /// In order and disjoint, as `Diff::new` asserts.
     pub hunks: Vec<Hunk>,
     /// Where the caret lands, as an offset in the text before the edit: the hunks move it as an
     /// anchor biased right, `Diff::map(caret, Bias::Right)`.
     pub caret: ByteOffset,
-    /// The parse of the text the hunks make, which the judge read (D10).
+    /// The parse of the text the hunks make, which the judge read (D10); empty when there are no
+    /// hunks, since the text then keeps the parse the caller holds.
     pub parsed: Markdown,
 }
 ```
+
+Only `⇥` and `⇧⇥` return an edit with no hunks, when nothing moves, and their `parsed` is a parse
+no judge read. Both last until J2 (D4).
 
 The caret is explicit because `apply_diff`'s mapping cannot place it everywhere: D2's rule 6 can
 write the new marker line after blank lines, below the caret. `⇥` and `⇧⇥` with a selection keep
@@ -730,14 +755,14 @@ write the new marker line after blank lines, below the caret. `⇥` and `⇧⇥`
   would land at 13. `refresh`'s `snap_selection` snaps the caret against the new parse, as it does
   for marked text (task boxes spec, D2). `None` inserts `\n` through `EditorState::insert`, so a
   plain `↩` still merges with typing.
-- `indent_item` and `outdent_item`: the same shape, with D4's keys off a list. `ItemEdit::Nothing`
-  takes no lease, as `toggle_task`'s empty edit does.
+- `indent_item` and `outdent_item`: the same shape, with D4's keys off a list. An edit with no
+  hunks takes no lease and seeds nothing, as `toggle_task`'s empty edit does.
 - **A stale parse.** When `parsed_at` is not the buffer's version, the handler returns before it
   calls `continue_list`, and takes no lease: the old parse's offsets could fall outside the text. The
   key edits nothing on that press. It never takes the plain key, whose edit could be the
   wrong one. `refresh` then parses as usual, so the next press works. No user path reaches it: every
   edit refreshes before the next key.
-- The four handlers live in a new `crates/app/src/editor/actions/lists.rs`, declared from
+- The three handlers live in a new `crates/app/src/editor/actions/lists.rs`, declared from
   `actions.rs`, which declares the two actions and registers them, as it does `ToggleTask`. Not
   `editor/lists.rs`: `editor/mod.rs` sits at its line ceiling (`scripts/line-ceilings.tsv`), which
   one more `mod` line would break.
@@ -764,14 +789,16 @@ lands at the end of that hunk's restored text. The owner accepts it (Open questi
 | `⇥`, `⇧⇥` | At the end of the lowest hunk: after the restored blanks of the block's last line. |
 
 `inkra-markdown` gains `crates/markdown/src/list_edit.rs`, with one submodule per command
-(`newline.rs`, `indent.rs`, `backspace.rs`), `renumber.rs`, `shift.rs` (D7) and `check.rs` (D10),
-their tests in their own files. It exports `continue_list`, `indent_items`, `outdent_items`,
-`remove_markup` and `ItemEdit`. No marker or quote grammar is written there: every marker, item and
-quote comes from the parse, the fallback or the gutter, as in `cycle.rs`. Columns that cross lines
-are `Indent`s, made by `inkra-markdown`'s gutters from a parsed line or from a `Written` one. A raw
-column (`column_after`, `Content::column`, `content_column`) is private to `items`, so `list_edit`
-cannot compile one. An indent is read at a byte of its own line, past its quote part and before any
-inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both.
+(`newline.rs` for `↩`, `indent.rs` for `⇥` and `⇧⇥`), `shift.rs` (D7), `plans.rs` and `check.rs`
+(D10), `columns.rs` (indents) and `inner.rs` (inner quotes, D2), their tests in their own files.
+It exports `ListEdit`, `continue_list`, `indent_items` and `outdent_items`. L3' adds `backspace.rs`
+and `remove_markup`, J2 `ItemEdit`, and L4 `renumber.rs`. No marker or quote grammar is written
+there: every marker, item and quote comes from the parse, the fallback or the gutter, as in
+`cycle.rs`. Columns that cross lines are `Indent`s, made by `inkra-markdown`'s gutters from a
+parsed line or from a `Written` one. A raw column (`column_after`, `Content::column`,
+`content_column`) is private to `items`, so `list_edit` cannot compile one. An indent is read at
+a byte of its own line, past its quote part and before any inner `>`, whose items count from
+elsewhere: `Line::indent` and `Markdown::indent` assert both.
 
 A `Written` takes text only as a marker (`push_marker`, from a `Kind` and a step, which ends it),
 as spaces (`pad`, `pad_to`), or as an inner quote's `>` and the space that closes it
@@ -811,7 +838,7 @@ meant.
 A command builds **candidates** in the order its rule gives (D2–D5), lazily, one at a time. The
 **judge** splices a candidate's hunks into a copy of the text, parses the copy with `parse`, and
 compares that parse with the candidate's **plan**. The first candidate that holds commits, with its
-parse. When none holds, the key takes its **refusal** (decision 2). The types live in
+parse. When none holds, the key takes its **refusal** (decision 2 of 2026-11-27). The types live in
 `crates/markdown/src/list_edit/check.rs`, beside `Doc` and `ListEdit` in `list_edit.rs`:
 
 ```rust
@@ -835,8 +862,9 @@ struct Plan {
     /// Items that open in the result, in document order: the ones the hunks write, and a fallback
     /// marker that opens once no paragraph is left for it to continue (D8).
     added: Vec<Added>,
-    /// Planned items that may read as no item until text arrives (D8, the exemption).
-    transient: Vec<Who>,
+    /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
+    /// the lines below it (J1 amendment 1).
+    opened: Vec<ByteOffset>,
 }
 
 struct Removed {
@@ -885,7 +913,7 @@ struct Added {
     takes: Option<Who>,
 }
 
-/// Parses of a copy per key at most (decision 4).
+/// Parses of a copy per key at most (decision 4 of 2026-11-27).
 const PARSES: usize = 3;
 
 /// The parse of the result `candidate` makes, when it holds.
@@ -913,6 +941,8 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
   can only make the judge refuse, never commit a wrong edit. P0b measures those refusals.
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
   `Line::holder` on both parses.
+- J2 adds `Plan::transient`: the planned items that may read as no item until text arrives (D8,
+  the exemption). Its one producer is `⇥` on an empty item (J1 amendment 7).
 
 ### The leaves
 
@@ -994,7 +1024,8 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    No item opens elsewhere, and none moves to another parent. Conditions 2 and 3 still hold every
    line to its containers and its leaf kind, the lines below a fallback line included.
 2. **The quotes.** The result's quote openers are the old ones mapped, less those whose opener a
-   hunk replaces. Each is nested as deep as before (`Structure::quotes`).
+   hunk replaces, and the ones the plan opens (`Plan::opened`). Each old one is nested as deep as
+   before (`Structure::quotes`); a planned one's nesting is not compared (J1 amendment 1).
 3. **The lines.** Every kept line keeps its leaf kind and the quotes that hold it: the ones its
    gutter counts (`Gutter::depth`), and the ones that open inside its holder, which no gutter
    counts (D2, the inner quote part). So a line that enters or leaves any quote fails. An empty
@@ -1148,6 +1179,9 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
 | `⌫` rule 1 | the line goes; the item part goes, the line stays | the plain key |
 | `⌫` rules 2, 3, a fallback item | the rule's edit | the plain key |
 
+Until J2, the `⇥` and `⇧⇥` row is a plan: both keys commit their batch unjudged (D4). L3' builds
+the `⌫` rows (D5).
+
 Every key judges two candidates at most, under `PARSES`. A rule that writes nothing by an owner
 decision, as `⇥` on a first item or `⇧⇥` in `- - b`, builds no candidate and parses nothing.
 
@@ -1157,7 +1191,8 @@ decision, as `⇥` on a first item or `⇧⇥` in `- - b`, builds no candidate a
   `apply_diff` at `parsed_at`, as before (D9).
 - **The seed.** `Parses` (`crates/app/src/editor/parses.rs`) gains a one-shot slot per buffer:
   `parses::seed(buffer, base, parsed, cx)`. `EditorView`, the host, fills it before `edit_buffer`:
-  in `newline` and `move_items`, and in `backspace_markup` when it returns `Markup::Edit`.
+  in `newline` and `move_items`, and, from L3', in `backspace_markup` when it returns
+  `Markup::Edit`.
 - **The slot is taken inside `parses::parsed`**, not in `refresh`: the first caller after the edit
   takes it, whoever that is. `refresh` calls `decorations::sync` first (`mod.rs:136`), and the
   highlighting listener calls `parsed` from there, synchronously (`highlighting/mod.rs:70`). On a
@@ -1222,10 +1257,10 @@ pulldown-cmark and its options, the ground truth, and no code that reads it.
   of the parse, 0.5 ms at 500 KB. The `list_edit` bench measures the key less the parse of its
   note, so the copy included: 0.07 ms for `continue` and 0.01 ms for `one_list` at 500 KB, and
   within the parse's noise after the narrowing's reviews (History, 2026-11-28 and 2026-11-29).
-- **The failure path**, a stated exception (decision 4): when a candidate does not hold, the key
-  parses again. `PARSES` bounds it at 3 parses per key, and no key builds more than two candidates
-  today. At 500 KB a parse costs 4.9 ms, so a refused key costs 15–20 ms at worst, plus the plain
-  key's own parse in `refresh`. It is rare: P0b measures how rare.
+- **The failure path**, a stated exception (decision 4 of 2026-11-27): when a candidate does not
+  hold, the key parses again. `PARSES` bounds it at 3 parses per key, and no key builds more than
+  two candidates today. At 500 KB a parse costs 4.9 ms, so a refused key costs 15–20 ms at worst,
+  plus the plain key's own parse in `refresh`. It is rare: P0b measures how rare.
 - `Item` grows `Structure::items` from 8 to 32 bytes per item, filled in the existing pass. No
   projected vector is built (D1). `Structure::leaves` adds one entry per leaf block, in the same
   pass. Measure `cargo bench -p inkra-markdown --bench parse -- --quick 'markdown_parse/500000$'`
@@ -1388,7 +1423,9 @@ runs the app mutants on its diff too.
 
 **Built.** L1, `↩` continues and leaves, is on `main`. L2, `⇥` and `⇧⇥`, is PR #86, merged before
 J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is frozen on
-`list-editing-l3` and rebuilt as L3'.
+`list-editing-l3` and rebuilt as L3'. J1 is PR #87 and the narrowing PR #88, both on `main`. The
+simplification and the quote part's end are built, not yet on `main` (History). J2, L3' and L4
+are not built.
 
 1. **J1, the judge and `↩`** (~2.5 d). `Structure::leaves`, with the tight-paragraph collector from
    the frozen L3 branch and `Definition` read from the reference definitions. `check.rs`:
@@ -1487,13 +1524,14 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   line ending, the stale-parse check runs before `continue_list`, and four cases became Known
   limits.
 - 2026-11-25: L2. Its properties against pulldown-cmark found cases the decisions leave open, now
-  numbered amendments; code comments cite them by number. `Marker` no longer carries its kind: the
-  commands read it from the text (`list_edit/kind.rs`).
-  1. **An item on its parent's marker line** (owner-approved, decision 2 below), as `b` in `- - b`, has no blanks of its own to cut:
-     `⇧⇥` writes nothing. `↩` on such an empty item deletes its marker alone, so the parent stays,
-     empty: `- - |` gives `- |`, and `> 1. - |` gives `> 1. |`. A run that starts on such a line
-     does not move either: `- - |y\n  - w|` with `⇧⇥` writes nothing, as `⇥` leaves a run whose
-     first item cannot move.
+  numbered amendments, L2 amendment 1 to 7. Code comments cite them by number, without the
+  slice: a bare "amendment 1" or "amendment 3" in code is L2's. `Marker` no longer carries its
+  kind: the commands read it from the text (`list_edit/kind.rs`).
+  1. **An item on its parent's marker line** (owner-approved, decision 2 of 2026-11-25, below), as
+     `b` in `- - b`, has no blanks of its own to cut: `⇧⇥` writes nothing. `↩` on such an empty
+     item deletes its marker alone, so the parent stays, empty: `- - |` gives `- |`, and
+     `> 1. - |` gives `> 1. |`. A run that starts on such a line does not move either:
+     `- - |y\n  - w|` with `⇧⇥` writes nothing, as `⇥` leaves a run whose first item cannot move.
   2. **`⇥` joins the last child's list only when that list ends the new parent's block**: only blank
      lines follow it there. After a paragraph, as in `- a\n  * x\n\n  p\n- b`, the run starts a
      list of its own: a bullet keeps its byte, a number restarts at `1`.
@@ -1501,8 +1539,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
      too, and restarts at `1`: under the outdented item's paragraph, a list past `1` would read as
      text. `- a\n  - b|\n  9. c` gives `- a\n- b\n  1. c`. With a blank line above, it moves with
      the rest of the block and keeps its numbers.
-  4. **Reversed by the owner** (decision 1 below). It made the adopted siblings join the outdented
-     item's last child list, in its kind; they now keep their own.
+  4. **Reversed by the owner** (decision 1 of 2026-11-25, below). It made the adopted siblings join
+     the outdented item's last child list, in its kind; they now keep their own.
   5. **Padding.** A restart and an adopted renumbering write `1`, `2`, and so on unpadded; `⇥`'s
      join pads to the last child's digit count, so `01. x` is followed by `02.`. D6 decides the rest
      in L4.
@@ -1514,18 +1552,19 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   1. **The adopted siblings keep their own kind**, as D4 reads literally: they shift, and an ordered
      run restarts at `1`. `- a\n  - b|\n    1. x\n  - c\n  - d` with `⇧⇥` gives
      `- a\n- b\n  1. x\n  - c\n  - d`: `c` and `d` stay bullets, a list of their own right after
-     `x`'s. Amendment 4 is reversed; amendment 3 holds, its list restarting at `1` in its own kind.
-  2. **Amendment 1 stands as written**: `⇧⇥` on an item on its parent's marker line writes
+     `x`'s. L2 amendment 4 is reversed; L2 amendment 3 holds, its list restarting at `1` in its own
+     kind.
+  2. **L2 amendment 1 stands as written**: `⇧⇥` on an item on its parent's marker line writes
      nothing, and `↩` on such an empty item deletes its marker alone.
   3. **`⇥` under an empty item above a blank line writes nothing**, as on a first item (decision 7,
      D4). It replaces that case's Known limit.
 - 2026-11-26: L3, `⌫`, built on `list-editing-l3` (last commit `78f53a52`), not merged. Its
-  properties found five amendments: (1) an empty item on its parent's marker line loses its marker
-  alone; (2) an item's lines go where its text goes, decided by whether the text continues the
-  paragraph above (`continues`, `Item::opens_paragraph`, `Structure::paragraphs` with the
-  definitions merged in); (3) a stale parse edits nothing under `⌫`; (4) `1. |a\n2. b` leaves
-  `2. b` as text until L4; (5) in a loose list, the marker becomes spaces to the previous sibling's
-  content column. It also accepted five Known limits.
+  properties found five amendments, L3 amendment 1 to 5: (1) an empty item on its parent's marker
+  line loses its marker alone; (2) an item's lines go where its text goes, decided by whether the
+  text continues the paragraph above (`continues`, `Item::opens_paragraph`, `Structure::paragraphs`
+  with the definitions merged in); (3) a stale parse edits nothing under `⌫`; (4) `1. |a\n2. b`
+  leaves `2. b` as text until L4; (5) in a loose list, the marker becomes spaces to the previous
+  sibling's content column. It also accepted five Known limits.
 - 2026-11-27: **the approach changed: checked list edits (D10).** Three reviews of L3 each found
   edits that broke the structure, and every one was the same class: a command predicted how
   `CommonMark` reads its bytes, and the prediction missed a block it did not read. Each fix widened
@@ -1547,14 +1586,15 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   - **L1** (2026-11-21): its fixes stand. Two of its Known limits become refusals: the blank line
     under an empty marker line, and the `1000000000.` sibling. Rule 7's first-item test, from the
     first review's B1, is replaced by rule 7's two candidates.
-  - **L2** (2026-11-25): amendments 1, 2, 3, 5, 6 and 7 stand, 1 and 3 as owner decisions. Its
+  - **L2** (2026-11-25): L2 amendments 1, 2, 3, 5, 6 and 7 stand, 1 and 3 as owner decisions. Its
     property skips for an empty item above a blank line go. That Known limit becomes a refusal for
     `⇧⇥` and D3's nested `↩`; `⇥` keeps the owner's rule.
-  - **L3** (2026-11-26): amendment 1 stands, in D5 rule 1. Amendment 2's rule stands, owner-approved:
-    the lines go where the text goes. Its test, `continues` with `Item::opens_paragraph` and
-    `Structure::paragraphs`, is superseded by decision 3 and the judge. Amendment 3 stands, as
-    `Markup::Stale`. Amendment 4 is superseded: that case refuses until L4, then renumbers.
-    Amendment 5 is generalised by decision 3. Its five Known limits become refusals.
+  - **L3** (2026-11-26): L3 amendment 1 stands, in D5 rule 1. L3 amendment 2's rule stands,
+    owner-approved: the lines go where the text goes. Its test, `continues` with
+    `Item::opens_paragraph` and `Structure::paragraphs`, is superseded by decision 3 of 2026-11-27
+    and the judge. L3 amendment 3 stands, as `Markup::Stale`. L3 amendment 4 is superseded: that
+    case refuses until L4, then renumbers. L3 amendment 5 is generalised by decision 3 of
+    2026-11-27. Its five Known limits become refusals.
   - Every other owner decision stands: adopted siblings keep their kind, `- - b`, the `⇥` empty item
     above a blank line, CodeMirror's renumbering rule, the width shift, and the transient heading.
 - 2026-11-27: the owner decided Open questions 10–12 as recommended. A red-team review of D10
@@ -1627,7 +1667,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   11 µs. That triggers the narrowing before J2 (Performance).
 - 2026-11-28: J1's review. Its fixes, on `list-editing-j1`:
   - The exemption covers one leaf's kind, on the lines at or above the fallback line (D10,
-    condition 3), and reads the line's leaf as `Leaves` does. Amendment 7 drops the transient mark.
+    condition 3), and reads the line's leaf as `Leaves` does. J1 amendment 7 drops the transient
+    mark.
   - P0a and P0b run on fallback notes and check every edit's containers. They found the fallback
     outdent's missing width shift (D7, D8) and a tight paragraph's leaf that ended before its
     trailing blanks; both are fixed. Their new refusals are named for P0b (Known limits).
@@ -1840,6 +1881,11 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   - `⇧⇥`, no hunks → an edit that holds: 19.
   - `⇧⇥`, an edit → another: 1,822. 77 breaks now hold, 9 edits that held now break (Known
     limits, J2), and 589 breaks stay.
+- 2026-12-04: the spec realigned on the code as built (audit MD-02), with no change to a decision.
+  The status line names what is built. D4, D9 and D10 state the types as they stand, `opened` in
+  the plan and an edit with no hunks for `⇥` and `⇧⇥`, and mark what J2, L3' and L4 add. Open
+  question 13 records that the join commits unnamed since the simplification. Amendments carry
+  their slice, and decisions other than 2026-11-19's their date (Citations).
 
 ## Deviations
 
@@ -1931,7 +1977,7 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   - A task box before a heading's text is no box to the parse, so a split inside it leaves `[`
     alone: `- [| ] b c\n  - ` (`splits_unread_box`).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
-  `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2).
+  `- |<div>\n- b` would give `<div>\n- b`. `⌫` takes the plain key there (decision 2 of 2026-11-27).
 - The tab before the last `>`: a copied quote part keeps the columns that tab leaves past it, and
   no copy of the line's bytes removes them. Where a kept line would then change, the judge
   refuses: `>>a\n>\t\t>    |   a` with `↩` takes the plain key, where base wrote `> \t>` and kept
@@ -2025,7 +2071,7 @@ make, as `⇧⇥` at 31 in `  > - - a\n  > 2. a\n\t>    - > q\n>\t\t>  \t-` does
 - **A too strict judge** makes keys feel dead. P0b measures it on the generator without the block
   forms, and fails on any refusal there.
 - **A refused `⌫` deletes a grapheme**, so `- b` becomes `-b`: the defect this spec set out to
-  remove (Why). Decision 2 accepts it in the rare refused case.
+  remove (Why). Decision 2 of 2026-11-27 accepts it in the rare refused case.
 - **An unsound window.** A window that ends too early lets a reading below it commit unchecked.
   The differential property against the whole-note judge is the guard (D10, the narrowing).
 
@@ -2060,10 +2106,12 @@ make, as `⇧⇥` at 31 in `  > - - a\n  > 2. a\n\t>    - > q\n>\t\t>  \t-` does
     above (D2, rule 7), as Zed does.
 11. **A selection over several runs under `⇥` or `⇧⇥`.** Decided by the owner on 2026-11-27, as
     recommended: all-or-nothing, one candidate for the batch (D4). `⌘L`'s per-line drop is Deferred.
-12. **`⌫` rule 3 on a first item.** Decision 3 names the previous sibling's column, which a first
-    item lacks. Decided by the owner on 2026-11-27, as recommended: the marker is deleted, as
-    CodeMirror does (D5).
+12. **`⌫` rule 3 on a first item.** Decision 3 of 2026-11-27 names the previous sibling's column,
+    which a first item lacks. Decided by the owner on 2026-11-27, as recommended: the marker is
+    deleted, as CodeMirror does (D5).
 13. **`↩` on the one item of a list between two lists of one kind.** At the top level, D3 removes
     the item, and the two lists around it join, as `1. a\n- |\n1. a` gives `1. a\n\n1. a`. J1
-    refused it (amendment 6). Decided by the owner on 2026-11-28, as recommended: commit the join,
-    with a plan that names it, as typing the blank line by hand gives it (D3).
+    refused it (J1 amendment 6). Decided by the owner on 2026-11-28, as recommended: commit the
+    join, with a plan that names it, as typing the blank line by hand gives it (D3). Since the
+    simplification (History, 2026-11-29), the join commits with a plan that names no join: no
+    hunk writes a number there, so R1 reads neither list (D3; D10, R1).
