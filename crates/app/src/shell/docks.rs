@@ -4,7 +4,7 @@ use gpui::{Action, AppContext, Context, Pixels, Point, Window, actions};
 use inkra_layout::{Side, SplitDirection, Surface, ViewId};
 
 use super::AppShell;
-use crate::pane::{CORE_PANES, PaneDecl, boxed};
+use crate::pane::{CORE_PANES, PaneDecl, UnitAction};
 use crate::ui::{ContextMenu, IconName, MenuEntry};
 
 actions!(
@@ -21,7 +21,7 @@ pub(crate) static FILES_PANE: PaneDecl = PaneDecl {
     icon_id: "dock-icon-files",
     header_id: "panel-header-files",
     side: Side::Left,
-    move_action: boxed::<MoveFilesToOtherDock>,
+    move_action: UnitAction::of::<MoveFilesToOtherDock>(),
 };
 
 /// `view` out of its dock group into a fresh one on its `direction` side (splits spec, S8).
@@ -96,7 +96,7 @@ impl AppShell {
             Side::Left => Box::new(ToggleLeftDock),
             Side::Right => Box::new(ToggleRightDock),
         };
-        let mut entries = vec![MenuEntry::new(move_label, (pane.move_action)())];
+        let mut entries = vec![MenuEntry::new(move_label, pane.move_action.build())];
         if self.group(group).tabs.count() > 1 {
             for (label, direction) in [
                 ("Split Right", SplitDirection::Right),

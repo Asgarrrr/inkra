@@ -32,13 +32,9 @@ impl DerefMut for Activation<'_, '_> {
 }
 
 impl Activation<'_, '_> {
-    pub(crate) fn on_command<A: Action>(&mut self, f: impl Fn(&A, &mut FeatureCx) + 'static) {
-        let handler = move |action: &dyn Action, fcx: &mut FeatureCx| {
-            if let Some(action) = action.as_any().downcast_ref::<A>() {
-                f(action, fcx);
-            }
-        };
-        self.handle().on(TypeId::of::<A>(), Rc::new(handler));
+    /// `A` is one of the manifest's commands; `f` runs on each dispatch of it.
+    pub(crate) fn on_command<A: Action>(&mut self, f: impl Fn(&mut FeatureCx) + 'static) {
+        self.handle().on(TypeId::of::<A>(), Rc::new(f));
     }
 
     /// Held by the feature: switching it off releases the entity.

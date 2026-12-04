@@ -19,7 +19,7 @@ use crate::count::thousands;
 use crate::feature::{CommandDecl, FeatureId, Manifest};
 use crate::index::{IndexSync, Reader};
 use crate::open::Open;
-use crate::pane::{HeaderButton, PaneButton, boxed};
+use crate::pane::PaneButton;
 use crate::picker::runs::{IndexDelegate, Landed, Ran, Run, Runs, indexing_footer};
 use crate::picker::{Arrival, Picker, PickerDelegate, Update};
 use crate::shell::{Activation, FILES};
@@ -42,24 +42,22 @@ pub(crate) static MANIFEST: Manifest = Manifest {
     id: VAULT_SEARCH,
     default_on: true,
     after_first_frame: false,
-    commands: &[CommandDecl::new::<SearchVault>(&["cmd-shift-f"])],
-    panes: &[],
-    buttons: &[PaneButton {
-        pane: FILES,
-        button: HeaderButton {
+    commands: &[
+        CommandDecl::new::<SearchVault>(&["cmd-shift-f"]).with_buttons(&[PaneButton {
+            pane: FILES,
             id: "sidebar-search",
             icon: IconName::Search,
             tooltip: "Search vault",
-            action: boxed::<SearchVault>,
-        },
-    }],
+        }]),
+    ],
+    panes: &[],
     layers: &[],
     activate,
 };
 
 /// No state of its own: each search builds its delegate on the index and the vault.
 fn activate(fcx: &mut Activation) {
-    fcx.on_command::<SearchVault>(|_, fcx| {
+    fcx.on_command::<SearchVault>(|fcx| {
         let (Some(links), Some(vault)) = (fcx.index(), fcx.vault()) else {
             return;
         };

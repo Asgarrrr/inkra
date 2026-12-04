@@ -40,14 +40,13 @@ pub(crate) static MANIFEST: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<QuickOpen>(&["cmd-p"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate,
 };
 
 /// No state of its own: the MRU is the shell's, read at each open.
 fn activate(fcx: &mut Activation) {
-    fcx.on_command::<QuickOpen>(|_, fcx| {
+    fcx.on_command::<QuickOpen>(|fcx| {
         let Some(links) = fcx.index() else {
             return;
         };

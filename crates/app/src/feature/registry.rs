@@ -3,7 +3,7 @@
 use std::any::TypeId;
 use std::rc::Rc;
 
-use gpui::{Action, AnyEntity, Subscription};
+use gpui::{AnyEntity, Subscription};
 use inkra_layout::ViewId;
 
 use super::{BUILTIN, Catalog, FeatureId, Manifest};
@@ -11,7 +11,7 @@ use crate::pane::PaneDecl;
 use crate::settings::Switches;
 use crate::shell::FeatureCx;
 
-pub(crate) type Handler = dyn Fn(&dyn Action, &mut FeatureCx);
+pub(crate) type Handler = dyn Fn(&mut FeatureCx);
 
 pub(crate) struct Registry {
     catalog: &'static Catalog,
@@ -58,6 +58,11 @@ fn wanted(manifest: &Manifest, switches: &Switches) -> bool {
 
 impl Registry {
     pub(crate) fn new(catalog: &'static Catalog, switches: &Switches) -> Self {
+        let shared = catalog.shared_action();
+        assert!(
+            shared.is_none(),
+            "two commands or move actions share {shared:?}"
+        );
         let slots = catalog
             .manifests()
             .iter()

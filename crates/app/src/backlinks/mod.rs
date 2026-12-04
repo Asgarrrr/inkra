@@ -11,7 +11,7 @@ use crate::feature::{FeatureId, Manifest};
 use crate::index::{IndexSync, IndexWatch, NotesChanged};
 use crate::one_line::one_line;
 use crate::open::FileActivated;
-use crate::pane::{Pane, PaneDecl, PaneHeader, boxed};
+use crate::pane::{Pane, PaneDecl, PaneHeader, UnitAction};
 use crate::row_text::LitText;
 use crate::shell::Activation;
 use crate::ui::IconName;
@@ -40,7 +40,7 @@ pub(crate) static BACKLINKS_PANE: PaneDecl = PaneDecl {
     icon_id: "dock-icon-backlinks",
     header_id: "panel-header-backlinks",
     side: Side::Right,
-    move_action: boxed::<MoveBacklinksToOtherDock>,
+    move_action: UnitAction::of::<MoveBacklinksToOtherDock>(),
 };
 
 pub(crate) static MANIFEST: Manifest = Manifest {
@@ -49,7 +49,6 @@ pub(crate) static MANIFEST: Manifest = Manifest {
     after_first_frame: false,
     commands: &[],
     panes: &[&BACKLINKS_PANE],
-    buttons: &[],
     layers: &[],
     activate,
 };

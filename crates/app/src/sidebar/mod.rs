@@ -9,7 +9,7 @@ use gpui::{
 use inkra_vault::{EntryId, Kind, Vault};
 
 use crate::open::FileActivated;
-use crate::pane::{HeaderButton, Pane, PaneHeader, boxed};
+use crate::pane::{HeaderButton, Pane, PaneHeader, UnitAction};
 use crate::theme;
 use crate::ui::{Color, IconName, UiText};
 use crate::vault::NoteStore;
@@ -113,13 +113,13 @@ static FILES_BUTTONS: [HeaderButton; 2] = [
         id: "sidebar-new-note",
         icon: IconName::PenLine,
         tooltip: "New note",
-        action: boxed::<NewNote>,
+        action: UnitAction::of::<NewNote>(),
     },
     HeaderButton {
         id: "sidebar-new-folder",
         icon: IconName::FolderPlus,
         tooltip: "New folder",
-        action: boxed::<NewFolder>,
+        action: UnitAction::of::<NewFolder>(),
     },
 ];
 

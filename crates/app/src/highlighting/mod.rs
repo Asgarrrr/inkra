@@ -34,7 +34,6 @@ pub(crate) static MANIFEST: Manifest = Manifest {
     after_first_frame: true,
     commands: &[],
     panes: &[],
-    buttons: &[],
     layers: &[SYNTAX_DECL],
     activate: |fcx| fcx.on_text_change(SYNTAX, listener(Rc::default())),
 };

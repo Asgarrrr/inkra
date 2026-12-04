@@ -80,7 +80,7 @@ fn an_action_with_data_is_refused() {
 #[test]
 fn no_catalog_gives_one_action_type_two_listeners() {
     for catalog in catalogs() {
-        assert!(catalog.shared_action().is_none());
+        assert_eq!(catalog.shared_action(), None);
     }
 }
 

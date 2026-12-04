@@ -15,7 +15,7 @@ use inkra_text::{Buffer, ByteOffset};
 
 use super::{Catalog, CommandDecl, FeatureId, Manifest};
 use crate::decorations::{self, Chunk, LayerDecl, LayerId, MarkStyle, TextChange};
-use crate::pane::{Pane, PaneDecl, PaneHeader, boxed};
+use crate::pane::{Pane, PaneDecl, PaneHeader, UnitAction};
 use crate::shell::Activation;
 use crate::theme::ColorToken;
 use crate::ui::IconName;
@@ -69,7 +69,6 @@ pub(crate) static PING_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<PingFake>(&["ctrl-alt-p"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: activate_ping,
 };
@@ -80,7 +79,6 @@ pub(crate) static CLASH_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["cmd-o"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -91,7 +89,6 @@ pub(crate) static EAGER_FAKE: Manifest = Manifest {
     after_first_frame: true,
     commands: &[],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| EAGER.set(EAGER.get() + 1),
 };
@@ -102,7 +99,6 @@ pub(crate) static UNDO_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["cmd-z"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -113,7 +109,6 @@ pub(crate) static CHORD_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["cmd-k"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -125,7 +120,6 @@ pub(crate) static TWIN_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["ctrl-alt-p"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -139,7 +133,7 @@ pub(crate) static PANE_FAKE_DECL: PaneDecl = PaneDecl {
     icon_id: "dock-icon-pane_fake",
     header_id: "panel-header-pane_fake",
     side: Side::Right,
-    move_action: boxed::<MovePaneFakeToOtherDock>,
+    move_action: UnitAction::of::<MovePaneFakeToOtherDock>(),
 };
 
 pub(crate) static PANE_FAKE: Manifest = Manifest {
@@ -148,7 +142,6 @@ pub(crate) static PANE_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[],
     panes: &[&PANE_FAKE_DECL],
-    buttons: &[],
     layers: &[],
     activate: activate_pane,
 };
@@ -166,7 +159,6 @@ pub(crate) static TODO_FAKE: Manifest = Manifest {
     after_first_frame: true,
     commands: &[],
     panes: &[],
-    buttons: &[],
     layers: &[TODO_DECL],
     activate: |fcx| fcx.on_text_change(TODO_LAYER, todo_listener),
 };
@@ -180,7 +172,7 @@ pub(crate) static TODO_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &TODO_FAKE]
 fn activate_ping(fcx: &mut Activation) {
     let ping = fcx.new(|_| Ping { count: 0 });
     PING.set(Some(ping.downgrade()));
-    fcx.on_command::<PingFake>(move |_, fcx| {
+    fcx.on_command::<PingFake>(move |fcx| {
         fcx.update(&ping, |ping, cx| {
             ping.count += 1;
             cx.notify();

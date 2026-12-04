@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use gpui::{Action, App, Context, EventEmitter, KeyContext, Window};
+use gpui::{App, Context, EventEmitter, KeyContext, Window};
 use inkra_layout::ViewId;
 use inkra_vault::EntryId;
 
@@ -11,7 +11,7 @@ use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
 use crate::feature::{FeatureHandle, FeatureId, Registry, Slot, over_budget};
-use crate::pane::PaneDecl;
+use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
 
@@ -69,7 +69,7 @@ impl AppShell {
     pub(super) fn run_command(
         &mut self,
         id: FeatureId,
-        action: &dyn Action,
+        action: UnitAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -79,11 +79,12 @@ impl AppShell {
             Slot::Dormant => self.activate(id, window, cx),
             Slot::Active(_) => {}
         }
-        let Some(handler) = self.features.handler(id, action.as_any().type_id()) else {
-            log::warn!("feature {} has no handler for {}", id.name(), action.name());
+        let Some(handler) = self.features.handler(id, action.type_id()) else {
+            let name = action.build().name();
+            log::warn!("feature {} has no handler for {name}", id.name());
             return;
         };
-        self.with_feature(id, window, cx, |mut fcx| handler(action, &mut fcx));
+        self.with_feature(id, window, cx, |mut fcx| handler(&mut fcx));
     }
 
     fn activate(&mut self, id: FeatureId, window: &mut Window, cx: &mut Context<Self>) {

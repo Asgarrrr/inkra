@@ -101,7 +101,7 @@ impl Render for AppShell {
                 self.pane_decls().fold(root, |root, pane| {
                     let id = pane.id;
                     root.on_boxed_action(
-                        &*(pane.move_action)(),
+                        &*pane.move_action.build(),
                         cx.listener(move |shell, _: &dyn Action, window, cx| {
                             shell.move_to_other_dock(id, window, cx);
                         }),
@@ -112,9 +112,10 @@ impl Render for AppShell {
                 self.features.enabled().fold(root, |root, manifest| {
                     let id = manifest.id;
                     manifest.commands.iter().fold(root, |root, decl| {
+                        let action = decl.action;
                         root.on_boxed_action(
-                            &*(decl.action)(),
-                            cx.listener(move |shell, action: &dyn Action, window, cx| {
+                            &*action.build(),
+                            cx.listener(move |shell, _: &dyn Action, window, cx| {
                                 shell.run_command(id, action, window, cx);
                             }),
                         )

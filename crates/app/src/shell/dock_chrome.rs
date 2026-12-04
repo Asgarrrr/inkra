@@ -13,7 +13,7 @@ use super::drop_marker;
 use super::group::selector;
 use super::members::Slot;
 use super::{AppShell, LEFT_DOCK_WIDTH, RIGHT_DOCK_WIDTH};
-use crate::pane::{PaneDecl, PaneHeader};
+use crate::pane::{HeaderButton, PaneDecl, PaneHeader};
 use crate::theme;
 use crate::ui::{IconButton, IconName, PanelHeader, Tooltip, h_flex, keep_focus, lower_header};
 
@@ -153,17 +153,28 @@ impl AppShell {
         let contributed = self
             .features
             .enabled()
-            .flat_map(|manifest| manifest.buttons)
-            .filter(|contributed| contributed.pane == view)
-            .map(|contributed| &contributed.button);
+            .flat_map(|manifest| manifest.commands)
+            .flat_map(|decl| {
+                let buttons = decl
+                    .buttons
+                    .iter()
+                    .filter(move |button| button.pane == view);
+                buttons.map(|button| HeaderButton {
+                    id: button.id,
+                    icon: button.icon,
+                    tooltip: button.tooltip,
+                    action: decl.action,
+                })
+            });
         let header = own
             .iter()
+            .copied()
             .chain(contributed)
             .fold(header, |header, button| {
                 let action = button.action;
                 header.child(
                     IconButton::new(button.id, button.icon, button.tooltip)
-                        .on_click(move |_, window, cx| window.dispatch_action(action(), cx)),
+                        .on_click(move |_, window, cx| window.dispatch_action(action.build(), cx)),
                 )
             });
         Some(

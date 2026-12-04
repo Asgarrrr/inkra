@@ -415,7 +415,9 @@ fn no_feature_action_is_a_core_action(cx: &mut TestAppContext) {
     visual.run_until_parked();
     let available = |action: &dyn gpui::Action, visual: &mut VisualTestContext| {
         window
-            .update(visual, |_, window, cx| window.is_action_available(action, cx))
+            .update(visual, |_, window, cx| {
+                window.is_action_available(action, cx)
+            })
             .unwrap()
     };
     assert!(

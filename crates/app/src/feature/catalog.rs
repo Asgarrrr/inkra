@@ -3,7 +3,7 @@
 use inkra_layout::ViewId;
 
 use super::Manifest;
-use crate::pane::{CORE_PANES, PaneDecl};
+use crate::pane::{CORE_PANES, PaneDecl, UnitAction};
 
 pub(crate) struct Catalog(&'static [&'static Manifest]);
 
@@ -29,6 +29,25 @@ impl Catalog {
 
     pub(crate) fn manifests(&self) -> &'static [&'static Manifest] {
         self.0
+    }
+
+    /// The name of an action type two of the catalog's commands and move actions, core panes'
+    /// included, share: gpui runs the first listener of a type, so the second would never run.
+    /// `TypeId ==` is not `const`, so this runs when a registry is built.
+    pub(crate) fn shared_action(&self) -> Option<&'static str> {
+        let mut actions: Vec<UnitAction> = CORE_PANES
+            .iter()
+            .map(|pane| pane.move_action)
+            .chain(self.0.iter().flat_map(|manifest| {
+                let commands = manifest.commands.iter().map(|decl| decl.action);
+                commands.chain(manifest.panes.iter().map(|pane| pane.move_action))
+            }))
+            .collect();
+        actions.sort_unstable_by_key(|action| action.type_id());
+        actions
+            .windows(2)
+            .find(|pair| pair[0].type_id() == pair[1].type_id())
+            .map(|pair| pair[0].build().name())
     }
 }
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui::{Action, KeyBinding};
 
 use crate::decorations::LayerDecl;
-use crate::pane::{PaneButton, PaneDecl};
+use crate::pane::{PaneButton, PaneDecl, UnitAction};
 use crate::shell::Activation;
 use crate::{backlinks, highlighting, quick_open, vault_search};
 
@@ -50,8 +50,6 @@ pub(crate) struct Manifest {
     pub(crate) commands: &'static [CommandDecl],
     /// Docked like the core panes; the feature registers each one's view when it activates.
     pub(crate) panes: &'static [&'static PaneDecl],
-    /// Buttons added to other panes' headers; each runs one of this manifest's commands.
-    pub(crate) buttons: &'static [PaneButton],
     /// Drawn over every note in this order, after every earlier feature's (decoration layer spec, D10).
     pub(crate) layers: &'static [LayerDecl],
     pub(crate) activate: fn(&mut Activation),
@@ -62,20 +60,27 @@ pub(crate) fn over_budget(took: Duration) -> bool {
     took > Duration::from_millis(2)
 }
 
+/// A command is its action type: the action carries no data, and its handler reads none.
 pub(crate) struct CommandDecl {
     keys: &'static [&'static str],
-    pub(crate) action: fn() -> Box<dyn Action>,
+    pub(crate) action: UnitAction,
     bind: fn(&'static str, Option<&str>) -> KeyBinding,
+    /// Drawn after each pane's own header buttons while the feature is on.
+    pub(crate) buttons: &'static [PaneButton],
 }
 
 impl CommandDecl {
-    /// `A` is a unit action: `on_boxed_action` hands the listener the registered clone, not the dispatched one.
     pub(crate) const fn new<A: Action + Default>(keys: &'static [&'static str]) -> Self {
         Self {
             keys,
-            action: crate::pane::boxed::<A>,
+            action: UnitAction::of::<A>(),
             bind: bind::<A>,
+            buttons: &[],
         }
+    }
+
+    pub(crate) const fn with_buttons(self, buttons: &'static [PaneButton]) -> Self {
+        Self { buttons, ..self }
     }
 }
 

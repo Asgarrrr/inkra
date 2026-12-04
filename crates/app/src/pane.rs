@@ -1,5 +1,7 @@
 //! What the shell needs to know about a dock pane (feature registry spec, D5).
 
+use std::any::TypeId;
+
 use gpui::{Action, AnyView, App, Context, Entity, FocusHandle, Render};
 use inkra_layout::{Side, ViewId};
 
@@ -15,7 +17,37 @@ pub(crate) struct PaneDecl {
     pub(crate) header_id: &'static str,
     /// Docks rule 6: where the pane goes when no dock holds it.
     pub(crate) side: Side,
-    pub(crate) move_action: fn() -> Box<dyn Action>,
+    pub(crate) move_action: UnitAction,
+}
+
+/// An action type with no data, as const data.
+#[derive(Clone, Copy)]
+pub(crate) struct UnitAction {
+    type_id: TypeId,
+    build: fn() -> Box<dyn Action>,
+}
+
+impl UnitAction {
+    /// Fails the build when `A` carries data: `on_boxed_action` hands its listener the registered
+    /// value, never the dispatched one.
+    pub(crate) const fn of<A: Action + Default>() -> Self {
+        assert!(
+            size_of::<A>() == 0,
+            "a command or move action is a unit action"
+        );
+        Self {
+            type_id: TypeId::of::<A>(),
+            build: boxed::<A>,
+        }
+    }
+
+    pub(crate) fn type_id(self) -> TypeId {
+        self.type_id
+    }
+
+    pub(crate) fn build(self) -> Box<dyn Action> {
+        (self.build)()
+    }
 }
 
 /// What the shell asks of a pane's view. Not dyn-compatible: `PaneEntry` erases it.
@@ -38,17 +70,20 @@ pub(crate) enum PaneHeader {
     Buttons(&'static [HeaderButton]),
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct HeaderButton {
     pub(crate) id: &'static str,
     pub(crate) icon: IconName,
     pub(crate) tooltip: &'static str,
-    pub(crate) action: fn() -> Box<dyn Action>,
+    pub(crate) action: UnitAction,
 }
 
-/// A button a feature adds to `pane`'s header, drawn after the pane's own while the feature is on.
+/// A button a command adds to `pane`'s header; it runs that command.
 pub(crate) struct PaneButton {
     pub(crate) pane: ViewId,
-    pub(crate) button: HeaderButton,
+    pub(crate) id: &'static str,
+    pub(crate) icon: IconName,
+    pub(crate) tooltip: &'static str,
 }
 
 type Read<R> = Box<dyn Fn(&App) -> R>;
@@ -101,7 +136,7 @@ impl PaneEntry {
 
 pub(crate) static CORE_PANES: &[&PaneDecl] = &[&FILES_PANE];
 
-pub(crate) fn boxed<A: Action + Default>() -> Box<dyn Action> {
+fn boxed<A: Action + Default>() -> Box<dyn Action> {
     Box::new(A::default())
 }
 
