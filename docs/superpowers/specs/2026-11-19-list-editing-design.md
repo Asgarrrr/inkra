@@ -644,8 +644,8 @@ sidebar's).
 ## D6. Renumbering
 
 Built in part. `⇥` and `⇧⇥` number the markers they move, and `⇧⇥` renumbers the adopted siblings
-from `1` (D4). `↩` writes the next number and renumbers no sibling
-below it. L4 builds the rest (Slices).
+from `1` (D4). `↩` writes the next number. On an empty nested item it renumbers the
+adopted siblings, as `⇧⇥` does (D3). It renumbers no other sibling. L4 builds the rest (Slices).
 
 After an edit adds, removes or moves an ordered item, the siblings of that item's list below the
 edit get new digits, CodeMirror's rule (decision 5):
