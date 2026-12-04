@@ -143,8 +143,9 @@ fn a_finish_after_a_switch_off_panics(cx: &mut TestAppContext) {
         shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
     let begun = window
         .update(&mut visual, |shell, _, _| {
-            let (ping, _) = shell.features.enabled().next().expect("ping starts on");
-            shell.features.begin(ping)
+            let features = &shell.panes().features;
+            let (ping, _) = features.enabled().next().expect("ping starts on");
+            features.begin(ping)
         })
         .unwrap()
         .expect("dormant");
@@ -152,7 +153,8 @@ fn a_finish_after_a_switch_off_panics(cx: &mut TestAppContext) {
 
     window
         .update(&mut visual, |shell, _, _| {
-            shell.features.finish(begun, FeatureHandle::default());
+            let panes = shell.panes.as_mut().expect("a vault is open");
+            panes.features.finish(begun, FeatureHandle::default());
         })
         .unwrap();
 }

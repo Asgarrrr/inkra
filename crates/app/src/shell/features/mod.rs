@@ -10,7 +10,7 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{Begun, FeatureIx, Registry, Switched, over_budget};
+use crate::feature::{Begun, Catalog, FeatureIx, Registry, Switched, over_budget};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -44,9 +44,17 @@ impl AppShell {
         .detach();
     }
 
+    /// `None` with no vault: no feature exists then.
+    pub(super) fn features(&self) -> Option<&Registry> {
+        self.panes.as_ref().map(|panes| &panes.features)
+    }
+
     fn launch_features(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         Timeline::mark(Step::Registry, cx);
-        self.features.launch();
+        let Some(panes) = &mut self.panes else {
+            return;
+        };
+        panes.features.launch();
         for view in self.visible_views() {
             self.wake_pane(view, window, cx);
         }
@@ -55,14 +63,16 @@ impl AppShell {
 
     /// Activates the dormant feature whose pane `view` is, once that pane shows (spec D6).
     pub(super) fn wake_pane(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
-        let owner = self.features.owner(view);
-        if let Some(begun) = owner.and_then(|feature| self.features.begin(feature)) {
+        let begun = self
+            .features()
+            .and_then(|features| features.begin(features.owner(view)?));
+        if let Some(begun) = begun {
             self.activate(begun, window, cx);
         }
     }
 
     fn activate_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for begun in self.features.due() {
+        for begun in self.features().map(Registry::due).unwrap_or_default() {
             self.activate(begun, window, cx);
         }
     }
@@ -74,32 +84,39 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(begun) = self.features.begin(feature) {
+        if let Some(begun) = self.features().and_then(|features| features.begin(feature)) {
             self.activate(begun, window, cx);
         }
-        let Some(handler) = self.features.handler(feature, action) else {
-            return;
-        };
-        self.timed(feature, window, cx, |mut fcx| handler(&mut fcx));
+        let handler = self
+            .features()
+            .and_then(|features| features.handler(feature, action));
+        if let Some(handler) = handler {
+            self.timed(feature, window, cx, |mut fcx| handler(&mut fcx));
+        }
     }
 
     /// Its slot stays dormant until `finish` stores what it wired.
     fn activate(&mut self, begun: Begun, window: &mut Window, cx: &mut Context<Self>) {
-        let feature = begun.feature();
-        let manifest = self.features.manifest(feature);
-        let wired = self.timed(feature, window, cx, |fcx| {
+        let manifest = begun.manifest();
+        // Unreachable `else`s: `begun` came from the vault's registry, and nothing clears `panes`.
+        let Some(wired) = self.timed(begun.feature(), window, cx, |fcx| {
             let mut activation = Activation::wiring(fcx, manifest);
             (manifest.activate)(&mut activation);
             activation.wired()
-        });
-        self.features.finish(begun, wired.handle);
-        for (view, entry) in wired.panes {
-            if !self.is_visible(view) {
+        }) else {
+            return;
+        };
+        for (view, entry) in &wired.panes {
+            if !self.is_visible(*view) {
                 entry.hidden(cx);
             }
-            if let Some(vault) = &mut self.panes {
-                vault.entries.insert(view, entry);
-            }
+        }
+        let Some(panes) = &mut self.panes else {
+            return;
+        };
+        panes.features.finish(begun, wired.handle);
+        for (view, entry) in wired.panes {
+            panes.entries.insert(view, entry);
             // Its dock drew an empty body until now, and a settled vault notifies nothing else.
             cx.notify();
         }
@@ -107,14 +124,16 @@ impl AppShell {
     }
 
     /// Logs a line past the budget (spec D11). `feature` is active or activating: a command runs
-    /// only from its handle, and its subscriptions and its modal end at its switch-off.
+    /// only from its handle, and its subscriptions and its modal end at its switch-off. `None` with
+    /// no vault, where no feature exists.
     fn timed<R>(
         &mut self,
         feature: FeatureIx,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(FeatureCx) -> R,
-    ) -> R {
+    ) -> Option<R> {
+        let name = self.features()?.manifest(feature).id.name();
         let started = Instant::now();
         let result = f(FeatureCx {
             shell: self,
@@ -124,31 +143,21 @@ impl AppShell {
         });
         let took = started.elapsed();
         if over_budget(took) {
-            let id = self.features.manifest(feature).id;
-            log::warn!(
-                "feature {} took {took:.1?}, over its 2 ms budget",
-                id.name()
-            );
+            log::warn!("feature {name} took {took:.1?}, over its 2 ms budget");
         }
-        result
-    }
-
-    /// With no vault, no feature activates and no adapter renders.
-    pub(super) fn vault_features(features: Registry, vault: bool) -> Registry {
-        if vault {
-            features
-        } else {
-            Registry::disabled(features.catalog())
-        }
+        Some(result)
     }
 
     /// Every feature's layers, in catalog then manifest order, each on while its feature is
-    /// (decoration layer spec, D10 and deviation 18).
-    pub(super) fn install_layers(features: &Registry, cx: &mut App) {
-        let manifests = features.catalog().manifests();
+    /// (decoration layer spec, D10 and deviation 18); all off with no vault.
+    pub(super) fn install_layers(catalog: &Catalog, features: Option<&Registry>, cx: &mut App) {
+        let manifests = catalog.manifests();
         decorations::install(
             manifests.iter().flat_map(|manifest| manifest.layers.iter()),
-            features.enabled().map(|(_, manifest)| manifest.id),
+            features
+                .into_iter()
+                .flat_map(Registry::enabled)
+                .map(|(_, manifest)| manifest.id),
             cx,
         );
     }
@@ -157,7 +166,7 @@ impl AppShell {
     pub(super) fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add("AppShell");
-        for (_, manifest) in self.features.enabled() {
+        for (_, manifest) in self.features().into_iter().flat_map(Registry::enabled) {
             context.add(manifest.id.name());
         }
         context
@@ -172,14 +181,24 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let changed = self.features.apply(switches);
+        let Some(vault) = &mut self.panes else {
+            return;
+        };
+        let features = &mut vault.features;
+        let changed: Vec<_> = features
+            .apply(switches)
+            .into_iter()
+            .map(|change| {
+                let (Switched::On(feature) | Switched::Off(feature)) = change;
+                (change, features.manifest(feature).panes)
+            })
+            .collect();
         if changed.is_empty() {
             return;
         }
-        for change in changed {
+        for (change, panes) in changed {
             let feature = match change {
-                Switched::On(feature) => {
-                    let panes = self.features.manifest(feature).panes;
+                Switched::On(_) => {
                     self.change_layout(window, cx, |shell, _, cx| {
                         for &pane in panes {
                             shell.return_pane(pane, cx);
@@ -189,7 +208,6 @@ impl AppShell {
                 }
                 Switched::Off(feature) => feature,
             };
-            let panes = self.features.manifest(feature).panes;
             if self
                 .modal
                 .as_ref()
@@ -211,7 +229,7 @@ impl AppShell {
                 }
             }
         }
-        Self::install_layers(&self.features, cx);
+        Self::install_layers(self.catalog, self.features(), cx);
         self.activate_due(window, cx);
         cx.notify();
     }

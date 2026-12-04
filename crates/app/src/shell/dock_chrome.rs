@@ -13,6 +13,7 @@ use super::drop_marker;
 use super::group::selector;
 use super::members::Slot;
 use super::{AppShell, LEFT_DOCK_WIDTH, RIGHT_DOCK_WIDTH};
+use crate::feature::Registry;
 use crate::pane::{HeaderButton, PaneDecl, PaneHeader};
 use crate::theme;
 use crate::ui::{IconButton, IconName, PanelHeader, Tooltip, h_flex, keep_focus, lower_header};
@@ -151,8 +152,9 @@ impl AppShell {
             PaneHeader::Buttons(buttons) => (PanelHeader::bar(decl.header_id), buttons),
         };
         let contributed = self
-            .features
-            .enabled()
+            .features()
+            .into_iter()
+            .flat_map(Registry::enabled)
             .flat_map(|(_, manifest)| manifest.commands)
             .flat_map(|decl| {
                 let buttons = decl

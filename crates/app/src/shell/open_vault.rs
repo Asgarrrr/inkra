@@ -115,10 +115,8 @@ impl AppShell {
         // One update with no await: a quit pressed after this check cannot interleave with the swap.
         let _ = cx.update(|window, cx| {
             let Ok(Some((notes, left, catalog))) = this.read_with(cx, |shell, _| {
-                (shell.leaving == Some(Leave::Open)).then(|| {
-                    let catalog = shell.features.catalog();
-                    (shell.notes.clone(), shell.left.clone(), catalog)
-                })
+                (shell.leaving == Some(Leave::Open))
+                    .then(|| (shell.notes.clone(), shell.left.clone(), shell.catalog))
             }) else {
                 return;
             };

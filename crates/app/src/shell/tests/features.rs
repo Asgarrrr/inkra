@@ -142,7 +142,9 @@ fn ping_on_off_on_by_keystroke(cx: &mut TestAppContext) {
 fn a_command_on_an_off_feature_activates_and_runs_nothing(cx: &mut TestAppContext) {
     let (fs, window, mut visual) = ping_shell(cx);
     let (feature, _) = window
-        .update(&mut visual, |shell, _, _| shell.features.enabled().next())
+        .update(&mut visual, |shell, _, _| {
+            shell.panes().features.enabled().next()
+        })
         .unwrap()
         .expect("ping starts on");
     switch_ping(&fs, false, &mut visual);
@@ -215,6 +217,18 @@ fn no_vault_renders_no_feature(cx: &mut TestAppContext) {
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     focus_root(window, &mut visual);
 
+    assert!(!names_ping(window, &mut visual));
+    assert!(!palette_lists_ping(window, &mut visual));
+    press_ping(&mut visual);
+    assert_eq!(ping(&mut visual), None);
+
+    // A switch that turns ping on, as a vault's settings would, finds no feature to revive.
+    window
+        .update(&mut visual, |shell, window, cx| {
+            shell.apply_switches(&Switches::default(), window, cx);
+        })
+        .unwrap();
+    visual.run_until_parked();
     assert!(!names_ping(window, &mut visual));
     assert!(!palette_lists_ping(window, &mut visual));
     press_ping(&mut visual);

@@ -9,6 +9,7 @@ use inkra_layout::{Axis, Member, Side, SplitPath, Surface};
 use super::AppShell;
 use super::dock_drag::SHELL_GROUP;
 use super::members::Slot;
+use crate::feature::Registry;
 use crate::index::{IndexSync, RebuildIndex};
 
 impl AppShell {
@@ -109,8 +110,9 @@ impl Render for AppShell {
                 })
             })
             .map(|root| {
-                self.features
-                    .enabled()
+                self.features()
+                    .into_iter()
+                    .flat_map(Registry::enabled)
                     .fold(root, |root, (feature, manifest)| {
                         manifest.commands.iter().fold(root, |root, decl| {
                             let action = decl.action();

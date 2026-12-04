@@ -8,6 +8,7 @@ use inkra_layout::ViewId;
 use inkra_vault::{Departures, Vault};
 
 use super::{AppShell, FILES};
+use crate::feature::Registry;
 use crate::images::Images;
 use crate::index::IndexSync;
 use crate::open::FileActivated;
@@ -23,6 +24,8 @@ pub(super) struct VaultPanes {
     pub(super) images: Entity<Images>,
     /// Each registered pane: Files from the start, a feature's once it activates.
     pub(super) entries: HashMap<ViewId, PaneEntry>,
+    /// Here, not on the shell: with no vault no feature exists, so no switch can revive one.
+    pub(super) features: Registry,
     /// The vault's `departures` at the last walk of the tabs for gone files; `None` before the first.
     pub(super) checked: Option<Departures>,
     /// The tree's `FileActivated`, the vault (tab titles, the session file and a waiting
@@ -35,6 +38,7 @@ impl VaultPanes {
         vault: Entity<Vault>,
         notes: &Entity<NoteStore>,
         cache: Option<PathBuf>,
+        features: Registry,
         window: &mut Window,
         cx: &mut Context<AppShell>,
     ) -> Self {
@@ -61,6 +65,7 @@ impl VaultPanes {
             sidebar,
             images,
             entries,
+            features,
             checked: None,
             _subscriptions: subscriptions,
         }

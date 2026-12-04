@@ -26,11 +26,18 @@ pub(crate) struct Registry {
 pub(crate) struct FeatureIx(usize);
 
 /// A dormant feature's activation under way; `finish` takes it once.
-pub(crate) struct Begun(FeatureIx);
+pub(crate) struct Begun {
+    feature: FeatureIx,
+    manifest: &'static Manifest,
+}
 
 impl Begun {
     pub(crate) fn feature(&self) -> FeatureIx {
-        self.0
+        self.feature
+    }
+
+    pub(crate) fn manifest(&self) -> &'static Manifest {
+        self.manifest
     }
 }
 
@@ -102,14 +109,6 @@ impl Registry {
         }
     }
 
-    pub(crate) fn disabled(catalog: &'static Catalog) -> Self {
-        Self {
-            catalog,
-            slots: catalog.manifests().iter().map(|_| Slot::Off).collect(),
-            launched: false,
-        }
-    }
-
     pub(crate) fn catalog(&self) -> &'static Catalog {
         self.catalog
     }
@@ -177,19 +176,22 @@ impl Registry {
 
     /// `None` unless the feature is dormant: an off or active feature cannot activate.
     pub(crate) fn begin(&self, feature: FeatureIx) -> Option<Begun> {
-        matches!(self.slot(feature), Slot::Dormant).then_some(Begun(feature))
+        matches!(self.slot(feature), Slot::Dormant).then(|| Begun {
+            feature,
+            manifest: self.manifest(feature),
+        })
     }
 
     /// The one writer of `Active`.
     ///
     /// # Panics
     /// If the slot is no longer dormant: a second `Begun` for the feature, or a switch-off since.
-    pub(crate) fn finish(&mut self, Begun(feature): Begun, handle: FeatureHandle) {
+    pub(crate) fn finish(&mut self, Begun { feature, manifest }: Begun, handle: FeatureHandle) {
         let slot = &mut self.slots[feature.0];
         assert!(
             matches!(slot, Slot::Dormant),
             "{} is not dormant at its finish",
-            self.catalog.manifests()[feature.0].id.name()
+            manifest.id.name()
         );
         *slot = Slot::Active(handle);
     }

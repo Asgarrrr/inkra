@@ -5,7 +5,7 @@ use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Rgba, Task, Win
 use inkra_vault::{EntryId, New};
 
 use crate::editor::EditorView;
-use crate::feature::Registry;
+use crate::feature::{Catalog, Registry};
 use crate::pane::{CORE_PANES, sides};
 use crate::restore::Opened;
 use crate::settings::SettingsStore;
@@ -120,7 +120,8 @@ pub(crate) struct AppShell {
     /// The vault's themes, listed before the picker opens.
     theme_listing: Option<Task<()>>,
     settings: SettingsStore,
-    features: Registry,
+    /// What `⌘O` builds the next shell's registry from; the registry itself is the vault's.
+    catalog: &'static Catalog,
 }
 
 impl AppShell {
@@ -140,17 +141,18 @@ impl AppShell {
             .map_or((None, None), |Opened { file, session }| {
                 (Some(file), session)
             });
-        let features = Self::vault_features(features, notes.read(cx).vault().is_some());
-        Self::install_layers(&features, cx);
+        let catalog = features.catalog();
+        let vault = notes.read(cx).vault().cloned();
+        let features = vault.is_some().then_some(features);
+        Self::install_layers(catalog, features.as_ref(), cx);
+        let feature_panes = features.iter().flat_map(Registry::panes);
         let (layout, mut groups, pending) = Self::restored_groups(
             read,
-            &sides(CORE_PANES.iter().copied().chain(features.panes())),
+            &sides(CORE_PANES.iter().copied().chain(feature_panes)),
         );
-        let panes = notes
-            .read(cx)
-            .vault()
-            .cloned()
-            .map(|vault| VaultPanes::new(vault, &notes, cache, window, cx));
+        let panes = vault
+            .zip(features)
+            .map(|(vault, features)| VaultPanes::new(vault, &notes, cache, features, window, cx));
         if let Some(editor) = &editor {
             Self::watch_editor(editor, cx);
         }
@@ -229,7 +231,7 @@ impl AppShell {
             backdrop: None,
             theme_listing: None,
             settings: SettingsStore::default(),
-            features,
+            catalog,
         };
         // No listener exists yet, so the build's value is stored, not emitted.
         shell.shown_file = shell.showing();
