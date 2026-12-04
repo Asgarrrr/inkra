@@ -10,7 +10,9 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{Begun, Catalog, FeatureIx, Manifest, Registry, Switched, over_budget};
+use crate::feature::{
+    BUDGET, Begun, Catalog, FeatureIx, Manifest, Registry, Switched, over_budget,
+};
 use crate::pane::{PaneDecl, PaneEntry, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -208,7 +210,7 @@ impl AppShell {
         let took = started.elapsed();
         if over_budget(took) {
             let call = call.name();
-            log::warn!("feature {name} {call} took {took:.1?}, over its 2 ms budget");
+            log::warn!("feature {name} {call} took {took:.1?}, over its {BUDGET:?} budget");
         }
         result
     }

@@ -55,9 +55,11 @@ pub(crate) struct Manifest {
     pub(crate) activate: fn(&mut Activation),
 }
 
-/// A feature's activation, call or listener past this logs a line (registry spec, D11).
+/// A feature's activation, call or listener past this logs a line that states it (registry spec, D11).
+pub(crate) const BUDGET: Duration = Duration::from_millis(2);
+
 pub(crate) fn over_budget(took: Duration) -> bool {
-    took > Duration::from_millis(2)
+    took > BUDGET
 }
 
 pub(crate) static BUILTIN: Catalog = Catalog::new(&[

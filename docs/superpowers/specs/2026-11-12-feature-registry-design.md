@@ -625,19 +625,21 @@ and runs untimed. The module boundary is the guard. Inside `shell::features`, a
 second `FeatureCx` literal or `Door(())` would compile. Nothing makes a new
 `PaneEntry` method take a `Door`: its author must add one.
 
-**The budget.** 2 ms, from `over_budget` (`feature/mod.rs`). The decoration layer
-times its listener and open functions against the same function.
+**The budget.** 2 ms, the one constant `BUDGET` (`feature/mod.rs`), checked by
+`over_budget`. The decoration layer times its listener and open functions against
+the same function. Both lines format `BUDGET` itself, and the budget tests build
+the text they expect from it, so the line cannot state another budget.
 
 **The line.** One `log::warn!` per call past the budget, formatted in `timed`
 only:
 
 ```text
-feature {id} {call} took {took:.1?}, over its 2 ms budget
+feature {id} {call} took {took:.1?}, over its {BUDGET:?} budget
 ```
 
 `{id}` is the manifest's `FeatureId`, and `{call}` is the `Call`'s name from the
 table. The app's logger writes it to stderr as, for example,
-`WARN inkra_app::shell::features: feature backlinks shown took 3.1ms, over its 2 ms budget`.
+`WARN inkra_app::shell::features: feature backlinks shown took 3.1ms, over its 2ms budget`.
 
 **What the budget does not cover, and why.**
 

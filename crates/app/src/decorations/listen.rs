@@ -7,7 +7,7 @@ use gpui::{App, Entity, Subscription};
 use inkra_text::Buffer;
 
 use super::{Decorations, LayerId, TextChange, rank};
-use crate::feature::over_budget;
+use crate::feature::{BUDGET, over_budget};
 
 /// Must not update the buffer or any `EditorView`: it runs inside the view's lease.
 pub(crate) type Listener = dyn Fn(&Entity<Buffer>, TextChange, &mut App);
@@ -60,7 +60,7 @@ fn overrun(layer: LayerId, until: Instant, called: Instant, returned: Instant) -
     let late = returned.saturating_duration_since(until.max(called));
     over_budget(late).then(|| {
         format!(
-            "layer {} of feature {} returned {late:.1?} after it should have stopped, over its 2 ms budget",
+            "layer {} of feature {} returned {late:.1?} after it should have stopped, over its {BUDGET:?} budget",
             layer.name,
             layer.feature.name()
         )
