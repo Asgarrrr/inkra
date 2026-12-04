@@ -156,14 +156,14 @@ impl AppShell {
             .flat_map(|(_, manifest)| manifest.commands)
             .flat_map(|decl| {
                 let buttons = decl
-                    .buttons
+                    .buttons()
                     .iter()
                     .filter(move |button| button.pane == view);
                 buttons.map(|button| HeaderButton {
                     id: button.id,
                     icon: button.icon,
                     tooltip: button.tooltip,
-                    action: decl.action,
+                    action: decl.action(),
                 })
             });
         let header = own

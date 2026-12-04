@@ -11,7 +11,7 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::theme_picker::pick;
 use super::{ab_focused, editor, open, open_vault_with, tab_files};
-use crate::feature::{self, Registry, fakes, over_budget};
+use crate::feature::{self, CommandDecl, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;
 use crate::quick_open::QuickOpenDelegate;
 use crate::settings::{self, Switches};
@@ -426,7 +426,7 @@ fn no_feature_action_is_a_core_action(cx: &mut TestAppContext) {
     );
 
     let actions = feature::BUILTIN.manifests().iter().flat_map(|manifest| {
-        let commands = manifest.commands.iter().map(|decl| decl.action);
+        let commands = manifest.commands.iter().map(CommandDecl::action);
         commands.chain(manifest.panes.iter().map(|pane| pane.move_action))
     });
     for action in actions {

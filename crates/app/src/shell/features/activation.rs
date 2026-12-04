@@ -70,7 +70,7 @@ impl Activation<'_, '_> {
             self.manifest
                 .commands
                 .iter()
-                .any(|decl| decl.action.type_id() == action),
+                .any(|decl| decl.action().type_id() == action),
             "{} is not a command of {}",
             A::name_for_type(),
             self.manifest.id.name()

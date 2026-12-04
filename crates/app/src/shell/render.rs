@@ -113,7 +113,7 @@ impl Render for AppShell {
                     .enabled()
                     .fold(root, |root, (feature, manifest)| {
                         manifest.commands.iter().fold(root, |root, decl| {
-                            let action = decl.action;
+                            let action = decl.action();
                             root.on_boxed_action(
                                 &*action.build(),
                                 cx.listener(move |shell, _: &dyn Action, window, cx| {

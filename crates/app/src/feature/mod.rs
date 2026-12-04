@@ -2,14 +2,15 @@
 
 use std::time::Duration;
 
-use gpui::{Action, KeyBinding};
+use gpui::KeyBinding;
 
 use crate::decorations::LayerDecl;
-use crate::pane::{PaneButton, PaneDecl, UnitAction};
+use crate::pane::PaneDecl;
 use crate::shell::Activation;
 use crate::{backlinks, highlighting, quick_open, vault_search};
 
 mod catalog;
+mod command;
 #[cfg(test)]
 pub(crate) mod fakes;
 mod registry;
@@ -17,6 +18,7 @@ mod registry;
 mod tests;
 
 pub(crate) use catalog::Catalog;
+pub(crate) use command::CommandDecl;
 pub(crate) use registry::{FeatureHandle, FeatureIx, Registry, Slot, Switched};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,35 +60,6 @@ pub(crate) fn over_budget(took: Duration) -> bool {
     took > Duration::from_millis(2)
 }
 
-/// A command is its action type: the action carries no data, and its handler reads none.
-pub(crate) struct CommandDecl {
-    keys: &'static [&'static str],
-    pub(crate) action: UnitAction,
-    bind: fn(&'static str, Option<&str>) -> KeyBinding,
-    /// Drawn after each pane's own header buttons while the feature is on.
-    pub(crate) buttons: &'static [PaneButton],
-}
-
-impl CommandDecl {
-    pub(crate) const fn new<A: Action + Default>(keys: &'static [&'static str]) -> Self {
-        Self {
-            keys,
-            action: UnitAction::of::<A>(),
-            bind: bind::<A>,
-            buttons: &[],
-        }
-    }
-
-    pub(crate) const fn with_buttons(self, buttons: &'static [PaneButton]) -> Self {
-        Self { buttons, ..self }
-    }
-}
-
-// The pinned gpui's `KeyBinding::new` takes `&'static str` keystrokes.
-fn bind<A: Action + Default>(keys: &'static str, context: Option<&str>) -> KeyBinding {
-    KeyBinding::new(keys, A::default(), context)
-}
-
 pub(crate) static BUILTIN: Catalog = Catalog::new(&[
     &quick_open::MANIFEST,
     &vault_search::MANIFEST,
@@ -100,9 +73,7 @@ pub(crate) fn bindings(manifests: &[&Manifest]) -> Vec<KeyBinding> {
     for manifest in manifests {
         let context = format!("AppShell && {}", manifest.id.name());
         for decl in manifest.commands {
-            for &keys in decl.keys {
-                bindings.push((decl.bind)(keys, Some(&context)));
-            }
+            bindings.extend(decl.bindings(&context));
         }
     }
     bindings

@@ -2,7 +2,7 @@
 
 use inkra_layout::ViewId;
 
-use super::{FeatureId, Manifest};
+use super::{CommandDecl, FeatureId, Manifest};
 use crate::pane::{CORE_PANES, PaneDecl, UnitAction};
 
 pub(crate) struct Catalog(&'static [&'static Manifest]);
@@ -66,7 +66,7 @@ impl Catalog {
 
 /// Each command's action, then each pane's move action.
 fn actions(manifest: &'static Manifest) -> impl Iterator<Item = UnitAction> {
-    let commands = manifest.commands.iter().map(|decl| decl.action);
+    let commands = manifest.commands.iter().map(CommandDecl::action);
     commands.chain(manifest.panes.iter().map(|pane| pane.move_action))
 }
 
