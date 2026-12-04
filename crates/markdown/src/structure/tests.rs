@@ -1,4 +1,3 @@
-use inkra_text::ByteOffset;
 use proptest::prelude::*;
 
 use crate::{LeafKind, parse};
@@ -19,7 +18,7 @@ fn tree(text: &str) -> Vec<(usize, usize, Option<u32>, u32)> {
 
 fn quotes(text: &str) -> Vec<usize> {
     let quotes = parse(text).structure.quotes.into_iter();
-    quotes.map(ByteOffset::get).collect()
+    quotes.map(|quote| quote.start.get()).collect()
 }
 
 fn skipped(text: &str) -> Vec<&str> {
@@ -90,6 +89,30 @@ fn an_item_starting_its_range_early_still_nests_by_its_marker() {
 fn a_quote_and_an_item_open_in_document_order() {
     assert_eq!((quotes("> - a"), items("> - a")), (vec![0], vec![2]));
     assert_eq!((quotes("- > a"), items("- > a")), (vec![2], vec![0]));
+}
+
+/// A quote's range starts at its `>`, past the blanks and containers before it: the inner walk's
+/// `open` count compares a quote's start with a line start, which no `>` of an inner quote is.
+#[test]
+fn a_quote_starts_at_its_marker() {
+    for text in [
+        "> a",
+        "   > a",
+        ">>a",
+        "> > > a",
+        ">\t> a",
+        "> \t> a",
+        "- > a",
+        "1. > - > a",
+        "- a\n\n  > q\n  > r",
+        "- a\n\n \t> q",
+    ] {
+        let starts = quotes(text);
+        assert!(!starts.is_empty(), "{text:?}");
+        for start in starts {
+            assert_eq!(text.as_bytes()[start], b'>', "{text:?} at {start}");
+        }
+    }
 }
 
 #[test]
@@ -219,4 +242,12 @@ fn each_leaf_block_has_its_kind() {
     ] {
         assert_eq!(leaves(text), want, "{text:?}");
     }
+}
+
+/// A fallback pass from a tab stop pads nothing, so three blanks before a marker still open an item.
+#[test]
+fn a_fallback_read_from_a_tab_stop_pads_nothing() {
+    let text = "p\n   - ";
+    let fallback = super::Fallback::read(text, &(2..text.len()), 2);
+    assert_eq!(fallback.map(|fallback| fallback.marker), Some(3));
 }

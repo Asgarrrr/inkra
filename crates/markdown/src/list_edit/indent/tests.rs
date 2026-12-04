@@ -159,6 +159,13 @@ fn tab_shifts_the_lines_of_a_marker_that_widens() {
     ]);
 }
 
+/// A tab after the marker reads from where the moved marker lands, past the blank the moved line
+/// writes after an open `>` (D7).
+#[test]
+fn tab_reads_a_tab_after_the_marker_past_a_quote_it_closes() {
+    tab(&[(">-\ta\n>-\tb|\n>    c", ">-\ta\n>    -\tb|\n>       c")]);
+}
+
 #[test]
 fn tab_off_a_list_touches_no_item() {
     for case in [
@@ -244,6 +251,13 @@ fn shift_tab_cuts_inside_a_tab_by_spaces() {
     shift_tab(&[("> - a\n>   - b|\n>  lazy", "> - a\n> - b|\n> lazy")]);
 }
 
+/// Guard: a cut into the tab after a `>` keeps the columns of that tab the quote left, so the
+/// marker lands on its target, one column past the quote here.
+#[test]
+fn shift_tab_cutting_into_a_split_tab_keeps_the_columns_the_quote_left() {
+    shift_tab(&[(">  - a\n>\t  - b|", ">  - a\n>  - b|")]);
+}
+
 #[test]
 fn shift_tab_on_a_top_level_item_writes_nothing() {
     for case in ["- a|", "1. a\n2. b|", "> - a|", "- - a|"] {
@@ -273,6 +287,38 @@ fn an_empty_marker_the_parse_reads_as_no_item() {
         run(outdent_items, "para\n- |"),
         Some("para\n- |".to_owned())
     );
+}
+
+/// A marker inside an inner quote is no fallback item: the line takes the held-line rule, and its
+/// top-level holder does not move (D8).
+#[test]
+fn shift_tab_on_a_marker_inside_an_inner_quote_writes_nothing_under_a_top_level_holder() {
+    for case in ["- a\n  > q\n  >   - |", "- a\n  >   - |"] {
+        assert_eq!(run(outdent_items, case), Some(case.to_owned()), "{case:?}");
+    }
+}
+
+/// Its nested holder outdents with its block, the inner quote included (D4, D8).
+#[test]
+fn shift_tab_on_a_marker_inside_an_inner_quote_outdents_its_holder() {
+    shift_tab(&[(
+        "- p\n  - a\n    > q\n    >   - |",
+        "- p\n- a\n  > q\n  >   - |",
+    )]);
+}
+
+/// A list inside a quote that opens in the parent is not adopted: its markers stand past an inner
+/// `>`, so it moves with the rest of the block (D4).
+#[test]
+fn shift_tab_leaves_a_list_inside_an_inner_quote_in_the_block() {
+    shift_tab(&[("- a\n  - |b\n  > 1. c", "- a\n- |b\n  > 1. c")]);
+}
+
+/// A nested marker the pass reads past the item part's first marker stays a fallback item
+/// (decision D8-N).
+#[test]
+fn shift_tab_outdents_the_innermost_of_nested_fallback_markers() {
+    shift_tab(&[("- a\n  2. - |", "- a\n2. - |")]);
 }
 
 /// No command parses the note; the fallback reads each touched line once at most.
@@ -358,5 +404,35 @@ fn a_selection_over_several_lines_skips_its_blank_lines() {
     tab(&[(
         "- a\n  - x\n  - |b\n\n  - c|",
         "- a\n  - x\n    - b\n\n    - c",
+    )]);
+}
+
+/// Columns count past each line's quote part, as the parse reads them: two lines whose quote
+/// prefixes differ in spacing, a tab before the `>`, or `>>` against `> >`, still nest by their
+/// item parts. A `>` with no blank after it takes the first column a shift adds.
+#[test]
+fn tab_and_shift_tab_count_columns_past_the_quote_part() {
+    tab(&[
+        ("> * a\n > * b|", "> * a\n >   * b|"),
+        (">>- a\n> > - b|", ">>- a\n> >   - b|"),
+        ("> > - a\n>>- b|", "> > - a\n>>   - b|"),
+        ("> - a\n\t> - b|", "> - a\n\t>  - b|"),
+        ("> 1. a\n\t>1. b|", "> 1. a\n\t>   1. b|"),
+    ]);
+    shift_tab(&[
+        ("> * a\n >   * b|", "> * a\n > * b|"),
+        (">>- a\n> >   - b|", ">>- a\n> > - b|"),
+        ("> > - a\n>>   - b|", "> > - a\n>> - b|"),
+        ("  > - a\n>   - b|\n>\n>   c", "  > - a\n> - b|\n>\n>   c"),
+    ]);
+}
+
+/// The new parent's block ends with a list inside a quote, which the run is not in: it starts a
+/// list of its own.
+#[test]
+fn tab_joins_no_list_inside_a_quote_in_the_new_parent() {
+    tab(&[(
+        "1. a\n   > - b\n   > - d\n1. a|",
+        "1. a\n   > - b\n   > - d\n   1. a|",
     )]);
 }

@@ -175,6 +175,8 @@ Deferred table of its own.
 | ~~Code blocks: highlighting~~ | **Shipped 2026-11-16**, S1a to S4: our own lexers in `inkra-highlight`, neither tree-sitter nor syntect. See `superpowers/specs/2026-11-14-code-highlighting-design.md`, whose Deferred table holds what highlighting left out. | — |
 | Highlighting: one literal dispatch shared by the TypeScript lexer and its generic-list walk | The owner lifts the TypeScript lexer's freeze. It closes the three forms a walk without the lexer's state gets wrong: a regex (look-behind), a template nested in `${…}`, a pairing started inside `${…}`. Rust has it since HL-B2; code highlighting spec, S4 deviation 16. | — |
 | Code blocks: copy button on hover, editing comforts (Tab, closing fence, Enter keeps indent) | Asked 2026-11-07; the button needs a per-block hover state. | — |
+| List editing: a split inside indented code keeps the code's indent on the new line | The owner asks for it, or the J2 judge of `⇥` lands. Today the written prefix's width decides the tail's kind (`superpowers/specs/2026-11-19-list-editing-design.md`, Known limits). | — |
+| List editing: the parse tells fenced code from indented code, so the judge sees a fence a split opens before indented code | The owner asks for it, or the J2 judge of `⇥` lands. Same spec, Known limits. | — |
 
 Known limits, accepted:
 

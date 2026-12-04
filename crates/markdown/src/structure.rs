@@ -7,7 +7,7 @@ use inkra_text::ByteOffset;
 use pulldown_cmark::{Event, Parser, RefDefs, Tag, TagEnd};
 
 use crate::cmark::options;
-use crate::items::{column_after, marker_start};
+use crate::items::{marker_start, tab_phase};
 use crate::parse::without_line_ending;
 use crate::spans::{line_end, line_start, to_offsets};
 
@@ -15,8 +15,9 @@ use crate::spans::{line_end, line_start, to_offsets};
 pub struct Structure {
     /// Each list item, in document order.
     pub items: Vec<Item>,
-    /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub quotes: Vec<ByteOffset>,
+    /// Each block quote, from where pulldown-cmark starts its range to its end without its last
+    /// line ending, in document order.
+    pub quotes: Vec<Range<ByteOffset>>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
@@ -198,7 +199,9 @@ impl Collector {
                 });
             }
             Tag::BlockQuote(_) => {
-                self.structure.quotes.push(ByteOffset::new(range.start));
+                self.structure
+                    .quotes
+                    .push(to_offsets(without_line_ending(text, range)));
             }
             Tag::MetadataBlock(_) => {
                 self.structure
@@ -267,6 +270,8 @@ pub(crate) struct Fallback {
     pub(crate) piece: String,
     /// The innermost item's marker in `piece`.
     pub(crate) marker: usize,
+    /// The quotes the pass opens.
+    pub(crate) quotes: usize,
     from: usize,
     pad: usize,
 }
@@ -276,12 +281,13 @@ impl Fallback {
     pub(crate) fn read(text: &str, line: &Range<usize>, from: usize) -> Option<Self> {
         #[cfg(test)]
         FALLBACKS.set(FALLBACKS.get() + 1);
-        let pad = column_after(0, &text.as_bytes()[line.start..from]) % 4;
+        let pad = tab_phase(&text.as_bytes()[line.start..from]);
         let piece = format!("{:pad$}{}\n", "", &text[from..line.end]);
-        let marker = innermost_item(&piece)?;
+        let (marker, quotes) = innermost_item(&piece)?;
         Some(Self {
             piece,
             marker,
+            quotes,
             from,
             pad,
         })
@@ -293,20 +299,18 @@ impl Fallback {
     }
 }
 
-/// The marker of the innermost item one pass reads in `text`, a single line, as `parse` reads it:
-/// `text` ends with a newline.
-fn innermost_item(text: &str) -> Option<usize> {
+/// The marker of the innermost item one pass reads in `text`, a single line, as `parse` reads it,
+/// and the quotes it reads: `text` ends with a newline.
+fn innermost_item(text: &str) -> Option<(usize, usize)> {
     let mut collector = Collector::default();
     for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
         if let Event::Start(tag) = &event {
             collector.start(text, tag, &range);
         }
     }
-    collector
-        .structure
-        .items
-        .last()
-        .map(|item| item.marker.get())
+    let structure = collector.structure;
+    let marker = structure.items.last()?.marker.get();
+    Some((marker, structure.quotes.len()))
 }
 
 /// The kind of leaf block a tag opens; `None` for a container or an inline element.

@@ -88,6 +88,9 @@ pub(super) enum Who {
     Old(usize),
     /// An index in `Plan::added`.
     New(usize),
+    /// A result item the plan does not name, which opens on the old fallback line starting at
+    /// this offset (R2); the judge's alone, never a plan's.
+    Fallback(usize),
 }
 
 #[derive(Debug)]
@@ -187,6 +190,22 @@ pub(super) fn mapped(hunks: &[Hunk], at: usize) -> usize {
     Map::new(hunks).at(at)
 }
 
+/// Where the result offset `at` lies in the old text; `None` when a hunk writes it.
+pub(super) fn unmapped(hunks: &[Hunk], at: usize) -> Option<usize> {
+    let mut growth = 0isize;
+    for hunk in hunks {
+        let start = hunk.range.start.get().saturating_add_signed(growth);
+        if at < start {
+            break;
+        }
+        if at < start + hunk.text.len() {
+            return None;
+        }
+        growth += hunk.growth();
+    }
+    Some(at.saturating_add_signed(-growth))
+}
+
 /// Whether a hunk replaces the byte at `at`, which the map then cannot place.
 pub(super) fn replaced(hunks: &[Hunk], at: usize) -> bool {
     let next = hunks.partition_point(|hunk| hunk.range.end.get() <= at);
@@ -214,6 +233,7 @@ struct Check<'a> {
     above: usize,
     /// Each result item's item in the plan from `above` on, by index; filled by condition 1.
     who: Vec<Who>,
+    takers: Vec<lines::Taker>,
 }
 
 impl<'a> Check<'a> {
@@ -239,10 +259,11 @@ impl<'a> Check<'a> {
             old,
             new,
             hunks: &candidate.hunks,
-            plan: &candidate.plan,
+            plan,
             window,
             above: 0,
             who: Vec::new(),
+            takers: lines::takers(old, &candidate.hunks, plan),
         }
     }
 

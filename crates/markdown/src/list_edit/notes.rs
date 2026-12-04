@@ -1,7 +1,7 @@
 //! Generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in the
-//! indent, held lines, lazy lines and code blocks in items, nesting up to four; with the block
-//! forms, texts that open a block of their own or change the block above, and multi-byte text; and
-//! with the varied forms, texts led by an escape and quote prefixes other than `> `.
+//! indent, held lines, lazy lines, code blocks and quotes in items, nesting up to four; with the
+//! block forms, texts that open a block of their own or change the block above, and multi-byte
+//! text; and with the varied forms, texts led by an escape and quote prefixes other than `> `.
 
 use proptest::prelude::*;
 
@@ -20,12 +20,14 @@ enum Row {
     Blank,
     /// A fenced code block held at a nesting level.
     Code(usize),
+    /// A quote held at a nesting level, its lines past the held column as one of `QUOTED` writes.
+    Quoted(usize, &'static [&'static str]),
     /// A table held at a nesting level, `0` for none.
     Table(usize),
     /// A line in the quotes alone, at no indent.
     Top(&'static str),
-    /// The quotes the lines below are in, which ends the lists open: a list across a quote
-    /// boundary.
+    /// The quotes the lines below are in, which ends the lists open when it differs: a list across
+    /// a quote boundary.
     Quotes(usize),
 }
 
@@ -39,6 +41,18 @@ const FENCE: &str = "```";
 /// setext underlines there), written with no box; with `Row::Table`, the block forms.
 const BLOCKS: [&str; 9] = [
     "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x",
+];
+
+/// The lines of a quote held in an item: plain with its middle line empty, a tab or no blank past
+/// the `>`, nested, a line showing fewer `>`s or none, and items inside it.
+const QUOTED: [&[&str]; 7] = [
+    &["> q", ">", "> r"],
+    &[">\tq", ">", ">\tr"],
+    &[">q", ">r"],
+    &["> > q", "> >", "> > r"],
+    &["> > q", "> z"],
+    &["> q", "r"],
+    &["> - b", ">   c", "> - d"],
 ];
 
 /// Texts whose first byte is an escape's backslash, which pulldown-cmark's text event leaves out.
@@ -68,6 +82,8 @@ fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Va
         1 => prop::sample::select(vec!["z", "y x"]).prop_map(Row::Lazy),
         1 => Just(Row::Blank),
         1 => (1..4usize).prop_map(Row::Code),
+        1 => (1..4usize, prop::sample::select(QUOTED.to_vec()))
+            .prop_map(|(level, lines)| Row::Quoted(level, lines)),
         weight => (0..4usize).prop_map(Row::Table),
         weight => prop::sample::select(lines).prop_map(Row::Top),
         1 => (0..3usize).prop_map(Row::Quotes),
@@ -158,9 +174,24 @@ fn note(rows: &[(Row, String)], mut quotes: usize, tabs: bool) -> (String, Vec<W
                 columns.clear();
                 lines.push(format!("{quote}{text}"));
             }
-            Row::Quotes(depth) => {
+            Row::Quotes(depth) if depth != quotes => {
                 columns.clear();
                 quotes = depth;
+            }
+            Row::Quotes(_) => {}
+            Row::Quoted(level, shape) if !columns.is_empty() => {
+                columns.truncate(level.min(columns.len()));
+                let at = indent(columns[columns.len() - 1]);
+                for line in shape {
+                    if line.starts_with("> - ") {
+                        depths.push(Written {
+                            line: lines.len(),
+                            depth: columns.len(),
+                            empty: false,
+                        });
+                    }
+                    lines.push(format!("{quote}{at}{line}"));
+                }
             }
             Row::Code(level) if !columns.is_empty() => {
                 columns.truncate(level.min(columns.len()));
@@ -288,3 +319,6 @@ fn case_of(
             },
         )
 }
+
+#[cfg(test)]
+mod tests;

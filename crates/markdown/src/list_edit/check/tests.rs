@@ -47,6 +47,67 @@ fn an_item_the_plan_does_not_add_fails_the_items_alone() {
     assert_eq!(fails("- a", &unplanned), [1]);
 }
 
+/// An item written where an old fallback marker stood is the hunk's, not the fallback line's, so
+/// R2 does not let it open unnamed.
+#[test]
+fn an_item_a_hunk_writes_over_a_fallback_marker_needs_the_plan() {
+    let unplanned = candidate(vec![edit(6..6, "- b\n  ")], Plan::default());
+    assert!(fails("- a\n  - ", &unplanned).contains(&1));
+}
+
+/// A blank line after `r` ends the quote inside the item, so `z` leaves it: no gutter counts that
+/// quote, but the line's containers still change.
+#[test]
+fn a_line_that_leaves_a_quote_inside_its_item_fails_the_lines() {
+    let blank = candidate(vec![edit(17..17, "\n  ")], Plan::default());
+    assert_eq!(fails("- a\n\n  > q\n  > r\n  z", &blank), [3]);
+}
+
+/// `q` enters a quote that opens at its own text start, inside its item.
+#[test]
+fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
+    let quoted = candidate(vec![edit(5..5, "> ")], Plan::default());
+    assert_eq!(fails("- a\n\n  q", &quoted), [2, 3]);
+}
+
+/// Condition 1 reads the list of an ordered item whose number a hunk writes: `3)` starts a list.
+#[test]
+fn a_rewritten_number_that_starts_a_list_fails_the_items() {
+    let restarted = Plan {
+        changed: vec![Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(5)),
+            place: None,
+            takes: None,
+        }],
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(5..7, "3)")], restarted);
+    assert!(fails("1. a\n2. b", &rewrite).contains(&1));
+}
+
+/// An item the result reads as a fallback, under a paragraph it cannot interrupt, may not open
+/// (R2).
+#[test]
+fn a_kept_item_the_result_reads_as_a_fallback_passes_the_items() {
+    let joined = candidate(vec![edit(2..3, "")], Plan::default());
+    assert!(!fails("p\n\n- ", &joined).contains(&1));
+}
+
+/// An empty item the plan removes and the hunks keep is no fallback the result may open.
+#[test]
+fn a_removed_empty_item_the_hunks_keep_fails_the_items() {
+    let removed = Plan {
+        removed: vec![Removed {
+            item: 1,
+            heir: None,
+        }],
+        ..Plan::default()
+    };
+    let kept = candidate(vec![edit(2..3, "b")], removed);
+    assert_eq!(fails("- a\n- ", &kept), [1]);
+}
+
 /// L1's regression: the split leaves `9. a` under a paragraph it cannot interrupt.
 #[test]
 fn a_split_that_turns_an_item_into_text_fails_the_items() {
@@ -153,7 +214,7 @@ fn a_line_whose_text_start_a_hunk_replaces_is_no_kept_line() {
 fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
     let text = "- p\n  - \n\npara\n- [a]: /u";
     let markdown = parse(text);
-    let mut plan = plans::outdented_fallback(doc(text, &markdown), 0, 4, ByteOffset::new(4));
+    let mut plan = plans::outdented_fallback(doc(text, &markdown), 0, ByteOffset::new(4));
     plan.removed.push(Removed {
         item: 1,
         heir: None,
@@ -252,7 +313,7 @@ fn a_renumbering_that_grows_a_digit_needs_its_marker_in_the_plan() {
 fn an_item_that_leaves_the_transient_reading_holds() {
     let text = "- p\n  - ";
     let markdown = parse(text);
-    let plan = plans::outdented_fallback(doc(text, &markdown), 0, 4, ByteOffset::new(4));
+    let plan = plans::outdented_fallback(doc(text, &markdown), 0, ByteOffset::new(4));
     let outdent = candidate(vec![edit(4..6, "")], plan);
     assert_eq!(failed(doc(text, &markdown), &outdent), Vec::<u8>::new());
     let enter = continue_list(text, &markdown, ByteOffset::new(8));
@@ -285,4 +346,73 @@ fn the_judge_parses_no_more_than_its_bound() {
     COPIES.set(0);
     assert!(first_holding(doc(text, &markdown), failing).is_none());
     assert_eq!(COPIES.get(), PARSES);
+}
+
+/// An empty marker line, an item's or a fallback's, keeps the quotes that hold it: it leaves none
+/// below the line above, though it has no text to keep.
+#[test]
+fn an_empty_marker_line_that_leaves_a_quote_fails_the_lines() {
+    for (text, range) in [
+        ("> - a\n> - ", 6..8),
+        ("> p\n> * ", 4..6),
+        ("> > p\n> > * ", 8..10),
+        ("> a\n>\n> - ", 6..8),
+    ] {
+        let unquoted = candidate(vec![edit(range.clone(), "")], Plan::default());
+        assert!(
+            fails(text, &unquoted).contains(&3),
+            "{text:?} with {range:?}"
+        );
+    }
+    // A marker inside an inner quote is no fallback item (D8), so the item opened there is unnamed.
+    let unquoted = candidate(vec![edit(12..14, "")], Plan::default());
+    assert_eq!(fails("- a\n\n  > p\n  > * ", &unquoted), [1]);
+}
+
+/// `2. b` joins `a`'s paragraph once the blank line goes: an expected item the result lacks, with no
+/// fallback on its line, fails the items.
+#[test]
+fn an_expected_item_the_result_lacks_fails_the_items() {
+    let joined = candidate(vec![edit(3..4, "")], Plan::default());
+    assert_eq!(fails("- a\n\n  2. b\n- c", &joined), [1, 4]);
+}
+
+/// R1: a bullet whose marker a hunk writes may leave its list; `* b` starts one.
+#[test]
+fn a_rewritten_bullet_that_starts_a_list_passes_the_items() {
+    let restarted = Plan {
+        changed: vec![Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }],
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..5, "*")], restarted);
+    assert!(!fails("- a\n- b", &rewrite).contains(&1));
+}
+
+/// An empty marker line stays at its marker: the line a hunk appends at its end is another.
+#[test]
+fn a_line_appended_below_an_empty_marker_line_leaves_it_in_place() {
+    let appended = candidate(vec![edit(1..1, "\nb")], Plan::default());
+    assert_eq!(fails("-", &appended), []);
+}
+
+/// R1 reads the list of an item whose marker a hunk writes as a number: `1.` over a bullet starts a
+/// list.
+#[test]
+fn a_number_written_over_a_bullet_that_starts_a_list_fails_the_items() {
+    let numbered = Plan {
+        changed: vec![Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }],
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..5, "1.")], numbered);
+    assert!(fails("- a\n- b", &rewrite).contains(&1));
 }

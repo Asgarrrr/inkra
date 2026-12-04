@@ -2,12 +2,18 @@
 //! D10). It reads the items whose markers lie in the window; those above it are their old ones.
 
 use super::cursors::span;
-use super::{Check, Place, Who};
+use super::lines::fallback;
+use super::{Changed, Check, Who, unmapped};
+use crate::list_edit::{Doc, Kind};
+use crate::spans::line_start;
 use crate::splice::Map;
 
 impl Check<'_> {
     /// Condition 1: the result's items are the old ones the plan keeps, at their mapped or planned
-    /// markers, and the added ones, each with its intended parent and previous sibling.
+    /// markers, and the added ones, each with its intended parent, and its intended previous
+    /// sibling where the plan places it or a hunk writes its number (R1). A line that reads a
+    /// fallback item in either parse may open an item or not; one the plan does not name opens
+    /// under the line's intended holder (R2).
     pub(super) fn items(&mut self) -> bool {
         let (plan, hunks) = (self.plan, self.hunks);
         let old = &self.old.markdown.structure.items;
@@ -33,16 +39,28 @@ impl Check<'_> {
         let added = plan.added.iter().enumerate();
         expected.extend(added.map(|(at, added)| (added.marker.get(), Who::New(at))));
         expected.sort_by_key(|&(marker, _)| marker);
-        let opens = expected.len() == opened.len()
-            && expected
-                .iter()
-                .zip(&new[opened.clone()])
-                .all(|(&(marker, _), item)| item.marker.get() == marker);
-        self.who = expected.into_iter().map(|(_, who)| who).collect();
-        opens
-            && opened
-                .into_iter()
-                .all(|at| self.placed(at) == self.place(self.who(at)))
+        let mut expected = expected.into_iter().peekable();
+        let mut who = Vec::with_capacity(opened.len());
+        for at in opened.clone() {
+            let marker = new[at].marker.get();
+            while let Some((absent, _)) = expected.next_if(|&(want, _)| want < marker) {
+                if !fallback_at(self.new, absent) {
+                    return false;
+                }
+            }
+            match expected.next_if(|&(want, _)| want == marker) {
+                Some((_, named)) => who.push(named),
+                None => match self.old_fallback(marker) {
+                    Some(line) => who.push(Who::Fallback(line)),
+                    None => return false,
+                },
+            }
+        }
+        if !expected.all(|(absent, _)| fallback_at(self.new, absent)) {
+            return false;
+        }
+        self.who = who;
+        opened.into_iter().all(|at| self.placed(at))
     }
 
     /// Result item `at`'s item in the plan: an item above the window is its old one.
@@ -51,36 +69,71 @@ impl Check<'_> {
             .map_or(Who::Old(at), |at| self.who[at])
     }
 
-    /// Where result item `at` sits, in the plan's items.
-    fn placed(&self, at: usize) -> Place {
+    /// Whether result item `at` has the parent the plan means for it, and the previous sibling
+    /// where the plan means one.
+    fn placed(&self, at: usize) -> bool {
         let item = &self.new.markdown.structure.items[at];
-        Place {
-            parent: item.parent().map(|parent| self.who(parent)),
-            previous: self.new.previous_sibling(at).map(|above| self.who(above)),
-        }
+        let who = self.who(at);
+        let line = line_start(self.new.text, item.marker.get());
+        let parent = item.parent().map(|parent| self.who(parent));
+        parent == self.parent(who, line) && self.follows(who, at)
     }
 
-    /// Where the plan means `who` to sit.
-    fn place(&self, who: Who) -> Place {
-        let at = match who {
-            Who::New(at) => return self.plan.added[at].place,
-            Who::Old(at) => at,
+    /// The parent the plan means for `who`, its marker on the result's line starting at `line`. An
+    /// item the plan does not place has the parent its line's holder derives from: its old parent,
+    /// or for an item it does not name, the old holder of the fallback line it opens on.
+    fn parent(&self, who: Who, line: usize) -> Option<Who> {
+        let old = &self.old.markdown.structure.items;
+        let held = match who {
+            Who::New(at) => return self.plan.added[at].place.parent,
+            Who::Old(at) => match self.plan.change(at).and_then(|changed| changed.place) {
+                Some(place) => return place.parent,
+                None => old[at].parent(),
+            },
+            Who::Fallback(start) => self.old.line_at(start).holder(),
         };
-        if let Some(place) = self.plan.change(at).and_then(|changed| changed.place) {
-            return place;
-        }
-        let parent = self.old.markdown.structure.items[at].parent();
-        let previous = self.old.previous_sibling(at);
-        debug_assert!(
-            [parent, previous]
-                .into_iter()
-                .flatten()
-                .all(|kept| self.plan.removal(kept).is_none()),
-            "the plan keeps item {at} beside a removed item"
-        );
-        Place {
-            parent: parent.map(Who::Old),
-            previous: previous.map(Who::Old),
-        }
+        self.intended(held.map(Who::Old), line)
     }
+
+    /// Whether result item `at`, the plan's `who`, follows the previous sibling the plan means,
+    /// where it means one: for an item it places, and for one whose marker a hunk writes, a number
+    /// in either parse (R1).
+    fn follows(&self, who: Who, at: usize) -> bool {
+        let old = &self.old.markdown.structure.items;
+        let new = &self.new.markdown.structure.items;
+        let number = |doc: Doc<'_>, item: &crate::Item| {
+            matches!(Kind::at(doc.text, item.marker.get()), Kind::Number { .. })
+        };
+        let meant = match who {
+            Who::New(added) => self.plan.added[added].place.previous,
+            Who::Old(item) => match self.plan.change(item) {
+                Some(Changed {
+                    place: Some(place), ..
+                }) => place.previous,
+                Some(Changed {
+                    marker: Some(_), ..
+                }) if number(self.old, &old[item]) || number(self.new, &new[at]) => {
+                    self.old.previous_sibling(item).map(Who::Old)
+                }
+                _ => return true,
+            },
+            Who::Fallback(_) => return true,
+        };
+        meant == self.new.previous_sibling(at).map(|above| self.who(above))
+    }
+
+    /// The start of the old line whose fallback item lies at result offset `marker`, when the map
+    /// places one there.
+    fn old_fallback(&self, marker: usize) -> Option<usize> {
+        let at = unmapped(self.hunks, marker)?;
+        fallback_at(self.old, at).then(|| self.old.line_at(at).range.start)
+    }
+}
+
+/// Whether `doc` reads a fallback item whose marker is at `marker`.
+fn fallback_at(doc: Doc<'_>, marker: usize) -> bool {
+    let line = doc.line_at(marker);
+    let items = &doc.markdown.structure.items;
+    let before = items.partition_point(|item| item.marker.get() < line.range.start);
+    fallback(&line, before).is_some_and(|empty| empty.marker == marker)
 }

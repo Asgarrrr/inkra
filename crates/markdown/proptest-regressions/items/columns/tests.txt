@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 01f226ce99bbb5e0b1ad8fcce4c65850db6d7e3fca60bdd77dcc6d72532805c8 # shrinks to quotes = [">\t", ">"], depth = 2
