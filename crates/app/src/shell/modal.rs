@@ -50,14 +50,13 @@ impl AppShell {
         owner: Option<FeatureIx>,
         delegate: impl FnOnce(&mut Context<Picker<D>>) -> D,
         on_pick: impl Fn(&mut Self, &E, &mut Window, &mut Context<Self>) + 'static,
-    ) -> Option<Entity<Picker<D>>>
-    where
+    ) where
         D: PickerDelegate,
         Picker<D>: EventEmitter<E>,
     {
         if self.modal_is::<D>() {
             self.dismiss_modal(window, cx);
-            return None;
+            return;
         }
         let restore = self.restore_focus(window, cx);
         let picker = cx.new(|cx| {
@@ -73,7 +72,7 @@ impl AppShell {
             on_pick(shell, event, window, cx);
         });
         self.modal = Some(Modal {
-            view: picker.clone().into(),
+            view: picker.into(),
             restore,
             focus: focus.clone(),
             at: None,
@@ -82,7 +81,6 @@ impl AppShell {
         });
         window.focus(&focus, cx);
         cx.notify();
-        Some(picker)
     }
 
     /// Where focus returns at the dismissal: a replaced modal's return, or the focus now.
