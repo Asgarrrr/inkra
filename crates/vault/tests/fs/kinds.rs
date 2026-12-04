@@ -156,6 +156,10 @@ fn resolution_kinds(fs: &dyn Fs, root: &Path) -> Vec<Row> {
             outcome(block_on(fs.rename(&b, &a.join("x.md")))),
         ),
         (
+            "rename from under a note",
+            outcome(block_on(fs.rename(&a.join("x.md"), &root.join("c.md")))),
+        ),
+        (
             "create_parents under a note",
             outcome(block_on(fs.create_parents(&a.join("x.md")))),
         ),
@@ -263,6 +267,7 @@ fn a_path_resolves_as_the_kernel_resolves_it() {
                 "rename a note into a note",
                 failed(ErrorKind::NotADirectory),
             ),
+            ("rename from under a note", failed(ErrorKind::NotADirectory)),
             (
                 "create_parents under a note",
                 failed(ErrorKind::AlreadyExists),

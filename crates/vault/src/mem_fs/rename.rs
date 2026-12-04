@@ -1,5 +1,5 @@
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::State;
 use super::errors::io;
@@ -34,11 +34,7 @@ impl State {
             return Err(io(to, ErrorKind::InvalidInput));
         }
 
-        for (path, node) in self.tree.take(from) {
-            let rest = path.strip_prefix(from).map(Path::components);
-            let moved: PathBuf = to.components().chain(rest.into_iter().flatten()).collect();
-            self.tree.put(moved, node).map_err(|kind| io(to, kind))?;
-        }
+        self.tree.move_to(from, to);
         // As FSEvents: the two names, not the subtree that moved with them.
         self.changed(from);
         self.changed(to);

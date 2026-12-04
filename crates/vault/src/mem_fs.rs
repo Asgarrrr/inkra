@@ -233,9 +233,8 @@ impl Fs for MemFs {
         if let Some(parent) = path.parent() {
             state.make_dirs(parent).map_err(|kind| io(parent, kind))?;
         }
-        let node = state.new_file(path, bytes.to_vec(), Identity::Fresh);
-        let put = node.and_then(|node| state.tree.put(path.to_path_buf(), node));
-        put.map_err(|kind| io(path, kind))?;
+        let written = state.write_file(path, bytes.to_vec(), Identity::Fresh, None);
+        written.map_err(|kind| io(path, kind))?;
         state.changed(path);
         Ok(())
     }
@@ -267,25 +266,11 @@ impl Fs for MemFs {
         if state.uncreatable.contains(path) {
             return Err(io(path, ErrorKind::PermissionDenied));
         }
-        match state.tree.resolve(path) {
-            Ok(Slot::Taken(_)) => return Err(io(path, ErrorKind::AlreadyExists)),
-            Err(kind) => return Err(io(path, kind)),
-            Ok(Slot::Free) => {}
-        }
-
-        let identity = state.fresh_identity();
-        let mtime = state.tick();
         let body = match new {
             New::Note => Body::File(Vec::new()),
             New::Dir => Body::Dir,
         };
-        let node = Node {
-            mtime,
-            identity,
-            body,
-        };
-        let put = state.tree.put(path.to_path_buf(), node);
-        put.map_err(|kind| io(path, kind))?;
+        let (_, identity) = state.put(path, body).map_err(|kind| io(path, kind))?;
         state.changed(path);
         Ok(identity)
     }

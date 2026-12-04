@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::tree::{Body, Node, Slot};
+use super::tree::Body;
 use super::{Identity, MemFs, State};
 use crate::fs::{FileIdentity, Mtime};
 
@@ -39,27 +39,16 @@ impl MemFs {
     fn insert(&self, path: &Path, bytes: Vec<u8>, identity: Identity, mtime: Option<Mtime>) {
         let mut state = self.state();
         state.make_parents(path);
-        let mut node = fixture(path, state.new_file(path, bytes, identity));
-        node.mtime = mtime.unwrap_or(node.mtime);
-        fixture(path, state.tree.put(path.to_path_buf(), node));
+        fixture(path, state.write_file(path, bytes, identity, mtime));
         state.changed(path);
     }
 
-    /// Creates every parent directory, as `insert_file` does; an existing folder takes a new stamp.
+    /// Creates the folder and every parent, as `mkdir -p`: a folder already there stays as it is.
     pub fn insert_dir(&self, path: impl Into<PathBuf>) {
         let path = path.into();
         let mut state = self.state();
         state.make_parents(&path);
-        let identity = state.fresh_identity();
-        let mtime = state.tick();
-        let body = Body::Dir;
-        let node = Node {
-            mtime,
-            identity,
-            body,
-        };
-        fixture(&path, state.tree.put(path.clone(), node));
-        state.changed(&path);
+        fixture(&path, state.make_dirs(&path));
     }
 
     /// As `rm -r`: a folder goes with its subtree.
@@ -75,17 +64,14 @@ impl MemFs {
     pub fn hard_link(&self, from: &Path, to: impl Into<PathBuf>) {
         let to = to.into();
         let mut state = self.state();
-        let node = match state.tree.file(from) {
-            Ok((node, _)) => node.clone(),
+        let (node, bytes) = match state.tree.file(from) {
+            Ok(file) => file,
             Err(ErrorKind::IsADirectory) => fixture(from, Err(ErrorKind::IsADirectory)),
             Err(_) => return,
         };
+        let (stamped, body) = ((node.mtime, node.identity), Body::File(bytes.to_vec()));
         state.make_parents(&to);
-        let free = match state.tree.resolve(&to) {
-            Ok(Slot::Taken(_)) => Err(ErrorKind::AlreadyExists),
-            resolved => resolved.map(drop),
-        };
-        fixture(&to, free.and_then(|()| state.tree.put(to.clone(), node)));
+        fixture(&to, state.tree.put(&to, body, || stamped));
         state.changed(&to);
     }
 

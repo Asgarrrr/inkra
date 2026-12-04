@@ -76,9 +76,9 @@ impl MemFs {
         if state.unwritable.contains(path) {
             return Err(io(&destination, ErrorKind::PermissionDenied));
         }
-        let bytes = existing.clone();
-        let copy = state.new_file(&destination, bytes, Identity::Fresh);
-        let put = copy.and_then(|copy| state.tree.put(destination.clone(), copy));
+        // As `create_exclusive`: the copy takes a name `conflict_path` found free.
+        let copy = Body::File(existing.clone());
+        let put = state.put(&destination, copy);
         put.map_err(|kind| io(&destination, kind))?;
         state.changed(&destination);
         Ok(Some((destination, stamp)))
@@ -94,18 +94,12 @@ impl State {
         text: &str,
     ) -> Result<(Stamp, FileIdentity, Option<oneshot::Receiver<()>>)> {
         let bytes = text.as_bytes().to_vec();
-        let node = self
-            .new_file(path, bytes, Identity::Fresh)
-            .and_then(|node| {
-                let stamp = stamp_of(text.as_bytes(), node.mtime);
-                let identity = node.identity;
-                self.tree.put(path.to_path_buf(), node)?;
-                Ok((stamp, identity))
-            });
-        let (stamp, identity) = node.map_err(|kind| match kind {
+        let written = self.write_file(path, bytes, Identity::Fresh, None);
+        let (mtime, identity) = written.map_err(|kind| match kind {
             ErrorKind::NotFound => io(temp, kind),
             kind => io(path, kind),
         })?;
+        let stamp = stamp_of(text.as_bytes(), mtime);
         // As `RealFs::save`: a temporary file, renamed onto the note.
         self.changed(temp);
         self.changed(path);

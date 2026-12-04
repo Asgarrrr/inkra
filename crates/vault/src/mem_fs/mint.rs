@@ -5,18 +5,10 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use super::State;
-use super::tree::{Body, Node, Slot};
+use super::tree::{Body, Stamped};
 use crate::fs::{FileIdentity, Mtime};
 
 impl State {
-    pub(super) fn fresh_identity(&mut self) -> FileIdentity {
-        next_identity(&mut self.next_inode)
-    }
-
-    pub(super) fn tick(&mut self) -> Mtime {
-        next_tick(&mut self.clock)
-    }
-
     /// `mkdir -p dir`, minting as a write does; one event per folder made.
     pub(super) fn make_dirs(&mut self, dir: &Path) -> std::result::Result<(), ErrorKind> {
         let Self {
@@ -25,40 +17,49 @@ impl State {
             clock,
             ..
         } = self;
-        let made = tree.make_dirs(dir, || {
-            let identity = next_identity(next_inode);
-            (next_tick(clock), identity)
-        })?;
+        let made = tree.make_dirs(dir, || mint(next_inode, clock))?;
         for dir in &made {
             self.changed(dir);
         }
         Ok(())
     }
 
-    /// A file for `path`, not yet stored: refused before it mints, so a failed write spends nothing.
-    pub(super) fn new_file(
+    /// A new note or folder at a free name, with a fresh identity.
+    pub(super) fn put(
+        &mut self,
+        path: &Path,
+        body: Body,
+    ) -> std::result::Result<Stamped, ErrorKind> {
+        let Self {
+            tree,
+            next_inode,
+            clock,
+            ..
+        } = self;
+        tree.put(path, body, || mint(next_inode, clock))
+    }
+
+    /// A file written at `path`; `mtime`, when given, replaces the tick a fixture still spends.
+    pub(super) fn write_file(
         &mut self,
         path: &Path,
         bytes: Vec<u8>,
         identity: Identity,
-    ) -> std::result::Result<Node, ErrorKind> {
-        let kept = match self.tree.resolve(path)? {
-            Slot::Taken(Node {
-                body: Body::Dir, ..
-            }) => return Err(ErrorKind::IsADirectory),
-            Slot::Taken(node) => Some(node.identity),
-            Slot::Free => None,
-        };
-        let identity = match (identity, kept) {
-            (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
-            (Identity::Kept, None) | (Identity::Fresh, _) => self.fresh_identity(),
-        };
-        let mtime = self.tick();
-        let body = Body::File(bytes);
-        Ok(Node {
-            mtime,
-            identity,
-            body,
+        mtime: Option<Mtime>,
+    ) -> std::result::Result<Stamped, ErrorKind> {
+        let Self {
+            tree,
+            next_inode,
+            clock,
+            ..
+        } = self;
+        tree.write_file(path, bytes, |kept| {
+            let identity = match (identity, kept) {
+                (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
+                (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(next_inode),
+            };
+            let ticked = next_tick(clock);
+            (mtime.unwrap_or(ticked), identity)
         })
     }
 }
@@ -70,6 +71,11 @@ pub(super) enum Identity {
     /// As `RealFs` renames a temp over the path.
     Fresh,
     Given(FileIdentity),
+}
+
+fn mint(next_inode: &mut u64, clock: &mut u64) -> Stamped {
+    let identity = next_identity(next_inode);
+    (next_tick(clock), identity)
 }
 
 fn next_identity(next_inode: &mut u64) -> FileIdentity {

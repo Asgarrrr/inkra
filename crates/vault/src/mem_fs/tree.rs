@@ -34,6 +34,11 @@ pub(super) enum Slot<'a> {
     Free,
 }
 
+/// What a write mints for the node it stores.
+pub(super) type Stamped = (Mtime, FileIdentity);
+
+type Written = Result<Stamped, ErrorKind>;
+
 impl Tree {
     /// As the kernel, root-down: the first missing ancestor is `NotFound`, the first file
     /// ancestor `NotADirectory`. Under the invariant, the nearest stored ancestor decides.
@@ -95,28 +100,56 @@ impl Tree {
             .filter(move |(path, _)| path.parent() == Some(dir))
     }
 
-    /// The one writer of one node: into a free slot, a file over a file, or a folder over a
-    /// folder, which keeps its children and takes the new stamp.
-    pub(super) fn put(&mut self, path: PathBuf, node: Node) -> Result<(), ErrorKind> {
-        match (self.resolve(&path)?, &node.body) {
-            (
-                Slot::Taken(Node {
-                    body: Body::File(_),
-                    ..
-                }),
-                Body::Dir,
-            ) => Err(ErrorKind::AlreadyExists),
-            (
-                Slot::Taken(Node {
-                    body: Body::Dir, ..
-                }),
-                Body::File(_),
-            ) => Err(ErrorKind::IsADirectory),
-            _ => {
-                self.nodes.insert(path, node);
-                Ok(())
-            }
+    /// A new node at a free name, as `O_EXCL` or `mkdir`: anything there is `AlreadyExists`.
+    /// `mint` runs once the name is free, so a refused write spends nothing.
+    pub(super) fn put(
+        &mut self,
+        path: &Path,
+        body: Body,
+        mint: impl FnOnce() -> Stamped,
+    ) -> Written {
+        if let Slot::Taken(_) = self.resolve(path)? {
+            return Err(ErrorKind::AlreadyExists);
         }
+        Ok(self.store(path, body, mint()))
+    }
+
+    /// A file at `path`, over a file or at a free name; a folder there is `IsADirectory`.
+    /// `mint` gets the replaced file's identity and runs once the write is allowed.
+    pub(super) fn write_file(
+        &mut self,
+        path: &Path,
+        bytes: Vec<u8>,
+        mint: impl FnOnce(Option<FileIdentity>) -> Stamped,
+    ) -> Written {
+        let kept = match self.resolve(path)? {
+            Slot::Taken(Node {
+                body: Body::Dir, ..
+            }) => return Err(ErrorKind::IsADirectory),
+            Slot::Taken(node) => Some(node.identity),
+            Slot::Free => None,
+        };
+        Ok(self.store(path, Body::File(bytes), mint(kept)))
+    }
+
+    /// `from` and its subtree, moved under `to` with their identities. The caller found `to` free
+    /// and outside `from`, so the moved paths are free and their parents folders.
+    pub(super) fn move_to(&mut self, from: &Path, to: &Path) {
+        for (path, node) in self.take(from) {
+            let rest = path.strip_prefix(from).map(Path::components);
+            let moved: PathBuf = to.components().chain(rest.into_iter().flatten()).collect();
+            self.nodes.insert(moved, node);
+        }
+    }
+
+    fn store(&mut self, path: &Path, body: Body, (mtime, identity): Stamped) -> Stamped {
+        let node = Node {
+            mtime,
+            identity,
+            body,
+        };
+        self.nodes.insert(path.to_path_buf(), node);
+        (mtime, identity)
     }
 
     /// `path` and everything under it, removed, in path order.
@@ -135,7 +168,7 @@ impl Tree {
     pub(super) fn make_dirs(
         &mut self,
         dir: &Path,
-        mut mint: impl FnMut() -> (Mtime, FileIdentity),
+        mut mint: impl FnMut() -> Stamped,
     ) -> Result<Vec<PathBuf>, ErrorKind> {
         let mut missing = Vec::new();
         for ancestor in dir.ancestors() {
@@ -151,16 +184,7 @@ impl Tree {
             }
         }
         for path in &missing {
-            let (mtime, identity) = mint();
-            let body = Body::Dir;
-            self.nodes.insert(
-                path.clone(),
-                Node {
-                    mtime,
-                    identity,
-                    body,
-                },
-            );
+            self.store(path, Body::Dir, mint());
         }
         Ok(missing)
     }
