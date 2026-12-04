@@ -727,7 +727,7 @@ and count tests.
    the `start_launch` task for a pane visible at launch, then by `change_layout`: D6),
    `shown()` and `NoteShown` replacing `activation.rs:226`, `vault()`,
    no work while hidden, the disable transaction's pane steps and the `inkra-tabs`
-   predicate API, a fake pane with an input field. Tests: D9's list; the hidden-dock
+   predicate API (as built, none: D9), a fake pane with an input field. Tests: D9's list; the hidden-dock
    case (hide the right dock, open a note, show the dock, the rows are right); zero
    rebuilds while hidden; the fake pane's input loses focus when hidden; the shots
    unchanged. `inkra-tabs` changes, so `cargo mutants --in-diff` runs on it.
