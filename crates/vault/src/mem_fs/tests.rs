@@ -2,7 +2,7 @@ use futures::FutureExt;
 use futures::executor::block_on;
 
 use super::MemFs;
-use crate::fs::{Fs, Kind, MAX_TEXT_BYTES, Mtime, New, Stamp, VaultError};
+use crate::fs::{FileIdentity, Fs, Kind, MAX_TEXT_BYTES, Mtime, New, Stamp, VaultError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -282,17 +282,41 @@ fn a_fixture_link_onto_a_taken_name_panics() {
     fs.hard_link(Path::new("/vault/a.md"), "/vault/b.md");
 }
 
-/// A given inode that leaves no inode to mint makes a disk that cannot exist.
 #[test]
-#[should_panic(expected = "MemFs fixture")]
-fn a_fixture_identity_that_leaves_no_inode_to_mint_panics() {
+#[should_panic(expected = "no inode left to mint")]
+fn the_mint_after_a_given_last_but_one_inode_is_the_last() {
     let fs = MemFs::new();
     fs.insert_dir("/vault");
-    let last = crate::fs::FileIdentity {
+    let given = FileIdentity {
+        device: 1,
+        inode: u64::MAX - 1,
+    };
+    fs.insert_file_with_identity("/vault/a.md", "a", given);
+    fs.insert_file("/vault/b.md", "b");
+
+    let minted = block_on(fs.load(Path::new("/vault/b.md"))).map(|loaded| loaded.identity.inode);
+    assert_eq!(minted.ok(), Some(u64::MAX));
+    fs.insert_file("/vault/c.md", "c");
+}
+
+/// The panic is the mint's: a save, not a fixture, finds no inode left.
+#[test]
+#[should_panic(expected = "no inode left to mint")]
+fn a_given_last_inode_is_admitted_and_the_next_mint_panics() {
+    let fs = MemFs::new();
+    fs.insert_dir("/vault");
+    let last = FileIdentity {
         device: 1,
         inode: u64::MAX,
     };
-    fs.insert_file_with_identity("/vault/a.md", "a", last);
+    let path = Path::new("/vault/a.md");
+    fs.insert_file_with_identity(path, "a", last);
+
+    let Ok(loaded) = block_on(fs.load(path)) else {
+        panic!("load must succeed");
+    };
+    assert_eq!(loaded.identity, last);
+    let _ = block_on(fs.save(path, "saved", loaded.stamp));
 }
 
 /// `MemFs` compares `Path`s: a `.` past the first component drops, a `..` stays a plain name.

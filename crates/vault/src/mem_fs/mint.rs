@@ -13,11 +13,11 @@ impl State {
     pub(super) fn make_dirs(&mut self, dir: &Path) -> std::result::Result<(), ErrorKind> {
         let Self {
             tree,
-            next_inode,
+            last_inode,
             clock,
             ..
         } = self;
-        let made = tree.make_dirs(dir, || mint(next_inode, clock))?;
+        let made = tree.make_dirs(dir, || mint(last_inode, clock))?;
         for dir in &made {
             self.changed(dir);
         }
@@ -32,22 +32,22 @@ impl State {
     ) -> std::result::Result<Stamped, ErrorKind> {
         let Self {
             tree,
-            next_inode,
+            last_inode,
             clock,
             ..
         } = self;
-        tree.put(path, body, || mint(next_inode, clock))
+        tree.put(path, body, || mint(last_inode, clock))
     }
 
     /// As `put`, at a name the caller found free under a folder: nothing is left to refuse.
     pub(super) fn put_free(&mut self, path: &Path, body: Body) -> Stamped {
         let Self {
             tree,
-            next_inode,
+            last_inode,
             clock,
             ..
         } = self;
-        tree.store(path, body, mint(next_inode, clock))
+        tree.store(path, body, mint(last_inode, clock))
     }
 
     /// A file written at `path`; `mtime`, when given, replaces the tick a fixture still spends.
@@ -60,14 +60,14 @@ impl State {
     ) -> std::result::Result<Stamped, ErrorKind> {
         let Self {
             tree,
-            next_inode,
+            last_inode,
             clock,
             ..
         } = self;
         tree.write_file(path, bytes, |kept| {
             let identity = match (identity, kept) {
                 (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
-                (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(next_inode),
+                (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(last_inode),
             };
             let ticked = next_tick(clock);
             (mtime.unwrap_or(ticked), identity)
@@ -85,30 +85,27 @@ pub(super) enum Identity {
     Given(FileIdentity),
 }
 
-fn mint(next_inode: &mut u64, clock: &mut u64) -> Stamped {
-    let identity = next_identity(next_inode);
+fn mint(last_inode: &mut u64, clock: &mut u64) -> Stamped {
+    let identity = next_identity(last_inode);
     (next_tick(clock), identity)
 }
 
-fn next_identity(next_inode: &mut u64) -> FileIdentity {
-    let inode = *next_inode;
-    *next_inode = past(inode);
+/// The inode after the highest one held or given.
+fn next_identity(last_inode: &mut u64) -> FileIdentity {
+    let last = *last_inode;
+    let inode = last
+        .checked_add(1)
+        .unwrap_or_else(|| panic!("MemFs: no inode left to mint after {last}"));
+    *last_inode = inode;
     FileIdentity { device: 1, inode }
 }
 
 impl State {
-    /// A given identity enters: the counter rises past its inode, so no mint repeats it.
+    /// A given identity enters: the counter rises to its inode, so no mint repeats it.
     pub(super) fn admit(&mut self, identity: FileIdentity) -> Identity {
-        self.next_inode = self.next_inode.max(past(identity.inode));
+        self.last_inode = self.last_inode.max(identity.inode);
         Identity::Given(identity)
     }
-}
-
-/// The inode after `inode`; only a fixture's given inode can leave none.
-fn past(inode: u64) -> u64 {
-    inode
-        .checked_add(1)
-        .unwrap_or_else(|| panic!("MemFs fixture: inode {inode} leaves no inode to mint"))
 }
 
 /// Advances one second. A fixed clock would make every write of a path

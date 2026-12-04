@@ -369,9 +369,9 @@ its source before anything else, so a missing `from` is `NotFound`, onto itself 
 On both backends, two live nodes never share an identity unless one is a hard link of the
 other; the random-sequence rule checks it after every call. On `RealFs` a freed identity may
 come back, since the kernel may reuse an inode. Only `MemFs` promises that no mint returns one:
-its counter rises past every inode that enters, minted or given by a fixture
-(`mem_fs/identity_tests.rs`). A fixture may still give a freed one back, as a kernel reuses an
-inode, and a given inode that leaves none to mint panics.
+its counter holds the highest inode that entered, minted or given by a fixture, and a mint takes
+the one after (`mem_fs/identity_tests.rs`). A fixture may still give a freed one back, as a
+kernel reuses an inode. A given `u64::MAX` is admitted, and the next mint panics.
 
 Three kinds of test stay on one backend: the `RealFs` facts `MemFs` does not model
 (`tests/fs/real_fs.rs`), `MemFs`'s gates, counters and fixtures (`mem_fs/tests.rs`), and the

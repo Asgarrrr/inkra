@@ -33,7 +33,8 @@ use tree::{Body, Node, Slot, Tree};
 #[derive(Default)]
 struct State {
     tree: Tree,
-    next_inode: u64,
+    /// The highest inode held or given: a mint takes the one after.
+    last_inode: u64,
     unreadable: BTreeSet<PathBuf>,
     unwritable: BTreeSet<PathBuf>,
     clock: u64,
@@ -100,10 +101,7 @@ impl MemFs {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            state: Mutex::new(State {
-                next_inode: 1,
-                ..State::default()
-            }),
+            state: Mutex::new(State::default()),
         }
     }
 
