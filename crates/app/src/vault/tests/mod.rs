@@ -24,6 +24,7 @@ mod retry;
 mod scans;
 mod sessions;
 mod trash;
+mod tree_mutations;
 mod watch;
 
 pub(super) fn open_shell(
