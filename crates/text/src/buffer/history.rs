@@ -41,38 +41,25 @@ impl Edit {
     }
 }
 
-/// Bytes some edits removed and inserted, summed: while the two differ, the edits changed the text.
-#[derive(Debug, Clone, Copy, Default)]
-struct Sizes {
-    removed: usize,
-    inserted: usize,
+#[cfg(test)]
+thread_local! {
+    static REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-impl Sizes {
-    fn of(edits: &[Edit]) -> Self {
-        edits.iter().fold(Self::default(), |sizes, edit| Self {
-            removed: sizes.removed + edit.removed.len(),
-            inserted: sizes.inserted + edit.inserted.len(),
-        })
-    }
-
-    fn plus(self, other: Self) -> Self {
-        Self {
-            removed: self.removed + other.removed,
-            inserted: self.inserted + other.inserted,
-        }
-    }
+/// Replays by `changes_nothing` so far on this thread; a key that leaves the run uneven costs none.
+#[cfg(test)]
+pub(super) fn replay_count() -> usize {
+    REPLAYS.with(std::cell::Cell::get)
 }
 
-/// Whether `edits`, which left the text as `text`, found it as it is: O(1) unless they removed as
-/// many bytes as they inserted, then a replay over the bytes they touched.
-fn changes_nothing(text: &str, edits: &[Edit], sizes: Sizes) -> bool {
-    if sizes.removed != sizes.inserted {
+/// Whether `edits`, composed into `hull`, left `text` as they found it: O(1) unless the hull
+/// keeps the length, then a replay over it.
+fn changes_nothing(text: &str, edits: &[Edit], hull: Splice) -> bool {
+    if hull.removed_len != hull.inserted_len {
         return false;
     }
-    let Some(hull) = Splice::compose(edits.iter().map(Edit::splice)) else {
-        return true;
-    };
+    #[cfg(test)]
+    REPLAYS.set(REPLAYS.get() + 1);
     let after = &text[hull.at.get()..(hull.at + hull.inserted_len).get()];
     let mut before = after.to_owned();
     for edit in edits.iter().rev() {
@@ -91,7 +78,8 @@ pub(super) struct Transaction {
 pub(super) struct Open {
     step: Transaction,
     last_edit_at: Instant,
-    sizes: Sizes,
+    /// The step's edits composed: one splice from the text before it to the text now.
+    hull: Splice,
 }
 
 /// An edit stamp: two equal versions mean the same text, and no version orders another.
@@ -185,8 +173,10 @@ impl Buffer {
     /// A step exists only while it changes the text: a transaction that changes nothing records
     /// nothing, and an open step that comes back to its text drops, its version with it.
     fn record(&mut self, now: Option<Instant>, edits: Vec<Edit>) {
-        let sizes = Sizes::of(&edits);
-        if changes_nothing(&self.text, &edits, sizes) {
+        let Some(hull) = Splice::compose(edits.iter().map(Edit::splice)) else {
+            return;
+        };
+        if changes_nothing(&self.text, &edits, hull) {
             return;
         }
         self.redo_stack.clear();
@@ -196,8 +186,9 @@ impl Buffer {
         {
             open.step.edits.extend(edits);
             open.last_edit_at = now;
-            open.sizes = open.sizes.plus(sizes);
-            if changes_nothing(&self.text, &open.step.edits, open.sizes) {
+            // Two splices always compose.
+            open.hull = Splice::compose([open.hull, hull]).unwrap_or(hull);
+            if changes_nothing(&self.text, &open.step.edits, open.hull) {
                 self.open = None;
             }
             return;
@@ -210,7 +201,7 @@ impl Buffer {
                 self.open = Some(Open {
                     step,
                     last_edit_at,
-                    sizes,
+                    hull,
                 });
             }
             None => self.undo_stack.push(step),

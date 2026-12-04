@@ -387,6 +387,15 @@ fn a_step_that_changes_nothing_is_no_undo_step() {
             &["abcx", "abc", "ab"],
         ),
         (
+            "a transact that changes nothing does not split a run",
+            &[
+                Timed(0, 3, 3, "a"),
+                Untimed(&[(3, 4, "a")]),
+                Timed(100, 4, 4, "b"),
+            ],
+            &["abc", "ab"],
+        ),
+        (
             "a run that cancels after a seal",
             &[
                 Timed(0, 3, 3, "x"),
@@ -434,6 +443,31 @@ fn a_transact_that_changes_nothing_keeps_the_redo_stack() {
     );
     assert!(buf.redo().is_some());
     assert_eq!(buf.text(), "abc");
+}
+
+#[test]
+fn keys_that_never_bring_the_run_level_replay_nothing() {
+    let mut buf = abc();
+    let before = history::replay_count();
+    let keys: Vec<Change> = (0..20)
+        .map(|key| Change::Timed(10 * key, 3, 3, "x"))
+        .collect();
+    apply(&mut buf, &keys);
+    apply(&mut buf, &[Change::Timed(300, 3, 4, "")]);
+
+    assert_eq!(history::replay_count() - before, 0);
+}
+
+#[test]
+fn a_key_that_brings_the_run_back_to_its_text_replays_once() {
+    let mut buf = abc();
+    let before = history::replay_count();
+    apply(
+        &mut buf,
+        &[Change::Timed(0, 3, 3, "x"), Change::Timed(50, 3, 4, "")],
+    );
+
+    assert_eq!(history::replay_count() - before, 1);
 }
 
 /// A save holds the version of `abcx`; once the step drops, `abcy` must not reach it again.
