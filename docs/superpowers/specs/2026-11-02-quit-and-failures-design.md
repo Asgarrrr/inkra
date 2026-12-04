@@ -136,6 +136,8 @@ prompt is open does nothing.
   installs no logger fails a test.
 - **One line, never a panic:** `LEVEL target: message`, written with
   `writeln!` and its error ignored. `eprintln!` panics on a closed stderr.
+  That writer, `logger::stderr`, is the one way `app` writes to stderr; the
+  ast-grep rule `no-eprint-in-app` enforces it.
 
 `flush_all` keeps its synchronous copy (Q2). Its future joins the background
 writes and collects each `Err`. A `None`, a write overtaken by a newer one, is
@@ -257,8 +259,8 @@ listing, for the `open-failed` scene and its test.
 - **Deviation from closing at once.** The field now stays open until the
   rescan lands, which costs one rescan of latency before the row shows.
 - **Logging.** Every `eprintln!` outside tests became `log::warn!` (the launch
-  failure, `log::error!`, as Q6 has it). Two sites stay on stderr by design:
-  `timeline.rs` and `shot/mod.rs`.
+  failure, `log::error!`, as Q6 has it). Three sites write a plain line through
+  `logger::stderr` by design: `timeline.rs`, `vault_search` and `shot/mod.rs`.
 
 ## Accepted limits
 

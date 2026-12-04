@@ -35,7 +35,7 @@ pub fn run() {
         }
         Some(name) => {
             let Some(scene) = catalogue().find(|scene| scene.name == name) else {
-                eprintln!("no scene named `{name}`");
+                crate::logger::stderr(format_args!("no scene named `{name}`"));
                 list();
                 std::process::exit(2);
             };

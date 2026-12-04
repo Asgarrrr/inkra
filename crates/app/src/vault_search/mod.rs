@@ -223,7 +223,7 @@ impl IndexDelegate for VaultSearchDelegate {
         let found = landed.found;
         let elapsed = found.started.elapsed();
         if cfg!(not(debug_assertions)) {
-            eprintln!("{}", search_line(found.first_hits, elapsed, found.reads));
+            crate::logger::stderr(search_line(found.first_hits, elapsed, found.reads));
         }
         if !found.stale.is_empty() {
             self.links
