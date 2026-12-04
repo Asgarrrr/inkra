@@ -11,9 +11,9 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::features::{shell_with, switch};
 use super::{at, editor, open};
-use crate::decorations;
-use crate::feature::fakes::{self, CATALOG, TODO_CATALOG, TODO_LAYER};
-use crate::feature::{Manifest, Registry};
+use crate::decorations::{self, LayerDecl, LayerId};
+use crate::feature::fakes::{self, CATALOG, TODO_CATALOG, TODO_DECL, TODO_FAKE, TODO_LAYER};
+use crate::feature::{FeatureId, Manifest, Registry};
 use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::test_support;
@@ -255,4 +255,47 @@ fn a_late_publish_across_an_off_on_switch_skips_the_chunk_an_edit_reached(cx: &m
         warning_runs(window, &mut visual),
         [(3, false), (4, true), (1, false), (4, true), (5, false)]
     );
+}
+
+/// A layer of a feature no catalog holds, declared by hand.
+static OTHER: LayerDecl = LayerDecl {
+    id: LayerId::new(FeatureId::new("other_fake"), "other"),
+    open: None,
+};
+
+/// `todo` moves from rank 0 to rank 1 and keeps its listener and its switch; `other`, new, starts
+/// off with none.
+#[gpui::test]
+fn a_layer_declared_again_keeps_its_listener_and_its_switch(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    fakes::heard();
+
+    visual.update(|_, cx| decorations::declare([&OTHER, &TODO_DECL], cx));
+    visual.simulate_input("x");
+    visual.run_until_parked();
+
+    assert_eq!(fakes::heard(), ["opened", "edited"]);
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+}
+
+/// Left out, `todo` loses its listener: declared and switched on again, it hears nothing.
+#[gpui::test]
+fn a_layer_left_out_loses_its_listener(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    fakes::heard();
+
+    for (layers, typed) in [([&OTHER], "x"), ([&TODO_DECL], "y")] {
+        visual.update(|_, cx| {
+            decorations::declare(layers, cx);
+            decorations::enable([TODO_FAKE.id], cx);
+        });
+        visual.simulate_input(typed);
+        visual.run_until_parked();
+    }
+
+    assert_eq!(fakes::heard(), Vec::<&str>::new());
+    assert_eq!(warning_runs(window, &mut visual), [(8, false)]);
 }
