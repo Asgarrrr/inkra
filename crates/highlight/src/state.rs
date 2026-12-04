@@ -9,6 +9,8 @@ pub(crate) struct LineState {
     pub(crate) stack: [Nest; 16],
     /// Counts past 16 too, where nothing is stored and the top is unknown.
     pub(crate) depth: u8,
+    /// The depth of the open attribute's entry.
+    pub(crate) attribute: Option<u8>,
     /// Bash's pending heredocs in body order; the first one's body is read first.
     pub(crate) heredocs: [Option<Heredoc>; 2],
 }

@@ -137,7 +137,7 @@ impl Tokens<'_> {
         let keyword = token == name.start && KEYWORDS.contains(&word);
         let call = is_call(bytes, &self.generics, name.end);
         let path_segment = bytes[skip_spaces(bytes, name.end)..].starts_with(b"::");
-        let (end, class) = if self.in_attribute() {
+        let (end, class) = if self.state.attribute.is_some() {
             (name.end, Some(TokenClass::Attribute))
         } else if keyword {
             (name.end, Some(TokenClass::Keyword))

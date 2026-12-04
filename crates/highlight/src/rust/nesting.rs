@@ -52,7 +52,7 @@ impl Tokens<'_> {
                 _ => (1, None),
             }
         };
-        let class = if self.in_attribute() {
+        let class = if self.state.attribute.is_some() {
             Some(Attribute)
         } else {
             class
@@ -68,18 +68,13 @@ impl Tokens<'_> {
         at + len
     }
 
-    /// Whether an attribute is open: its entry is on the stack, stored, since `hash` opens one
-    /// only with room.
-    pub(super) fn in_attribute(&self) -> bool {
-        let stored = usize::from(self.state.depth).min(self.state.stack.len());
-        self.state.stack[..stored].contains(&Nest::Attribute)
-    }
-
     /// `#[` or `#![` opens an attribute, outside one and with room on the stack; else `#` alone.
     fn hash(&mut self, rest: &[u8]) -> (usize, Option<TokenClass>) {
         let bang = usize::from(rest.get(1) == Some(&b'!'));
-        if rest.get(1 + bang) == Some(&b'[') && !self.in_attribute() && self.state.room() {
+        if rest.get(1 + bang) == Some(&b'[') && self.state.attribute.is_none() && self.state.room()
+        {
             self.state.push(Nest::Attribute);
+            self.state.attribute = Some(self.state.depth);
             (2 + bang, Some(Attribute))
         } else {
             (1, None)
@@ -104,6 +99,7 @@ impl Tokens<'_> {
             }
             Some(Nest::Attribute) if closer == Nest::Bracket => {
                 self.state.pop();
+                self.state.attribute = None;
                 Attribute
             }
             None if closer != Nest::Generic => {
