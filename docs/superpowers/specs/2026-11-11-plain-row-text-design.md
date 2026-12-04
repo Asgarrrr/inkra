@@ -596,9 +596,9 @@ What the figures say:
 
 **On which thread.** `⌘⇧F` builds its hits off the foreground. The search
 task is spawned on the background executor
-(`crates/app/src/picker/runs.rs:168`), which calls `D::search` (`:173`). That
-is the delegate's `search` (`crates/app/src/vault_search/mod.rs:149`), which
-calls `TextSearch::read` (`:162`), which calls `note_hits`
+(`crates/app/src/picker/runs.rs:162`), which calls `D::search` (`:167`). That
+is the delegate's `search` (`crates/app/src/vault_search/mod.rs:183`), which
+calls `TextSearch::read` (`:195`), which calls `note_hits`
 (`crates/index/src/search/text.rs:59`), where the hits are built. The (ii)
 cost therefore delays the answer by about 6 ms; it never holds a frame.
 

@@ -170,7 +170,7 @@ None of it lives in `shell/tabs.rs`.
   sites (`AppShell::new` and `bind`'s `Empty | Trashing` arm) are already
   every place an `EditorView` is created. Arming is O(1) per keystroke.
 - **Quit:** `cx.on_app_quit` calls `write` synchronously and returns its task,
-  as `NoteStore::flush_all` does.
+  as `NoteStore::close` does.
 
 ### R6. Restoring
 
