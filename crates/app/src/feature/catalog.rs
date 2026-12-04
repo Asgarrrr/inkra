@@ -2,7 +2,7 @@
 
 use inkra_layout::ViewId;
 
-use super::{CommandDecl, FeatureId, Manifest};
+use super::{CommandDecl, Manifest};
 use crate::pane::{CORE_PANES, PaneDecl, UnitAction};
 
 pub(crate) struct Catalog(&'static [&'static Manifest]);
@@ -47,21 +47,32 @@ impl Catalog {
             .map(|pair| pair[0].build().name())
     }
 
-    /// The first command or pane move action outside its feature's namespace, `<feature id>::`,
-    /// with that feature. Core code names no feature action, so no listener is shared with it.
-    pub(crate) fn foreign_action(&self) -> Option<(FeatureId, &'static str)> {
-        self.0.iter().find_map(|manifest| {
+    /// A feature's namespace, `<feature id>::`, holds exactly its manifest's actions: each one lies
+    /// in it, and `registered`, every action name gpui knows, adds none to it.
+    pub(crate) fn assert_namespaces(&self, registered: &[&'static str]) {
+        for manifest in self.0 {
             let owner = manifest.id.name();
-            let name = actions(manifest)
+            let declared: Vec<&str> = actions(manifest)
                 .map(|action| action.build().name())
-                .find(|name| {
-                    !name
-                        .strip_prefix(owner)
-                        .is_some_and(|rest| rest.starts_with("::"))
-                })?;
-            Some((manifest.id, name))
-        })
+                .collect();
+            if let Some(name) = declared.iter().find(|name| !in_namespace(name, owner)) {
+                panic!("{name} lies outside the namespace of its feature, {owner}::");
+            }
+            let undeclared = registered
+                .iter()
+                .find(|name| in_namespace(name, owner) && !declared.contains(name));
+            if let Some(name) = undeclared {
+                panic!(
+                    "the manifest of {owner} does not declare {name}, which lies in its namespace"
+                );
+            }
+        }
     }
+}
+
+fn in_namespace(name: &str, owner: &str) -> bool {
+    name.strip_prefix(owner)
+        .is_some_and(|rest| rest.starts_with("::"))
 }
 
 /// Each command's action, then each pane's move action.

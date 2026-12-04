@@ -92,9 +92,9 @@ fn registry(manifests: Vec<Manifest>) -> Registry {
     Registry::new(catalog, &Switches::default())
 }
 
-/// A feature named like the core namespace passes the namespace rule; the action type rule holds.
+/// The namespace `docks` holds core actions the feature does not declare.
 #[test]
-#[should_panic(expected = "two commands or move actions share docks::MoveFilesToOtherDock")]
+#[should_panic(expected = "the manifest of docks does not declare docks::")]
 fn a_pane_moved_by_a_core_pane_s_action_is_refused() {
     let twin = Box::leak(Box::new(PaneDecl {
         move_action: FILES_PANE.move_action,

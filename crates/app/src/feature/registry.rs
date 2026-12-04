@@ -72,12 +72,10 @@ fn wanted(manifest: &Manifest, switches: &Switches) -> bool {
 
 impl Registry {
     pub(crate) fn new(catalog: &'static Catalog, switches: &Switches) -> Self {
-        if let Some((feature, action)) = catalog.foreign_action() {
-            panic!(
-                "{action} lies outside the namespace of its feature, {}::",
-                feature.name()
-            );
-        }
+        let registered: Vec<&'static str> = gpui::generate_list_of_all_registered_actions()
+            .map(|action| action.name)
+            .collect();
+        catalog.assert_namespaces(&registered);
         if let Some(action) = catalog.shared_action() {
             panic!("two commands or move actions share {action}");
         }
