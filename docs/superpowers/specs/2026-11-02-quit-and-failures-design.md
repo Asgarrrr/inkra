@@ -474,3 +474,6 @@ listing, for the `open-failed` scene and its test.
 - `open_note` loads on the note's chain (`queue`, `PendingSave::Keep`); a bound note still
   answers at once. Measured on a restored 50 KB note, release build, 25 interleaved launches
   each: `opening` to `landed` median 1231 µs before, 1234 µs after.
+- An open queued behind another re-checks `NoteStore::bound` in its link and answers that
+  buffer without a load. Only `NoteStore::track` binds, from the detached constructor and from
+  that link, so the guard that kept a second load off a typed-into buffer is gone.

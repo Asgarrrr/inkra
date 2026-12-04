@@ -134,7 +134,7 @@ pub(super) enum PendingSave {
 pub(super) struct Swap { pub flipped: bool, pub reload: bool }
 
 impl<B> Lifecycle<B> {
-    pub fn open(&mut self, location: Location, bound: B);   // Closed→Open, Trashing(_)→Trashing(Some)
+    pub fn open(&mut self, location: Location, bound: B);   // Closed→Open, Trashing(None)→Trashing(Some); panics if bound (quality pass 2026-12-04)
     pub fn bound(&self) -> Option<&B>;                      // Open and Trashing(Some)
     pub fn location(&self) -> Option<&Location>;
     pub fn is_gone(&self) -> bool;                          // Trashing(Some(Gone)) too, as today
