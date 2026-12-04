@@ -19,7 +19,7 @@ fn a_list_the_look_ahead_decides_pairs_no_line() {
     for line in ["<T>(x: T) => x", "f<A, B<C>>(x)", "a < b; c > d", "a < b"] {
         let generics = Generics::new(line.as_bytes());
         generics.end(line.find('<').unwrap());
-        assert!(generics.ends.get().is_none(), "{line:?}");
+        assert!(!generics.paired(), "{line:?}");
     }
 }
 
@@ -32,7 +32,7 @@ fn assert_end(walk: fn(&[u8]) -> Generics<'_>, line: &str, end: Option<&str>) {
     let long = format!("<{}{}", " ".repeat(80), &line[1..]);
     let generics = walk(long.as_bytes());
     assert_eq!(generics.end(0), end.map(|end| end + 80), "{long:?}");
-    assert!(generics.ends.get().is_some());
+    assert!(generics.paired());
 }
 
 #[test]
@@ -98,16 +98,16 @@ fn the_line_pairing_finds_each_list_in_its_order() {
     assert_eq!(generics.end(1), Some(line.len() - 3));
     assert_eq!(generics.end(3), Some(6));
     assert_eq!(generics.end(9), Some(12));
-    assert!(generics.ends.get().is_some());
+    assert!(generics.paired());
 }
 
-/// The pairing starts at the first list it answers, so it cannot answer an earlier one.
 #[test]
-#[should_panic(expected = "a list before the line's pairing")]
-fn a_list_asked_before_the_pairing_starts_fails_loudly() {
+fn a_list_asked_before_the_pairing_starts_still_finds_its_end() {
     let spaces = " ".repeat(80);
     let line = format!("f<A{spaces}>(x) + g<B{spaces}>(y)");
     let generics = Generics::new(line.as_bytes());
-    assert_eq!(generics.end(line.rfind('<').unwrap()), Some(line.len() - 3));
-    generics.end(1);
+    let (first, last) = (Some(line.find('>').unwrap() + 1), Some(line.len() - 3));
+    assert_eq!(generics.end(line.rfind('<').unwrap()), last);
+    assert_eq!(generics.end(1), first);
+    assert_eq!(generics.end(line.rfind('<').unwrap()), last);
 }

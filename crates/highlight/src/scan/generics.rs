@@ -1,6 +1,6 @@
 //! Where a line's generic lists close: a short look-ahead, then one pairing of the line.
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::ops::Range;
 
 use super::{is_word, prefix_end};
@@ -19,9 +19,11 @@ pub(crate) type LiteralEnd = fn(&[u8], usize) -> Option<usize>;
 pub(crate) struct Generics<'a> {
     bytes: &'a [u8],
     literal: Option<LiteralEnd>,
-    /// The `<` the line's pairing starts at, and `pair`'s answer from there.
-    ends: OnceCell<(usize, Vec<(usize, usize)>)>,
+    ends: RefCell<Option<Pairs>>,
 }
+
+/// The `<` a line's pairing starts at, and `pair`'s answer from there.
+type Pairs = (usize, Vec<(usize, usize)>);
 
 impl<'a> Generics<'a> {
     /// A line whose literals the walk cannot see, so it sees no group either (`angle`).
@@ -29,7 +31,7 @@ impl<'a> Generics<'a> {
         Self {
             bytes,
             literal: None,
-            ends: OnceCell::new(),
+            ends: RefCell::default(),
         }
     }
 
@@ -54,19 +56,20 @@ impl<'a> Generics<'a> {
     /// Whether a list asked about reached the line's pairing.
     #[cfg(test)]
     pub(crate) fn paired(&self) -> bool {
-        self.ends.get().is_some()
+        self.ends.borrow().is_some()
     }
 
     /// `end` from the line's pairing; kept out of line, since only long lists reach it.
     #[cold]
     #[inline(never)]
     fn paired_end(&self, open: usize) -> Option<usize> {
-        // From the first undecided `<`, which a lexer asks from code, so never inside a literal.
-        let (from, ends) = self.ends.get_or_init(|| (open, self.pair(open)));
-        assert!(
-            *from <= open,
-            "a list before the line's pairing, at {open}, from {from}"
-        );
+        let mut pairing = self.ends.borrow_mut();
+        // A pairing answers no list before its start: an earlier one pairs the line again.
+        if pairing.as_ref().is_some_and(|&(from, _)| open < from) {
+            *pairing = None;
+        }
+        // From a `<` a lexer asks from code, so never inside a literal.
+        let (_, ends) = pairing.get_or_insert_with(|| (open, self.pair(open)));
         let index = ends.binary_search_by_key(&open, |&(open, _)| open).ok()?;
         Some(ends[index].1)
     }
