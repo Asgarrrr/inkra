@@ -39,15 +39,9 @@ impl State {
         tree.put(path, body, || mint(last_inode, clock))
     }
 
-    /// As `put`, at a name the caller found free under a folder: nothing is left to refuse.
-    pub(super) fn put_free(&mut self, path: &Path, body: Body) -> Stamped {
-        let Self {
-            tree,
-            last_inode,
-            clock,
-            ..
-        } = self;
-        tree.store(path, body, mint(last_inode, clock))
+    /// A fresh identity and tick, for a node its caller stores.
+    pub(super) fn mint(&mut self) -> Stamped {
+        mint(&mut self.last_inode, &mut self.clock)
     }
 
     /// A file written at `path`; `mtime`, when given, replaces the tick a fixture still spends.

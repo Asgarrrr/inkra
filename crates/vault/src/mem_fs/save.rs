@@ -6,7 +6,8 @@ use futures::channel::oneshot;
 use super::errors::{io, stamp_of};
 use super::tree::{Body, Node, Slot};
 use super::{Identity, MemFs, State};
-use crate::fs::{FileIdentity, Result, Saved, Stamp, VaultError};
+use crate::conflict::conflict_path;
+use crate::fs::{FileIdentity, Mtime, Result, Saved, Stamp, VaultError};
 use crate::temp::temp_path;
 
 impl MemFs {
@@ -71,20 +72,26 @@ impl MemFs {
         if stamp == expected {
             return Ok(None);
         }
-        let taken = |candidate: &Path| matches!(state.tree.resolve(candidate), Ok(Slot::Taken(_)));
-        let destination = crate::conflict::conflict_path(path, *mtime, taken);
-        if state.unwritable.contains(path) {
-            return Err(io(&destination, ErrorKind::PermissionDenied));
-        }
-        // `conflict_path` found the name free beside the note, under this lock.
-        let copy = Body::File(existing.clone());
-        state.put_free(&destination, copy);
-        state.changed(&destination);
+        let (bytes, mtime) = (existing.clone(), *mtime);
+        let destination = state.copy_aside(path, mtime, bytes)?;
         Ok(Some((destination, stamp)))
     }
 }
 
 impl State {
+    /// `bytes` at the first free conflict name beside `note`, found and written as one step.
+    fn copy_aside(&mut self, note: &Path, mtime: Mtime, bytes: Vec<u8>) -> Result<PathBuf> {
+        let taken = |candidate: &Path| matches!(self.tree.resolve(candidate), Ok(Slot::Taken(_)));
+        let destination = conflict_path(note, mtime, taken);
+        if self.unwritable.contains(note) {
+            return Err(io(&destination, ErrorKind::PermissionDenied));
+        }
+        let stamped = self.mint();
+        self.tree.store(&destination, Body::File(bytes), stamped);
+        self.changed(&destination);
+        Ok(destination)
+    }
+
     /// The save's row of the lookup: a folder or a file above is the note's, a missing folder the temp's.
     fn write_note(
         &mut self,
