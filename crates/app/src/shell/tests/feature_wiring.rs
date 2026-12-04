@@ -75,6 +75,10 @@ fn a_panic_in_activate_leaves_the_feature_dormant_and_holding_nothing(cx: &mut T
 
     assert!(!has_entry(window, &mut visual));
     assert_eq!(wiring::held_alive(), [false]);
+    let modal = window
+        .update(&mut visual, |shell, _, _| shell.modal.is_some())
+        .unwrap();
+    assert!(!modal, "an activation opens no modal");
 
     wiring::set_panic(false);
     assert!(
