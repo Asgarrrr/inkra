@@ -159,11 +159,9 @@ impl BacklinksPanel {
     }
 
     pub(crate) fn set_file(&mut self, file: Option<EntryId>, cx: &mut Context<Self>) {
-        if file != self.file {
-            self.slots.clear();
-            self.job = None;
-            self.failures = Failures::default();
-        }
+        self.slots.clear();
+        self.job = None;
+        self.failures = Failures::default();
         self.file = file;
         self.rebuild(cx);
     }
