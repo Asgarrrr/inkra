@@ -86,11 +86,15 @@ needs no edit.
 and `Quit` — the last unavoidably, because `actions!` expands to `pub struct`
 (`gpui/src/action.rs:30`). A second entry point is not a reason to widen an API.
 
-One `pub(crate)` item did have to widen its **cfg**, not its visibility:
-`sidebar::row_center` was `#[cfg(test)]` and is now
-`#[cfg(any(test, feature = "shot"))]`. The runner clicks sidebar rows from a
-normal build. Its doc comment already argued that two callers must not each
-hard-code the row pitch; the runner is the third.
+An item a scene needs widens its **cfg**, not its visibility:
+`#[cfg(any(test, feature = "shot"))]` when tests read it too, else
+`#[cfg(feature = "shot")]`. Such items are probes of where something was drawn
+(`Sidebar::row_center`, `AppShell::tab_center`), fixtures (`images::png`,
+`Registry`'s `Default`) and the backdrop (`AppShell::set_backdrop`). The first
+was `sidebar::row_center`, which was `#[cfg(test)]`: the runner clicks sidebar
+rows from a normal build, and two callers must not each hard-code the row
+pitch. On 2026-12-04, 17 such attributes sat in 13 product files, `lib.rs`'s
+`mod shot` aside.
 
 ### What is shared, and what is only mirrored
 
@@ -243,6 +247,6 @@ and no signal.
 
 - No crate boundary moves. `inkra-text`, `inkra-editor` and `inkra-vault` keep
   their zero-gpui guarantee, and `check.sh`'s isolation loop is untouched.
-- No view becomes `pub`. One `#[cfg(test)]` widens to include the feature.
+- No view becomes `pub`. What a scene reads widens its `cfg`, as above.
 - `check.sh` is unedited, and stays green: 269 tests, `cargo build --release`
   clean, no example compiled into it.
