@@ -198,16 +198,18 @@ From knowledge; Obsidian is closed source.
 (`structure.rs:33-51`), so the parse gains no pass.
 
 ```rust
-pub struct Item {
+pub(crate) struct Item {
     /// Its marker, the bullet or the first digit.
-    pub marker: ByteOffset,
+    pub(crate) marker: ByteOffset,
     /// Its range's end, without the last line ending pulldown-cmark gives it: its block holds the
     /// lines that start before it.
-    pub end: ByteOffset,
-    /// Its parent item's index in `Structure::items`; `None` for a top-level item.
-    pub parent: Option<u32>,
-    /// Its list: the index of its `Start(List)` among the note's lists, in document order.
-    pub list: u32,
+    pub(crate) end: ByteOffset,
+    /// Its parent item's index in `Structure::items`; `None` for a top-level item. Read through
+    /// `Item::parent`.
+    parent: Option<u32>,
+    /// Its list: the index of its `Start(List)` among the note's lists, in document order. Read
+    /// through `Item::list`.
+    list: u32,
 }
 ```
 
@@ -271,7 +273,7 @@ A lazy line shows fewer, so it is never the source. The rule has two encodings, 
   bytes from its start through the `>` of the innermost leading quote that holds the new line, then
   a space when that `>` took no blank there. Both lines start at the same origin, so the bytes keep
   every column, a split tab's included: `>>a|` gives `>>a\n>> |`. Spaces could not: `\t>`
-  continues a quote, and `    >` does not. The written line's quote end comes from the scan the
+  continues a quote, and `    >` does not. The written line's quote stop comes from the scan the
   parse makes, run on what is written.
 - **The item part.** Spaces past the written quote part to the holder's content indent (task
   boxes spec, D11: one blank slot per holding item). With no holder, none. The holder's marker
@@ -917,17 +919,17 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 
 ```rust
 /// Each leaf block, in document order, disjoint.
-pub leaves: Vec<Leaf>,
+pub(crate) leaves: Vec<Leaf>,
 /// Each front matter's start, in document order (D10, the start).
-pub front_matter: Vec<ByteOffset>,
+pub(crate) front_matter: Vec<ByteOffset>,
 
-pub struct Leaf {
+pub(crate) struct Leaf {
     /// From its first text byte to its last line's end, without its line ending.
-    pub range: Range<ByteOffset>,
-    pub kind: LeafKind,
+    pub(crate) range: Range<ByteOffset>,
+    pub(crate) kind: LeafKind,
 }
 
-pub enum LeafKind {
+pub(crate) enum LeafKind {
     Paragraph,
     Heading,
     Code,
@@ -966,11 +968,12 @@ pub enum LeafKind {
   a line's start before an insertion at it, the other side of the map's boundary. It is
   not `Diff::map(_, Bias::Right)`, which sends an offset at or inside a replaced range past the
   inserted text (`anchor.rs:29-33`). The judge maps only offsets that no replaced range holds: a
-  line's text start, a quote's opener, and an item's marker that no hunk rewrites. A rewritten
+  line's typed start (`Line::typed_start`, its first text byte past its inner `>`s and the blanks
+  after them), a quote's opener, and an item's marker that no hunk rewrites. A rewritten
   marker's result offset comes from the plan (`Changed::marker`), so no rule decides where it lands.
-- **A kept line** is an old non-blank line where no hunk writes past its text start. A hunk may cut
-  or insert blanks before the text start, or rewrite the marker; the line is still kept. It maps
-  by its text start.
+- **A kept line** is an old non-blank line where no hunk writes past its typed start. A hunk may cut
+  or insert blanks before the typed start, or rewrite the marker; the line is still kept. It maps
+  by its typed start.
 
 A candidate holds when all four conditions hold. Each reads only the window (the narrowing, below).
 

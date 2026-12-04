@@ -212,15 +212,15 @@ pub enum ItemMarker {
 pulldown-cmark pass (`parse.rs:90-147`):
 
 ```rust
-pub struct Structure {
+pub(crate) struct Structure {
     /// Each list item's marker, the bullet or the first digit, in document order.
-    pub items: Vec<ByteOffset>,
+    pub(crate) items: Vec<ByteOffset>,
     /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub quotes: Vec<ByteOffset>,
+    pub(crate) quotes: Vec<ByteOffset>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
-    pub skipped: Vec<Range<ByteOffset>>,
+    pub(crate) skipped: Vec<Range<ByteOffset>>,
 }
 ```
 
