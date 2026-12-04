@@ -11,6 +11,8 @@ use crate::fs::{FileIdentity, Fs, New, Stamp};
 
 const ROOT: &str = "/vault";
 const NAMES: [&str; 5] = ["a.md", "b.md", "f", "f/c.md", "f/g"];
+/// The fake's device, the one every mint is on (vault spec, `MemFs`).
+const DEVICE: u64 = 1;
 
 /// Every live node's identity, walked from the root through `Fs`.
 fn live(fs: &MemFs) -> BTreeMap<PathBuf, FileIdentity> {
@@ -38,7 +40,7 @@ fn at(name: usize) -> PathBuf {
 
 /// A fixture's inode, on the fake's device or another: a mint must step past the first.
 fn given() -> impl Strategy<Value = FileIdentity> {
-    (prop::sample::select(vec![1u64, 7]), 1u64..24)
+    (prop::sample::select(vec![DEVICE, 7]), 1u64..24)
         .prop_map(|(device, inode)| FileIdentity { device, inode })
 }
 
@@ -168,6 +170,7 @@ proptest! {
             for identity in live(&fs).into_values() {
                 let minted = !before.contains(&identity) && Some(identity) != given;
                 prop_assert!(!(minted && seen.contains(&identity)), "{identity:?} minted again");
+                prop_assert!(!minted || identity.device == DEVICE, "{identity:?} minted off the fake's device");
                 seen.insert(identity);
             }
         }
