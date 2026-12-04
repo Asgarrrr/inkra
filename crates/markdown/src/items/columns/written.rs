@@ -1,15 +1,15 @@
 //! Text a command writes at a line's start, and the indent it reaches (list editing spec, D2, D9).
 
-use super::{Indent, QuoteEnd, scan_quotes};
+use super::{Indent, QuoteStop, scan_quotes};
 use crate::items::gutter::Gutter;
 use crate::items::kind::Kind;
 use crate::items::{Content, column_after};
 
-/// The columns of text written at a line's start, with its quote part's end as a gutter knows one.
+/// The columns of text written at a line's start, and where its quote scan stops.
 #[derive(Clone, Copy)]
 struct Pen {
     column: usize,
-    quote: QuoteEnd,
+    quote: QuoteStop,
 }
 
 impl Pen {
@@ -33,7 +33,7 @@ impl Pen {
     /// quote's.
     fn close(&mut self, blank: bool) {
         if self.quote.open {
-            self.quote = QuoteEnd {
+            self.quote = QuoteStop {
                 column: self.quote.column + usize::from(blank),
                 open: false,
             };
@@ -96,7 +96,7 @@ impl Indent {
     }
 }
 
-/// Text a command writes at a line's start, with its quote part's end known as `gutter` knows one.
+/// Text a command writes at a line's start, and where its quote scan stops, as `gutter` scans it.
 pub(crate) struct Written {
     text: String,
     pen: Pen,

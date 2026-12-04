@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
-use super::columns::{QuoteEnd, scan_quotes};
+use super::columns::{QuoteStop, scan_quotes};
 use crate::Markdown;
 use crate::spans::{first_from, line_ranges, line_start, to_offsets};
 
@@ -19,7 +19,7 @@ pub struct Gutter {
     pub depth: usize,
     /// The bytes past the quote part on a line a gutter item holds (D11).
     pub item: Option<ItemPart>,
-    quote: QuoteEnd,
+    quote: QuoteStop,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl Gutter {
     }
 
     /// Where the scan of its `>`s stopped.
-    pub(crate) fn quote(&self) -> QuoteEnd {
+    pub(crate) fn quote(&self) -> QuoteStop {
         self.quote
     }
 }
@@ -169,7 +169,7 @@ pub(crate) fn gutter_at(start: usize, depth: usize) -> Gutter {
         quotes: Vec::new(),
         depth,
         item: None,
-        quote: QuoteEnd::NONE,
+        quote: QuoteStop::NONE,
     }
 }
 

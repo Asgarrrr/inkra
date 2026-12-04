@@ -60,8 +60,9 @@ start**, **atom**, **fallback**. It adds:
 - **empty item**: a gutter item, or a fallback item, whose marker line has only blanks past its text
   start, and that holds no other line. `- `, `1. ` and `- [ ] ` are empty items.
 - **quote part**: the gutter's bytes from the line's start through its last `>` and the blank it
-  takes (`Gutter::quote_end`). Where it ends in columns is `QuoteEnd`: the columns the scan took
-  plus one per `>`, which can end inside a tab that splits between the quote and the item.
+  takes (`Gutter::quote_end`, a byte). Where its scan stops, in columns, is `QuoteStop`: the
+  columns the scan took plus one per `>`, which can stop inside a tab that splits between the
+  quote and the item.
 - **indent**: a column counted past its line's quote part (`Indent`). pulldown-cmark counts a
   gutter item's indent from there, so two lines compare by indents, never by columns from the
   line's start. A line the command writes has its own quote part, scanned as written (`Written`).
@@ -770,7 +771,7 @@ inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::inden
 
 A `Written` takes text only as a marker (`push_marker`, from a `Kind` and a step, which ends it),
 or as spaces (`pad`, `pad_to`). A marker that is measured but not written gives its content indent
-through `Indent::of_marker`, with no text built. A gutter's quote end is read through
+through `Indent::of_marker`, with no text built. A gutter's quote stop is read through
 `Gutter::quote`, and `Gutter::indent` is private to `items`. Four rules rest on convention, since no
 cheap type closes them:
 

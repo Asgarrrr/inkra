@@ -188,7 +188,7 @@ pub enum ItemMarker {
     columns before it, entering a tab whole (`pulldown-cmark-0.13.6/src/parse.rs:1515-1518`).
     pulldown-cmark opens a quote only where that same scan finds it, so `gutter` makes one scan per
     `>`, continued or opening.
-  - `gutter` keeps where its scan stops, as `QuoteEnd`: the columns taken plus one per `>`.
+  - `gutter` keeps where its scan stops, as `QuoteStop`: the columns taken plus one per `>`.
     `list_edit` and a written line's `Written` read the same scan; no other `>` grammar exists.
   - Before T6c1, `gutter` counted only spaces. So on `> \t> - [ ] a` it found one `>` of the two
     that pulldown-cmark nests, and `> \t> a` showed one bar for two levels.
