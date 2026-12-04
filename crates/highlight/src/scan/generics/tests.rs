@@ -90,6 +90,22 @@ fn the_walk_advances_past_a_literal_whatever_its_end() {
     }
 }
 
+/// Each list's `'` lies past the look-ahead, so only a pairing walks it, once per pairing.
+#[test]
+fn a_line_asked_in_order_pairs_once() {
+    let list = format!("f<A{}'>(x) ", " ".repeat(80));
+    let lists = 4;
+    let line = list.repeat(lists);
+    CALLS.with(|calls| calls.set(0));
+    let generics = Generics::with_literals(line.as_bytes(), stuck);
+    let opens = (0..lists).map(|index| index * list.len() + 1);
+    // TypeScript asks a list's `<` twice: to classify the name, then at the symbol.
+    for open in std::iter::once(1).chain(opens) {
+        assert_eq!(generics.end(open), Some(open + 84), "{open}");
+    }
+    assert_eq!(CALLS.with(std::cell::Cell::get), lists);
+}
+
 #[test]
 fn the_line_pairing_finds_each_list_in_its_order() {
     // Three lists close, in an order unlike their opens', past the look-ahead.
