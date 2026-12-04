@@ -492,8 +492,11 @@ number.
     their switches and one listener slot each, for every window. One shell
     function, `install_layers`, writes the declared set and the switches from
     the shell's registry. It calls `decorations::install`, which writes both at
-    once; the `decorations-one-writer` ast-grep rule keeps its other callers to
-    the `todo_marks` scene and tests. `apply_switches` calls it after a
+    once. Outside it, the `todo_marks` scene and tests, the
+    `decorations-one-writer` ast-grep rule refuses a call to
+    `decorations::install` by path, and a `use` that imports `install`, renames
+    the module or globs it; a function pointer, or a re-export made inside
+    `decorations`, stays outside the rule. `apply_switches` calls it after a
     switched-off feature's handle dropped and before a switched-on one
     activates. So a layer's listener, and every task it owns, lives only while
     the layer is on, and no publisher asks the switch. The list `install`

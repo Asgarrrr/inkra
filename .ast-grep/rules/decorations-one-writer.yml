@@ -15,7 +15,11 @@ ignores:
   - '**/test_support.rs'
   - '**/tests/**'
 rule:
-  kind: call_expression
-  has:
-    field: function
-    regex: '(^|::)decorations::install$'
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        regex: '(^|::)decorations::install$'
+    # A `use` that imports `install`, renames the module or globs it: the calls after it name no path.
+    - kind: use_declaration
+      regex: '(?s)\bdecorations\b.*\binstall\b|\bdecorations(::\{[^}]*\bself)?\s+as\b|\bdecorations::\*'
