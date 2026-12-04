@@ -366,6 +366,12 @@ A path resolves as the kernel resolves it: root-down, the first missing ancestor
 file is `AlreadyExists`, because std's `create_dir_all` meets the file itself. `rename` checks
 its source before anything else, so a missing `from` is `NotFound`, onto itself included.
 
+On both backends, two live nodes never share an identity unless one is a hard link of the
+other; the random-sequence rule checks it after every call. Whether a freed identity comes
+back is the kernel's choice, since it may reuse an inode. Only `MemFs` promises it never does:
+its counter rises past every identity that enters, minted or given by a fixture
+(`mem_fs/identity_tests.rs`).
+
 Three kinds of test stay on one backend: the `RealFs` facts `MemFs` does not model
 (`tests/fs/real_fs.rs`), `MemFs`'s gates, counters and fixtures (`mem_fs/tests.rs`), and the
 trash. No contract rule calls `Fs::trash`, and an ast-grep rule refuses one: on `RealFs` it
