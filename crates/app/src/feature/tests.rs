@@ -215,6 +215,22 @@ fn switches(features: &str) -> Switches {
 }
 
 #[test]
+fn only_a_dormant_feature_begins_and_finish_makes_it_active() {
+    let mut registry = Registry::new(&TODO_CATALOG, &Switches::default());
+    let [(ping, _), (todo, _)] = registry.enabled().collect::<Vec<_>>()[..] else {
+        panic!("both fakes start on");
+    };
+    registry.apply(&switches(r#"{"todo_fake":false}"#));
+    assert!(registry.begin(todo).is_none(), "an off feature");
+
+    let begun = registry.begin(ping).expect("a dormant feature begins");
+    assert!(matches!(registry.slot(ping), Slot::Dormant));
+    registry.finish(begun, FeatureHandle::default());
+    assert!(matches!(registry.slot(ping), Slot::Active(_)));
+    assert!(registry.begin(ping).is_none(), "an active feature");
+}
+
+#[test]
 fn apply_says_which_way_each_feature_switched() {
     let mut registry = Registry::new(&TODO_CATALOG, &Switches::default());
     let [(ping, _), (todo, _)] = registry.enabled().collect::<Vec<_>>()[..] else {

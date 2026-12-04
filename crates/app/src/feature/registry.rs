@@ -25,6 +25,9 @@ pub(crate) struct Registry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FeatureIx(usize);
 
+/// A dormant feature's activation under way; `finish` takes it once.
+pub(crate) struct Begun(FeatureIx);
+
 pub(crate) enum Slot {
     Off,
     /// On, not yet activated: its first command activates it.
@@ -168,6 +171,14 @@ impl Registry {
             }
         }
         changed
+    }
+
+    pub(crate) fn begin(&self, feature: FeatureIx) -> Option<Begun> {
+        Some(Begun(feature))
+    }
+
+    pub(crate) fn finish(&mut self, Begun(feature): Begun, handle: FeatureHandle) {
+        self.slots[feature.0] = Slot::Active(handle);
     }
 
     pub(crate) fn manifest(&self, feature: FeatureIx) -> &'static Manifest {

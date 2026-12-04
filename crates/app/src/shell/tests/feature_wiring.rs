@@ -1,0 +1,143 @@
+//! What an activation wires: kept once `activate` returns, only what its manifest declares,
+//! released when the feature is switched off (feature registry spec, D3, D6, D9).
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use inkra_vault::mem_fs::MemFs;
+use inkra_vault::{EntryId, Fs};
+
+use super::features::{shell_with, switch};
+use super::{open, open_vault_with};
+use crate::feature::Registry;
+use crate::feature::fakes::wiring::{self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW};
+use crate::keymap::key_bindings;
+use crate::settings::Switches;
+use crate::shell::AppShell;
+use crate::test_support;
+
+/// `a.md` showing and `b.md`, behind a shell with the hold fake on and dormant.
+fn hold_shell(
+    cx: &mut TestAppContext,
+) -> (
+    Arc<MemFs>,
+    WindowHandle<AppShell>,
+    VisualTestContext,
+    EntryId,
+    EntryId,
+) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    fs.insert_file("/vault/b.md", "beta");
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let features = Registry::new(&HOLD_CATALOG, &Switches::default());
+    let (window, _sidebar, notes) = open_vault_with(cx, Arc::clone(&fs) as Arc<dyn Fs>, features);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    let a = test_support::entry_id(&notes, &mut visual, "a");
+    let b = test_support::entry_id(&notes, &mut visual, "b");
+    open(&window, &mut visual, a);
+    (fs, window, visual, a, b)
+}
+
+/// Wakes the hold fake's pane, as showing it does; `false` if its activation panicked.
+fn wake(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
+    let woke = window
+        .update(cx, |shell, window, cx| {
+            catch_unwind(AssertUnwindSafe(|| {
+                shell.wake_pane(HOLD_FAKE_VIEW, window, cx);
+            }))
+            .is_ok()
+        })
+        .unwrap();
+    cx.run_until_parked();
+    woke
+}
+
+/// Whether the hold fake is dormant, and whether its pane has an entry.
+fn hold_state(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (bool, bool) {
+    window
+        .update(cx, |shell, _, _| {
+            let dormant = shell.features.dormant_owner(HOLD_FAKE_VIEW).is_some();
+            let entry = shell
+                .panes
+                .as_ref()
+                .is_some_and(|panes| panes.entries.contains_key(&HOLD_FAKE_VIEW));
+            (dormant, entry)
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn a_panic_in_activate_leaves_the_feature_dormant_and_holding_nothing(cx: &mut TestAppContext) {
+    let (_fs, window, mut visual, _a, b) = hold_shell(cx);
+    wiring::set_panic(true);
+    assert!(!wake(window, &mut visual));
+
+    assert_eq!(hold_state(window, &mut visual), (true, false));
+    assert_eq!(wiring::held_alive(), [false]);
+
+    wiring::set_panic(false);
+    assert!(
+        wake(window, &mut visual),
+        "still dormant, so it activates again"
+    );
+    assert_eq!(hold_state(window, &mut visual), (false, true));
+    open(&window, &mut visual, b);
+    assert_eq!(wiring::held_alive(), [false, true]);
+    assert_eq!(
+        wiring::shown_heard(),
+        1,
+        "the panicked one's listener is gone"
+    );
+}
+
+#[gpui::test]
+fn switching_off_releases_what_the_activation_wired(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, b) = hold_shell(cx);
+    assert!(wake(window, &mut visual));
+    open(&window, &mut visual, b);
+    assert_eq!(
+        (wiring::held_alive(), wiring::shown_heard()),
+        (vec![true], 1)
+    );
+
+    switch(&fs, "hold_fake", false, &mut visual);
+    assert_eq!(wiring::held_alive(), [false], "only the handle held it");
+
+    switch(&fs, "hold_fake", true, &mut visual);
+    assert!(wake(window, &mut visual));
+    open(&window, &mut visual, a);
+    assert_eq!(
+        (wiring::held_alive(), wiring::shown_heard()),
+        (vec![false, true], 2),
+        "one listener: the first activation's is gone"
+    );
+}
+
+/// A shell whose one feature wires `foreign` when the first frame is drawn.
+fn wire_foreign(foreign: Foreign, cx: &mut TestAppContext) {
+    wiring::set_foreign(foreign);
+    let features = Registry::new(&FOREIGN_CATALOG, &Switches::default());
+    let (_fs, _window, visual) = shell_with(cx, features);
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+#[should_panic(expected = "PingFake is not a command of foreign_fake")]
+fn a_command_outside_the_manifest_is_refused(cx: &mut TestAppContext) {
+    wire_foreign(Foreign::Command, cx);
+}
+
+#[gpui::test]
+#[should_panic(expected = "is not a pane of foreign_fake")]
+fn a_pane_outside_the_manifest_is_refused(cx: &mut TestAppContext) {
+    wire_foreign(Foreign::Pane, cx);
+}
+
+#[gpui::test]
+#[should_panic(expected = "is not a layer of foreign_fake")]
+fn a_layer_outside_the_manifest_is_refused(cx: &mut TestAppContext) {
+    wire_foreign(Foreign::Layer, cx);
+}

@@ -42,6 +42,7 @@ mod dragging;
 mod drop_marker;
 mod edge_drops;
 mod failed_trash;
+mod feature_wiring;
 mod features;
 mod files_header;
 mod following;

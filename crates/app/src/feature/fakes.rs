@@ -20,6 +20,8 @@ use crate::shell::Activation;
 use crate::theme::ColorToken;
 use crate::ui::IconName;
 
+pub(crate) mod wiring;
+
 actions!(fakes, [PingFake, ClashFake, MovePaneFakeToOtherDock]);
 
 pub(crate) struct Ping {
