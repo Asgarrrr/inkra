@@ -90,9 +90,13 @@ pub(crate) async fn resolve(
     })?;
     let label = format!("theme \"{name}.json\"");
     let parsed = file::parse(&text).map_err(|error| file::describe(&label, &error))?;
-    if !parsed.skipped.is_empty() {
-        notices.push(format!("{label}: skipped {}", parsed.skipped.join(", ")));
-    }
+    // One notice per key: a notice's text is its fault's identity (themes spec, Errors).
+    notices.extend(
+        parsed
+            .skipped
+            .iter()
+            .map(|key| format!("{label}: skipped {key}")),
+    );
     Ok(chosen(Arc::new(parsed.theme)))
 }
 

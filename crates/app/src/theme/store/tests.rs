@@ -80,7 +80,13 @@ fn skipped_keys_are_reported_and_the_theme_still_applies() {
     );
     let (chosen, notices) = resolved(&fs, "solar");
     assert!(chosen.expect("resolves").theme.is_some());
-    assert_eq!(notices, [r#"theme "solar.json": skipped accent, nope"#]);
+    assert_eq!(
+        notices,
+        [
+            r#"theme "solar.json": skipped accent"#,
+            r#"theme "solar.json": skipped nope"#
+        ]
+    );
 }
 
 #[test]

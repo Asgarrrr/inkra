@@ -194,14 +194,14 @@ an outside save landing between the read and the rename (milliseconds) is replac
 |---|---|
 | JSON syntax error | at launch, file skipped (system theme); on reload, the adopted theme kept; notice `theme "x.json": line 4: …` |
 | `appearance` missing or not `light`/`dark` | at launch, file skipped (system theme); on reload, the adopted theme kept; notice names the line |
-| unknown key, invalid colour, `colors` not an object | key skipped, base value kept; notice lists the keys |
+| unknown key, invalid colour, `colors` not an object | key skipped, base value kept; one notice per key |
 | named theme not found | at launch, system theme; on reload, the adopted theme kept; notice |
 | `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
 | `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 
 A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
 shows only the notices the last read did not have. A notice's text names its file, its key and
-its cause, so equal text is the same fault read again. At launch and ⌘O the last read is none, so
+its cause, so equal text is the same fault read again; no notice holds two faults. At launch and ⌘O the last read is none, so
 every fault speaks. A fault that goes away and comes back speaks again. A dismissed notice stays
 dismissed, and another notice stays, while the files under `.inkra/` keep changing.
 

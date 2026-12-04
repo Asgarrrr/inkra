@@ -119,6 +119,76 @@ fn a_half_typed_theme_name_keeps_the_theme(cx: &mut TestAppContext) {
     assert_eq!(notice.as_deref(), Some(r#"theme "Flexo" not found"#));
 }
 
+fn solar_skipping(keys: &[&str]) -> String {
+    let colors: Vec<String> = keys
+        .iter()
+        .map(|key| format!(r##""{key}":"#123""##))
+        .collect();
+    format!(
+        r#"{{"appearance":"dark","colors":{{{}}}}}"#,
+        colors.join(",")
+    )
+}
+
+/// The shown notice, then dismissed, as the notice's button does.
+fn take_notice(window: WindowHandle<AppShell>, cx: &mut TestAppContext) -> Option<String> {
+    window
+        .update(cx, |shell, _, _| {
+            shell.notice.take().map(|notice| notice.text.to_string())
+        })
+        .unwrap()
+}
+
+/// One notice per skipped key: a key read again is not told again (themes spec, Errors).
+#[gpui::test]
+fn a_newly_skipped_key_is_told_alone(cx: &mut TestAppContext) {
+    let (fs, window) = open_solar(cx);
+    fs.insert_file(SOLAR, solar_skipping(&["aaa"]));
+    cx.run_until_parked();
+    assert_eq!(
+        take_notice(window, cx).as_deref(),
+        Some(r#"theme "solar.json": skipped aaa"#)
+    );
+
+    fs.insert_file(SOLAR, solar_skipping(&["aaa", "bbb"]));
+    cx.run_until_parked();
+    assert_eq!(
+        take_notice(window, cx).as_deref(),
+        Some(r#"theme "solar.json": skipped bbb"#)
+    );
+}
+
+#[gpui::test]
+fn a_fixed_key_is_not_told_for_the_one_still_skipped(cx: &mut TestAppContext) {
+    let (fs, window) = open_solar(cx);
+    fs.insert_file(SOLAR, solar_skipping(&["aaa", "bbb"]));
+    cx.run_until_parked();
+    assert!(take_notice(window, cx).is_some());
+
+    fs.insert_file(SOLAR, solar_skipping(&["aaa"]));
+    cx.run_until_parked();
+
+    assert_eq!(take_notice(window, cx), None);
+}
+
+#[gpui::test]
+fn two_keys_skipped_at_once_are_both_told(cx: &mut TestAppContext) {
+    let (fs, window) = open_solar(cx);
+
+    fs.insert_file(SOLAR, solar_skipping(&["aaa", "bbb"]));
+    cx.run_until_parked();
+
+    let shown = take_notice(window, cx).expect("a notice");
+    let faults: Vec<&str> = shown.split("; ").collect();
+    assert_eq!(
+        faults,
+        [
+            r#"theme "solar.json": skipped aaa"#,
+            r#"theme "solar.json": skipped bbb"#
+        ]
+    );
+}
+
 #[gpui::test]
 fn a_half_saved_theme_file_keeps_its_colours(cx: &mut TestAppContext) {
     let (fs, _window) = open_solar(cx);
