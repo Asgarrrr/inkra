@@ -193,7 +193,7 @@ impl AppShell {
             // The handle goes last: its entities outlive their modal and their tabs.
             drop(old);
         }
-        // Off after its listener dropped, on before it listens: no listener lives on an off layer.
+        // Deviation 18's order; nothing in this function calls a listener, so no test observes it.
         Self::install_layers(&self.features, cx);
         self.activate_due(window, cx);
         cx.notify();
