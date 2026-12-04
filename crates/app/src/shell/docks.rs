@@ -19,8 +19,6 @@ pub(crate) static FILES_PANE: PaneDecl = PaneDecl {
     id: FILES,
     title: "Files",
     icon: IconName::Files,
-    icon_id: "dock-icon-files",
-    header_id: "panel-header-files",
     side: Side::Left,
     move_action: UnitAction::of::<MoveFilesToOtherDock>(),
 };

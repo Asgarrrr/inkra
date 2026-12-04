@@ -30,8 +30,6 @@ static LATE_FAKE_DECL: PaneDecl = PaneDecl {
     id: LATE_FAKE_VIEW,
     title: "Late fake",
     icon: IconName::Search,
-    icon_id: "dock-icon-late_fake",
-    header_id: "panel-header-late_fake",
     side: Side::Left,
     move_action: UnitAction::of::<MoveLateFakeToOtherDock>(),
 };

@@ -16,16 +16,17 @@ pub(crate) struct PanelHeader {
 }
 
 impl PanelHeader {
-    pub(crate) fn new(selector: &'static str, title: impl Into<SharedString>) -> Self {
+    pub(crate) fn new(selector: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
         Self {
             title: Some(title.into()),
             ..Self::bar(selector)
         }
     }
 
-    pub(crate) fn bar(selector: &'static str) -> Self {
+    pub(crate) fn bar(selector: impl Into<SharedString>) -> Self {
+        let selector = selector.into();
         Self {
-            base: h_flex().debug_selector(|| selector.into()),
+            base: h_flex().debug_selector(move || selector.to_string()),
             title: None,
             count: None,
             children: Vec::new(),

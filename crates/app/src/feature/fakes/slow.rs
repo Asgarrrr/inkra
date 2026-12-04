@@ -23,8 +23,6 @@ static SLOW_PANE_FAKE_DECL: PaneDecl = PaneDecl {
     id: SLOW_PANE_FAKE_VIEW,
     title: "Slow pane fake",
     icon: IconName::Search,
-    icon_id: "dock-icon-slow_pane_fake",
-    header_id: "panel-header-slow_pane_fake",
     side: Side::Right,
     move_action: UnitAction::of::<MoveSlowPaneFakeToOtherDock>(),
 };

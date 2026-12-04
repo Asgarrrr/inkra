@@ -44,8 +44,6 @@ pub(crate) static HOLD_FAKE_DECL: PaneDecl = PaneDecl {
     id: HOLD_FAKE_VIEW,
     title: "Hold fake",
     icon: IconName::Search,
-    icon_id: "dock-icon-hold_fake",
-    header_id: "panel-header-hold_fake",
     side: Side::Right,
     move_action: UnitAction::of::<MoveHoldFakeToOtherDock>(),
 };
@@ -102,8 +100,6 @@ static COUNT_FAKE_DECL: PaneDecl = PaneDecl {
     id: COUNT_FAKE_VIEW,
     title: "Count fake",
     icon: IconName::Search,
-    icon_id: "dock-icon-count_fake",
-    header_id: "panel-header-count_fake",
     side: Side::Right,
     move_action: UnitAction::of::<MoveCountFakeToOtherDock>(),
 };

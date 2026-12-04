@@ -356,9 +356,10 @@ contributions. `Pane` also has `shown`, the pair of `hidden`, which the shell ca
 when a registered pane starts showing.
 
 `PaneDecl` also carries the pane's move action, which `open_dock_menu` built by
-`match view` before this spec, and its debug selector
-(`dock-icon-<id>`, which tests already use). The move action activates nothing: it
-moves the pane, and the pane activates when shown.
+`match view` before this spec. The move action activates nothing: it
+moves the pane, and the pane activates when shown. A pane's debug selectors,
+`dock-icon-<id>` and `panel-header-<id>`, which tests use, are built from its `id`
+where they are drawn, so no declaration can spell one apart from its `id`.
 
 Panes are singletons: a `ViewId` names both the pane type and its one instance. A
 second instance of one pane is not on the roadmap.
@@ -718,7 +719,7 @@ floor 2:
 Floor 1 is this closed list:
 
 - the manifest's plain fields: `id`, `default_on`, `after_first_frame`, a command's keys, a
-  `PaneDecl`'s `id`, `title`, `icon`, `icon_id`, `header_id` and `side`, a `PaneButton` (data
+  `PaneDecl`'s `id`, `title`, `icon` and `side`, a `PaneButton` (data
   that runs a floor-2 command), a `LayerDecl`'s `id`;
 - the calls `shown()`, `recent()` and `open(file, at, Open)`;
 - the value `on_note_shown` delivers, an `Option<EntryId>`;

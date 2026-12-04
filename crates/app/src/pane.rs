@@ -12,9 +12,6 @@ pub(crate) struct PaneDecl {
     pub(crate) id: ViewId,
     pub(crate) title: &'static str,
     pub(crate) icon: IconName,
-    /// Stored, not derived from `id`: a `const fn` cannot join two `&'static str`s.
-    pub(crate) icon_id: &'static str,
-    pub(crate) header_id: &'static str,
     /// Docks rule 6: where the pane goes when no dock holds it.
     pub(crate) side: Side,
     pub(crate) move_action: UnitAction,
