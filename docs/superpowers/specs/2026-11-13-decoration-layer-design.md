@@ -152,7 +152,7 @@ chunks, both sorted by offset; the highlighting spec measured this at 83 ns for
 A publish of the whole note is one chunk that covers the note. A feature with
 no natural parts does that.
 
-### D6. A late publish lands mapped; an overflow asks for a recompute
+### D6. A late publish lands mapped; a layer's own overflow asks for a recompute
 
 The core maps a publish through `edits_since(at)`, by D3's rule. Text typed
 while a background task ran is therefore not coloured, and the colours around
