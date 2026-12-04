@@ -49,6 +49,7 @@ impl Buffer {
     ///
     /// # Panics
     /// As `resolve`.
+    #[must_use]
     pub fn take(&mut self, anchor: Anchor) -> ByteOffset {
         let offset = self.resolve(anchor);
         self.forget(anchor);
