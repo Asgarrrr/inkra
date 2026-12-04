@@ -76,10 +76,11 @@ impl WordsSnapshot {
                 return None;
             }
             let (mut hits, mut df) = (Vec::new(), 0);
-            for (word, postings) in self.tiers.segment.with_prefix(term) {
+            for (word, postings) in self.tiers.segment().with_prefix(term) {
                 let whole = word == &**term;
                 for (ordinal, count) in postings {
-                    if self.tiers.alive.contains(ordinal) && add(&mut hits, ordinal, count, whole) {
+                    if self.tiers.alive().contains(ordinal) && add(&mut hits, ordinal, count, whole)
+                    {
                         df += 1;
                     }
                 }
@@ -87,7 +88,7 @@ impl WordsSnapshot {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            for (&ordinal, words) in self.tiers.fresh.iter() {
+            for (&ordinal, words) in self.tiers.fresh().iter() {
                 for (word, count) in words.with_prefix(term) {
                     if add(&mut hits, ordinal, count, word == &**term) {
                         df += 1;

@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::mem;
 use std::sync::{Arc, Weak};
 
 use inkra_vault::EntryId;
@@ -53,11 +52,10 @@ impl Words {
                 ordinal
             }
         };
-        self.hide(ordinal);
-        if !words.is_empty() {
-            self.total += u64::from(words.length());
-            self.tiers.fresh.insert(ordinal, Arc::new(words));
-        }
+        let length = u64::from(words.length());
+        self.total -= u64::from(self.tiers.set(ordinal, words));
+        self.total += length;
+        self.touch(ordinal);
     }
 
     /// Drops `id`'s words and unmaps its ordinal, which is never minted again.
@@ -65,7 +63,8 @@ impl Words {
         let Some(ordinal) = self.ordinals.remove(id) else {
             return;
         };
-        self.hide(ordinal);
+        self.total -= u64::from(self.tiers.hide(ordinal));
+        self.touch(ordinal);
     }
 
     /// One cleared bit or fresh entry per note, so a trash of thousands of notes is O(gone).
@@ -91,8 +90,8 @@ impl Words {
 
     fn due(&self, when: MergeWhen) -> bool {
         let tiers = &self.tiers;
-        let fresh = tiers.fresh.len();
-        let due = policy::is_due(fresh, tiers.live(), tiers.dead(), tiers.segment.notes());
+        let fresh = tiers.fresh().len();
+        let due = policy::is_due(fresh, tiers.live(), tiers.dead(), tiers.segment().notes());
         !self.is_merging() && (due || (when == MergeWhen::Settle && fresh > 0))
     }
 
@@ -120,32 +119,16 @@ impl Words {
                 _released: Released::Foreign { _merged: merged },
             };
         };
-        let MergedWords {
-            segment, mut live, ..
-        } = merged;
-        for &ordinal in &touched {
-            live.remove(ordinal);
-        }
-        let fresh: Fresh = touched
-            .iter()
-            .filter_map(|&ordinal| Some((ordinal, Arc::clone(self.tiers.fresh.get(ordinal)?))))
-            .collect();
+        let MergedWords { segment, live, .. } = merged;
         RetiredWords {
             _released: Released::Replaced {
-                _tiers: mem::replace(
-                    &mut self.tiers,
-                    Tiers {
-                        segment: Arc::new(segment),
-                        alive: Arc::new(live),
-                        fresh,
-                    },
-                ),
+                _tiers: self.tiers.apply(segment, live, &touched),
             },
         }
     }
 
     pub(crate) fn has_fresh(&self) -> bool {
-        !self.tiers.fresh.is_empty()
+        !self.tiers.fresh().is_empty()
     }
 
     /// A merge dropped before it applied stops counting, so it cannot block every later one.
@@ -164,14 +147,8 @@ impl Words {
         ordinal
     }
 
-    /// Clears `ordinal`'s bit and drops its fresh entry, copying each only when it held it.
-    fn hide(&mut self, ordinal: Ordinal) {
-        let tiers = &mut self.tiers;
-        self.total -= u64::from(tiers.length(ordinal));
-        if tiers.alive.contains(ordinal) {
-            Arc::make_mut(&mut tiers.alive).remove(ordinal);
-        }
-        tiers.fresh.remove(ordinal);
+    /// Records a write for the running merge, so its apply keeps the write.
+    fn touch(&mut self, ordinal: Ordinal) {
         self.forget_dead_merge();
         if let Some(running) = &mut self.running {
             running.touched.insert(ordinal);
@@ -207,19 +184,16 @@ impl Words {
                 .all(|ordinal| named.contains(ordinal) && ordinal.get() < next),
             "an alive ordinal names no note or is not minted"
         );
-        assert!(alive.len() <= segment.notes(), "more alive than held");
-        let live: u64 = alive
+        let tiers = Tiers::restore(segment, alive);
+        let live: u64 = tiers
+            .alive()
             .iter()
-            .map(|ordinal| u64::from(segment.length(ordinal)))
+            .map(|ordinal| u64::from(tiers.length(ordinal)))
             .sum();
         assert_eq!(total, live, "total is the sum of the live lengths");
         Self {
             ordinals,
-            tiers: Tiers {
-                segment: Arc::new(segment),
-                alive: Arc::new(alive),
-                fresh: Fresh::default(),
-            },
+            tiers,
             next,
             total,
             running: None,
@@ -233,14 +207,14 @@ impl Words {
     /// If a merge applied: its notes' words are no longer apart.
     pub(crate) fn into_fresh(self) -> HashMap<EntryId, NoteWords> {
         assert_eq!(
-            self.tiers.segment.notes(),
+            self.tiers.segment().notes(),
             0,
             "no merge applies before the seed"
         );
         self.ordinals
             .iter()
             .filter_map(|(&id, &ordinal)| {
-                Some((id, NoteWords::clone(self.tiers.fresh.get(ordinal)?)))
+                Some((id, NoteWords::clone(self.tiers.fresh().get(ordinal)?)))
             })
             .collect()
     }
@@ -248,7 +222,7 @@ impl Words {
     /// Starts a merge, due or not, unless one runs or there is nothing to do.
     #[cfg(test)]
     pub(crate) fn start_merge(&mut self) -> Option<WordsMerge> {
-        let work = !self.tiers.fresh.is_empty() || self.tiers.dead() > 0;
+        let work = !self.tiers.fresh().is_empty() || self.tiers.dead() > 0;
         (work && !self.is_merging()).then(|| self.start())
     }
 
@@ -318,12 +292,12 @@ impl WordsSnapshot {
     pub fn heap_bytes(&self) -> usize {
         let fresh: usize = self
             .tiers
-            .fresh
+            .fresh()
             .iter()
             .map(|(_, words)| FRESH_SLOT_BYTES + words.heap_bytes())
             .sum();
-        self.tiers.segment.heap_bytes()
-            + self.tiers.alive.heap_bytes()
+        self.tiers.segment().heap_bytes()
+            + self.tiers.alive().heap_bytes()
             + fresh
             + self.ordinals.len() * size_of::<(EntryId, Ordinal)>()
     }
