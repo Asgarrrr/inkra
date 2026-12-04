@@ -247,6 +247,23 @@ fn a_word_double_bracket_after_the_regex_operator_closes_the_conditional() {
         ],
     );
     check(
+        "[[ a =~ ]](b|c) ]] && d",
+        &[
+            ("[[", Punctuation),
+            ("a", String),
+            ("=~", Operator),
+            ("]]", String),
+            ("(", String),
+            ("b", String),
+            ("|", String),
+            ("c", String),
+            (")", String),
+            ("]]", Punctuation),
+            ("&&", Operator),
+            ("d", Function),
+        ],
+    );
+    check(
         "[[ a =~ ]]x ]] && b",
         &[
             ("[[", Punctuation),
@@ -565,6 +582,7 @@ const CONDITIONALS: &[&str] = &[
     "[[ $(a) =~ b ]]",
     "[[ a$(b) =~ (c) ]]",
     "[[ a =~ ]]x ]]",
+    "[[ a =~ ]](b|c) ]]",
 ];
 
 #[test]
