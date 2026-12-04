@@ -496,16 +496,17 @@ number.
     `decorations-one-writer` ast-grep rule refuses a call to
     `decorations::install` by path, and a `use` that imports `install`, renames
     the module or globs it; a function pointer, or a re-export made inside
-    `decorations`, stays outside the rule. `apply_switches` calls it after a
-    switched-off feature's handle dropped and before a switched-on one
-    activates. So a layer's listener, and every task it owns, lives only while
-    the layer is on, and no publisher asks the switch. The list `install`
-    takes is the truth for the decls. The same decls in the same order change
-    nothing; decls compare by address, as each is a static. Any other list
-    drops every mark, keeps each layer's listener by `LayerId`, declares every
-    layer off, and lets the switches be written again from the features. A
-    layer left out loses its listener. Two live shells on two vaults would share one switch per layer:
-    multi-window must key layers by shell first (D9, D10).
+    `decorations`, stays outside the rule. `apply_switches` calls
+    `install_layers` after a switched-off feature's handle dropped and before
+    a switched-on one activates. So a layer's listener, and every task it
+    owns, lives only while the layer is on, and no publisher asks the switch.
+    The list `install` takes is the truth for the decls. The same decls in the
+    same order change nothing; decls compare by address, as each lives once,
+    in a static. Any other list drops every mark, keeps each layer's listener
+    by `LayerId`, declares every layer off, and lets the switches be written
+    again from the features. A layer left out loses its listener. Two live
+    shells on two vaults would share one switch per layer: multi-window must
+    key layers by shell first (D9, D10).
 
 ## Deferred
 

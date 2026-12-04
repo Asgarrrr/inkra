@@ -99,7 +99,7 @@ pub(crate) fn install(
 fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
-    // By address: every decl is a static, and an open function's address names no function.
+    // By address: a decl lives once, in a static; a fn pointer is no reliable identity.
     if decorations
         .declared
         .iter()
