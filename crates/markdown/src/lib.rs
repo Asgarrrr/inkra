@@ -27,7 +27,7 @@ pub use gutters::{Gutter, ItemMarker, ItemPart, Task, WidthKey};
 pub use links::{Link, LinkKind, link_at, links};
 pub use list_edit::{ListEdit, continue_list, indent_items, outdent_items};
 pub use markup::markup;
-pub use parse::{CodeBlock, Heading, Markdown, Span, parse};
+pub use parse::{CodeBlock, Heading, Markdown, ParsedText, Span, parse};
 pub use pulldown_cmark::HeadingLevel;
 pub use reveal::{Conceal, is_active, touched};
 pub use structure::{Item, Leaf, LeafKind, Structure};
