@@ -215,3 +215,6 @@ impl EditorView {
         Some(bounds.origin + background.center())
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,14 +5,11 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Entity, Subscription, TestAppContext, prelude::*};
 use inkra_markdown::ParsedText;
-use inkra_text::{Buffer, ByteOffset, Txn};
+use inkra_text::{Buffer, Txn};
 
 use super::*;
 use crate::editor::EditorView;
-
-pub(super) fn at(offset: usize) -> ByteOffset {
-    ByteOffset::new(offset)
-}
+pub(super) use crate::test_support::at;
 
 /// The ticks one `settle` allows: far more than any test here takes to park.
 const SETTLE_TICKS: usize = 1_000;

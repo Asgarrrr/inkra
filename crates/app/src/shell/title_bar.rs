@@ -246,7 +246,7 @@ impl AppShell {
         let x = match side {
             Side::Left => theme::TRAFFIC_LIGHT_PADDING + theme::ICON_BUTTON_WIDTH,
             Side::Right => {
-                window.viewport_size().width - super::RIGHT_DOCK_WIDTH
+                window.viewport_size().width - width(Side::Right)
                     + theme::RULE_WIDTH
                     + theme::ROW_INSET
             }

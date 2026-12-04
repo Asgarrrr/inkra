@@ -1,18 +1,18 @@
 use std::time::{Duration, Instant};
 
-use super::{Step, Timeline};
+use super::{Sizes, Step, Timeline};
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
 fn indexed(notes: usize) -> Step {
-    Step::Indexed {
+    Step::Indexed(Sizes {
         notes,
         corpus_bytes: 1_234,
         words_bytes: 567,
         names_bytes: 89,
-    }
+    })
 }
 
 #[test]

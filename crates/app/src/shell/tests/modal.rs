@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::mem_fs::MemFs;
 
-use super::{activate, editor, row_point, showing, tree_focused, two_notes};
+use super::{activate, editor, has_modal, row_point, showing, tree_focused, two_notes};
 use crate::open::Open;
 use crate::picker::letters::{DELAY, Letters};
 use crate::picker::{Dismissed, Picker};
@@ -34,12 +34,6 @@ fn open_letters<const KIND: u8>(
         .expect("the shell is open")
 }
 
-fn has_modal(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
-    window
-        .update(cx, |shell, _, _| shell.modal.is_some())
-        .expect("the shell is open")
-}
-
 fn is_focused(
     window: WindowHandle<AppShell>,
     cx: &mut VisualTestContext,
@@ -59,7 +53,7 @@ fn a_picker_opens_over_the_window_and_takes_focus(cx: &mut TestAppContext) {
 
     let picker = open_letters::<0>(window, &mut visual).expect("it opened");
 
-    assert!(has_modal(window, &mut visual));
+    assert!(has_modal(&window, &mut visual));
     let focused = window
         .update(&mut visual, |_, window, cx| {
             picker.focus_handle(cx).is_focused(window)
@@ -78,7 +72,7 @@ fn escape_gives_focus_back_to_the_tree(cx: &mut TestAppContext) {
 
     visual.simulate_keystrokes("escape");
 
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     assert!(is_focused(window, &mut visual, AppShell::tree_focus_handle));
 }
 
@@ -107,7 +101,7 @@ fn opening_the_same_kind_again_closes_it(cx: &mut TestAppContext) {
     let second = open_letters::<0>(window, &mut visual);
 
     assert!(second.is_none());
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     assert!(is_focused(window, &mut visual, AppShell::tree_focus_handle));
 }
 
@@ -121,10 +115,10 @@ fn another_kind_replaces_it_and_keeps_the_first_focus(cx: &mut TestAppContext) {
 
     let other = open_letters::<1>(window, &mut visual);
     assert!(other.is_some());
-    assert!(has_modal(window, &mut visual));
+    assert!(has_modal(&window, &mut visual));
 
     visual.simulate_keystrokes("escape");
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     assert!(
         is_focused(window, &mut visual, AppShell::tree_focus_handle),
         "not the first picker's field"
@@ -144,7 +138,7 @@ fn a_click_on_the_backdrop_over_a_sidebar_row_dismisses_without_activating_it(
     let at = row_point(&mut visual, 1.);
     visual.simulate_click(at, Modifiers::none());
 
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     assert_eq!(showing(&window, cx), Some(a), "b's row never saw the click");
 }
 
@@ -172,7 +166,7 @@ fn a_click_on_a_picker_row_does_not_reach_the_editor(cx: &mut TestAppContext) {
         editor(&window, cx).update(cx, |editor, _| editor.cursor()),
         before
     );
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
 }
 
 #[gpui::test]
@@ -188,7 +182,7 @@ fn a_click_on_the_query_field_keeps_the_picker_open(cx: &mut TestAppContext) {
 
     visual.simulate_click(field.center(), Modifiers::none());
 
-    assert!(has_modal(window, &mut visual));
+    assert!(has_modal(&window, &mut visual));
     let focused = window
         .update(&mut visual, |_, window, cx| {
             picker.focus_handle(cx).is_focused(window)
@@ -217,7 +211,7 @@ fn focus_leaving_the_picker_dismisses_it_and_stays_where_it_went(cx: &mut TestAp
         .expect("the shell is open");
     visual.run_until_parked();
 
-    assert!(!has_modal(window, &mut visual));
+    assert!(!has_modal(&window, &mut visual));
     assert!(
         is_focused(window, &mut visual, AppShell::focus_handle),
         "not sent back to the tree"

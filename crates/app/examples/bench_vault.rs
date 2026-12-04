@@ -1,20 +1,18 @@
 //! Writes the `-- <notes>` vault the Obsidian comparison opens, and prints its path.
 //! Content and layout: docs/benchmarks.md.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+mod vault_gen;
+
 use std::io::{Error, ErrorKind};
 use std::path::Path;
+
+use vault_gen::Lcg;
 
 const SEED: u64 = 29;
 /// Bumped when the content or the layout changes, so the vault is written again.
 const FORMAT: u32 = 1;
 const MAX_FOLDERS: usize = 100;
 const NOTES_PER_FOLDER: usize = 50;
-/// Written last, so a vault cut short is written again; hidden, so neither app lists it.
-const WRITTEN: &str = ".written";
-/// Obsidian's per-vault state: the benchmark decides when it goes, not the generator.
-const KEEP: &str = ".obsidian";
 const COMMON: &[&str] = &[
     "the", "of", "and", "to", "a", "in", "is", "that", "for", "it", "as", "with", "on", "be", "at",
     "by", "this", "from", "or", "an", "are", "not", "but", "we", "can", "all", "will", "one",
@@ -64,19 +62,6 @@ const TAGS: &[&str] = &[
     "someday",
 ];
 const FENCES: &[&str] = &["rust", "js", "sh", "python", ""];
-
-/// A fixed LCG, so every run writes the same vault.
-struct Lcg(u64);
-
-impl Lcg {
-    fn next(&mut self, below: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        usize::try_from(self.0 >> 33).unwrap_or(0) % below
-    }
-}
 
 fn folder_count(notes: usize) -> usize {
     (notes / NOTES_PER_FOLDER).clamp(1, MAX_FOLDERS)
@@ -282,35 +267,15 @@ impl Vault {
 }
 
 fn parameters(notes: usize) -> String {
-    let mut hasher = DefaultHasher::new();
-    (
-        FORMAT, notes, SEED, COMMON, SYLLABLES, RARE_WORDS, AREAS, TOPICS, TAGS, FENCES,
+    format!(
+        "{:?}",
+        (
+            FORMAT, notes, SEED, COMMON, SYLLABLES, RARE_WORDS, AREAS, TOPICS, TAGS, FENCES
+        )
     )
-        .hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
 }
 
-/// Removes an older vault's notes, which would stay beside the new ones, but keeps `.obsidian`.
-fn clear(dir: &Path) -> std::io::Result<()> {
-    let entries = match std::fs::read_dir(dir) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        entries => entries?,
-    };
-    for entry in entries {
-        let entry = entry?;
-        if entry.file_name() == KEEP {
-            continue;
-        }
-        if entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(entry.path())?;
-        } else {
-            std::fs::remove_file(entry.path())?;
-        }
-    }
-    Ok(())
-}
-
-fn write_vault(dir: &Path, notes: usize, parameters: &str) -> std::io::Result<()> {
+fn write_vault(dir: &Path, notes: usize) -> std::io::Result<()> {
     let mut vault = Vault::new(notes);
     for folder in 0..vault.folders {
         std::fs::create_dir_all(dir.join(folder_path(folder)))?;
@@ -322,7 +287,7 @@ fn write_vault(dir: &Path, notes: usize, parameters: &str) -> std::io::Result<()
         let text = vault.note_text(note);
         std::fs::write(path, text)?;
     }
-    std::fs::write(dir.join(WRITTEN), parameters)
+    Ok(())
 }
 
 fn main() -> std::io::Result<()> {
@@ -337,12 +302,5 @@ fn main() -> std::io::Result<()> {
             )
         })?;
     let dir = std::env::temp_dir().join(format!("inkra-bench-{notes}"));
-    let parameters = parameters(notes);
-    let written = std::fs::read_to_string(dir.join(WRITTEN)).unwrap_or_default();
-    if written != parameters {
-        clear(&dir)?;
-        write_vault(&dir, notes, &parameters)?;
-    }
-    println!("{}", dir.display());
-    Ok(())
+    vault_gen::ensure(&dir, &parameters(notes), |dir| write_vault(dir, notes))
 }

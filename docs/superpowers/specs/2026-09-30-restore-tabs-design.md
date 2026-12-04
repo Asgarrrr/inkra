@@ -142,8 +142,9 @@ through `root`.
 
 `app/src/restore/` is pure and imports no shell type: the format, the plan
 (R6), the read, and `SessionWriter`, which owns the `Fs` and the path and
-orders its writes. `shell/session.rs` holds the shell side: the `Restore`
-state (R6) and `SessionFile` (the writer, the throttle task, the quit hook).
+orders its writes. `shell/session.rs` holds the shell side: `SessionFile` (the
+`Restore` state (R6), the writer, the throttle task, the quit hook). A shell
+with no session file has no `Restore`, so it neither restores nor writes.
 None of it lives in `shell/tabs.rs`.
 
 - **One writer.** `AppShell::write_session` returns `None` unless the state

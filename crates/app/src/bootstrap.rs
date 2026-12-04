@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, DisplayId, Entity, Focusable, Global, Pixels, Size,
-    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px,
-    size,
+    App, AppContext as _, Bounds, Context, DisplayId, Entity, Focusable, Global, Pixels,
+    SharedString, Size, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, point, px, size,
 };
 use inkra_markdown::ParsedText;
 use inkra_vault::{Fs, RealFs, Stamp, Vault, VaultError};
@@ -22,7 +22,6 @@ use crate::restore::{
 };
 use crate::settings::{self, Loaded, Settings, Switches};
 use crate::shell::{AppShell, Left, couldnt_open};
-use crate::sidebar::title_of;
 use crate::theme;
 use crate::timeline::{Step, Timeline};
 use crate::ui::Assets;
@@ -155,6 +154,15 @@ pub(crate) fn vault_root(path: &Path) -> Result<PathBuf, VaultError> {
             path: path.to_path_buf(),
             source,
         })
+}
+
+/// The root's folder name; the whole path for a root that has none, such as `/`.
+pub(crate) fn title_of(root: &Path) -> SharedString {
+    root.file_name()
+        .unwrap_or(root.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+        .into()
 }
 
 /// Refuses a root holding the app's folders when `HOME` is known; with no `HOME`, a vault without session or cache.

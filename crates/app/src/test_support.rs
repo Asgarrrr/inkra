@@ -17,6 +17,11 @@ use crate::editor::parses;
 use crate::index::IndexSync;
 use crate::vault::{AUTOSAVE_DELAY, ConflictPreserved, Failed, NoteStore, Op};
 
+/// A byte offset, for a test's literal positions.
+pub(crate) fn at(offset: usize) -> ByteOffset {
+    ByteOffset::new(offset)
+}
+
 /// A vault of empty notes, `files` relative to `/vault`.
 pub(crate) fn vault(files: &[&str]) -> Arc<MemFs> {
     let fs = Arc::new(MemFs::new());

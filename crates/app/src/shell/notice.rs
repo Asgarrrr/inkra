@@ -8,9 +8,8 @@ use gpui::{
 use inkra_vault::{EntryId, VaultError};
 
 use super::AppShell;
-use crate::sidebar::title_of;
-use crate::theme;
-use crate::ui::{Color, IconButton, IconName};
+use crate::bootstrap::title_of;
+use crate::ui::{IconButton, IconName, Severity, banner};
 use crate::vault::{Cause, ConflictPreserved, Failed, Failure, NoteSaved, NoteStore, Op};
 
 pub(super) struct Notice {
@@ -93,19 +92,12 @@ impl AppShell {
 
     pub(super) fn render_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let notice = self.notice.as_ref()?;
-        let colors = theme::current(cx).colors;
         Some(
-            div()
+            banner(Severity::Error, cx)
                 .debug_selector(|| "notice".into())
-                .flex_none()
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_4()
-                .bg(colors.error_background)
-                .text_size(theme::UI_TEXT_SIZE)
-                .line_height(theme::UI_LINE_HEIGHT)
-                .text_color(Color::Error.rgba(theme::current(cx)))
                 .child(
                     div()
                         .flex_1()

@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::path::Path;
 
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -8,6 +7,7 @@ use gpui::{
 };
 use inkra_vault::{EntryId, Kind, Vault};
 
+use crate::bootstrap::title_of;
 use crate::open::FileActivated;
 use crate::pane::{HeaderButton, Pane, PaneHeader, UnitAction};
 use crate::theme;
@@ -91,15 +91,6 @@ impl Sidebar {
         sidebar.rebuild(cx);
         sidebar
     }
-}
-
-/// The root's folder name; the whole path for a root that has none, such as `/`.
-pub(crate) fn title_of(root: &Path) -> SharedString {
-    root.file_name()
-        .unwrap_or(root.as_os_str())
-        .to_string_lossy()
-        .into_owned()
-        .into()
 }
 
 impl Focusable for Sidebar {
