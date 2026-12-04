@@ -360,6 +360,28 @@ fn a_layer_declared_again_takes_its_new_decl(cx: &mut TestAppContext) {
     assert_eq!((longer, alone), (1, 1));
 }
 
+/// The decl `todo` was declared with, as a copy at another address, as a `const` named at two
+/// sites may be: the note keeps its entry and its colours, and the listener hears nothing.
+#[gpui::test]
+fn the_same_decl_at_another_address_changes_nothing(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    fakes::heard();
+    let copy: &'static LayerDecl = Box::leak(Box::new(LayerDecl {
+        id: TODO_LAYER,
+        open: Some(fakes::open_todo),
+    }));
+
+    visual.update(|_, cx| decorations::install([copy], [TODO_FAKE.id], cx));
+    visual.run_until_parked();
+
+    assert_eq!(fakes::heard(), Vec::<&str>::new());
+    assert_eq!(visual.update(|_, cx| decorations::tracked(cx)), 1);
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+}
+
 /// Left out, `todo` loses its listener: declared and switched on again, it hears nothing.
 #[gpui::test]
 fn a_layer_left_out_loses_its_listener(cx: &mut TestAppContext) {
