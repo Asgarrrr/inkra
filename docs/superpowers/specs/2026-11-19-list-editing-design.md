@@ -960,9 +960,9 @@ pub enum LeafKind {
 - **The map**, the one offset mapping the judge uses. An old offset `o` maps to `o` plus the
   growth of every hunk whose range ends at or before `o`. `splice.rs`'s `Map` is its one owner;
   `⌘L`'s `moved` (`cycle.rs`) and the judge both read it, as they share `splice::spliced`. `Map`
-  also owns what the judge and the plans derive from it: `replaces`, whether a hunk replaces an
-  offset; `back`, the inverse, `None` on a byte a hunk writes; and `written_at`, where a hunk's
-  text starts in the result. `⌘L`'s `landed` keeps its own count of growth on purpose: it places
+  also owns what the judge and the plans derive from it: `ahead`, the first hunk that ends past an
+  offset; `replaces`, whether that hunk replaces it; `back`, the inverse, `None` on a byte a hunk
+  writes; and `written_at`, where a hunk's text starts in the result. `⌘L`'s `landed` keeps its own count of growth on purpose: it places
   a line's start before an insertion at it, the other side of the map's boundary. It is
   not `Diff::map(_, Bias::Right)`, which sends an offset at or inside a replaced range past the
   inserted text (`anchor.rs:29-33`). The judge maps only offsets that no replaced range holds: a

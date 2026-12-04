@@ -25,14 +25,18 @@ impl Check<'_> {
             span(old_quotes, &self.window.old, key),
             span(new_quotes, &self.window.new, key),
         );
-        let replaced = Map::new(self.hunks);
         let mut map = Map::new(self.hunks);
         let mut nested = Nesting::new(old, self.window.old.start);
         let mut expected: Vec<(usize, Option<usize>)> = old_quotes[gone]
             .iter()
             .map(|quote| quote.start.get())
-            .filter(|&quote| !replaced.replaces(quote))
-            .map(|quote| (map.at(quote), Some(nested.of(quote))))
+            .filter_map(|quote| {
+                if map.replaces(quote) {
+                    None
+                } else {
+                    Some((map.at(quote), Some(nested.of(quote))))
+                }
+            })
             .collect();
         expected.extend(self.plan.opened.iter().map(|quote| (quote.get(), None)));
         expected.sort_by_key(|&(quote, _)| quote);

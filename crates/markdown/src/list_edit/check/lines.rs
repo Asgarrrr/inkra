@@ -20,7 +20,6 @@ impl Check<'_> {
         let (old, new) = (self.old, self.new);
         let window = &self.window;
         let mut map = Map::new(self.hunks);
-        let mut hunks = self.hunks.iter().peekable();
         let mut old_leaves = Leaves::new(old, window.old.start);
         let mut new_leaves = Leaves::new(new, window.new.start);
         let (mut old_lines, mut new_lines) = (
@@ -36,18 +35,14 @@ impl Check<'_> {
                 continue;
             }
             let start = anchor(&line);
-            while hunks
-                .next_if(|hunk| hunk.range.end.get() <= start)
-                .is_some()
-            {}
-            if replaces(hunks.peek().copied(), start) {
+            if map.replaces(start) {
                 continue;
             }
             let to = map.at(start);
             let moved = line_start(new.text, to);
             let (moved, is_before) = new_lines.line(moved..line_end(new.text, moved));
-            let head = hunks
-                .peek()
+            let head = map
+                .ahead(start)
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
             let head = head.min(line.range.end);
             let (was, is) = (
@@ -174,11 +169,6 @@ impl Transient {
         self.heading = Some((range.start, kind));
         Some(kind)
     }
-}
-
-/// Whether `hunk`, the first that ends past a line's text start `start`, replaces it.
-fn replaces(hunk: Option<&Hunk>, start: usize) -> bool {
-    hunk.is_some_and(|hunk| hunk.range.start.get() <= start)
 }
 
 /// The byte that places a non-blank line in the result: its typed start, or on an empty marker line
