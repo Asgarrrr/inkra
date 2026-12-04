@@ -3,19 +3,22 @@ use std::path::Path;
 
 use futures::executor::block_on;
 use gpui::KeyBindingContextPredicate;
+use inkra_layout::ViewId;
 use inkra_vault::mem_fs::MemFs;
 
 use super::fakes::wiring::{FOREIGN_CATALOG, HOLD_CATALOG, PICK_CATALOG};
 use super::fakes::{
-    CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, TODO_CATALOG,
+    CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, PANE_FAKE_VIEW,
+    PingFake, TODO_CATALOG,
 };
 use super::{
     BUILTIN, Catalog, CommandDecl, FeatureHandle, FeatureId, Manifest, Registry, Slot, Switched,
 };
 use crate::decorations::{LayerDecl, LayerId};
-use crate::pane::{PaneDecl, UnitAction};
+use crate::pane::{PaneButton, PaneDecl, UnitAction};
 use crate::settings::{self, Settings, Switches};
 use crate::shell::FILES_PANE;
+use crate::ui::IconName;
 
 /// The built-in catalog and every fake one.
 fn catalogs() -> [&'static Catalog; 8] {
@@ -220,6 +223,40 @@ fn two_features_with_one_pane_are_refused() {
         Manifest {
             panes: panes(&[&PANE_FAKE_DECL]),
             ..manifest("second")
+        },
+    ]);
+}
+
+/// One command, a button on `pane`.
+fn button_on(pane: ViewId) -> &'static [CommandDecl] {
+    let buttons = vec![PaneButton {
+        pane,
+        id: "button-fake",
+        icon: IconName::Search,
+        tooltip: "Button fake",
+    }];
+    vec![CommandDecl::new::<PingFake>(&[]).with_buttons(buttons.leak())].leak()
+}
+
+#[test]
+#[should_panic(expected = "a button's pane is neither a core pane nor a catalog pane")]
+fn a_button_on_no_pane_is_refused() {
+    catalog(vec![Manifest {
+        commands: button_on(ViewId::new("nowhere")),
+        ..manifest("ping_fake")
+    }]);
+}
+
+#[test]
+fn a_button_on_a_later_feature_s_pane_is_accepted() {
+    catalog(vec![
+        Manifest {
+            commands: button_on(PANE_FAKE_VIEW),
+            ..manifest("ping_fake")
+        },
+        Manifest {
+            panes: panes(&[&PANE_FAKE_DECL]),
+            ..manifest("pane_fake")
         },
     ]);
 }
