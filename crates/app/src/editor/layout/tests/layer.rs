@@ -63,8 +63,8 @@ pub(super) fn paint() -> impl Strategy<Value = Paint> {
     ]
 }
 
-/// Declares the layer alone and switches it on, with no entry left from an earlier case.
-pub(super) fn declare(cx: &mut App) {
+/// Installs the layer alone, switched on, with no entry left from an earlier case.
+pub(super) fn install_alone(cx: &mut App) {
     decorations::install([], [], cx);
     decorations::install([&LAYER], [FEATURE], cx);
 }

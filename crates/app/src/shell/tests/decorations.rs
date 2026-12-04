@@ -168,7 +168,7 @@ fn an_overflow_sends_lost_and_a_full_publish_restores_the_colours(cx: &mut TestA
 #[gpui::test]
 fn a_released_buffer_drops_its_entry_and_a_late_publish_is_a_no_op(cx: &mut TestAppContext) {
     fakes::set_delay(Some(DELAY));
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     let _listening =
         cx.update(|cx| decorations::listen(TODO_LAYER, Rc::new(fakes::todo_listener), cx));
     let released = cx.new(|_| Buffer::new("TODO\n"));
@@ -188,7 +188,7 @@ fn a_released_buffer_drops_its_entry_and_a_late_publish_is_a_no_op(cx: &mut Test
 /// straddle a switch: the landing makes no entry (deviation 12).
 #[gpui::test]
 fn a_landing_after_the_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     let buffer = cx.new(|_| Buffer::new("TODO\n"));
     let opened = cx
         .update(|cx| decorations::run_openers("TODO\n", &decorations::openers(cx), Instant::now()));
@@ -311,7 +311,7 @@ fn installing_the_declared_layers_again_changes_nothing(cx: &mut TestAppContext)
     let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
     fakes::heard();
 
-    visual.update(|_, cx| fakes::declare_todo(cx));
+    visual.update(|_, cx| fakes::install_todo(cx));
     visual.simulate_input("x");
     visual.run_until_parked();
 

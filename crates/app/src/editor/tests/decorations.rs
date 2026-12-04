@@ -84,7 +84,7 @@ fn warning_runs(window: WindowHandle<EditorView>, cx: &mut TestAppContext) -> Ve
 fn a_publish_colours_its_range(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     cx.run_until_parked();
     let before = shape_count();
 
@@ -99,7 +99,7 @@ fn a_publish_colours_its_range(cx: &mut TestAppContext) {
 fn a_batch_lands_every_change_and_moves_the_revision_once(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO a TODO b\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 5..6, cx);
     let revision =
         |cx: &mut TestAppContext| cx.update(|cx| decorations::drawn(&buffer, cx).revision());
@@ -139,7 +139,7 @@ fn a_batch_lands_every_change_and_moves_the_revision_once(cx: &mut TestAppContex
 fn a_frame_without_an_edit_reuses_the_coloured_layout(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 0..4, cx);
     let before = shape_count();
 
@@ -156,7 +156,7 @@ fn an_edit_shifts_the_marks_and_an_overflow_hides_them_until_published_again(
 ) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 0..4, cx);
 
     buffer.update(cx, |buffer, cx| {
@@ -196,7 +196,7 @@ fn a_delete_undone_out_of_sight_draws_no_stale_colour(cx: &mut TestAppContext) {
     for redo_pairs in [0, 129] {
         let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
         let window = window_on(cx, buffer.clone());
-        cx.update(fakes::declare_todo);
+        cx.update(fakes::install_todo);
         publish_warning(&buffer, 0..4, cx);
 
         buffer.update(cx, |buffer, cx| {
@@ -220,7 +220,7 @@ fn a_keystroke_shifts_the_colours_and_leaves_typed_text_plain(cx: &mut TestAppCo
     let buffer = window
         .update(&mut visual, |view, _, _| view.input.buffer().clone())
         .unwrap();
-    visual.update(|_, cx| fakes::declare_todo(cx));
+    visual.update(|_, cx| fakes::install_todo(cx));
     publish_warning(&buffer, 2..6, &mut visual);
 
     visual.simulate_keystrokes("cmd-up right right");
@@ -261,7 +261,7 @@ fn switching_off_a_layer_without_marks_keeps_the_layout(cx: &mut TestAppContext)
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
     cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         decorations::sync(&buffer, cx);
     });
     cx.run_until_parked();
@@ -279,7 +279,7 @@ fn switching_off_a_layer_without_marks_keeps_the_layout(cx: &mut TestAppContext)
 fn switching_off_reshapes_a_buffer_another_published_after(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 0..4, cx);
     let other = cx.update(|cx| cx.new(|_| Buffer::new("TODO")));
     publish_warning(&other, 0..4, cx);
@@ -295,7 +295,7 @@ fn switching_off_reshapes_a_buffer_another_published_after(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_released_buffer_is_untracked_once_another_is_tracked(cx: &mut TestAppContext) {
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     let released = cx.update(|cx| cx.new(|_| Buffer::new("TODO")));
     publish_warning(&released, 0..4, cx);
     drop(released);
@@ -340,7 +340,7 @@ fn an_open_past_its_deadline_returns_early_and_the_rest_publishes_after_landing(
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
     let _listening = cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         decorations::seed(&buffer, opened, cx);
         decorations::listen(TODO_LAYER, Rc::new(fakes::todo_listener), cx)
     });
@@ -371,7 +371,7 @@ fn every_open_function_of_a_note_shares_one_deadline_8_ms_after_the_text() {
 
 #[gpui::test]
 fn a_seed_waits_for_the_listener(cx: &mut TestAppContext) {
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     for (edited, heard) in [(false, "opened+fresh"), (true, "opened")] {
         let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO\n")));
         let _window = window_on(cx, buffer.clone());
@@ -406,7 +406,7 @@ fn a_seed_after_a_frame_colours_the_next_one(cx: &mut TestAppContext) {
     let text = "TODO a\n";
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     cx.run_until_parked();
 
     cx.update(|cx| {
@@ -427,7 +427,7 @@ fn a_seed_for_a_layer_switched_off_since_its_open_draws_nothing(cx: &mut TestApp
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
     cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         let ready = Instant::now() + Duration::from_secs(3600);
         let opened = decorations::run_openers(text, &decorations::openers(cx), ready);
         decorations::install([&TODO_DECL], [], cx);

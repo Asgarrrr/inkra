@@ -120,7 +120,7 @@ fn two_coloured_blocks(cx: &mut TestAppContext) -> (Entity<Buffer>, Vec<Range<By
         .map(|block| block.range.clone())
         .collect();
     cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         for block in &blocks {
             recolour(TODO_LAYER, &buffer, block, ColorToken::Accent, cx);
         }
@@ -168,7 +168,7 @@ fn a_keystroke_with_colours_rebuilds_only_its_line(cx: &mut TestAppContext) {
         .update(&mut cx, |view, _, _| view.input.buffer().clone())
         .unwrap();
     let _listening = cx.update(|_, cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         decorations::listen(TODO_LAYER, Rc::new(fakes::todo_listener), cx)
     });
     cx.simulate_keystrokes("cmd-up down down right right");
@@ -221,7 +221,7 @@ fn a_publish_rebuilds_only_the_lines_it_recolours(cx: &mut TestAppContext) {
     };
     let window = cx.add_empty_window();
     window.update(|window, cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         paint(&[], cx);
         let previous = coloured(&buffer, None, window, cx);
 

@@ -1,20 +1,19 @@
 //! Features in a real shell: the switch, the gated key, the palette entry, the release (feature registry spec).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::executor::block_on;
 use gpui::{App, Focusable, Keystroke, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
 use super::theme_picker::pick;
-use super::{ab_focused, editor, open, open_vault_with, tab_files};
+use super::{ab_focused, editor, open, open_vault_with, tab_files, vault_switches};
 use crate::feature::{self, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;
 use crate::quick_open::QuickOpenDelegate;
-use crate::settings::{self, Switches};
+use crate::settings::Switches;
 use crate::shell::{AppShell, Left, NoteStore};
 use crate::theme;
 
@@ -228,13 +227,7 @@ fn eager_shell(
     if let Some(settings) = settings {
         fs.insert_file(SETTINGS, settings);
     }
-    let switches = block_on(settings::load(
-        &*fs,
-        Path::new("/vault"),
-        &settings::Settings::default(),
-    ))
-    .settings
-    .features;
+    let switches = vault_switches(&*fs);
     cx.update(bind);
     let (window, _sidebar, _notes) = open_vault_with(
         cx,

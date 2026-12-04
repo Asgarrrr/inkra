@@ -17,11 +17,10 @@ use super::restore_lands::{backlinks_left, launch_as, save_docks, vault};
 use super::session_writes::SESSION;
 use super::splits::{centre, check_layout};
 use super::tab_bar::click;
-use super::{keys, open, shell_focused};
+use super::{keys, open, shell_focused, vault_switches};
 use crate::backlinks::{BACKLINKS, BacklinksPanel};
 use crate::bootstrap::Launch;
 use crate::feature::{BUILTIN, Registry};
-use crate::settings;
 use crate::shell::docks::{MoveFilesToOtherDock, SplitView};
 use crate::shell::{AppShell, FILES};
 use crate::test_support;
@@ -135,13 +134,7 @@ fn restart_with_backlinks_disabled_restores_without_it(cx: &mut TestAppContext) 
     let fs = vault();
     save_docks(&fs, backlinks_left());
     fs.insert_file(SETTINGS, r#"{"features":{"backlinks":false}}"#);
-    let switches = block_on(settings::load(
-        &*fs,
-        Path::new("/vault"),
-        &settings::Settings::default(),
-    ))
-    .settings
-    .features;
+    let switches = vault_switches(&*fs);
     let launched = Launch::Vault(Vault::new(Path::new("/vault")), Some(SESSION.into()), None);
 
     let (window, mut cx) = launch_as(cx, &fs, launched, Registry::new(BUILTIN, &switches));

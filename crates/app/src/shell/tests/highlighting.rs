@@ -1,22 +1,20 @@
 //! Highlighting colours a fenced block's code by token class (code highlighting spec, S1a).
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use futures::executor::block_on;
 use gpui::{Hsla, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_highlight::MAIN_THREAD_BUDGET;
 use inkra_vault::mem_fs::MemFs;
 
 use super::decorations::opened;
 use super::features::switch;
-use super::{at, editor, open};
+use super::{at, editor, open, vault_switches};
 use crate::decorations;
 use crate::editor::layout::line_build_count;
 use crate::feature::Manifest;
 use crate::highlighting;
-use crate::settings::{self, Settings, Switches};
+use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::test_support;
 use crate::theme::{self, ColorToken};
@@ -287,13 +285,7 @@ fn highlighting_on(on: bool) -> Switches {
     let fs = MemFs::new();
     let file = format!(r#"{{"features":{{"highlighting":{on}}}}}"#);
     fs.insert_file("/vault/.inkra/settings.json", file);
-    block_on(settings::load(
-        &fs,
-        Path::new("/vault"),
-        &Settings::default(),
-    ))
-    .settings
-    .features
+    vault_switches(&fs)
 }
 
 /// The shell's switch, applied now, with no task run after it.

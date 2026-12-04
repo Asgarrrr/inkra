@@ -290,8 +290,8 @@ pub(crate) fn todo_listener(buffer: &Entity<Buffer>, change: TextChange, cx: &mu
     .detach();
 }
 
-/// Declares `TODO_DECL` alone and switches it on, as a shell with `TODO_FAKE` on does.
-pub(crate) fn declare_todo(cx: &mut App) {
+/// Installs `TODO_DECL` alone, switched on, as a shell with `TODO_FAKE` on does.
+pub(crate) fn install_todo(cx: &mut App) {
     decorations::install([&TODO_DECL], [TODO_FAKE.id], cx);
 }
 

@@ -221,7 +221,7 @@ fn two_views_of_one_buffer_draw_the_same_marks(cx: &mut TestAppContext) {
         buffer,
         mut cx,
     } = split(cx, "TODO here\n");
-    cx.update(|_, cx| fakes::declare_todo(cx));
+    cx.update(|_, cx| fakes::install_todo(cx));
 
     publish_warning(&buffer, 0..4, &mut cx);
 

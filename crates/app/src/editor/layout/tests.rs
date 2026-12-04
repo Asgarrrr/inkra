@@ -290,7 +290,7 @@ fn check(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<(), TestCaseError> {
-    layer::declare(cx);
+    layer::install_alone(cx);
     let buffer = cx.new(|_| Buffer::new(text));
     let mut seen = layer::Seen::new(buffer.read(cx));
     let mut inputs = Inputs {
