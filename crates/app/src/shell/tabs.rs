@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use gpui::{App, Context, Window, actions};
-use inkra_layout::{GroupId, Surface, ViewId};
+use inkra_layout::{GroupId, ViewId};
 use inkra_tabs::{Closed, Direction, TabId, Way};
 use inkra_text::ByteOffset;
 use inkra_vault::EntryId;
@@ -135,12 +135,9 @@ impl AppShell {
             self.append(view, pane.side, window, cx);
             return;
         }
+        // A dock tab always holds a view (`check_layout`), so `group` is a centre group.
         let tabs = &self.group(group).tabs;
-        if tabs.count() == 1
-            && tabs.active() == id
-            && self.layout.surface_of(group) == Surface::Center
-            && self.layout.removable(group)
-        {
+        if tabs.count() == 1 && tabs.active() == id && self.layout.removable(group) {
             self.close_group(group, id, window, cx);
             return;
         }

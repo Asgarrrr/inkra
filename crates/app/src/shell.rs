@@ -83,7 +83,7 @@ fn remember<T: PartialEq>(recent: &mut Vec<T>, item: T) {
 }
 
 pub(crate) struct AppShell {
-    /// Where each group sits; written only by `change_layout`, and by the launch.
+    /// Where each group sits; written only by `change_layout` and the restore landing (`land_restore`).
     layout: Layout,
     /// One per group of `layout`, with no other key.
     groups: HashMap<GroupId, Group>,

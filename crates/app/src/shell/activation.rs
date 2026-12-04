@@ -264,7 +264,7 @@ impl AppShell {
         }
     }
 
-    /// Detached: the editor is created once and rebound, so it lives as long as the shell.
+    /// Detached: gpui drops a released editor's listeners (`App::release_dropped_entities`).
     /// Its notify is a caret move or an edit, which the session saves.
     pub(super) fn watch_editor(editor: &Entity<EditorView>, cx: &mut Context<Self>) {
         cx.subscribe(editor, |shell, _, event: &LinkFollowed, cx| {

@@ -20,19 +20,19 @@ pub(crate) struct Session {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_center"
+        deserialize_with = "lenient_surface"
     )]
     pub(crate) center: Option<SavedMember>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_center"
+        deserialize_with = "lenient_surface"
     )]
     pub(crate) left: Option<SavedMember>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_center"
+        deserialize_with = "lenient_surface"
     )]
     pub(crate) right: Option<SavedMember>,
     #[serde(default = "both_shown")]
@@ -113,7 +113,7 @@ fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 }
 
 /// A split with no child is malformed: it would leave a surface a room with no group.
-fn lenient_center<'de, D: Deserializer<'de>>(
+fn lenient_surface<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<SavedMember>, D::Error> {
     Ok(lenient(deserializer)?.filter(SavedMember::is_whole))
