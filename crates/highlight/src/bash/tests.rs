@@ -330,6 +330,19 @@ fn an_array_takes_its_words_as_arguments_up_to_its_own_paren() {
             ("-r", Constant),
         ],
     );
+    check(
+        "declare -a arr=(x) y=1",
+        &[
+            ("declare", Keyword),
+            ("-a", Constant),
+            ("=", Operator),
+            ("(", Punctuation),
+            ("x", String),
+            (")", Punctuation),
+            ("=", Operator),
+            ("1", Constant),
+        ],
+    );
 }
 
 #[test]

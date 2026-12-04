@@ -52,7 +52,7 @@ pub(super) fn start(bytes: &[u8], at: usize) -> Option<Literal> {
 }
 
 /// The end of the literal `start` finds at `at`, the line end when it stays open there: the
-/// generic-list walk's `scan::LiteralEnd`.
+/// generic-list walk's `scan::generics::LiteralEnd`.
 pub(super) fn end(bytes: &[u8], at: usize) -> Option<usize> {
     let end = match start(bytes, at)? {
         Literal::LineComment => bytes.len(),

@@ -427,7 +427,8 @@ deferred.
   block chunk at once. It costs no lex, so it counts against no budget;
 - of the others, each block the dirty range meets, in document order, is
   lexed on the main thread if it fits in what is left of `MAIN_THREAD_BUDGET`;
-- every other block is pending: `Batch.pending` holds its index.
+- every other block is pending: `Batch.pending` holds its index and its
+  language, so a pending block always has one.
 
 A block over the budget is always pending. A dirty block that does not fit
 does not stop the ones after it, as at open (D8).
@@ -944,7 +945,7 @@ number.
     gets its empty chunk from `batch` at once, whatever the dirty range and
     the budget, and from `open_chunks` too, past its deadline included.
     `BLOCK_LIMIT` is now lower than `OPEN_PARSE_LIMIT`, so `open_chunks`
-    checks both, through the same `unlexed` as `batch` (S2b deviation 11).
+    checks both, through the same `lexes_in` as `batch` (S2b deviation 11).
     Left pending, a block over
     `BLOCK_LIMIT` would never become exact, and each landing would spawn a
     task for it, forever.
@@ -1039,7 +1040,7 @@ Code cites these as "S2b deviation N".
 11. **`open_chunks` gives a block over `BLOCK_LIMIT` its empty chunk.** At
     512 KiB the bound was over `OPEN_PARSE_LIMIT`, so the open function
     never met such a block (deviation 11). At 256 KiB it can, and it lexed
-    it. `unlexed` in `batch.rs` now decides for both: no known language, or
+    it. `lexes_in` in `batch.rs` now decides for both: no known language, or
     over `BLOCK_LIMIT`. Such a block spends no deadline check.
 12. **An empty publish returns before it touches the chunk list.** The
     syntax listener publishes an empty batch on every keystroke in prose,
@@ -1147,7 +1148,7 @@ Code cites these as "S2c deviation N".
 6. **`lex_pending` serves the benches only.** The app no longer calls it,
    and the layout bench's keystroke leaves a pending block to the task, as
    the listener does.
-7. **D8's skip spends no deadline check,** as an `unlexed` block does not.
+7. **D8's skip spends no deadline check,** as a block `lexes_in` refuses does not.
    So one block over the budget cannot stop the blocks after it.
 8. **Step 1 is the switch-off check.** A layer's listener, and so its map,
    lives only while the layer is on (decoration layer deviation 18). When the
@@ -1410,7 +1411,9 @@ Zed's `highlights.scm` for its language, as in S3.
       The frozen lexer holds that state; `docs/roadmap.md` records the fix.
     - The line's pairing starts at the first `<` whose look-ahead is
       undecided. Lexers ask in the line's order, from code, so a `"` that
-      closes a string carried from the line above opens nothing.
+      closes a string carried from the line above opens nothing. The
+      pairing keeps its start; a list asked before it pairs the line again
+      from that list, since the table cannot answer it.
     - Deviation: the walk does not tell group kinds apart. In the
       mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
     - At the list's own level the walk follows the lexer's stack: a `{`

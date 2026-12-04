@@ -189,7 +189,7 @@ exclude_re = [
     "^crates/index/src/persist/notes\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in link_flags$",
     "^crates/highlight/src/scan\\.rs:[0-9]+:22: replace > with >= in drive$",
     "^crates/highlight/src/bash\\.rs:[0-9]+:19: replace \\+= with -= in assignment$",
-    "^crates/highlight/src/scan\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in Generics<'a>::look_ahead$",
+    "^crates/highlight/src/scan/generics\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in <impl Stack for Bits>::push_list$",
     "^crates/vault/src/real_fs\\.rs:[0-9]+:[0-9]+: replace match guard error\\.kind\\(\\) == io::ErrorKind::AlreadyExists with false in <impl Fs for RealFs>::rename$",
     "^crates/vault/src/real_fs\\.rs:[0-9]+:[0-9]+: replace trash_method with \\(\\)$",
     "^crates/vault/src/mem_fs\\.rs:[0-9]+:[0-9]+: replace \\+ with (-|\\*) in MemFs::tick$",

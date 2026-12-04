@@ -144,9 +144,12 @@ pub(crate) enum Prev {
     /// A lone `.`, not `..` or `...`.
     Dot,
     Fn,
-    /// `struct`, `enum`, `trait`, `type` or `impl`.
+    /// A keyword whose next name is a type: Rust's `struct`, `enum`, `trait`, `type` or `impl`;
+    /// JavaScript's `class`, `enum`, `extends`, `implements`, `interface`, `namespace`, `new` or
+    /// `type`; Python's `class`.
     TypeKeyword,
-    /// An identifier just classed `Type`.
+    /// An identifier just classed `Type`, or a TypeScript generic call's name (S4 deviation 20):
+    /// a `<` after it may open a generic list.
     Type,
     /// An identifier just classed `Type` in a type position, or a `TypeGeneric`'s `>`: in
     /// TypeScript, a `<` opens a generic list that may close on a later line (S4 deviation 18).

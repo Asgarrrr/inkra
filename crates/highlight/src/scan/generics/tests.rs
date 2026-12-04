@@ -19,7 +19,7 @@ fn a_list_the_look_ahead_decides_pairs_no_line() {
     for line in ["<T>(x: T) => x", "f<A, B<C>>(x)", "a < b; c > d", "a < b"] {
         let generics = Generics::new(line.as_bytes());
         generics.end(line.find('<').unwrap());
-        assert!(generics.ends.get().is_none(), "{line:?}");
+        assert!(!generics.paired(), "{line:?}");
     }
 }
 
@@ -32,7 +32,7 @@ fn assert_end(walk: fn(&[u8]) -> Generics<'_>, line: &str, end: Option<&str>) {
     let long = format!("<{}{}", " ".repeat(80), &line[1..]);
     let generics = walk(long.as_bytes());
     assert_eq!(generics.end(0), end.map(|end| end + 80), "{long:?}");
-    assert!(generics.ends.get().is_some());
+    assert!(generics.paired());
 }
 
 #[test]
@@ -90,6 +90,22 @@ fn the_walk_advances_past_a_literal_whatever_its_end() {
     }
 }
 
+/// Each list's `'` lies past the look-ahead, so only a pairing walks it, once per pairing.
+#[test]
+fn a_line_asked_in_order_pairs_once() {
+    let list = format!("f<A{}'>(x) ", " ".repeat(80));
+    let lists = 4;
+    let line = list.repeat(lists);
+    CALLS.with(|calls| calls.set(0));
+    let generics = Generics::with_literals(line.as_bytes(), stuck);
+    let opens = (0..lists).map(|index| index * list.len() + 1);
+    // TypeScript asks a list's `<` twice: to classify the name, then at the symbol.
+    for open in std::iter::once(1).chain(opens) {
+        assert_eq!(generics.end(open), Some(open + 84), "{open}");
+    }
+    assert_eq!(CALLS.with(std::cell::Cell::get), lists);
+}
+
 #[test]
 fn the_line_pairing_finds_each_list_in_its_order() {
     // Three lists close, in an order unlike their opens', past the look-ahead.
@@ -98,5 +114,16 @@ fn the_line_pairing_finds_each_list_in_its_order() {
     assert_eq!(generics.end(1), Some(line.len() - 3));
     assert_eq!(generics.end(3), Some(6));
     assert_eq!(generics.end(9), Some(12));
-    assert!(generics.ends.get().is_some());
+    assert!(generics.paired());
+}
+
+#[test]
+fn a_list_asked_before_the_pairing_starts_still_finds_its_end() {
+    let spaces = " ".repeat(80);
+    let line = format!("f<A{spaces}>(x) + g<B{spaces}>(y)");
+    let generics = Generics::new(line.as_bytes());
+    let (first, last) = (Some(line.find('>').unwrap() + 1), Some(line.len() - 3));
+    assert_eq!(generics.end(line.rfind('<').unwrap()), last);
+    assert_eq!(generics.end(1), first);
+    assert_eq!(generics.end(line.rfind('<').unwrap()), last);
 }
