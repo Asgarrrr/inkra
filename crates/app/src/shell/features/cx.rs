@@ -6,6 +6,7 @@ use gpui::{Context, Entity, EventEmitter, Window};
 use inkra_text::ByteOffset;
 use inkra_vault::{EntryId, Vault};
 
+use super::Call;
 use crate::feature::FeatureIx;
 use crate::index::IndexSync;
 use crate::open::Open;
@@ -76,7 +77,9 @@ impl FeatureCx<'_, '_> {
             Some(feature),
             delegate,
             move |shell, event: &E, window, cx| {
-                shell.timed(feature, window, cx, |mut fcx| on_pick(event, &mut fcx));
+                shell.timed(feature, Call::OnPick, window, cx, |mut fcx| {
+                    on_pick(event, &mut fcx);
+                });
             },
         );
     }

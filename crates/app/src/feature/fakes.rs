@@ -23,6 +23,7 @@ use crate::theme::ColorToken;
 use crate::ui::IconName;
 
 pub(crate) mod late;
+pub(crate) mod slow_pane;
 pub(crate) mod wiring;
 
 actions!(ping_fake, [PingFake]);

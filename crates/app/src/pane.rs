@@ -5,7 +5,7 @@ use std::any::TypeId;
 use gpui::{Action, AnyView, App, Context, Entity, FocusHandle, Render};
 use inkra_layout::{Side, ViewId};
 
-use crate::shell::FILES_PANE;
+use crate::shell::{Door, FILES_PANE};
 use crate::ui::IconName;
 
 pub(crate) struct PaneDecl {
@@ -125,11 +125,11 @@ impl PaneEntry {
         (self.focus)(cx)
     }
 
-    pub(crate) fn hidden(&self, cx: &mut App) {
+    pub(crate) fn hidden(&self, _: Door, cx: &mut App) {
         (self.hidden)(cx);
     }
 
-    pub(crate) fn shown(&self, cx: &mut App) {
+    pub(crate) fn shown(&self, _: Door, cx: &mut App) {
         (self.shown)(cx);
     }
 }
