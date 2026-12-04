@@ -113,8 +113,8 @@ impl AppShell {
         Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
-    /// Logs a line past the budget (spec D11). `feature` is active, or activating: what calls it
-    /// is wired by the activation and released with it.
+    /// Logs a line past the budget (spec D11). `feature` is active or activating: a command runs
+    /// only from its handle, and its subscriptions and its modal end at its switch-off.
     fn timed<R>(
         &mut self,
         feature: FeatureIx,
