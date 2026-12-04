@@ -109,7 +109,7 @@ impl OpenNote {
         }
         self.saved_version = self.buffer.read(cx).version();
         if let Some(parsed) = parsed {
-            parses::adopt(&self.buffer, parsed, cx);
+            parses::set(&self.buffer, parsed, cx);
         }
         self.failures = 0;
         Some(Adopt(self.writer(), stamp))

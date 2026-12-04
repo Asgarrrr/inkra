@@ -96,7 +96,7 @@ fn keep(buffer: &Entity<Buffer>, version: Version, markdown: Rc<Markdown>, cx: &
 }
 
 /// Keeps `parsed` as the parse of `buffer`'s current version, whose text it holds.
-pub(crate) fn adopt(buffer: &Entity<Buffer>, parsed: ParsedText, cx: &mut App) {
+pub(crate) fn set(buffer: &Entity<Buffer>, parsed: ParsedText, cx: &mut App) {
     let (text, markdown) = parsed.into_parts();
     debug_assert_eq!(text, buffer.read(cx).text(), "a parse of another text");
     let version = buffer.read(cx).version();
