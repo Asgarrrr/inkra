@@ -3,14 +3,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use futures::FutureExt as _;
 use futures::executor::block_on;
+use futures::future::BoxFuture;
 use proptest::prelude::*;
 
 use super::MemFs;
-use crate::fs::{FileIdentity, Fs, New, Stamp};
+use crate::fs::{FileIdentity, Fs, New, Result, Stamp};
 
-const ROOT: &str = "/vault";
-const NAMES: [&str; 5] = ["a.md", "b.md", "f", "f/c.md", "f/g"];
+pub(super) const ROOT: &str = "/vault";
+pub(super) const NAMES: [&str; 5] = ["a.md", "b.md", "f", "f/c.md", "f/g"];
 /// The fake's device, the one every mint is on (vault spec, `MemFs`).
 const DEVICE: u64 = 1;
 
@@ -34,7 +36,7 @@ fn live(fs: &MemFs) -> BTreeMap<PathBuf, FileIdentity> {
     nodes
 }
 
-fn at(name: usize) -> PathBuf {
+pub(super) fn at(name: usize) -> PathBuf {
     Path::new(ROOT).join(NAMES[name])
 }
 
@@ -45,7 +47,7 @@ fn given() -> impl Strategy<Value = FileIdentity> {
 }
 
 #[derive(Debug, Clone)]
-enum Insert {
+pub(super) enum Insert {
     File(usize),
     Given(usize, FileIdentity),
     Dir(usize),
@@ -61,7 +63,7 @@ fn insert() -> impl Strategy<Value = Insert> {
 
 /// A fixture or an `Fs` call that can change the tree.
 #[derive(Debug, Clone)]
-enum Op {
+pub(super) enum Op {
     Insert(Insert),
     Remove(usize),
     HardLink(usize, usize),
@@ -73,7 +75,7 @@ enum Op {
     Trash(usize),
 }
 
-fn op() -> impl Strategy<Value = Op> {
+pub(super) fn op() -> impl Strategy<Value = Op> {
     let name = || 0..NAMES.len();
     prop_oneof![
         insert().prop_map(Op::Insert),
@@ -112,7 +114,16 @@ fn fits(fs: &MemFs, name: usize) -> bool {
         .all(|ancestor| fs.read_to_string(ancestor).is_none())
 }
 
-fn run(fs: &MemFs, op: &Op, seen: &HashSet<FileIdentity>, linked: &mut HashSet<FileIdentity>) {
+pub(super) fn run(
+    fs: &MemFs,
+    op: &Op,
+    seen: &HashSet<FileIdentity>,
+    linked: &mut HashSet<FileIdentity>,
+) {
+    if let Some(call) = writer(fs, op) {
+        let _ = block_on(call);
+        return;
+    }
     match *op {
         Op::Insert(ref insert) => run_insert(fs, insert, seen),
         Op::Remove(name) => fs.remove(&at(name)),
@@ -124,30 +135,48 @@ fn run(fs: &MemFs, op: &Op, seen: &HashSet<FileIdentity>, linked: &mut HashSet<F
                 linked.extend(live(fs).get(&at(to)).copied());
             }
         }
-        Op::Create(name, note) => {
-            let new = if note { New::Note } else { New::Dir };
-            let _ = block_on(fs.create(&at(name), new));
-        }
-        Op::Save(name) => {
-            let stamp = block_on(fs.load(&at(name))).map_or(absent(), |loaded| loaded.stamp);
-            let _ = block_on(fs.save(&at(name), "saved", stamp));
-        }
-        Op::ReplaceBytes(name) => {
-            let _ = block_on(fs.replace_bytes(&at(name), b"replaced"));
-        }
-        Op::Rename(from, to) => {
-            let _ = block_on(fs.rename(&at(from), &at(to)));
-        }
-        Op::RemoveFile(name) => {
-            let _ = block_on(fs.remove_file(&at(name)));
-        }
-        Op::Trash(name) => {
-            let _ = block_on(fs.trash(&at(name)));
-        }
+        Op::Create(..)
+        | Op::Save(_)
+        | Op::ReplaceBytes(_)
+        | Op::Rename(..)
+        | Op::RemoveFile(_)
+        | Op::Trash(_) => {}
     }
 }
 
-fn absent() -> Stamp {
+/// The `Fs` call `op` makes, not yet run: a save's stamp is loaded first. `None` for a fixture.
+pub(super) fn writer<'a>(fs: &'a MemFs, op: &Op) -> Option<BoxFuture<'a, Result<()>>> {
+    Some(match *op {
+        Op::Insert(_) | Op::Remove(_) | Op::HardLink(..) => return None,
+        Op::Create(name, note) => {
+            let (path, new) = (at(name), if note { New::Note } else { New::Dir });
+            async move { fs.create(&path, new).await.map(drop) }.boxed()
+        }
+        Op::Save(name) => {
+            let path = at(name);
+            let stamp = block_on(fs.load(&path)).map_or(absent(), |loaded| loaded.stamp);
+            async move { fs.save(&path, "saved", stamp).await.map(drop) }.boxed()
+        }
+        Op::ReplaceBytes(name) => {
+            let path = at(name);
+            async move { fs.replace_bytes(&path, b"replaced").await }.boxed()
+        }
+        Op::Rename(from, to) => {
+            let (from, to) = (at(from), at(to));
+            async move { fs.rename(&from, &to).await }.boxed()
+        }
+        Op::RemoveFile(name) => {
+            let path = at(name);
+            async move { fs.remove_file(&path).await }.boxed()
+        }
+        Op::Trash(name) => {
+            let path = at(name);
+            async move { fs.trash(&path).await }.boxed()
+        }
+    })
+}
+
+pub(super) fn absent() -> Stamp {
     Stamp {
         mtime: crate::fs::Mtime(std::time::SystemTime::UNIX_EPOCH),
         size: 0,

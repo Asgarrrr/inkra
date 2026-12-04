@@ -9,6 +9,7 @@ use crate::fs::{FileIdentity, Mtime};
 
 /// What one path holds: a folder or a file, never both.
 #[derive(Clone)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct Node {
     pub(super) mtime: Mtime,
     /// As given: a fixture may set any `device`.
@@ -17,6 +18,7 @@ pub(super) struct Node {
 }
 
 #[derive(Clone)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum Body {
     Dir,
     File(Vec<u8>),
@@ -24,6 +26,7 @@ pub(super) enum Body {
 
 /// Every node's parent is a folder node or a path with no parent (the root, always a folder).
 #[derive(Default)]
+#[cfg_attr(test, derive(Clone, Debug, PartialEq))]
 pub(super) struct Tree {
     nodes: BTreeMap<PathBuf, Node>,
 }
