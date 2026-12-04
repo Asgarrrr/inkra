@@ -29,14 +29,6 @@ impl Pen {
         self.column = column_after(self.column, bytes);
     }
 
-    /// `count` spaces written next.
-    fn spaces(&mut self, count: usize) {
-        if count > 0 {
-            self.close(true);
-            self.column += count;
-        }
-    }
-
     /// Text written next, starting with a blank or not: a blank right past an open quote is the
     /// quote's.
     fn close(&mut self, blank: bool) {
@@ -49,13 +41,16 @@ impl Pen {
     }
 
     /// The spaces that take it to `columns` more columns of indent, after the blank an open quote
-    /// takes.
-    fn pad(self, columns: usize) -> usize {
-        columns + usize::from(self.quote.open)
+    /// takes, written next; returns how many.
+    fn pad(&mut self, columns: usize) -> usize {
+        let spaces = columns + usize::from(self.quote.open);
+        self.close(true);
+        self.column += spaces;
+        spaces
     }
 
-    /// The spaces that take its indent to `target`.
-    fn pad_to(self, target: Indent) -> usize {
+    /// The spaces that take its indent to `target`, written next; returns how many.
+    fn pad_to(&mut self, target: Indent) -> usize {
         self.pad(usize::try_from(target - self.indent()).unwrap_or(0))
     }
 
@@ -96,7 +91,7 @@ impl Indent {
     ) -> Self {
         let shown = shown(line);
         let mut pen = Pen::through(quote_part(line, text, shown).as_bytes(), shown);
-        pen.spaces(pen.pad_to(target));
+        pen.pad_to(target);
         pen.content(kind.width(step), blanks.as_bytes())
     }
 }
@@ -137,22 +132,17 @@ impl Written {
         self.text.push_str(text);
     }
 
-    fn spaces(&mut self, count: usize) {
-        self.pen.spaces(count);
-        self.text.extend(std::iter::repeat_n(' ', count));
-    }
-
     /// `columns` more columns of indent, as spaces, after the blank an open quote takes: a command
     /// writes text past them.
     pub(crate) fn pad(&mut self, columns: usize) {
         let spaces = self.pen.pad(columns);
-        self.spaces(spaces);
+        self.text.extend(std::iter::repeat_n(' ', spaces));
     }
 
     /// Spaces until its indent reaches `target`.
     pub(crate) fn pad_to(&mut self, target: Indent) {
         let spaces = self.pen.pad_to(target);
-        self.spaces(spaces);
+        self.text.extend(std::iter::repeat_n(' ', spaces));
     }
 
     /// The `step`th marker past `kind` and the `blanks` after it, written last: the text, and
