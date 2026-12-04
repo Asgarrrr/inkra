@@ -95,7 +95,7 @@ impl TextInput {
         self.last_bounds = None;
     }
 
-    /// Only `EditorView::restore` calls this; it clips `selection` first. A composition drops, as in `rebind`.
+    /// `selection` fits the buffer: `restore` clips it, a pin's peek resolves it. A composition drops.
     pub(crate) fn reset_state(&mut self, selection: Selection) {
         self.state = EditorState::new(selection);
     }
