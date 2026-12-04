@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use super::State;
-use super::tree::{Body, Stamped};
+use super::tree::{self, Body, Slot, Stamped};
 use crate::fs::{FileIdentity, Mtime};
 
 impl State {
@@ -59,14 +59,65 @@ impl State {
             ..
         } = self;
         tree.write_file(path, bytes, |kept| {
-            let identity = match (identity, kept) {
-                (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
-                (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(last_inode),
-            };
-            let ticked = next_tick(clock);
-            (mtime.unwrap_or(ticked), identity)
+            stamp(identity, kept, mtime, last_inode, clock)
         })
     }
+
+    /// As `write_file`, once `make_parents` made the folders above `path`.
+    pub(super) fn write_file_making_parents(
+        &mut self,
+        path: &Path,
+        bytes: Vec<u8>,
+        identity: Identity,
+        mtime: Option<Mtime>,
+    ) -> std::result::Result<Stamped, ErrorKind> {
+        let kept = self.make_parents(path, tree::kept)?;
+        let Self {
+            tree,
+            last_inode,
+            clock,
+            ..
+        } = self;
+        let stamped = stamp(identity, kept, mtime, last_inode, clock);
+        Ok(tree.store(path, Body::File(bytes), stamped))
+    }
+
+    /// `mkdir -p` of `path`'s parent, then what `rule` reads from `path`'s slot: that walk is the
+    /// one refusal above `path`. One event per folder made.
+    pub(super) fn make_parents<T>(
+        &mut self,
+        path: &Path,
+        rule: impl FnOnce(Slot<'_>) -> std::result::Result<T, ErrorKind>,
+    ) -> std::result::Result<T, ErrorKind> {
+        let Self {
+            tree,
+            last_inode,
+            clock,
+            ..
+        } = self;
+        let (made, slot) = tree.make_parents(path, || mint(last_inode, clock))?;
+        let read = rule(slot);
+        for dir in &made {
+            self.changed(dir);
+        }
+        read
+    }
+}
+
+/// What a file written over `kept` (`None` at a free name) gets.
+fn stamp(
+    identity: Identity,
+    kept: Option<FileIdentity>,
+    mtime: Option<Mtime>,
+    last_inode: &mut u64,
+    clock: &mut u64,
+) -> Stamped {
+    let identity = match (identity, kept) {
+        (Identity::Given(identity), _) | (Identity::Kept, Some(identity)) => identity,
+        (Identity::Kept, None) | (Identity::Fresh, _) => next_identity(last_inode),
+    };
+    let ticked = next_tick(clock);
+    (mtime.unwrap_or(ticked), identity)
 }
 
 /// The identity a written file gets.

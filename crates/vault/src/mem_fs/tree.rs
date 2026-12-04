@@ -28,10 +28,30 @@ pub(super) struct Tree {
     nodes: BTreeMap<PathBuf, Node>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Slot<'a> {
     Taken(&'a Node),
     /// Nothing at the path, and its parent is a folder.
     Free,
+}
+
+/// A new node's slot, as `O_EXCL` or `mkdir`: anything there is `AlreadyExists`.
+pub(super) fn free(slot: Slot<'_>) -> Result<(), ErrorKind> {
+    match slot {
+        Slot::Taken(_) => Err(ErrorKind::AlreadyExists),
+        Slot::Free => Ok(()),
+    }
+}
+
+/// The identity a file written at `slot` replaces: a folder is `IsADirectory`.
+pub(super) fn kept(slot: Slot<'_>) -> Result<Option<FileIdentity>, ErrorKind> {
+    match slot {
+        Slot::Taken(Node {
+            body: Body::Dir, ..
+        }) => Err(ErrorKind::IsADirectory),
+        Slot::Taken(node) => Ok(Some(node.identity)),
+        Slot::Free => Ok(None),
+    }
 }
 
 /// What a write mints for the node it stores.
@@ -100,7 +120,7 @@ impl Tree {
             .filter(move |(path, _)| path.parent() == Some(dir))
     }
 
-    /// A new node at a free name, as `O_EXCL` or `mkdir`: anything there is `AlreadyExists`.
+    /// A new node at a free name (`free`).
     /// `mint` runs once the name is free, so a refused write spends nothing.
     pub(super) fn put(
         &mut self,
@@ -108,13 +128,11 @@ impl Tree {
         body: Body,
         mint: impl FnOnce() -> Stamped,
     ) -> Written {
-        if let Slot::Taken(_) = self.resolve(path)? {
-            return Err(ErrorKind::AlreadyExists);
-        }
+        free(self.resolve(path)?)?;
         Ok(self.store(path, body, mint()))
     }
 
-    /// A file at `path`, over a file or at a free name; a folder there is `IsADirectory`.
+    /// A file at `path`, over a file or at a free name (`kept`).
     /// `mint` gets the replaced file's identity and runs once the write is allowed.
     pub(super) fn write_file(
         &mut self,
@@ -122,14 +140,22 @@ impl Tree {
         bytes: Vec<u8>,
         mint: impl FnOnce(Option<FileIdentity>) -> Stamped,
     ) -> Written {
-        let kept = match self.resolve(path)? {
-            Slot::Taken(Node {
-                body: Body::Dir, ..
-            }) => return Err(ErrorKind::IsADirectory),
-            Slot::Taken(node) => Some(node.identity),
-            Slot::Free => None,
-        };
+        let kept = kept(self.resolve(path)?)?;
         Ok(self.store(path, Body::File(bytes), mint(kept)))
+    }
+
+    /// `mkdir -p` of `path`'s parent, then `path`'s slot: that walk is the one refusal above
+    /// `path`. The folders it made, nearest first.
+    pub(super) fn make_parents(
+        &mut self,
+        path: &Path,
+        mint: impl FnMut() -> Stamped,
+    ) -> Result<(Vec<PathBuf>, Slot<'_>), ErrorKind> {
+        let made = match path.parent() {
+            Some(parent) => self.make_dirs(parent, mint)?,
+            None => Vec::new(),
+        };
+        Ok((made, self.nodes.get(path).map_or(Slot::Free, Slot::Taken)))
     }
 
     /// `from` and its subtree, moved under `to` with their identities. The caller found `to` free

@@ -1,8 +1,8 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::tree::Body;
-use super::{Identity, MemFs, State};
+use super::tree::{self, Body};
+use super::{Identity, MemFs};
 use crate::fs::{FileIdentity, Mtime};
 
 // Each fixture panics on a disk that cannot exist: a file over a folder, a folder over a file,
@@ -39,11 +39,8 @@ impl MemFs {
 
     fn insert(&self, path: &Path, bytes: Vec<u8>, identity: Identity, mtime: Option<Mtime>) {
         let mut state = self.state();
-        let written = state.make_parents(path);
-        fixture(
-            path,
-            written.and_then(|()| state.write_file(path, bytes, identity, mtime)),
-        );
+        let written = state.write_file_making_parents(path, bytes, identity, mtime);
+        fixture(path, written);
         state.changed(path);
     }
 
@@ -69,11 +66,8 @@ impl MemFs {
         let mut state = self.state();
         let (node, bytes) = fixture(from, state.tree.file(from));
         let (stamped, body) = ((node.mtime, node.identity), Body::File(bytes.to_vec()));
-        let linked = state.make_parents(&to);
-        fixture(
-            &to,
-            linked.and_then(|()| state.tree.put(&to, body, || stamped)),
-        );
+        fixture(&to, state.make_parents(&to, tree::free));
+        state.tree.store(&to, body, stamped);
         state.changed(&to);
     }
 
@@ -122,13 +116,6 @@ impl MemFs {
             .file(path)
             .ok()
             .map(|(_, bytes)| utf8(path, bytes))
-    }
-}
-
-impl State {
-    fn make_parents(&mut self, path: &Path) -> Result<(), ErrorKind> {
-        path.parent()
-            .map_or(Ok(()), |parent| self.make_dirs(parent))
     }
 }
 
