@@ -217,6 +217,19 @@ fn trash_of_a_missing_note_reports_an_error() {
 }
 
 #[test]
+fn trash_under_a_note_is_not_a_directory() {
+    let fs = MemFs::new();
+    fs.insert_file("/vault/a.md", "alpha");
+
+    let error = block_on(fs.trash(Path::new("/vault/a.md/x"))).err();
+
+    assert_eq!(
+        error.and_then(|error| error.io_kind()),
+        Some(std::io::ErrorKind::NotADirectory)
+    );
+}
+
+#[test]
 fn trash_takes_a_folder_with_its_subtree() {
     let fs = MemFs::new();
     fs.insert_file("/vault/f/child.md", "child");
@@ -257,6 +270,16 @@ fn a_fixture_link_from_nothing_panics() {
     let fs = MemFs::new();
     fs.insert_dir("/vault");
     fs.hard_link(Path::new("/vault/gone.md"), "/vault/link.md");
+}
+
+/// As `ln`: a link onto a taken name fails, so a test cannot think it replaced a note.
+#[test]
+#[should_panic(expected = "MemFs fixture")]
+fn a_fixture_link_onto_a_taken_name_panics() {
+    let fs = MemFs::new();
+    fs.insert_file("/vault/a.md", "a");
+    fs.insert_file("/vault/b.md", "b");
+    fs.hard_link(Path::new("/vault/a.md"), "/vault/b.md");
 }
 
 #[test]
