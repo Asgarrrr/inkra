@@ -53,14 +53,16 @@ pub(crate) fn run_openers(
 /// # Panics
 /// As `HeardLayer::land`.
 pub(crate) fn seed(buffer: &Entity<Buffer>, opened: Vec<(LayerId, Vec<Chunk>)>, cx: &mut App) {
-    // No layer, no entry: a buffer no feature colours stays untracked.
-    if opened.is_empty() {
-        return;
-    }
-    let opened: Vec<_> = opened
+    // A rank switched off since its opener was read lands nothing.
+    let enabled: Vec<_> = opened
         .into_iter()
         .map(|(layer, opened)| (rank(layer, cx), opened))
+        .filter(|&(rank, _)| cx.global::<Decorations>().declared[rank].enabled)
         .collect();
+    // No layer, no entry: a buffer no feature colours stays untracked.
+    if enabled.is_empty() {
+        return;
+    }
     cx.update_global(|decorations: &mut Decorations, cx| {
         let entry = entry(
             &mut decorations.entries,
@@ -70,10 +72,6 @@ pub(crate) fn seed(buffer: &Entity<Buffer>, opened: Vec<(LayerId, Vec<Chunk>)>, 
         );
         let text = buffer.read(cx);
         let mut landed = false;
-        // A rank switched off since its opener was read.
-        let enabled = opened
-            .into_iter()
-            .filter(|&(rank, _)| decorations.declared[rank].enabled);
         for (rank, chunks) in enabled {
             landed |= entry.layers[rank].land(text, chunks);
         }

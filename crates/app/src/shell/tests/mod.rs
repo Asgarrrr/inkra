@@ -17,6 +17,7 @@ use crate::feature::Registry;
 use crate::keymap::key_bindings;
 use crate::picker::PickerDelegate as _;
 use crate::quick_open::QuickOpenDelegate;
+use crate::settings::{Settings, Switches};
 use crate::test_support;
 
 use super::{AppShell, EditorView, Left, NoteStore, Shown};
@@ -369,6 +370,16 @@ pub(super) fn open(window: &WindowHandle<AppShell>, cx: &mut TestAppContext, id:
         })
         .expect("the shell is open");
     cx.run_until_parked();
+}
+
+/// The feature switches `/vault`'s settings file on `fs` gives, as a launch reads them.
+pub(super) fn vault_switches(fs: &dyn Fs) -> Switches {
+    let loaded = futures::executor::block_on(crate::settings::load(
+        fs,
+        Path::new("/vault"),
+        &Settings::default(),
+    ));
+    loaded.settings.features
 }
 
 pub(super) fn at(offset: usize) -> ByteOffset {

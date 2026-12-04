@@ -88,8 +88,27 @@ impl Entry {
     }
 }
 
-/// Replaces the declared layers, dropping every published mark, unless they are unchanged.
-pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
+/// Declares `layers`, each on while its feature is in `features`. The one writer of both, so no
+/// caller sees a layer declared with its switch not yet written (deviation 18). Redraws every
+/// window once when it changed what they draw.
+pub(crate) fn install(
+    layers: impl IntoIterator<Item = &'static LayerDecl>,
+    features: impl IntoIterator<Item = FeatureId>,
+    cx: &mut App,
+) {
+    let dropped = declare(layers, cx);
+    let switched = enable(features, cx);
+    if dropped || switched {
+        cx.refresh_windows();
+    }
+}
+
+/// Declares `layers`: an id names a layer, and the newest decl wins. With the declared ids in the
+/// same order, each layer takes its decl and keeps its listener, switch and marks. Any other list
+/// declares each layer off and drops every published mark; a layer declared again keeps its
+/// listener, one left out loses it. Returns whether it dropped a buffer's entry.
+/// Relies on distinct ids: the first layer with an id takes its listener, and `rank` finds only it.
+fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) -> bool {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
     if decorations
@@ -98,23 +117,31 @@ pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: 
         .map(|declared| declared.decl.id)
         .eq(layers.iter().map(|decl| decl.id))
     {
-        return;
+        for (declared, decl) in decorations.declared.iter_mut().zip(layers) {
+            declared.decl = decl;
+        }
+        return false;
     }
-    let mut old = std::mem::take(&mut decorations.declared).into_iter();
+    let mut old = std::mem::take(&mut decorations.declared);
     decorations.declared = layers
         .into_iter()
         .map(|decl| Declared {
             decl,
-            listener: old.next().and_then(|old| old.listener),
+            listener: old
+                .iter()
+                .position(|old| old.decl.id == decl.id)
+                .and_then(|at| old.swap_remove(at).listener),
             enabled: false,
         })
         .collect();
-    decorations.entries.clear();
+    !std::mem::take(&mut decorations.entries).is_empty()
 }
 
-/// Switches each layer on when its feature is in `features`. A layer switched off drops its marks
-/// and redraws; one switched either way is heard as lost, so a listener publishes it all again.
-pub(crate) fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
+/// Switches each layer on when its feature is in `features`, and returns whether a switch moved.
+/// A layer switched off drops its marks; one switched either way is heard as lost, so a listener
+/// publishes it all again. With every layer off, no buffer stays tracked: each is heard as opened
+/// at its next sync.
+fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) -> bool {
     let features: Vec<_> = features.into_iter().collect();
     let Decorations {
         declared,
@@ -135,17 +162,15 @@ pub(crate) fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App
             }
         }
     }
-    if switched {
-        cx.refresh_windows();
+    if !any_on(declared) {
+        entries.clear();
     }
+    switched
 }
 
-/// Whether `layer`'s feature is on.
-///
-/// # Panics
-/// If `layer` is not declared.
-pub(crate) fn enabled(layer: LayerId, cx: &App) -> bool {
-    cx.global::<Decorations>().declared[rank(layer, cx)].enabled
+/// Whether a layer is on: while none is, `Decorations` tracks no buffer (deviation 12).
+fn any_on(declared: &[Declared]) -> bool {
+    declared.iter().any(|declared| declared.enabled)
 }
 
 /// # Panics
@@ -246,11 +271,12 @@ pub(crate) fn chunks(
 /// Brings every layer of `buffer` to its edit mark. A non-empty layer behind it draws something
 /// else after, moved or lost, so the entry's revision moves: undo can bring back a shaped version.
 /// A lost layer logs `Whole`, an empty one too, which is rare; a shifted one logs `Shift`.
-/// Then each listener hears what it has not, once the global is released.
+/// Then each listener hears what it has not, once the global is released. With every layer off,
+/// it makes no entry: a buffer no feature colours stays untracked.
 pub(crate) fn sync(buffer: &Entity<Buffer>, cx: &mut App) {
     if cx
         .try_global::<Decorations>()
-        .is_none_or(|decorations| decorations.declared.is_empty())
+        .is_none_or(|decorations| !any_on(&decorations.declared))
     {
         return;
     }

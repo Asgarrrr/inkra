@@ -139,13 +139,13 @@ impl<S: Clone + PartialEq> Layer<S> {
     /// range with its tag and its marks. All are computed at the edit mark `at` and mapped through
     /// the edits since (D6), except where a chunk computed later lies: that one stays. A chunk an
     /// edit since reached lands nothing, as its marks are stale (code highlighting spec, S2b
-    /// deviation 1). Inside the batch, a later change wins over an earlier one. A chunk holds its
-    /// tag while it stays whole and its bytes unchanged. `Ok(Some(span))` when a change moved
-    /// marks: in `buffer`'s text, from the first to the last mark any change moved.
+    /// deviation 1). The whole batch lands nothing once the buffer's log dropped a splice since
+    /// `at`. Inside the batch, a later change wins over an earlier one. A chunk holds its tag while
+    /// it stays whole and its bytes unchanged. `Ok(Some(span))` when a change moved marks: in
+    /// `buffer`'s text, from the first to the last mark any change moved.
     ///
     /// # Errors
-    /// `Lost` when the layer could not catch up or the buffer's log dropped a splice since `at`:
-    /// the layer is cleared and the whole batch dropped.
+    /// `Lost` when the layer itself could not catch up: it is cleared and the batch dropped.
     ///
     /// # Panics
     /// If a range is reversed, a chunk's marks are unsorted, overlapping or outside it, or once
@@ -165,8 +165,7 @@ impl<S: Clone + PartialEq> Layer<S> {
         }
         self.catch_up(buffer)?;
         let Some(splices) = buffer.edits_since(at) else {
-            self.clear();
-            return Err(Lost);
+            return Ok(None);
         };
         if removed.is_empty() && chunks.is_empty() {
             return Ok(None);

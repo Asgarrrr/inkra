@@ -47,9 +47,10 @@ struct Model {
 
 impl Model {
     /// Brings the layer to `now`; past the log, it is cleared and `true` returned, so a heard
-    /// listener hears it lost and an unheard one's open is no longer fresh.
-    fn catch_up(&mut self, since: usize) -> bool {
-        let lost = self.now - self.layer_at.min(since) > KEPT;
+    /// listener hears it lost and an unheard one's open is no longer fresh. Only this loses it: a
+    /// publish the log cannot map lands nothing.
+    fn catch_up(&mut self) -> bool {
+        let lost = self.now - self.layer_at > KEPT;
         if lost {
             self.heard = match self.heard {
                 Heard::Unheard { .. } => Heard::Unheard { opened: None },
@@ -89,13 +90,13 @@ proptest! {
     #[test]
     fn a_hearing_follows_the_model(steps in prop::collection::vec(step_strategy(), 1..40)) {
         let mut buffer = Buffer::new("");
-        let mut marks: Vec<(EditMark, usize)> = vec![(buffer.edit_mark(), 0)];
+        let mut marks: Vec<EditMark> = vec![buffer.edit_mark()];
         let mut layer = HeardLayer::<u8>::new(buffer.edit_mark());
         let mut model = Model { now: 0, layer_at: 0, heard: Heard::Unheard { opened: None } };
         for step in steps {
             match step {
                 Step::Land => {
-                    let lost = model.catch_up(model.now);
+                    let lost = model.catch_up();
                     if let (false, Heard::Unheard { opened }) = (lost, &mut model.heard) {
                         *opened = Some(model.now);
                     }
@@ -109,16 +110,16 @@ proptest! {
                         }
                     });
                     model.now += splices;
-                    marks.push((buffer.edit_mark(), model.now));
+                    marks.push(buffer.edit_mark());
                 }
                 Step::Publish(pick) => {
-                    let (at, since) = marks[pick % marks.len()];
-                    let lost = model.catch_up(since);
+                    let at = marks[pick % marks.len()];
+                    let lost = model.catch_up();
                     let published = layer.publish(&buffer, Vec::new(), Vec::new(), at);
                     prop_assert_eq!(published, lost.then_some(Moved::Whole));
                 }
                 Step::CatchUp => {
-                    let lost = model.catch_up(model.now);
+                    let lost = model.catch_up();
                     prop_assert_eq!(layer.catch_up(&buffer), lost.then_some(Moved::Whole));
                 }
                 Step::Hear => prop_assert_eq!(layer.hear(&buffer), model.hear()),

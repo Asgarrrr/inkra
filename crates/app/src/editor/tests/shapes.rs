@@ -31,7 +31,7 @@ fn a_keystroke_shapes_the_note_once(cx: &mut TestAppContext) {
 fn a_keystroke_shapes_the_note_once_with_a_layer(cx: &mut TestAppContext) {
     let (window, mut cx) = dispatching(cx, "TODO\n");
     let _listening = cx.update(|_, cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         // One mark over the whole text, so each keystroke changes the marks.
         let whole = |buffer: &gpui::Entity<Buffer>, _, cx: &mut gpui::App| {
             let (len, mark) = (buffer.read(cx).len(), buffer.read(cx).edit_mark());

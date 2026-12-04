@@ -119,7 +119,8 @@ The listener receives a `TextChange`:
   it since, and the text is still at that edit mark.
 - `Edited(splices)`: the splices since the last call.
 - `Lost`: the core dropped the layer's marks for this note and needs a full
-  recompute. This follows a log overflow (D6) or a switch on (D10).
+  recompute. This follows a layer's own fall out of the log (D6) or a switch
+  (D10).
 
 The listener runs once per change, after the buffer's lease drops, so it may
 read the buffer. It runs for every source of change: typing, undo, paste,
@@ -151,7 +152,7 @@ chunks, both sorted by offset; the highlighting spec measured this at 83 ns for
 A publish of the whole note is one chunk that covers the note. A feature with
 no natural parts does that.
 
-### D6. A late publish lands mapped; an overflow asks for a recompute
+### D6. A late publish lands mapped; a layer's own overflow asks for a recompute
 
 The core maps a publish through `edits_since(at)`, by D3's rule. Text typed
 while a background task ran is therefore not coloured, and the colours around
@@ -165,9 +166,12 @@ typing interval therefore lands only once the edits stop: every publish meets
 a splice made during its run.
 
 `edits_since(at)` returns `None` once the ring dropped splices past `at`. The
-core then drops the publish, clears the layer for that note, and sends `Lost`.
-The same happens when a layer's own edit mark falls out of the ring, for
-example after a reload that rewrites much of the note.
+core then drops the whole publish, as it drops a chunk a splice reached: the
+layer keeps what it holds, and no signal is sent. The publisher recomputes from
+what it hears and holds, as for a reached chunk. Only the layer's own catch-up
+loses it: when the layer's edit mark falls out of the ring, for example after a
+reload that rewrites much of the note, the core clears the layer for that note
+and sends `Lost`.
 
 A layer catches up with the log at the start of every read and every publish,
 so a missed listener call cannot leave a mark out of date.
@@ -200,7 +204,9 @@ Each chunk holds its range, its tag and its marks. The function is pure,
 in its background task (`:192`), after the file read and before the buffer is
 built. They run in catalog order and share one deadline: 8 ms after the text is
 ready, the highlighting spec's landing budget (its D8). Each function stops
-when the deadline passes and returns what it did.
+when the deadline passes and returns what it did. Every enabled layer with an
+open function lands what it finished, possibly nothing, and is never left out
+of the landing, even when an earlier function used the deadline up.
 
 When the note lands, the core stores the marks at edit mark 0 and records that
 edit mark (`HeardLayer::land`). It calls the listener with
@@ -250,8 +256,10 @@ after built-ins, in load order. The order is stable across switches, and no
 manifest field is added.
 
 Switching a feature off removes its layers from every note; the next frame has
-no colour from it. Switching it on sends `Lost` for each open note, and the
-colours appear as the feature publishes.
+no colour from it. Switching it on sends `Lost` for each note the core tracks.
+A note the core did not track, because every layer was off, hears
+`Opened { fresh: false }` at its first sync, which a listener treats as `Lost`.
+The colours appear as the feature publishes.
 
 ### D11. The budget
 
@@ -329,7 +337,9 @@ A note open:
 - a chunk untouched by the splices keeps its marks, shifted only;
 - a publish at an old mark lands equal to a publish at the current mark,
   except on bytes inserted since, unless an edit since reached its chunk: then
-  it lands nothing (code highlighting spec, S2b deviation 1).
+  it lands nothing (code highlighting spec, S2b deviation 1);
+- a publish at any edit mark, mapped or past the log, leaves every newer chunk
+  as it was, and every mark covers only bytes it was computed on.
 
 `app`, headless `#[gpui::test]` against `MemFs`, with the test feature:
 
@@ -407,9 +417,11 @@ number.
    `FeatureCx::edit_mark` is not built. `publish` takes a `WeakEntity`, so a
    background task does not keep a closed note alive (D12, O3).
 3. **The listener hooks in `EditorView::refresh`.** `decorations::sync` runs
-   first there, and the listeners run after the global is released. `refresh`
-   runs for every change a view draws, reloads included, outside any lease. A
-   buffer that no view shows hears its changes when a view binds it (O2).
+   first there. The listeners run after the buffer's lease and the global are
+   released, but inside the view's own update: a listener must not update the
+   buffer or any `EditorView` (`listen.rs`). `refresh` runs for every change a
+   view draws, reloads included. A buffer that no view shows hears its changes
+   when a view binds it (O2).
 4. **`LayerDecl` has no kind field.** It is `{ id, open }`. Mark is the one
    kind; the field arrives with a second kind (D1, D12).
 5. **A chunk grows over a splice strictly inside it.** D3's rule would cut the
@@ -439,10 +451,15 @@ number.
     arrived, the listener hears `Opened { fresh: false }`, a full recompute
     (D8). `HeardLayer` keeps that edit mark inside its unheard state, so a
     switch or a lost layer drops it by construction.
-12. **Every layer starts off.** `decorations::enable` turns a feature's layers
-    on and off. A layer that is off takes no publish, hears nothing, runs no
-    open function and lands nothing. Turning it off clears its marks; turning
-    it on sends `Lost` (D10).
+12. **Every layer starts off.** `decorations::install` writes the switches
+    with the declared layers (deviation 18). A layer that is off takes no
+    publish, hears nothing, runs no open function and lands nothing. Turning it
+    off clears its marks in every entry; the entries stay while another layer
+    is on. Turning it on sends `Lost`, or a first `Opened { fresh: false }` to
+    a note the core does not track (D10). The last switch-off drops every
+    entry, so with every layer off the core tracks no buffer: `sync` returns
+    at once, and a landing drops the layers switched off since its open
+    functions ran before it makes an entry.
 13. **`sync` bumps the revision too.** A non-empty layer behind the edit mark
     draws something else once it catches up, so the revision moves. An undo
     can otherwise bring back a version the layout shaped with older marks (D9).
@@ -471,6 +488,29 @@ number.
     chunk and republishes it. From S2a the syntax layer never loops on it: a
     block over `BLOCK_LIMIT` gets an empty chunk, which keeps its tag (code
     highlighting spec, deviation 11).
+18. **Layers are per App.** One `Decorations` global holds the declared layers,
+    their switches and one listener slot each, for every window. One shell
+    function, `install_layers`, writes the declared set and the switches from
+    the shell's registry. It calls `decorations::install`, which writes both at
+    once. Outside it, the `todo_marks` scene and tests, the
+    `decorations-one-writer` ast-grep rule refuses a call to
+    `decorations::install` by path, and a `use` that imports `install`, renames
+    the module or globs it; a function pointer, or a re-export made inside
+    `decorations`, stays outside the rule. `apply_switches` calls
+    `install_layers` after a switched-off feature's handle dropped and before
+    a switched-on one activates. So a layer's listener, and every task it
+    owns, lives only while the layer is on, and no publisher asks the switch.
+    The list `install` takes is the truth for the decls. An id names a layer,
+    and the newest decl wins: the same ids in the same order keep every mark,
+    listener and switch, and each layer takes its new decl; no address is
+    compared. An entry opened under the old decl keeps its marks and its
+    listener, the new `open` runs at the next load, and a load in flight lands
+    the old function's chunks; the product never gives one id two decls. Any
+    other list drops every mark, keeps each layer's listener by `LayerId`,
+    declares every layer off, and lets the switches be written again from the
+    features. A layer left out loses its listener. Two live
+    shells on two vaults would share one switch per layer: multi-window must
+    key layers by shell first (D9, D10).
 
 ## Deferred
 

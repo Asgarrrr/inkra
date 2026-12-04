@@ -286,27 +286,27 @@ fn a_deletion_inside_a_mark_leaves_one_mark() {
     assert_eq!(marks(&layer, 0..18), [(2..6, 'a')]);
 }
 
+/// A chunk and an empty batch alike: the layer, one edit behind, only catches up.
 #[test]
-fn a_publish_past_the_ring_is_lost() {
-    let mut buffer = twenty();
-    let old = buffer.edit_mark();
-    buffer.transact(|buffer| {
-        for _ in 0..257 {
-            buffer.insert(at(20), "x");
-        }
-    });
-    let mut layer = Layer::new(buffer.edit_mark());
-    publish(&mut layer, &buffer, 0..10, &[(2..4, 'a')]).unwrap();
+fn a_publish_past_the_ring_lands_nothing() {
+    for batch in [vec![(span(0..10), 0, vec![(span(6..8), 'b')])], Vec::new()] {
+        let mut buffer = twenty();
+        let old = buffer.edit_mark();
+        buffer.transact(|buffer| {
+            for _ in 0..257 {
+                buffer.insert(at(20), "x");
+            }
+        });
+        let mut layer = Layer::new(buffer.edit_mark());
+        publish(&mut layer, &buffer, 0..10, &[(2..4, 'a')]).unwrap();
+        buffer.transact(|buffer| buffer.insert(at(0), "y"));
 
-    let published = layer.publish(
-        &buffer,
-        Vec::new(),
-        vec![(span(0..10), 0, vec![(span(6..8), 'b')])],
-        old,
-    );
+        let published = layer.publish(&buffer, Vec::new(), batch, old);
 
-    assert_eq!(published, Err(Lost));
-    assert!(layer.is_empty());
+        assert_eq!(published, Ok(None));
+        assert_eq!(marks(&layer, 0..21), [(3..5, 'a')]);
+        assert_eq!(layer.at(), buffer.edit_mark());
+    }
 }
 
 #[test]

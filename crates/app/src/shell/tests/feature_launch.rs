@@ -1,18 +1,16 @@
 //! A feature that activates after the first frame: at launch, in a new vault, switched on late
 //! (feature registry spec, D6).
 
-use std::path::Path;
 use std::sync::Arc;
 
-use futures::executor::block_on;
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
 use super::features::{SETTINGS, bind, focus_root, open_b};
-use super::open_vault_with;
+use super::{open_vault_with, vault_switches};
 use crate::feature::{Catalog, Registry, fakes};
-use crate::settings::{self, Switches};
+use crate::settings::Switches;
 use crate::shell::AppShell;
 
 /// `/vault/a.md` behind a shell with the eager catalog, switched by `settings`; nothing has run since the window opened.
@@ -25,13 +23,7 @@ fn eager_shell(
     if let Some(settings) = settings {
         fs.insert_file(SETTINGS, settings);
     }
-    let switches = block_on(settings::load(
-        &*fs,
-        Path::new("/vault"),
-        &settings::Settings::default(),
-    ))
-    .settings
-    .features;
+    let switches = vault_switches(&*fs);
     cx.update(bind);
     let (window, _sidebar, _notes) = open_vault_with(
         cx,

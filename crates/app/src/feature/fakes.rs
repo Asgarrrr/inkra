@@ -35,7 +35,7 @@ thread_local! {
     static EAGER: Cell<usize> = const { Cell::new(0) };
     static INPUT: RefCell<Option<WeakEntity<InputPane>>> = const { RefCell::new(None) };
     static PANE_ACTIVATIONS: Cell<usize> = const { Cell::new(0) };
-    static HEARD: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static HEARD: RefCell<Vec<(LayerId, &'static str)>> = const { RefCell::new(Vec::new()) };
     static DELAY: Cell<Option<Duration>> = const { Cell::new(None) };
     static SILENT: Cell<bool> = const { Cell::new(false) };
     static UNBOUNDED: Cell<bool> = const { Cell::new(false) };
@@ -243,56 +243,52 @@ pub(crate) fn open_todo(text: &str, deadline: Instant) -> Vec<Chunk> {
     vec![(ByteOffset::new(0)..ByteOffset::new(stop), 0, marks)]
 }
 
-/// Notes what it heard, then, unless `set_silent` asked otherwise, publishes the warning colour
-/// over each to-do marker of `buffer`, after the delay `set_delay` asked for, if any.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a `Listener` takes the change by value"
-)]
+/// `listener` on `TODO_LAYER`.
 pub(crate) fn todo_listener(buffer: &Entity<Buffer>, change: TextChange, cx: &mut App) {
-    let heard = match change {
-        TextChange::Opened { fresh: true } => "opened+fresh",
-        TextChange::Opened { fresh: false } => "opened",
-        TextChange::Edited(_) => "edited",
-        TextChange::Lost => "lost",
-    };
-    HEARD.with_borrow_mut(|all| all.push(heard));
-    if SILENT.get() {
-        return;
-    }
-    let text = buffer.read(cx);
-    let marks = text.text().match_indices("TODO").map(todo_mark).collect();
-    let (chunk, at, buffer) = (
-        ByteOffset::new(0)..text.len(),
-        text.edit_mark(),
-        buffer.downgrade(),
-    );
-    let Some(delay) = DELAY.get() else {
-        decorations::publish(
-            TODO_LAYER,
-            &buffer,
-            Vec::new(),
-            vec![(chunk, 0, marks)],
-            at,
-            cx,
+    listener(TODO_LAYER)(buffer, change, cx);
+}
+
+/// Notes what it heard on `layer`, then, unless `set_silent` asked otherwise, publishes the
+/// warning colour over each to-do marker of `buffer` there, after the delay `set_delay` asked for,
+/// if any.
+pub(crate) fn listener(layer: LayerId) -> impl Fn(&Entity<Buffer>, TextChange, &mut App) {
+    move |buffer, change, cx| {
+        let heard = match change {
+            TextChange::Opened { fresh: true } => "opened+fresh",
+            TextChange::Opened { fresh: false } => "opened",
+            TextChange::Edited(_) => "edited",
+            TextChange::Lost => "lost",
+        };
+        HEARD.with_borrow_mut(|all| all.push((layer, heard)));
+        if SILENT.get() {
+            return;
+        }
+        let text = buffer.read(cx);
+        let marks = text.text().match_indices("TODO").map(todo_mark).collect();
+        let (chunk, at, buffer) = (
+            ByteOffset::new(0)..text.len(),
+            text.edit_mark(),
+            buffer.downgrade(),
         );
-        return;
-    };
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(delay).await;
-        let chunks = vec![(chunk, 0, marks)];
-        cx.update(|cx| decorations::publish(TODO_LAYER, &buffer, Vec::new(), chunks, at, cx));
-    })
-    .detach();
+        let Some(delay) = DELAY.get() else {
+            decorations::publish(layer, &buffer, Vec::new(), vec![(chunk, 0, marks)], at, cx);
+            return;
+        };
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(delay).await;
+            let chunks = vec![(chunk, 0, marks)];
+            cx.update(|cx| decorations::publish(layer, &buffer, Vec::new(), chunks, at, cx));
+        })
+        .detach();
+    }
 }
 
-/// Declares `TODO_DECL` alone and switches it on, as a shell with `TODO_FAKE` on does.
-pub(crate) fn declare_todo(cx: &mut App) {
-    decorations::declare([&TODO_DECL], cx);
-    decorations::enable([TODO_FAKE.id], cx);
+/// Installs `TODO_DECL` alone, switched on, as a shell with `TODO_FAKE` on does.
+pub(crate) fn install_todo(cx: &mut App) {
+    decorations::install([&TODO_DECL], [TODO_FAKE.id], cx);
 }
 
-/// Makes `todo_listener` note what it heard and publish nothing.
+/// Makes each `listener` note what it heard and publish nothing.
 pub(crate) fn set_silent(silent: bool) {
     SILENT.set(silent);
 }
@@ -303,12 +299,21 @@ pub(crate) fn set_unbounded(unbounded: bool) {
     UNBOUNDED.set(unbounded);
 }
 
-/// Makes `todo_listener` publish `delay` after it computed, as a background task would.
+/// Makes each `listener` publish `delay` after it computed, as a background task would.
 pub(crate) fn set_delay(delay: Option<Duration>) {
     DELAY.set(delay);
 }
 
 /// What `todo_listener` heard on this thread since the last call, in order.
 pub(crate) fn heard() -> Vec<&'static str> {
-    HEARD.take()
+    heard_on(TODO_LAYER)
+}
+
+/// What a `listener` heard on `layer` on this thread since the last call, in order.
+pub(crate) fn heard_on(layer: LayerId) -> Vec<&'static str> {
+    HEARD.with_borrow_mut(|all| {
+        all.extract_if(.., |(on, _)| *on == layer)
+            .map(|(_, heard)| heard)
+            .collect()
+    })
 }

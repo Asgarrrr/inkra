@@ -50,8 +50,7 @@ fn opened(
 ) -> (Entity<Buffer>, Subscription) {
     let buffer = cx.new(|_| Buffer::new(text));
     let listening = cx.update(|cx| {
-        decorations::declare(MANIFEST.layers, cx);
-        decorations::enable([FEATURE], cx);
+        decorations::install(MANIFEST.layers, [FEATURE], cx);
         let (listening, _) = listen(cx);
         before(&buffer, cx);
         listening
@@ -440,8 +439,7 @@ fn a_block_renamed_inside_an_html_block_is_coloured_when_it_comes_back(cx: &mut 
 fn the_declared_open_function_lands_colours_the_first_hearing_keeps(cx: &mut TestAppContext) {
     let buffer = cx.new(|_| Buffer::new(PROSE_RUST_NOPE));
     let listening = cx.update(|cx| {
-        decorations::declare(MANIFEST.layers, cx);
-        decorations::enable([FEATURE], cx);
+        decorations::install(MANIFEST.layers, [FEATURE], cx);
         let mut opened =
             decorations::run_openers(PROSE_RUST_NOPE, &decorations::openers(cx), far());
         for (_, opened) in &mut opened {

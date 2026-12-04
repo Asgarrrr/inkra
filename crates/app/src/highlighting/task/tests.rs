@@ -45,8 +45,7 @@ fn coloured(text: &str, indices: &[usize]) -> Vec<(usize, usize, ColorToken)> {
 /// Declares the syntax layer, switches it on and listens, as the feature's activation does.
 fn listening(cx: &mut TestAppContext) -> (Subscription, Weak<RefCell<Flights>>) {
     cx.update(|cx| {
-        decorations::declare(MANIFEST.layers, cx);
-        decorations::enable([FEATURE], cx);
+        decorations::install(MANIFEST.layers, [FEATURE], cx);
         listen(cx)
     })
 }
@@ -273,35 +272,22 @@ fn a_reload_during_a_flight_lands_the_chunk_where_the_block_went(cx: &mut TestAp
 fn switching_the_feature_off_during_a_flight_leaves_no_mark(cx: &mut TestAppContext) {
     let (buffer, listening, flights) = heard(cx, &format!("{}\n", large_block()), |_, _| {});
 
-    cx.update(|cx| decorations::enable([], cx));
     drop(listening);
+    cx.update(|cx| decorations::install(MANIFEST.layers, [], cx));
     settle(cx);
 
     assert!(flights.upgrade().is_none(), "the task outlived its feature");
     assert_eq!(marks(cx, &buffer), []);
 }
 
-/// Its landing publishes nothing, so a replan would find the same blocks pending, forever.
-#[gpui::test]
-fn a_layer_switched_off_under_its_live_listener_stops_at_the_landing(cx: &mut TestAppContext) {
-    let (buffer, _listening, flights) = heard(cx, &three_blocks(), |_, _| {});
-
-    cx.update(|cx| decorations::enable([], cx));
-    settle(cx);
-
-    assert!(!flying(&flights, &buffer));
-    assert_eq!(spawned(&flights), 1);
-    assert_eq!(marks(cx, &buffer), []);
-}
-
 #[gpui::test]
 fn switching_the_feature_off_and_on_during_a_flight_runs_one_new_task(cx: &mut TestAppContext) {
     let note = three_blocks();
-    let (buffer, listening, old) = heard(cx, &note, |_, _| {});
+    let (buffer, first, old) = heard(cx, &note, |_, _| {});
 
-    cx.update(|cx| decorations::enable([], cx));
-    drop(listening);
-    let (_listening, flights) = listening_again(cx);
+    drop(first);
+    cx.update(|cx| decorations::install(MANIFEST.layers, [], cx));
+    let (_listening, flights) = listening(cx);
     hear(cx, &buffer);
 
     assert!(old.upgrade().is_none(), "the old task outlived its feature");
@@ -309,13 +295,6 @@ fn switching_the_feature_off_and_on_during_a_flight_runs_one_new_task(cx: &mut T
     settle(cx);
     assert_eq!(marks(cx, &buffer), fresh(&note));
     assert_eq!(spawned(&flights), 1);
-}
-
-fn listening_again(cx: &mut TestAppContext) -> (Subscription, Weak<RefCell<Flights>>) {
-    cx.update(|cx| {
-        decorations::enable([FEATURE], cx);
-        listen(cx)
-    })
 }
 
 #[gpui::test]

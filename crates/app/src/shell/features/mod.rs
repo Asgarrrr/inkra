@@ -149,11 +149,13 @@ impl AppShell {
         }
     }
 
-    /// Every feature's layers, in catalog then manifest order (decoration layer spec, D10).
-    pub(super) fn declare_layers(features: &Registry, cx: &mut App) {
+    /// Every feature's layers, in catalog then manifest order, each on while its feature is
+    /// (decoration layer spec, D10 and deviation 18).
+    pub(super) fn install_layers(features: &Registry, cx: &mut App) {
         let manifests = features.catalog().manifests();
-        decorations::declare(
+        decorations::install(
             manifests.iter().flat_map(|manifest| manifest.layers.iter()),
+            features.enabled().map(|(_, manifest)| manifest.id),
             cx,
         );
     }
@@ -180,7 +182,6 @@ impl AppShell {
         if changed.is_empty() {
             return;
         }
-        decorations::enable(self.features.enabled().map(|(_, manifest)| manifest.id), cx);
         for change in changed {
             let feature = match change {
                 Switched::On(feature) => {
@@ -219,6 +220,7 @@ impl AppShell {
                 }
             }
         }
+        Self::install_layers(&self.features, cx);
         self.activate_due(window, cx);
         cx.notify();
     }
