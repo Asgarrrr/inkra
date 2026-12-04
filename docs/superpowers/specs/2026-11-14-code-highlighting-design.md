@@ -324,14 +324,15 @@ whose splices span the note.
 
 ### D8. A note lands with its colours
 
-The layer's open function, `fn(&str, Instant) -> Vec<Chunk>`, runs in the open's
-background task (decoration layer D8). It runs `inkra_markdown::parse` on the
-text, then lexes the blocks in document order until the deadline. The parse
-cannot stop at the deadline, so a text over `OPEN_PARSE_LIMIT` bytes skips it:
-the open function returns no chunk, and D7 colours the note from
-the main thread and the background task. The parse at the limit takes at most
-4 ms, half the landing deadline. `cargo bench -p inkra-markdown --bench parse`
-measured these medians on 2026-11-15:
+The layer's open function, `fn(&ParsedText, Instant) -> Vec<Chunk>`, runs in
+the open's background task (decoration layer D8). The core parsed the text
+before it, and the deadline starts after that parse. The function lexes the
+blocks in document order until the deadline. A text's size gates nothing: the
+core's parse runs for every note, and the first frame needs it anyway. On a
+note over 500 000 bytes, which an earlier size limit kept from the open
+function, the first frame comes at most the lex's 8 ms later than before, and
+it comes coloured. The core's parse, by `cargo bench -p inkra-markdown --bench
+parse` medians on 2026-11-15:
 
 | Bytes     | `parse` median |
 | --------- | -------------- |
@@ -340,8 +341,7 @@ measured these medians on 2026-11-15:
 | 2 000 000 | 14.29 ms       |
 | 4 000 000 | 28.78 ms       |
 
-So `OPEN_PARSE_LIMIT` is 500 000 bytes, the largest measured size within
-4 ms. A lexable block over
+A lexable block over
 `MAIN_THREAD_BUDGET` gets no chunk there, so one large block cannot spend the
 whole deadline; the first hearing finds it inexact and sends it to the
 background task (D10). Every other block it reaches gets its block chunk,
@@ -656,7 +656,7 @@ light. The look is tuned after it ships, as for code blocks.
   marks `block_marks` gives on the same blocks.
 - `inkra-highlight`, `#[test]` on `open_chunks` (D8): every block before the
   deadline; past it, only the empty chunks of unknown-language blocks and of
-  blocks over `BLOCK_LIMIT` (deviation 11, S2b deviation 11); none over `OPEN_PARSE_LIMIT`, all at the limit;
+  blocks over `BLOCK_LIMIT` (deviation 11, S2b deviation 11); a 4 MB text coloured before the deadline;
   none for a block over `MAIN_THREAD_BUDGET`, which spends no deadline check, and one at the budget.
 - `inkra-highlight`, Bash: `cat <<''` ended by an empty line; `cat <<A <<B`
   with both bodies; `<<-` with tab-indented tags.

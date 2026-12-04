@@ -318,7 +318,9 @@ S2's choices:
   offset: a wheel scroll on an inactive group would leave a pinned top anchor
   stale. Revisit when a user notices the jump.
 - One parse per buffer version, shared by every view of the buffer through the
-  `Parses` global *(delegated)*. N views of one note parse once per edit.
+  `Parses` global *(delegated)*. N views of one note parse once per edit. A
+  note's first version takes the parse its open made off the main thread
+  (`parses::buffer`).
 - Shaping stays per view, since each view has its own width *(delegated)*.
 
 S3's choices:
