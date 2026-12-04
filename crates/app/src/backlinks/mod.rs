@@ -60,13 +60,16 @@ fn activate(fcx: &mut Activation) {
     let (Some(index), Some(vault)) = (fcx.index(), fcx.vault()) else {
         return;
     };
-    let panel = fcx.new(|cx| BacklinksPanel::new(index, vault, cx));
+    let shown = fcx.shown();
+    let panel = fcx.new(|cx| {
+        let mut panel = BacklinksPanel::new(index, vault, cx);
+        panel.set_file(shown, cx);
+        panel
+    });
     // A note linking to itself lists itself.
     fcx.subscribe(&panel, |event: &FileActivated, fcx| {
         fcx.open(event.file, None, event.open);
     });
-    let shown = fcx.shown();
-    fcx.update(&panel, |panel, cx| panel.set_file(shown, cx));
     fcx.on_note_shown({
         let panel = panel.clone();
         move |file, fcx| fcx.update(&panel, |panel, cx| panel.set_file(file, cx))

@@ -58,14 +58,6 @@ impl Activation<'_, '_> {
         self.fcx.shown()
     }
 
-    pub(crate) fn update<T: 'static, R>(
-        &mut self,
-        entity: &Entity<T>,
-        f: impl FnOnce(&mut T, &mut Context<T>) -> R,
-    ) -> R {
-        self.fcx.update(entity, f)
-    }
-
     /// `A` is one of the manifest's commands; `f` runs on each dispatch of it.
     ///
     /// # Panics
