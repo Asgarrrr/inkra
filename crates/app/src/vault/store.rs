@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, Subscription, Task, prelude::*};
+use inkra_markdown::ParsedText;
 use inkra_text::Buffer;
 use inkra_vault::{EntryId, Fs, Pending, Scans, Stamp, Vault, VaultError};
 
@@ -11,6 +12,7 @@ use super::renaming::Renaming;
 use super::session::{Lifecycle, Location, OpenNote, PendingSave, Sessions};
 use super::{Cause, Failed, Failure, Op};
 use crate::decorations;
+use crate::editor::parses;
 
 /// A file's path and what reading it returned.
 pub(crate) type BytesRead = (PathBuf, inkra_vault::Result<Vec<u8>>);
@@ -206,11 +208,12 @@ impl NoteStore {
         let openers = decorations::openers(cx);
 
         cx.spawn(async move |this, cx| {
-            let (loaded, opened) = match cx
+            let (parsed, stamp, opened) = match cx
                 .background_spawn(async move {
                     let loaded = fs.load(&path).await?;
-                    let opened = decorations::run_openers(&loaded.text, &openers, Instant::now());
-                    Ok::<_, VaultError>((loaded, opened))
+                    let parsed = ParsedText::new(loaded.text);
+                    let opened = decorations::run_openers(parsed.text(), &openers, Instant::now());
+                    Ok::<_, VaultError>((parsed, loaded.stamp, opened))
                 })
                 .await
             {
@@ -226,8 +229,7 @@ impl NoteStore {
                 // Two clicks on one unopened note race; the second must not
                 // replace a buffer already typed into.
                 if this.sessions.note(id).is_none() {
-                    let stamp = loaded.stamp;
-                    let buffer = cx.new(|_| Buffer::new(loaded.text));
+                    let buffer = parses::buffer(parsed, cx);
                     decorations::seed(&buffer, opened, cx);
                     this.track(id, buffer, Location::Vault, stamp, cx);
                     cx.notify();

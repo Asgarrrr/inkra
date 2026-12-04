@@ -8,12 +8,12 @@ use gpui::{
     TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px,
     size,
 };
-use inkra_text::Buffer;
+use inkra_markdown::ParsedText;
 use inkra_vault::{Fs, RealFs, Stamp, Vault, VaultError};
 
 use crate::Quit;
 use crate::app_files::{cache_file, session_file};
-use crate::editor::EditorView;
+use crate::editor::{EditorView, parses};
 use crate::feature::{BUILTIN, Registry};
 use crate::keymap::key_bindings;
 use crate::last_vault;
@@ -124,7 +124,7 @@ pub(crate) fn build_shell(
             notice,
         ),
         Launch::Note(path, text, stamp) => {
-            let buffer = cx.new(|_| Buffer::new(text));
+            let buffer = parses::buffer(ParsedText::new(text), cx);
             let editor = cx.new(|cx| EditorView::new(buffer.clone(), cx));
             let notes = cx.new(|cx| NoteStore::detached(fs, buffer, path, stamp, cx));
             (Some(editor), notes, None, None)

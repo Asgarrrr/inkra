@@ -8,10 +8,12 @@ use std::time::Instant;
 use futures::executor::block_on;
 use gpui::{Entity, Subscription, TestAppContext, prelude::*};
 use inkra_index::{Group, NoteIndex, NoteMatch, NoteQuery};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, Serial, Vault};
 
+use crate::editor::parses;
 use crate::index::IndexSync;
 use crate::vault::{AUTOSAVE_DELAY, ConflictPreserved, Failed, NoteStore, Op};
 
@@ -47,7 +49,8 @@ pub(crate) fn detached_store(
 ) -> (Entity<Buffer>, Entity<NoteStore>) {
     // Loaded, not fabricated: a fabricated stamp would mismatch on the first write and mint a conflict file.
     let loaded = block_on(fs.load(Path::new(path))).expect("the caller inserts the file first");
-    let buffer = cx.update(|cx| cx.new(|_| Buffer::new(loaded.text)));
+    let parsed = ParsedText::new(loaded.text);
+    let buffer = cx.update(|cx| parses::buffer(parsed, cx));
     let notes = cx.update(|cx| {
         let buffer = buffer.clone();
         cx.new(|cx| NoteStore::detached(fs, buffer, PathBuf::from(path), loaded.stamp, cx))

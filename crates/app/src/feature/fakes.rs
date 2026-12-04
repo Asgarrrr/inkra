@@ -39,6 +39,7 @@ thread_local! {
     static DELAY: Cell<Option<Duration>> = const { Cell::new(None) };
     static SILENT: Cell<bool> = const { Cell::new(false) };
     static UNBOUNDED: Cell<bool> = const { Cell::new(false) };
+    static OPENS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A pane whose one element takes keyboard focus.
@@ -217,6 +218,11 @@ pub(crate) fn pane_activations() -> usize {
     PANE_ACTIVATIONS.get()
 }
 
+/// How many times `open_todo` ran on this thread; the test scheduler runs background tasks there too.
+pub(crate) fn open_count() -> usize {
+    OPENS.get()
+}
+
 /// The warning colour over the to-do marker `word` at `start`.
 fn todo_mark((start, word): (usize, &str)) -> (Range<ByteOffset>, MarkStyle) {
     let warning = MarkStyle {
@@ -231,6 +237,7 @@ fn todo_mark((start, word): (usize, &str)) -> (Range<ByteOffset>, MarkStyle) {
 /// Marks each to-do marker of `text` before `deadline`, unless `set_unbounded` lifted it, in one
 /// chunk that ends where it stopped.
 pub(crate) fn open_todo(text: &str, deadline: Instant) -> Vec<Chunk> {
+    OPENS.set(OPENS.get() + 1);
     let mut stop = text.len();
     let mut marks = Vec::new();
     for found in text.match_indices("TODO") {
