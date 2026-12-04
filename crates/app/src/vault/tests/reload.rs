@@ -17,6 +17,7 @@ use crate::buffer_events::Reloaded;
 use crate::editor::parses;
 use crate::test_support::{autosave, conflicts, edit, entry_id, opened, scan_notes};
 use crate::vault::NoteStore;
+use crate::vault::reload::diff_and_parse;
 
 const A: &str = "/vault/a.md";
 
@@ -267,6 +268,41 @@ async fn two_reloads_before_a_read_serve_the_last_text(cx: &mut TestAppContext) 
     let read = cx.update(|cx| parses::parsed(&buffer, cx));
 
     assert_eq!(*read, parse("- two"));
+}
+
+/// No view reads between them, as on a parked tab's note.
+#[gpui::test]
+async fn a_reload_then_an_edit_before_a_read_serves_the_edit(cx: &mut TestAppContext) {
+    let (fs, _notes, _a, buffer) = open_a(cx, "alpha").await;
+
+    fs.insert_file(A, "# theirs");
+    cx.run_until_parked();
+    edit(&buffer, cx, "- ");
+    let read = cx.update(|cx| parses::parsed(&buffer, cx));
+
+    assert_eq!(*read, parse("- # theirs"));
+}
+
+#[gpui::test]
+async fn two_reloads_on_a_note_no_view_shows_then_a_read_parse_nothing(cx: &mut TestAppContext) {
+    let (fs, _notes, _a, buffer) = open_a(cx, "alpha").await;
+    let misses = parses::parse_count();
+
+    fs.insert_file(A, "# one");
+    cx.run_until_parked();
+    fs.insert_file(A, "- two");
+    cx.run_until_parked();
+    let _read = cx.update(|cx| parses::parsed(&buffer, cx));
+
+    assert_eq!(parses::parse_count() - misses, 0, "the last reload missed");
+}
+
+#[test]
+fn a_touch_parses_nothing() {
+    let (diff, parsed) = diff_and_parse(Version::default(), "alpha", "alpha".to_owned());
+
+    assert!(diff.hunks().is_empty());
+    assert!(parsed.is_none(), "a touch parsed its text");
 }
 
 #[gpui::test]

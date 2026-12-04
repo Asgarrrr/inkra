@@ -518,9 +518,9 @@ number.
     first frame parses nothing. Every note open parses off the main thread,
     with or without a layer; the `note-buffer-born-parsed` ast-grep rule refuses
     a `Buffer::new` elsewhere in `app` outside `NameField`, the bench and tests.
-    A reload parses its new text beside its diff and seeds that parse at the
-    snapshot's version when the apply moved it; a seed that cannot be stored
-    drops the one that waits. Zed parses after the buffer exists, keyed by
+    A reload parses its new text beside its diff when the diff edits something;
+    `parses::adopt` keeps that parse at the version the apply makes. Zed parses
+    after the buffer exists, keyed by
     version, with a 1 ms main-thread wait; we parse in the load task, because a
     first frame without the parse draws raw markup and then reflows. The
     deadline starts after the parse, so on a note over 500 000 bytes the first

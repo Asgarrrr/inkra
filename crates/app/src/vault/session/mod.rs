@@ -88,15 +88,14 @@ impl OpenNote {
     }
 
     /// `None` when the buffer moved since the snapshot: it is dirty and keeps its edits. `parsed`
-    /// is the text the diff makes, seeded for the version it lands at.
+    /// is the text the diff makes, kept for the version it lands at.
     pub(super) fn did_reload(
         &mut self,
         diff: &Arc<Diff>,
-        parsed: ParsedText,
+        parsed: Option<ParsedText>,
         stamp: Stamp,
         cx: &mut App,
     ) -> Option<Adopt> {
-        let snapshot = self.buffer.read(cx).version();
         let applied = self.buffer.update(cx, |buffer, cx| {
             let applied = buffer.apply_diff(diff);
             if applied && !diff.hunks().is_empty() {
@@ -109,9 +108,8 @@ impl OpenNote {
             return None;
         }
         self.saved_version = self.buffer.read(cx).version();
-        // A touch lands no edit: a seed at the snapshot would serve the next edit's version.
-        if self.saved_version != snapshot {
-            parses::seed_reload(&self.buffer, snapshot, parsed, cx);
+        if let Some(parsed) = parsed {
+            parses::adopt(&self.buffer, parsed, cx);
         }
         self.failures = 0;
         Some(Adopt(self.writer(), stamp))
