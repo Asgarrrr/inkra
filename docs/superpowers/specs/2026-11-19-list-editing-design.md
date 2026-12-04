@@ -1775,8 +1775,8 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
   803 µs and 8.94 → 9.12 ms; `markdown_parse/500000` 5.13 → 5.09 ms. The checks stay within the
   parses' noise at every size.
 
-- **The quote part's end, kept once (MD-01, MD-03).** `gutter()` computed the column where the
-  quote scan stops and kept only bytes. `list_edit` re-derived it in `quote_scan`, which drifted
+- 2026-12-04: the quote part's end, kept once, and `Indent` the one column that crosses lines (D2,
+  D9). `gutter()` computed the column where the quote scan stops and kept only bytes. `list_edit` re-derived it in `quote_scan`, which drifted
   once (the partial tab), and elsewhere compared columns from the line's start across lines, or
   against a line it wrote. `Gutter` now keeps `QuoteEnd`, from the one scan `scan_quotes`;
   `Indent` is the one column that crosses lines, and a raw column is private to `items` (D9). The
@@ -1954,13 +1954,15 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   stands before a `>` of the copied quote part: a tab's stop is absolute. `>>  \t-|\tb` gives
   `>>  \t-\n>> |\tb`, where `b` turns from code into a paragraph. Base wrote `> > \tb` and kept it
   code, as `> > ` happens to be four columns wide. Against base, on the 1,706,325 generated `↩`
-  cases, 979 tails differ in kind where both edit; the counts take every leaf kind, and no tail
-  turns into a rule. In 620 the tail's kind changes here and not on base: 601 from code (523 into
-  a paragraph, 75 into a fence, 3 into no leaf), and 19 from tight item text (9 into a fence, 5
-  into a heading, 5 into a paragraph). 89 of the 620 break quotes too. In the other 359, base
-  changes the kind and the tail keeps it here: `>>  - \n>>  \t    co|de` gives
-  `>>  - \n>>  \t    co\n>>        de`, where `de` stays code. A split inside indented code that keeps
-  the code's indent waits (roadmap).
+  cases, 979 tails differ in kind where both edit. In 620 the tail's kind changes here and not on
+  base: 601 from code (523 into a paragraph, 75 into a fence, 3 into tight item text past the
+  code), and 19 from tight item text (9 into a fence, 5 into a heading, 5 into a paragraph). The
+  tail can also turn into a rule: ` > - -\n   > a\n>   x\n>>      1.|\t-\t- -` writes `\n>> `
+  at the caret, and `\t-\t- -` turns from code into a thematic break. 89 of the 620 break quotes
+  too; 7 more splits break them where the tail keeps its kind and a line below it changes, 6 of
+  them under a fence. In the other 359, base changes the kind and the tail keeps it here:
+  `>>  - \n>>  \t    co|de` gives `>>  - \n>>  \t    co\n>>        de`, where `de` stays code. A
+  split inside indented code that keeps the code's indent waits (roadmap).
 - An item inside an inner quote gets no item part, and the judge checks gutter holders only:
   `- a\n  > - b\n  >   - c\n  >  |   d` takes `d` out of `c`, while `d` stays in `b`, as on base.
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
