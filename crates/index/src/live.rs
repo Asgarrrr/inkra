@@ -1,7 +1,6 @@
-//! A `NoteIndex` kept current from five inputs: vault entries changed, a note saved, a load
-//! slot free, a load or save landed, a foreground turn ended (its merge landing in `merged`).
-//! It reads no file and no clock and spawns nothing: each input returns the work to run, and
-//! the caller runs it where it wants.
+//! A `NoteIndex` kept current through `LiveIndex::turn`: a `Turn` takes the inputs, and the
+//! turn's end returns the work they made due as `Effects`. It reads no file and no clock and
+//! spawns nothing: the caller runs each job where it wants.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;

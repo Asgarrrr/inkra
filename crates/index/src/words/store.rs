@@ -62,7 +62,7 @@ impl Words {
         }
     }
 
-    /// Drops `id`'s words and frees its ordinal.
+    /// Drops `id`'s words and unmaps its ordinal, which is never minted again.
     pub(crate) fn remove(&mut self, id: EntryId) {
         let Some(ordinal) = self.ordinals.remove(id) else {
             return;
