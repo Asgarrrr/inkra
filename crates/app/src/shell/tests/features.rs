@@ -377,3 +377,62 @@ fn disabling_quick_open_closes_its_picker_mid_query(cx: &mut TestAppContext) {
     assert!(picker.upgrade().is_none(), "nothing holds the picker");
     assert_eq!(tab_files(&window, &mut visual), (vec![Some(a)], 0));
 }
+
+/// gpui runs the first listener of an action type: a feature command or move action on a core
+/// action type would never run. With every feature off, none of their types has a listener.
+#[gpui::test]
+fn no_feature_action_is_a_core_action(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    let off: Vec<_> = feature::BUILTIN
+        .manifests()
+        .iter()
+        .map(|manifest| format!(r#""{}":false"#, manifest.id.name()))
+        .collect();
+    fs.insert_file(SETTINGS, format!(r#"{{"features":{{{}}}}}"#, off.join(",")));
+    let switches = block_on(settings::load(
+        &*fs,
+        Path::new("/vault"),
+        &settings::Settings::default(),
+    ))
+    .settings
+    .features;
+    cx.update(bind);
+    let (window, _sidebar, notes) = open_vault_with(
+        cx,
+        Arc::clone(&fs) as Arc<dyn Fs>,
+        Registry::new(&feature::BUILTIN, &switches),
+    );
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let a = crate::test_support::entry_id(&notes, &mut visual, "a");
+    open(&window, &mut visual, a);
+    let editor = editor(&window, &mut visual);
+    window
+        .update(&mut visual, |_, window, cx| {
+            window.focus(&editor.focus_handle(cx), cx);
+        })
+        .unwrap();
+    visual.run_until_parked();
+    let available = |action: &dyn gpui::Action, visual: &mut VisualTestContext| {
+        window
+            .update(visual, |_, window, cx| window.is_action_available(action, cx))
+            .unwrap()
+    };
+    assert!(
+        available(&crate::sidebar::NewNote, &mut visual),
+        "the frame is drawn: a core action is available"
+    );
+
+    let actions = feature::BUILTIN.manifests().iter().flat_map(|manifest| {
+        let commands = manifest.commands.iter().map(|decl| decl.action);
+        commands.chain(manifest.panes.iter().map(|pane| pane.move_action))
+    });
+    for action in actions {
+        let action = action.build();
+        assert!(
+            !available(&*action, &mut visual),
+            "{} has a core listener",
+            action.name()
+        );
+    }
+}

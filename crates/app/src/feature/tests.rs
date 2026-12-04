@@ -3,11 +3,12 @@ use std::hint::black_box;
 use gpui::KeyBindingContextPredicate;
 
 use super::fakes::{
-    CATALOG, CLASH_FAKE, EAGER_CATALOG, PANE_CATALOG, PANE_FAKE_DECL, TODO_CATALOG,
+    CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, TODO_CATALOG,
 };
-use super::{BUILTIN, Catalog, FeatureId, Manifest};
+use super::{BUILTIN, Catalog, CommandDecl, FeatureId, Manifest, Registry};
 use crate::decorations::{LayerDecl, LayerId};
-use crate::pane::PaneDecl;
+use crate::pane::{PaneDecl, UnitAction};
+use crate::settings::Switches;
 use crate::shell::FILES_PANE;
 
 /// Every catalog a shell is built from.
@@ -29,7 +30,6 @@ fn manifest(id: &'static str) -> Manifest {
         after_first_frame: false,
         commands: &[],
         panes: &[],
-        buttons: &[],
         layers: &[],
         activate: |_| {},
     }
@@ -67,39 +67,50 @@ fn every_feature_id_is_a_key_context_identifier() {
     }
 }
 
+#[derive(Clone, Default, PartialEq, Debug, gpui::Action)]
+#[action(namespace = feature_tests, no_json)]
+struct CarriesData(usize);
+
 #[test]
-fn every_feature_command_is_a_unit_action() {
-    let manifests = catalogs().into_iter().flat_map(Catalog::manifests);
-    for manifest in manifests.copied().chain([&CLASH_FAKE]) {
-        for decl in manifest.commands {
-            let action = (decl.action)();
-            assert_eq!(
-                std::mem::size_of_val(&*action),
-                0,
-                "{}: {}",
-                manifest.id.name(),
-                action.name()
-            );
-        }
-    }
+#[should_panic(expected = "a command or move action is a unit action")]
+fn an_action_with_data_is_refused() {
+    UnitAction::of::<CarriesData>();
 }
 
 #[test]
-fn every_contributed_button_runs_a_command_of_its_feature() {
-    for manifest in BUILTIN.manifests() {
-        for contributed in manifest.buttons {
-            let action = (contributed.button.action)().as_any().type_id();
-            assert!(
-                manifest
-                    .commands
-                    .iter()
-                    .any(|decl| (decl.action)().as_any().type_id() == action),
-                "{}: {}",
-                manifest.id.name(),
-                contributed.button.id
-            );
-        }
+fn no_catalog_gives_one_action_type_two_listeners() {
+    for catalog in catalogs() {
+        assert!(catalog.shared_action().is_none());
     }
+}
+
+/// A registry on `manifests`, which checks their action types as a shell's does at launch.
+fn registry(manifests: Vec<Manifest>) -> Registry {
+    let catalog = Box::leak(Box::new(catalog(manifests)));
+    Registry::new(catalog, &Switches::default())
+}
+
+#[test]
+#[should_panic(expected = "two commands or move actions share")]
+fn a_pane_moved_by_a_core_pane_s_action_is_refused() {
+    let twin = Box::leak(Box::new(PaneDecl {
+        move_action: FILES_PANE.move_action,
+        ..PANE_FAKE_DECL
+    }));
+    registry(vec![Manifest {
+        panes: panes(&[twin]),
+        ..manifest("twin")
+    }]);
+}
+
+#[test]
+#[should_panic(expected = "two commands or move actions share")]
+fn a_command_on_its_own_pane_s_move_action_is_refused() {
+    registry(vec![Manifest {
+        commands: vec![CommandDecl::new::<MovePaneFakeToOtherDock>(&[])].leak(),
+        panes: panes(&[&PANE_FAKE_DECL]),
+        ..manifest("mover")
+    }]);
 }
 
 #[test]
