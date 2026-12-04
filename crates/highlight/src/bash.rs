@@ -131,6 +131,13 @@ impl Tokens<'_> {
         if self.in_arith() {
             return self.arith(at);
         }
+        if let Some(end) = self.regex(at) {
+            return end;
+        }
+        // A conditional's words are operands, whatever a line end or a `$( … )` left behind.
+        if self.state.top() == Some(Nest::Cond) {
+            self.state.prev = Prev::Test;
+        }
         let bytes = self.line.as_bytes();
         let rest = &bytes[at..];
         match rest[0] {
@@ -200,6 +207,10 @@ impl Tokens<'_> {
                     return close + 1;
                 }
                 let (entry, next) = match prev {
+                    Prev::Test if cond::opens_substitution(bytes, at) => {
+                        (Nest::TestParen, Prev::Other)
+                    }
+                    Prev::Test if self.state.top() == Some(Nest::Cond) => (Nest::Cond, Prev::Test),
                     Prev::Test => (Nest::TestParen, Prev::Test),
                     _ => (Nest::Paren, Prev::Other),
                 };
@@ -240,7 +251,19 @@ impl Tokens<'_> {
         if let Some((class, next)) = whole(prev, word) {
             self.sink.push(at..end, class);
             self.state.prev = next;
-            return end;
+            let in_cond = self.state.top() == Some(Nest::Cond);
+            return match word {
+                "[[" => {
+                    self.state.push(Nest::Cond);
+                    end
+                }
+                "]]" if in_cond => {
+                    self.state.pop();
+                    end
+                }
+                "=~" if in_cond => self.open_regex(end),
+                _ => end,
+            };
         }
         if matches!(prev, Prev::Other | Prev::Declare)
             && let Some((name, op, value)) = assignment(word)
@@ -358,6 +381,10 @@ pub(crate) fn lex(
         (tokens.state.open == Open::Nothing).then(|| tokens.step(at))
     });
     if tokens.state.open == Open::Nothing && (tokens.comment || !continues(line)) {
+        // A line end ends a regex's word as a blank does; inside its parens it is text.
+        if tokens.state.top() == Some(Nest::Regex) {
+            tokens.state.pop();
+        }
         tokens.state.prev = match tokens.state.prev {
             Prev::Command | Prev::Declare | Prev::Fn | Prev::Test => Prev::Other,
             prev => prev,
