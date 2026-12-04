@@ -43,14 +43,14 @@ fn builds(c: &mut Criterion) {
         let vault = vault(layout);
         c.bench_function(&format!("live layout {layout} 50k"), |b| {
             b.iter_with_large_drop(|| {
-                let mut live = LiveIndex::new(4);
+                let mut live = LiveIndex::new(4, false);
                 let ((), effects) = live.turn(&vault, |turn: &mut Turn<'_>| turn.vault_changed());
                 let built = effects.build.expect("a scanned vault builds").run();
                 (live, built)
             });
         });
         // The first build is a layout; every later one finds the same notes, so `Stamps`.
-        let mut live = LiveIndex::new(4);
+        let mut live = LiveIndex::new(4, false);
         drop(rebuild(&mut live, &vault));
         c.bench_function(&format!("live stamps {layout} 50k"), |b| {
             b.iter_with_large_drop(|| rebuild(&mut live, &vault));

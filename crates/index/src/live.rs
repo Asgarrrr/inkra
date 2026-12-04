@@ -83,12 +83,13 @@ struct Launch {
 
 // A getter added to this `impl` joins `Seen` in `live/model_tests.rs`, or D5's check misses it.
 impl LiveIndex {
-    /// `slots`: how many loads may run at once.
+    /// `slots`: how many loads may run at once. `awaits_cache`: every queue and merge holds until
+    /// `Turn::cached` lands the cache outcome (P7).
     ///
     /// # Panics
     /// If `slots` is 0: no note would ever load.
     #[must_use]
-    pub fn new(slots: usize) -> Self {
+    pub fn new(slots: usize, awaits_cache: bool) -> Self {
         assert!(slots > 0, "a live index needs a load slot");
         Self {
             index: NoteIndex::default(),
@@ -100,7 +101,11 @@ impl LiveIndex {
             forgotten: HashSet::new(),
             loading: Vec::new(),
             build: Build::default(),
-            cache: Cache::default(),
+            cache: if awaits_cache {
+                Cache::Awaited
+            } else {
+                Cache::Off
+            },
             rebuild_due: false,
             last: None,
             note_sets: 0,
