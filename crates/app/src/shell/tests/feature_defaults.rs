@@ -3,7 +3,7 @@
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
-use super::features::{shell_with, switch};
+use super::features::{SETTINGS, shell_with, switch};
 use crate::feature::Registry;
 use crate::feature::fakes::late::{LATE_CATALOG, LATE_FAKE_VIEW};
 use crate::settings::Switches;
@@ -30,4 +30,16 @@ fn a_feature_off_by_default_stays_off_until_its_switch_says_on(cx: &mut TestAppC
     switch(&fs, "late_fake", true, &mut visual);
 
     assert_eq!(late_state(window, &mut visual), (true, true));
+}
+
+/// A settings file that names no feature leaves each at its default, as at launch.
+#[gpui::test]
+fn a_settings_file_without_its_key_leaves_a_feature_off_by_default_off(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&LATE_CATALOG, &Switches::default()));
+
+    fs.insert_file(SETTINGS, r#"{"features":{}}"#);
+    visual.run_until_parked();
+
+    assert_eq!(late_state(window, &mut visual), (false, false));
 }
