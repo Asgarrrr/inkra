@@ -8,7 +8,7 @@ use proptest::prelude::*;
 
 use super::{
     Added, COPIES, Candidate, Changed, Check, DIFFERENTIAL, Place, Plan, Removed, Who, Window,
-    failed, failed_whole, failing, replaced, spliced,
+    copy_for_parse, failed, failed_whole, failing,
 };
 use crate::list_edit::{Doc, continue_list, hunk, indent_items, notes, outdent_items};
 use crate::splice::Map;
@@ -100,7 +100,7 @@ fn read_plan(old: Doc<'_>, new: Doc<'_>, hunks: &[Hunk]) -> Plan {
             parent: was[at].parent().map(Who::Old),
             previous: old.previous_sibling(at).map(Who::Old),
         };
-        let marker = replaced(hunks, was[at].marker.get()).then_some(is[to].marker);
+        let marker = map.replaces(was[at].marker.get()).then_some(is[to].marker);
         if marker.is_some() || place != kept {
             plan.changed.push(Changed {
                 item: at,
@@ -126,7 +126,7 @@ fn moves(text: &str, at: usize) -> Result<(), TestCaseError> {
         let Some(edit) = command(text, &markdown, caret.clone()) else {
             continue;
         };
-        let (copy, len) = spliced(text, &edit.hunks);
+        let (copy, len) = copy_for_parse(text, &edit.hunks);
         let new = Doc {
             text: &copy[..len],
             markdown: &edit.parsed,

@@ -7,7 +7,7 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::Window;
 use crate::list_edit::check::differential::{agreed, edit};
-use crate::list_edit::check::{Added, Changed, Place, Plan, Removed, WINDOWS, Who, spliced};
+use crate::list_edit::check::{Added, Changed, Place, Plan, Removed, WINDOWS, Who, copy_for_parse};
 use crate::list_edit::{Doc, continue_list};
 use crate::parse;
 
@@ -29,7 +29,7 @@ fn window(text: &str, caret: usize) -> Range<usize> {
 
 /// The old span of the window `hunks` and `plan` make on `text`.
 fn narrowed(text: &str, hunks: &[Hunk], plan: &Plan) -> Range<usize> {
-    let (markdown, (copy, len)) = (parse(text), spliced(text, hunks));
+    let (markdown, (copy, len)) = (parse(text), copy_for_parse(text, hunks));
     let parsed = parse(&copy);
     let old = Doc {
         text,

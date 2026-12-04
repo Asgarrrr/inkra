@@ -8,9 +8,10 @@ use std::ops::Range;
 use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
-use super::{Plan, Who, mapped};
+use super::{Plan, Who};
 use crate::list_edit::{Doc, Kind};
 use crate::spans::{line_ranges, line_start};
+use crate::splice::Map;
 use crate::{Gutter, Item, LeafKind};
 
 /// A span of the old text and the same span of the result, each from a line start to a line
@@ -261,9 +262,7 @@ impl Sync<'_> {
     fn same(&self, old: usize, new: usize) -> bool {
         let (was, is) = (self.old.doc, self.new.doc);
         let marker = self.old.item(old).marker.get();
-        let planned = self
-            .plan
-            .marker_of(self.hunks, old, marker, |at| mapped(self.hunks, at));
+        let planned = self.plan.marker_of(&mut Map::new(self.hunks), old, marker);
         let kind = |doc: Doc<'_>, item: &Item| Kind::at(doc.text, item.marker.get()).byte();
         self.plan.removal(old).is_none()
             && planned == Some(self.new.item(new).marker.get())

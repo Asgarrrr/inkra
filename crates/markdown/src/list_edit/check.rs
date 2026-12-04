@@ -118,18 +118,12 @@ impl Plan {
     }
 
     /// Where old item `item`, its marker at `marker`, opens in the result: at its planned marker,
-    /// else at `map` of its own; `None` when a hunk rewrites it and the plan gives no place.
-    fn marker_of(
-        &self,
-        hunks: &[Hunk],
-        item: usize,
-        marker: usize,
-        map: impl FnOnce(usize) -> usize,
-    ) -> Option<usize> {
+    /// else where `map` lands its own; `None` when a hunk rewrites it and the plan gives no place.
+    fn marker_of(&self, map: &mut Map<'_, Hunk>, item: usize, marker: usize) -> Option<usize> {
         match self.change(item).and_then(|changed| changed.marker) {
             Some(planned) => Some(planned.get()),
             // A rewritten marker's place comes from the plan alone.
-            None => (!replaced(hunks, marker)).then(|| map(marker)),
+            None => (!map.replaces(marker)).then(|| map.at(marker)),
         }
     }
 }
@@ -139,7 +133,7 @@ pub(super) const PARSES: usize = 3;
 
 /// The parse of the result `candidate` makes, when it holds.
 pub(super) fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     #[cfg(test)]
     COPIES.set(COPIES.get() + 1);
     let parsed = parse(&copy);
@@ -176,42 +170,13 @@ pub(super) fn first_holding(
 
 /// `text` with `hunks` applied, then a `\n` when it lacks one, so `parse` reads it as the result
 /// and copies it no second time; and the result's length.
-pub(super) fn spliced(text: &str, hunks: &[Hunk]) -> (String, usize) {
+pub(super) fn copy_for_parse(text: &str, hunks: &[Hunk]) -> (String, usize) {
     let mut copy = splice::spliced(text, hunks);
     let len = copy.len();
     if !copy.ends_with('\n') {
         copy.push('\n');
     }
     (copy, len)
-}
-
-/// Where the old offset `at` lands in the result, by the map.
-pub(super) fn mapped(hunks: &[Hunk], at: usize) -> usize {
-    Map::new(hunks).at(at)
-}
-
-/// Where the result offset `at` lies in the old text; `None` when a hunk writes it.
-pub(super) fn unmapped(hunks: &[Hunk], at: usize) -> Option<usize> {
-    let mut growth = 0isize;
-    for hunk in hunks {
-        let start = hunk.range.start.get().saturating_add_signed(growth);
-        if at < start {
-            break;
-        }
-        if at < start + hunk.text.len() {
-            return None;
-        }
-        growth += hunk.growth();
-    }
-    Some(at.saturating_add_signed(-growth))
-}
-
-/// Whether a hunk replaces the byte at `at`, which the map then cannot place.
-pub(super) fn replaced(hunks: &[Hunk], at: usize) -> bool {
-    let next = hunks.partition_point(|hunk| hunk.range.end.get() <= at);
-    hunks
-        .get(next)
-        .is_some_and(|hunk| hunk.range.start.get() <= at)
 }
 
 /// Whether each entry's item is past the one before it.
@@ -275,7 +240,7 @@ impl<'a> Check<'a> {
 /// The conditions `candidate` fails, by number; condition 3 runs only once condition 1 holds.
 #[cfg(test)]
 pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     let parsed = parse(&copy);
     let new = Doc {
         text: &copy[..len],
@@ -288,7 +253,7 @@ pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
 /// reference the narrowing must agree with.
 #[cfg(test)]
 pub(super) fn failed_whole(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     let parsed = parse(&copy);
     let new = Doc {
         text: &copy[..len],

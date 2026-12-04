@@ -3,7 +3,7 @@
 
 use super::cursors::span;
 use super::lines::fallback;
-use super::{Changed, Check, Who, unmapped};
+use super::{Changed, Check, Who};
 use crate::list_edit::{Doc, Kind};
 use crate::spans::line_start;
 use crate::splice::Map;
@@ -30,8 +30,7 @@ impl Check<'_> {
             if plan.removal(at).is_some() {
                 continue;
             }
-            let Some(marker) = plan.marker_of(hunks, at, old[at].marker.get(), |at| map.at(at))
-            else {
+            let Some(marker) = plan.marker_of(&mut map, at, old[at].marker.get()) else {
                 return false;
             };
             expected.push((marker, Who::Old(at)));
@@ -125,7 +124,7 @@ impl Check<'_> {
     /// The start of the old line whose fallback item lies at result offset `marker`, when the map
     /// places one there.
     fn old_fallback(&self, marker: usize) -> Option<usize> {
-        let at = unmapped(self.hunks, marker)?;
+        let at = Map::new(self.hunks).back(marker)?;
         fallback_at(self.old, at).then(|| self.old.line_at(at).range.start)
     }
 }
