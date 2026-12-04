@@ -297,6 +297,25 @@ async fn two_reloads_on_a_note_no_view_shows_then_a_read_parse_nothing(cx: &mut 
     assert_eq!(parses::parse_count() - misses, 0, "the last reload missed");
 }
 
+#[gpui::test]
+async fn a_reload_refused_by_an_edit_keeps_the_edits_parse(cx: &mut TestAppContext) {
+    let (fs, notes, _a, buffer) = open_a(cx, "alpha").await;
+    let release = notes.update(cx, |notes, _| notes.hold_reload());
+    fs.insert_file(A, "# theirs");
+    cx.run_until_parked();
+    edit(&buffer, cx, "- ");
+    let _edited = cx.update(|cx| parses::parsed(&buffer, cx));
+    let misses = parses::parse_count();
+
+    release.send(()).expect("the reload waits on the gate");
+    cx.run_until_parked();
+    let read = cx.update(|cx| parses::parsed(&buffer, cx));
+
+    assert_eq!(text(&buffer, cx), "- alpha");
+    assert_eq!(*read, parse("- alpha"), "the refused reload's parse landed");
+    assert_eq!(parses::parse_count() - misses, 0);
+}
+
 #[test]
 fn a_touch_parses_nothing() {
     let (diff, parsed) = diff_and_parse(Version::default(), "alpha", "alpha".to_owned());
