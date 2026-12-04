@@ -48,6 +48,7 @@ mod feature_budget;
 mod feature_defaults;
 mod feature_launch;
 mod feature_modals;
+mod feature_palette;
 mod feature_wiring;
 mod features;
 mod files_header;
