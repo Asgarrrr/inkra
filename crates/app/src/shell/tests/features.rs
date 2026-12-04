@@ -10,7 +10,7 @@ use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
 use super::theme_picker::pick;
-use super::{editor, open, open_vault_with};
+use super::{editor, no_vault, open, open_vault_with};
 use crate::feature::fakes::PingFake;
 use crate::feature::{self, CommandDecl, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;
@@ -233,6 +233,19 @@ fn no_vault_renders_no_feature(cx: &mut TestAppContext) {
     assert!(!palette_lists_ping(window, &mut visual));
     press_ping(&mut visual);
     assert_eq!(ping(&mut visual), None);
+}
+
+/// A `FeatureIx` comes only from a vault's registry, so a shell with no vault refuses one.
+#[gpui::test]
+#[should_panic(expected = "the shell has no vault")]
+fn a_command_on_a_shell_with_no_vault_panics(cx: &mut TestAppContext) {
+    let (window, mut visual) = no_vault(cx, &Arc::new(MemFs::new()));
+    let (ping, _) = fakes_on().enabled().next().expect("ping starts on");
+    window
+        .update(&mut visual, |shell, window, cx| {
+            shell.run_command(ping, UnitAction::of::<PingFake>(), window, cx);
+        })
+        .unwrap();
 }
 
 #[gpui::test]

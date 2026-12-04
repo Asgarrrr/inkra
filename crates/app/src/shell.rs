@@ -314,6 +314,24 @@ impl AppShell {
         self.create(New::Dir, window, cx);
     }
 
+    /// # Panics
+    /// With no vault. A `FeatureIx` and a `Begun` come only from the vault's registry, so a caller
+    /// holding one reads this.
+    fn panes(&self) -> &VaultPanes {
+        let Some(panes) = &self.panes else {
+            panic!("the shell has no vault");
+        };
+        panes
+    }
+
+    /// As `panes`.
+    fn panes_mut(&mut self) -> &mut VaultPanes {
+        let Some(panes) = &mut self.panes else {
+            panic!("the shell has no vault");
+        };
+        panes
+    }
+
     /// Reveals the tree first: the name field it focuses must be drawn.
     fn create(&mut self, new: New, window: &mut Window, cx: &mut Context<Self>) {
         self.reveal(FILES, window, cx);
@@ -327,13 +345,6 @@ impl AppShell {
 
 #[cfg(any(test, feature = "shot"))]
 impl AppShell {
-    fn panes(&self) -> &VaultPanes {
-        let Some(panes) = &self.panes else {
-            panic!("a vault is open");
-        };
-        panes
-    }
-
     pub(crate) fn tree_focus_handle(&self, cx: &App) -> FocusHandle {
         self.panes().sidebar.read(cx).focus_handle(cx)
     }

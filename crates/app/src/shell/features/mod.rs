@@ -63,16 +63,17 @@ impl AppShell {
 
     /// Activates the dormant feature whose pane `view` is, once that pane shows (spec D6).
     pub(super) fn wake_pane(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
-        let begun = self
-            .features()
-            .and_then(|features| features.begin(features.owner(view)?));
-        if let Some(begun) = begun {
+        let features = &self.panes().features;
+        if let Some(begun) = features
+            .owner(view)
+            .and_then(|feature| features.begin(feature))
+        {
             self.activate(begun, window, cx);
         }
     }
 
     fn activate_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for begun in self.features().map(Registry::due).unwrap_or_default() {
+        for begun in self.panes().features.due() {
             self.activate(begun, window, cx);
         }
     }
@@ -84,13 +85,10 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(begun) = self.features().and_then(|features| features.begin(feature)) {
+        if let Some(begun) = self.panes().features.begin(feature) {
             self.activate(begun, window, cx);
         }
-        let handler = self
-            .features()
-            .and_then(|features| features.handler(feature, action));
-        if let Some(handler) = handler {
+        if let Some(handler) = self.panes().features.handler(feature, action) {
             self.timed(feature, window, cx, |mut fcx| handler(&mut fcx));
         }
     }
@@ -98,22 +96,17 @@ impl AppShell {
     /// Its slot stays dormant until `finish` stores what it wired.
     fn activate(&mut self, begun: Begun, window: &mut Window, cx: &mut Context<Self>) {
         let manifest = begun.manifest();
-        // Unreachable `else`s: `begun` came from the vault's registry, and nothing clears `panes`.
-        let Some(wired) = self.timed(begun.feature(), window, cx, |fcx| {
+        let wired = self.timed(begun.feature(), window, cx, |fcx| {
             let mut activation = Activation::wiring(fcx, manifest);
             (manifest.activate)(&mut activation);
             activation.wired()
-        }) else {
-            return;
-        };
+        });
         for (view, entry) in &wired.panes {
             if !self.is_visible(*view) {
                 entry.hidden(cx);
             }
         }
-        let Some(panes) = &mut self.panes else {
-            return;
-        };
+        let panes = self.panes_mut();
         panes.features.finish(begun, wired.handle);
         for (view, entry) in wired.panes {
             panes.entries.insert(view, entry);
@@ -124,16 +117,15 @@ impl AppShell {
     }
 
     /// Logs a line past the budget (spec D11). `feature` is active or activating: a command runs
-    /// only from its handle, and its subscriptions and its modal end at its switch-off. `None` with
-    /// no vault, where no feature exists.
+    /// only from its handle, and its subscriptions and its modal end at its switch-off.
     fn timed<R>(
         &mut self,
         feature: FeatureIx,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(FeatureCx) -> R,
-    ) -> Option<R> {
-        let panes = self.panes.as_ref()?;
+    ) -> R {
+        let panes = self.panes();
         let name = panes.features.manifest(feature).id.name();
         let (index, vault) = (panes.links.clone(), panes.vault.clone());
         let started = Instant::now();
@@ -149,7 +141,7 @@ impl AppShell {
         if over_budget(took) {
             log::warn!("feature {name} took {took:.1?}, over its 2 ms budget");
         }
-        Some(result)
+        result
     }
 
     /// Every feature's layers, in catalog then manifest order, each on while its feature is
@@ -227,10 +219,9 @@ impl AppShell {
                     }
                 }
             });
-            if let Some(vault) = &mut self.panes {
-                for pane in panes {
-                    vault.entries.remove(&pane.id);
-                }
+            let entries = &mut self.panes_mut().entries;
+            for pane in panes {
+                entries.remove(&pane.id);
             }
         }
         Self::install_layers(self.catalog, self.features(), cx);
