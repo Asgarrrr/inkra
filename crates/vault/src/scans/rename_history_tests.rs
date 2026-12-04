@@ -163,18 +163,23 @@ impl World {
     }
 
     /// An outside step took the file at `path`: the note it is, by our saves, by the live vault or
-    /// by the walk waiting to swap, is in the window "Data safety" accepts.
+    /// by the walk waiting to swap, is in the window "Data safety" accepts. A vault's path counts
+    /// as our rename on disk moved it: F9 may have untracked the inode, so the path is all that names it.
     fn expose(&mut self, now: usize, identity: FileIdentity, path: &Path) {
         let walked = self
             .walked
             .as_ref()
             .and_then(|(scanned, _, _)| scanned.result.as_ref().ok())
             .map(|walked| &walked.vault);
+        let on_disk = |listed: &RelPath| match &self.renaming {
+            Some((_, from, to)) if listed.starts_with(from) => listed.moved(from, to),
+            _ => listed.clone(),
+        };
         for note in 0..FILES.len() {
             let id = self.ids[note];
             let named = |vault: &Vault| {
                 vault.entry(id).is_some_and(|entry| {
-                    entry.identity == identity || Self::absolute(&entry.path) == path
+                    entry.identity == identity || Self::absolute(&on_disk(&entry.path)) == path
                 })
             };
             if self.files[note] == Some(identity) || named(&self.live) || walked.is_some_and(named)
