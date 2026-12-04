@@ -141,6 +141,13 @@ static FRAGMENTS: &[&str] = &[
     "a:hover",
     "--x",
     "^=",
+    "<script>",
+    "</script>",
+    "<style>",
+    "</style>",
+    ",",
+    "function ",
+    "interface ",
 ];
 
 proptest! {
