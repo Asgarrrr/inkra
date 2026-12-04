@@ -386,6 +386,16 @@ fn a_step_that_changes_nothing_is_no_undo_step() {
             &[Timed(0, 3, 3, "x"), Finalize, Timed(50, 3, 4, "")],
             &["abcx", "abc", "ab"],
         ),
+        (
+            "a run that cancels after a seal",
+            &[
+                Timed(0, 3, 3, "x"),
+                Finalize,
+                Timed(50, 4, 4, "y"),
+                Timed(100, 4, 5, ""),
+            ],
+            &["abc", "ab"],
+        ),
     ];
 
     for (row, changes, after_each_undo) in rows {
@@ -424,6 +434,36 @@ fn a_transact_that_changes_nothing_keeps_the_redo_stack() {
     );
     assert!(buf.redo().is_some());
     assert_eq!(buf.text(), "abc");
+}
+
+/// A save holds the version of `abcx`; once the step drops, `abcy` must not reach it again.
+#[test]
+fn a_version_dropped_with_its_step_is_never_minted_again() {
+    let mut buf = abc();
+    apply(&mut buf, &[Change::Timed(0, 3, 3, "x")]);
+    let typed = buf.version();
+    apply(
+        &mut buf,
+        &[Change::Timed(50, 3, 4, ""), Change::Timed(100, 3, 3, "y")],
+    );
+
+    assert_eq!(buf.text(), "abcy");
+    assert_ne!(buf.version(), typed);
+}
+
+#[test]
+fn a_dropped_step_leaves_its_splices_in_the_log() {
+    let mut buf = abc();
+    let mark = buf.edit_mark();
+    apply(
+        &mut buf,
+        &[Change::Timed(0, 3, 3, "x"), Change::Timed(50, 3, 4, "")],
+    );
+    assert_eq!(buf.edits_since(mark).map(Iterator::count), Some(2));
+
+    assert!(buf.undo().is_some());
+    assert_eq!(buf.text(), "ab");
+    assert_eq!(buf.edits_since(mark).map(Iterator::count), Some(3));
 }
 
 #[test]
