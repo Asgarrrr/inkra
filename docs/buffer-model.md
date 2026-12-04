@@ -92,22 +92,22 @@ Redo follows one rule: a change of the text clears the redo stack, and a transac
 that changes nothing clears nothing. A run that cancels has already cleared redo with
 its first key, which did change the text.
 
-A transaction and the open step each hold a `Hull`: their edits, composed into one splice,
-with the text that splice replaced (`before`). The edits and `before` live in one value,
-so no check reads one step's `before` against another step's edits. Each edit folds into
-it as `Splice::then` folds lengths. An
-edit inside the hull changes nothing of `before`. An edit that reaches past either end
+An open transaction (`Txn`) and the open step each hold a `Hull`: their edits, composed
+into one splice, with the text that splice replaced (`before`). The edits and `before` live
+in one value, so no check reads one step's `before` against another step's edits. Each edit
+folds into it as `Splice::then` folds lengths. An
+edit inside the splice changes nothing of `before`. An edit that reaches past either end
 adds the bytes it newly covers: no earlier edit of the step touched them, so they are
-old text. The step changes nothing when `before` equals the text under the hull. The
-lengths decide first, in O(1); only a level hull is compared, once, and the compare
+old text. The step changes nothing when `before` equals the text the splice inserted. The
+lengths decide first, in O(1); only a level splice is compared, once, and the compare
 stops at the first byte that differs. No check replays an edit, so its cost does not
 grow with the step's edits.
 
-Until an edit reaches past the hull, `before` is the first edit's removed text, read
+Until an edit reaches past the splice, `before` is the first edit's removed text, read
 where the edit keeps it. The first edit that reaches past copies it into the hull once,
-and the hull grows from there. A transaction folds its own edits the same way, and the
+and the copy grows from there. A transaction folds its own edits the same way, and the
 step folds the transaction's hull. So a one-edit transaction copies nothing, and no
-byte is copied twice, except when a transaction whose own hull grew joins an open step.
+byte is copied twice, except when a transaction whose own hull made a copy joins an open step.
 
 The copy lives only on the open step, and goes when the step closes or drops. A typing
 run holds none. A `⌫` run into old text holds the bytes it erased: 10,000 `⌫` hold

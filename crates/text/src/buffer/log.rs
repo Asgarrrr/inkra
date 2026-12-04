@@ -39,7 +39,7 @@ impl Splice {
         let start = self.at.min(next.at);
         let end = (self.at + self.inserted_len).max(next.at + next.removed_len) - next.removed_len
             + next.inserted_len;
-        // The text grew by both splices' growth, so the hull spanned that much less before.
+        // The text grew by both splices' growth, so the composed splice spanned that much less before.
         let inserted_len = end - start;
         Self {
             at: start,

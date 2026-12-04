@@ -524,7 +524,7 @@ fn a_backspace_run_into_old_text_copies_each_erased_byte_once() {
     assert_eq!(buf.text(), "abc");
 }
 
-/// The hull ends past the shorter text the erase leaves.
+/// The step's splice ends past the shorter text the erase leaves.
 #[test]
 fn an_erase_over_a_run_and_text_on_both_sides_folds_into_one_step() {
     let mut buf = Buffer::new("abcd");
@@ -540,7 +540,7 @@ fn an_erase_over_a_run_and_text_on_both_sides_folds_into_one_step() {
 }
 
 /// `⌫` at the end, then a key and `⌫` at the start, alternating in one run: the step's edits grow,
-/// its hull does not.
+/// its splice does not.
 #[test]
 fn a_level_key_compares_the_hull_however_many_edits_the_step_holds() {
     let mut buf = Buffer::new("abcdefgh");

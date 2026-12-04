@@ -68,7 +68,7 @@ impl Hull {
 
     /// Folds `next`, which replaced `removed` in the text this hull led to; `text` is the text after it.
     fn then(&mut self, next: Splice, removed: &[u8], text: &str) {
-        let hull = self.splice.then(next);
+        let splice = self.splice.then(next);
         let text = text.as_bytes();
         let (start, end) = (
             self.splice.at.get(),
@@ -77,7 +77,7 @@ impl Hull {
         let (at, past) = (next.at.get(), (next.at + next.removed_len).get());
         if at < start {
             let front = &removed[..start.min(past) - at];
-            // A gap before the hull sits after `next`, so `text` holds it shifted.
+            // A gap before the splice sits after `next`, so `text` holds it shifted.
             let gap = &text[at + next.inserted_len..][..start.saturating_sub(past)];
             let before = self.grown();
             before.extend(front.iter().chain(gap));
@@ -93,15 +93,15 @@ impl Hull {
             #[cfg(test)]
             COPIED.set(COPIED.get() + gap.len() + back.len());
         }
-        self.splice = hull;
+        self.splice = splice;
         debug_assert_eq!(
             self.before().0.len() + self.before().1.len(),
-            hull.removed_len,
-            "the old text and the hull disagree"
+            splice.removed_len,
+            "the old text and the splice disagree"
         );
     }
 
-    /// Whether the text under the hull, in `text`, is the text the hull replaced.
+    /// Whether the text the splice inserted, as `text` holds it, is the text the splice replaced.
     pub(super) fn changes_nothing(&self, text: &str) -> bool {
         let Splice {
             at,
