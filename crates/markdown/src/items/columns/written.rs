@@ -103,13 +103,11 @@ pub(crate) struct Written {
 }
 
 impl Written {
-    /// `source`'s bytes through its `depth`th `>`, then a space when that `>` has no blank there.
+    /// `source`'s bytes through its `depth`th `>`, then the blank an open quote takes.
     /// A prefix of a line scans as the line did, so every `>` keeps the columns it took.
     pub(crate) fn quotes(source: Option<&Gutter>, text: &str, depth: usize) -> Self {
         let mut written = Self::through(source, text, depth);
-        if written.pen.quote.open {
-            written.push_str(" ");
-        }
+        written.pad(0);
         written
     }
 
