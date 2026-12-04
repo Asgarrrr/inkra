@@ -184,6 +184,21 @@ fn a_released_buffer_drops_its_entry_and_a_late_publish_is_a_no_op(cx: &mut Test
     assert_eq!(cx.update(|cx| decorations::tracked(cx)), 0);
 }
 
+/// The layer goes off between the open functions' read and the landing, as a note's load may
+/// straddle a switch: the landing makes no entry (deviation 12).
+#[gpui::test]
+fn a_landing_after_the_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
+    cx.update(fakes::declare_todo);
+    let buffer = cx.new(|_| Buffer::new("TODO\n"));
+    let opened = cx
+        .update(|cx| decorations::run_openers("TODO\n", &decorations::openers(cx), Instant::now()));
+
+    cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
+    cx.update(|cx| decorations::seed(&buffer, opened, cx));
+
+    assert_eq!(cx.update(|cx| decorations::tracked(cx)), 0);
+}
+
 #[gpui::test]
 fn switching_off_removes_the_colours_and_on_restores_them(cx: &mut TestAppContext) {
     let (fs, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO\n");
