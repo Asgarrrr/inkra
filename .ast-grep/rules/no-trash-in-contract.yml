@@ -10,9 +10,9 @@ rule:
     # The name, not the call: a method call, a path call, a function value and a macro argument alike.
     - any:
         - kind: field_identifier
-          regex: '^trash$'
+          regex: '^(r#)?trash$'
         - kind: identifier
-          regex: '^trash$'
+          regex: '^(r#)?trash$'
     # It passes a path no code creates, so no mutant can hand the OS a file.
     - not:
         inside:
