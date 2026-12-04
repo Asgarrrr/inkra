@@ -26,14 +26,12 @@ impl FeatureId {
     /// `name` is also the feature's key context, so a `const` outside `[a-z_]+` fails the build.
     pub(crate) const fn new(name: &'static str) -> Self {
         let mut bytes = name.as_bytes();
-        assert!(!bytes.is_empty(), "a feature id matches [a-z_]+");
+        let mut form = !bytes.is_empty();
         while let [byte, rest @ ..] = bytes {
-            assert!(
-                byte.is_ascii_lowercase() || *byte == b'_',
-                "a feature id matches [a-z_]+"
-            );
+            form &= byte.is_ascii_lowercase() || *byte == b'_';
             bytes = rest;
         }
+        assert!(form, "a feature id matches [a-z_]+");
         Self(name)
     }
 
