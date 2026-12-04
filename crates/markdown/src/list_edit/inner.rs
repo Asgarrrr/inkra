@@ -87,10 +87,12 @@ impl<'a> Line<'a> {
         let content = doc.content_indent(item.or_else(|| self.holder())?);
         let items = &doc.markdown.structure.items;
         let line = ByteOffset::new(self.range.start);
-        let open = self
-            .quotes_in_holder()
+        let quotes = self.quotes_in_holder();
+        let above = quotes
+            .binary_search_by_key(&line, |quote| quote.start)
+            .unwrap_or_else(|at| at);
+        let open = quotes[..above]
             .iter()
-            .take_while(|quote| quote.start < line)
             .filter(|quote| quote.end >= line)
             .count();
         Some(InnerWalk::new(
