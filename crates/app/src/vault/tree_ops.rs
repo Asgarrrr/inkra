@@ -52,8 +52,8 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(cause) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
-                    // An open dirty note has a save pending, whatever refused the trash: `Drop` cancelled a gone note's.
-                    if this.is_dirty(id, cx) {
+                    // A failed trash gives back the save `Drop` cancelled; a preempted save already ran.
+                    if pending == PendingSave::Drop {
                         this.schedule_save(id, AUTOSAVE_DELAY, cx);
                     }
                     this.fail(id, Op::Trash, cause, cx);

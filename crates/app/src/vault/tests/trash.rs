@@ -188,6 +188,23 @@ async fn a_trash_whose_preempted_write_failed_keeps_the_note_and_its_file(cx: &m
     });
 }
 
+/// The trash preempted the save, not dropped it: its refusal owes no save, and the save path retries no lasting fault.
+#[gpui::test]
+async fn a_refused_trash_does_not_retry_a_save_that_failed_for_good(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, _b) = two_notes(cx, &fs);
+    let buffer = opened(&store, cx, a).await;
+    let (failed, _failures) = failures(&store, cx);
+    edit(&buffer, cx, "X");
+    fs.make_unwritable("/vault/a.md");
+
+    assert!(!store.update(cx, |store, cx| store.trash(a, cx)).await);
+    cx.executor().advance_clock(AUTOSAVE_DELAY * 2);
+    cx.run_until_parked();
+
+    assert_eq!(*failed.borrow(), [(a, Op::Save), (a, Op::Trash)]);
+}
+
 /// `Ops::cancel` returning the chain before the line that clears
 /// `scheduled` would leave that flag stuck, and the note silently never
 /// written again.
