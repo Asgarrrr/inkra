@@ -168,7 +168,8 @@ As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/registry.rs`, `shell/
 distinct ids, distinct pane ids, a pane id that is not a core pane's, distinct layer names, a
 layer that is its manifest's, and layers that imply `after_first_frame`. `TypeId ==` is not
 const, so `Registry::new` asserts in every build that no two commands or move actions share an
-action type, core panes' included, and a test runs the check on every catalog. A command is its
+action type, core panes' included. Every shell test builds a registry, so each test catalog meets
+the assert. A command is its
 action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. A handler is
 `Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
 the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` for a dormant

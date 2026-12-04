@@ -5,6 +5,7 @@ use futures::executor::block_on;
 use gpui::KeyBindingContextPredicate;
 use inkra_vault::mem_fs::MemFs;
 
+use super::fakes::wiring::{FOREIGN_CATALOG, HOLD_CATALOG, PICK_CATALOG};
 use super::fakes::{
     CATALOG, EAGER_CATALOG, MovePaneFakeToOtherDock, PANE_CATALOG, PANE_FAKE_DECL, TODO_CATALOG,
 };
@@ -16,14 +17,17 @@ use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::{self, Settings, Switches};
 use crate::shell::FILES_PANE;
 
-/// Every catalog a shell is built from.
-fn catalogs() -> [&'static Catalog; 5] {
+/// The built-in catalog and every fake one.
+fn catalogs() -> [&'static Catalog; 8] {
     [
         &BUILTIN,
         &CATALOG,
         &EAGER_CATALOG,
         &PANE_CATALOG,
         &TODO_CATALOG,
+        &HOLD_CATALOG,
+        &FOREIGN_CATALOG,
+        &PICK_CATALOG,
     ]
 }
 
@@ -80,13 +84,6 @@ struct CarriesData(usize);
 #[should_panic(expected = "a command or move action is a unit action")]
 fn an_action_with_data_is_refused() {
     UnitAction::of::<CarriesData>();
-}
-
-#[test]
-fn no_catalog_gives_one_action_type_two_listeners() {
-    for catalog in catalogs() {
-        assert_eq!(catalog.shared_action(), None);
-    }
 }
 
 /// A registry on `manifests`, which checks their action types as a shell's does at launch.
