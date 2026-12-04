@@ -147,7 +147,7 @@ vault, two watchers and two session writers share one session file. Several
 windows must solve that anyway, but this feature should not.
 
 **Several windows.** The maintainer wants several windows and tab tear-off
-eventually (`docs/roadmap.md`, Application, `180-219`). B does not block it: a
+eventually; no roadmap entry records it yet. B does not block it: a
 window is one shell, and a second window is `open_window` with the same
 builder. The open action then only picks "this window" or "a new window", as
 Zed's `OpenPathPromptMode` does (`workspace.rs:1602`). This spec builds no

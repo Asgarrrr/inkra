@@ -474,7 +474,7 @@ The grammars compile in parallel, so the slowest grammar bounds their share.
    into `inkra-index` and its benches, against "one role per crate". `inkra-app`
    would put a `Window`-free algorithm where its tests need gpui, against "a
    test that needs no `Window` stays out of `app`". The build adds the crate
-   to `CLAUDE.md` (Architecture), to `allowed_edges` (`scripts/check.sh:21`),
+   to `CLAUDE.md` (Architecture), to `allowed_edges` in `scripts/check.sh`,
    and to `examine_globs` and `test_package` in `.cargo/mutants.toml`.
 
 2. **The output type is a sorted vector of `(Range<ByteOffset>, TokenClass)`
