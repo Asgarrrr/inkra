@@ -415,10 +415,10 @@ In the running app, a panic in `activate` aborts the process, in every build. No
 sets `panic`, so the panic unwinds, but every activation runs under one of gpui's `extern "C"`
 entry points: the dispatcher's task trampoline, or an AppKit key, mouse or draw handler. None of
 them catches the unwind, and an unwind out of an `extern "C"` function aborts with "panic in a
-function that cannot unwind". Under a test's `catch_unwind`, the process lives on: nothing wired
-is kept and the slot stays dormant, so the feature activates again. The shell stores the handle
-and the panes only once `activate` returns, so they drop as the panic unwinds. The panic test
-pins this invariant: nothing is stored before `finish`.
+function that cannot unwind". The shell stores the handle and the panes only once `activate`
+returns. The panic test pins this invariant, nothing is stored before `finish`: under its
+`catch_unwind`, what the activation wired drops as the panic unwinds. It pins no recovery, since
+the running app never reaches one.
 
 ### D7. The switch, per vault
 

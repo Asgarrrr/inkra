@@ -76,28 +76,19 @@ fn has_entry(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool
         .unwrap()
 }
 
+/// The hold fake wires an entity, a subscription, a listener and a pane, then panics before its
+/// `finish`: what it wired drops as the panic unwinds (spec D6).
 #[gpui::test]
-fn a_panic_in_activate_leaves_the_feature_dormant_and_holding_nothing(cx: &mut TestAppContext) {
+fn nothing_an_activation_wires_is_stored_before_its_finish(cx: &mut TestAppContext) {
     let (_fs, window, mut visual, _a, b) = hold_shell(cx);
     wiring::set_panic(true);
     assert!(!wake(window, &mut visual));
-
-    assert!(!has_entry(window, &mut visual));
-    assert_eq!(wiring::held_alive(), [false]);
-
     wiring::set_panic(false);
-    assert!(
-        wake(window, &mut visual),
-        "still dormant, so it activates again"
-    );
-    assert!(has_entry(window, &mut visual));
+
     open(&window, &mut visual, b);
-    assert_eq!(wiring::held_alive(), [false, true]);
-    assert_eq!(
-        wiring::shown_heard(),
-        1,
-        "the panicked one's listener is gone"
-    );
+    assert!(!has_entry(window, &mut visual), "no pane entry");
+    assert_eq!(wiring::held_alive(), [false], "no entity");
+    assert_eq!(wiring::shown_heard(), 0, "no listener");
 }
 
 #[gpui::test]
