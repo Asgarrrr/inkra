@@ -100,3 +100,14 @@ fn the_line_pairing_finds_each_list_in_its_order() {
     assert_eq!(generics.end(9), Some(12));
     assert!(generics.ends.get().is_some());
 }
+
+/// The pairing starts at the first list it answers, so it cannot answer an earlier one.
+#[test]
+#[should_panic(expected = "a list before the line's pairing")]
+fn a_list_asked_before_the_pairing_starts_fails_loudly() {
+    let spaces = " ".repeat(80);
+    let line = format!("f<A{spaces}>(x) + g<B{spaces}>(y)");
+    let generics = Generics::new(line.as_bytes());
+    assert_eq!(generics.end(line.rfind('<').unwrap()), Some(line.len() - 3));
+    generics.end(1);
+}

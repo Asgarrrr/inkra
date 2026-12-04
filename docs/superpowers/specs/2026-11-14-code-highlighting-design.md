@@ -1410,7 +1410,9 @@ Zed's `highlights.scm` for its language, as in S3.
       The frozen lexer holds that state; `docs/roadmap.md` records the fix.
     - The line's pairing starts at the first `<` whose look-ahead is
       undecided. Lexers ask in the line's order, from code, so a `"` that
-      closes a string carried from the line above opens nothing.
+      closes a string carried from the line above opens nothing. The
+      pairing keeps its start, and a list asked before it panics: the
+      table cannot answer it.
     - Deviation: the walk does not tell group kinds apart. In the
       mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
     - At the list's own level the walk follows the lexer's stack: a `{`

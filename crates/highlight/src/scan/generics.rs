@@ -19,7 +19,8 @@ pub(crate) type LiteralEnd = fn(&[u8], usize) -> Option<usize>;
 pub(crate) struct Generics<'a> {
     bytes: &'a [u8],
     literal: Option<LiteralEnd>,
-    ends: OnceCell<Vec<(usize, usize)>>,
+    /// The `<` the line's pairing starts at, and `pair`'s answer from there.
+    ends: OnceCell<(usize, Vec<(usize, usize)>)>,
 }
 
 impl<'a> Generics<'a> {
@@ -60,8 +61,12 @@ impl<'a> Generics<'a> {
     #[cold]
     #[inline(never)]
     fn paired_end(&self, open: usize) -> Option<usize> {
-        // From the first undecided `<`: lexers ask in the line's order, from code, never a literal.
-        let ends = self.ends.get_or_init(|| self.pair(open));
+        // From the first undecided `<`, which a lexer asks from code, so never inside a literal.
+        let (from, ends) = self.ends.get_or_init(|| (open, self.pair(open)));
+        assert!(
+            *from <= open,
+            "a list before the line's pairing, at {open}, from {from}"
+        );
         let index = ends.binary_search_by_key(&open, |&(open, _)| open).ok()?;
         Some(ends[index].1)
     }
