@@ -33,7 +33,7 @@ impl NoteStore {
         let fs = Arc::clone(&self.fs);
         let tree_mutations = Arc::clone(&self.tree_mutations);
         self.queue(id, pending, cx, async move |this, cx| {
-            let _tree = tree_mutations.lock().await;
+            let tree = tree_mutations.lock().await;
             // Resolved here, not at issue time: a delete queued behind a
             // rename must use the path after the move.
             let Ok(target) = this.update(cx, |this, cx| this.trash_target(id, cx)) else {
@@ -46,6 +46,7 @@ impl NoteStore {
                 }
                 None => Ok(()),
             };
+            drop(tree);
 
             this.update(cx, |this, cx| {
                 if let Err(error) = removed {

@@ -165,7 +165,8 @@ Every fs op on a note resolves its path through `NoteStore::path_of`:
 - **Our tree mutations reach the vault in the order the disk saw them.** Our
   rename, trash and create each hold `NoteStore::tree_mutations`, one
   store-wide `futures::lock::Mutex`, from reading their paths in the vault to
-  their `Fs` call's return. A rename holds it on to its update. Each mutation
+  their `Fs` call's return. A rename holds it on to its update, which writes
+  the vault; trash's and create's updates do not. Each mutation
   therefore reads the paths the one before it left. Without it, a folder
   renamed while its child's `Fs::rename` ran moved the child's old row, and the
   child's update then found it off its old path: the vault listed the child
