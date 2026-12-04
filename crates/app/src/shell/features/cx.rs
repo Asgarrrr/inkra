@@ -18,6 +18,9 @@ pub(crate) struct FeatureCx<'a, 'b> {
     pub(super) window: &'a mut Window,
     pub(super) cx: &'a mut Context<'b, AppShell>,
     pub(super) feature: FeatureIx,
+    /// The shell's vault's, cloned where the context is built: a feature exists only with a vault.
+    pub(super) index: Entity<IndexSync>,
+    pub(super) vault: Entity<Vault>,
 }
 
 impl FeatureCx<'_, '_> {
@@ -29,13 +32,12 @@ impl FeatureCx<'_, '_> {
         entity.update(self.cx, f)
     }
 
-    /// `None` with no vault: `expect_used` is denied, so the type says it.
-    pub(crate) fn index(&self) -> Option<Entity<IndexSync>> {
-        self.shell.panes.as_ref().map(|panes| panes.links.clone())
+    pub(crate) fn index(&self) -> Entity<IndexSync> {
+        self.index.clone()
     }
 
-    pub(crate) fn vault(&self) -> Option<Entity<Vault>> {
-        self.shell.panes.as_ref().map(|panes| panes.vault.clone())
+    pub(crate) fn vault(&self) -> Entity<Vault> {
+        self.vault.clone()
     }
 
     /// What the last `NoteShown` carried.

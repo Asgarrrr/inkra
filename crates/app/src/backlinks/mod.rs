@@ -57,9 +57,7 @@ pub(crate) static MANIFEST: Manifest = Manifest {
 
 /// Activated once its pane shows, so `shown()` is read late and `NoteShown` keeps it current.
 fn activate(fcx: &mut Activation) {
-    let (Some(index), Some(vault)) = (fcx.index(), fcx.vault()) else {
-        return;
-    };
+    let (index, vault) = (fcx.index(), fcx.vault());
     let shown = fcx.shown();
     let panel = fcx.new(|cx| {
         let mut panel = BacklinksPanel::new(index, vault, cx);

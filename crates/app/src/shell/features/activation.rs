@@ -46,11 +46,11 @@ impl<'a, 'b> Activation<'a, 'b> {
 }
 
 impl Activation<'_, '_> {
-    pub(crate) fn index(&self) -> Option<Entity<IndexSync>> {
+    pub(crate) fn index(&self) -> Entity<IndexSync> {
         self.fcx.index()
     }
 
-    pub(crate) fn vault(&self) -> Option<Entity<Vault>> {
+    pub(crate) fn vault(&self) -> Entity<Vault> {
         self.fcx.vault()
     }
 

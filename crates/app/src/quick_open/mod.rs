@@ -47,9 +47,7 @@ pub(crate) static MANIFEST: Manifest = Manifest {
 /// No state of its own: the MRU is the shell's, read at each open.
 fn activate(fcx: &mut Activation) {
     fcx.on_command::<QuickOpen>(|fcx| {
-        let Some(links) = fcx.index() else {
-            return;
-        };
+        let links = fcx.index();
         let (shown, recent) = (fcx.shown(), fcx.recent());
         fcx.open_picker(
             |cx| QuickOpenDelegate::new(&links, shown, recent, cx),

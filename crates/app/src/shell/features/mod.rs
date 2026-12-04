@@ -133,13 +133,17 @@ impl AppShell {
         cx: &mut Context<Self>,
         f: impl FnOnce(FeatureCx) -> R,
     ) -> Option<R> {
-        let name = self.features()?.manifest(feature).id.name();
+        let panes = self.panes.as_ref()?;
+        let name = panes.features.manifest(feature).id.name();
+        let (index, vault) = (panes.links.clone(), panes.vault.clone());
         let started = Instant::now();
         let result = f(FeatureCx {
             shell: self,
             window,
             cx,
             feature,
+            index,
+            vault,
         });
         let took = started.elapsed();
         if over_budget(took) {
