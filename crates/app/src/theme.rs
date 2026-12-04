@@ -38,25 +38,6 @@ pub(crate) fn follows_system(cx: &App) -> bool {
         .is_none_or(|global| global.follows_system)
 }
 
-/// Whether a code block wraps at the column rather than scrolling; `settings.json` sets it.
-struct CodeBlockWrap(bool);
-
-impl Global for CodeBlockWrap {}
-
-/// Off unless set, so a test needs no setup.
-pub(crate) fn code_block_wrap(cx: &App) -> bool {
-    cx.try_global::<CodeBlockWrap>().is_some_and(|wrap| wrap.0)
-}
-
-/// Redraws every window, and only on a change: the layouts shape differently.
-pub(crate) fn set_code_block_wrap(wrap: bool, cx: &mut App) {
-    if code_block_wrap(cx) == wrap {
-        return;
-    }
-    cx.set_global(CodeBlockWrap(wrap));
-    cx.refresh_windows();
-}
-
 /// Redraws every window; an equal theme keeps the current pointer, so its layouts stay cached.
 fn set(theme: Arc<Theme>, follows_system: bool, cx: &mut App) {
     let same = **current(cx) == *theme;

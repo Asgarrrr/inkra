@@ -1,65 +1,19 @@
-//! The vault's theme: adopted once the window can show a notice, reloaded when its files change.
+//! The theme picker: the vault's themes listed, the pick adopted and written.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Context, SharedString, Window};
-use inkra_vault::{Fs, RelPath};
+use inkra_vault::Fs;
 
 use super::AppShell;
 use crate::theme::{
     self, Theme, builtin,
     picker::{SelectTheme, ThemeChosen, ThemeDelegate, ThemeRow},
-    store::{self, Choice, Resolved},
+    store::{self, Choice, Chosen},
 };
 
 impl AppShell {
-    pub(crate) fn adopt_theme(&mut self, resolved: Resolved, cx: &mut Context<Self>) {
-        self.themes.adopt(resolved.choice);
-        theme::set_code_block_wrap(resolved.code_block_wrap, cx);
-        // An open picker restores `before` on dismiss, so a reload must update it, not the preview.
-        if let Some(picker) = self.modal_picker::<ThemeDelegate>() {
-            picker.update(cx, |picker, _| picker.delegate.set_before(resolved.theme));
-        } else {
-            theme::install(resolved.theme, cx);
-        }
-        if !resolved.notices.is_empty() {
-            self.show_notice(resolved.notices.join("; "), None, cx);
-        }
-    }
-
-    /// Our own write's echo reloads equal colours, which `install` ignores.
-    pub(super) fn config_changed(
-        &mut self,
-        paths: &[RelPath],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !paths.iter().any(|path| self.themes.concerns(path)) {
-            return;
-        }
-        let Some((fs, root)) = self.vault_root(cx) else {
-            return;
-        };
-        let picks = self.themes.picks();
-        self.themes
-            .reload(cx.spawn_in(window, async move |shell, cx| {
-                let resolved = cx
-                    .background_spawn(async move { store::load(&*fs, &root).await })
-                    .await;
-                shell
-                    .update_in(cx, |shell, window, cx| {
-                        if let Some(switches) = &resolved.features {
-                            shell.apply_switches(switches, window, cx);
-                        }
-                        if shell.themes.picks() == picks {
-                            shell.adopt_theme(resolved, cx);
-                        }
-                    })
-                    .ok();
-            }));
-    }
-
     pub(super) fn select_theme(
         &mut self,
         _: &SelectTheme,
@@ -80,7 +34,7 @@ impl AppShell {
                 })
                 .ok();
         });
-        self.themes.listing(listing);
+        self.theme_listing = Some(listing);
     }
 
     fn open_theme_picker(
@@ -93,8 +47,7 @@ impl AppShell {
             builtin::all().map(|(name, theme)| (SharedString::from(name), theme.clone()));
         let mut rows = vec![ThemeRow {
             label: "System".into(),
-            choice: Choice::System,
-            theme: None,
+            chosen: Chosen::default(),
         }];
         rows.extend(
             builtins
@@ -102,11 +55,13 @@ impl AppShell {
                 .chain(listed)
                 .map(|(name, theme)| ThemeRow {
                     label: name.clone(),
-                    choice: Choice::Named(name),
-                    theme: Some(theme),
+                    chosen: Chosen {
+                        choice: Choice::Named(name),
+                        theme: Some(theme),
+                    },
                 }),
         );
-        let current = self.themes.choice().clone();
+        let current = self.settings.adopted().theme.choice.clone();
         let before = (!theme::follows_system(cx)).then(|| theme::current(cx).clone());
         self.toggle_picker_with(
             window,
@@ -116,10 +71,10 @@ impl AppShell {
         );
     }
 
-    fn choose_theme(&mut self, choice: &Choice, cx: &mut Context<Self>) {
+    fn choose_theme(&mut self, chosen: &Chosen, cx: &mut Context<Self>) {
         let vault = self.vault_root(cx);
-        self.themes
-            .pick(choice.clone(), vault, cx, |shell, text, cx| {
+        self.settings
+            .pick(chosen.clone(), vault, cx, |shell, text, cx| {
                 shell.show_notice(text, None, cx);
             });
     }

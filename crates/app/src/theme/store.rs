@@ -1,16 +1,14 @@
-//! The vault's theme choice in `.inkra/settings.json`, resolved to a theme (D2).
+//! A theme choice, resolved to a theme (D2), and the vault's themes.
 
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Context, SharedString, Task};
-use inkra_vault::{CONFIG_DIR, Fs, RelPath, VaultError};
-use serde_json::Value;
+use gpui::SharedString;
+use inkra_vault::{CONFIG_DIR, Fs, VaultError};
 
 pub(crate) use super::file::describe;
 use super::{Theme, builtin, file};
-use crate::settings::{self, Settings, Switches};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Choice {
@@ -32,7 +30,7 @@ impl Choice {
         }
     }
 
-    fn setting(&self) -> &str {
+    pub(crate) fn setting(&self) -> &str {
         match self {
             Self::System => Self::SYSTEM,
             Self::Named(name) => name,
@@ -40,98 +38,15 @@ impl Choice {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Resolved {
-    /// As read, even when its theme was not found.
+/// A choice and the theme it resolves to; `None` follows the system.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Chosen {
     pub(crate) choice: Choice,
-    /// `None` follows the system.
     pub(crate) theme: Option<Arc<Theme>>,
-    pub(crate) code_block_wrap: bool,
-    pub(crate) features: Option<Switches>,
-    pub(crate) notices: Vec<String>,
-}
-
-/// The adopted choice, and the tasks that load, list and write it.
-#[derive(Default)]
-pub(crate) struct ThemeStore {
-    choice: Choice,
-    /// Held: a newer reload drops it, so a stale one never lands.
-    reload: Option<Task<()>>,
-    /// Picks so far: a reload that began before the latest one must not adopt its theme.
-    picks: u64,
-    /// The vault's themes, listed before the picker opens.
-    listing: Option<Task<()>>,
-    /// The last write of the choice; the next one awaits it, so two picks land in order.
-    write: Option<Task<()>>,
-}
-
-impl ThemeStore {
-    pub(crate) fn choice(&self) -> &Choice {
-        &self.choice
-    }
-
-    pub(crate) fn adopt(&mut self, choice: Choice) {
-        self.choice = choice;
-    }
-
-    pub(crate) fn picks(&self) -> u64 {
-        self.picks
-    }
-
-    pub(crate) fn reload(&mut self, task: Task<()>) {
-        self.reload = Some(task);
-    }
-
-    pub(crate) fn listing(&mut self, task: Task<()>) {
-        self.listing = Some(task);
-    }
-
-    /// Adopts `choice` over the theme of any reload in flight, and writes it to `vault` after the previous write.
-    pub(crate) fn pick<V: 'static>(
-        &mut self,
-        choice: Choice,
-        vault: Option<(Arc<dyn Fs>, PathBuf)>,
-        cx: &mut Context<V>,
-        failed: fn(&mut V, String, &mut Context<V>),
-    ) {
-        self.choice = choice.clone();
-        self.picks += 1;
-        let Some((fs, root)) = vault else {
-            return;
-        };
-        let previous = self.write.take();
-        self.write = Some(cx.spawn(async move |view, cx| {
-            if let Some(previous) = previous {
-                previous.await;
-            }
-            let written = cx
-                .background_spawn(async move { write_choice(&*fs, &root, &choice).await })
-                .await;
-            if let Err(text) = written {
-                view.update(cx, |view, cx| failed(view, text, cx)).ok();
-            }
-        }));
-    }
-
-    /// Whether a change at `path` can change what `load` resolves.
-    pub(crate) fn concerns(&self, path: &RelPath) -> bool {
-        let config = Path::new(CONFIG_DIR);
-        let path = path.as_path();
-        if path == config || path == config.join("settings.json") {
-            return true;
-        }
-        match &self.choice {
-            Choice::Named(name) if builtin::named(name).is_none() => {
-                let themes = config.join("themes");
-                path == themes || path == themes.join(format!("{name}.json"))
-            }
-            Choice::System | Choice::Named(_) => false,
-        }
-    }
 }
 
 /// A vault can come from anywhere, and the first read runs before the window.
-const MAX_CONFIG_BYTES: u64 = 1 << 20;
+pub(crate) const MAX_CONFIG_BYTES: u64 = 1 << 20;
 
 pub(crate) async fn read_text(fs: &dyn Fs, path: &Path) -> inkra_vault::Result<String> {
     let bytes = fs.read_bytes(path, MAX_CONFIG_BYTES).await?;
@@ -140,68 +55,49 @@ pub(crate) async fn read_text(fs: &dyn Fs, path: &Path) -> inkra_vault::Result<S
     })
 }
 
-/// Never fails: a missing or broken file falls back to the system theme and says why.
-pub(crate) async fn load(fs: &dyn Fs, root: &Path) -> Resolved {
-    let config = root.join(CONFIG_DIR);
-    let mut notices = Vec::new();
-    let Settings {
-        choice,
-        code_block_wrap,
-        features,
-    } = settings::read(fs, &config, &mut notices).await;
-    let theme = match &choice {
-        Choice::System => None,
-        Choice::Named(name) => named(fs, &config, name, &mut notices).await,
-    };
-    Resolved {
-        choice,
-        theme,
-        code_block_wrap,
-        features,
-        notices,
-    }
-}
-
-async fn named(
+/// The theme `choice` names: a built-in, else a file in `.inkra/themes/`; `Err` says why none reads.
+pub(crate) async fn resolve(
     fs: &dyn Fs,
-    config: &Path,
-    name: &str,
+    root: &Path,
+    choice: &Choice,
     notices: &mut Vec<String>,
-) -> Option<Arc<Theme>> {
+) -> Result<Chosen, String> {
+    let Choice::Named(name) = choice else {
+        return Ok(Chosen::default());
+    };
+    let chosen = |theme| Chosen {
+        choice: choice.clone(),
+        theme: Some(theme),
+    };
     if let Some(theme) = builtin::named(name) {
-        return Some(theme.clone());
+        return Ok(chosen(theme.clone()));
     }
     let not_found = || format!("theme \"{name}\" not found");
     // A name is a stem in `themes/`, never a path out of it.
     if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
-        notices.push(not_found());
-        return None;
+        return Err(not_found());
     }
-    let path = config.join("themes").join(format!("{name}.json"));
-    let text = match read_text(fs, &path).await {
-        Ok(text) => text,
-        Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => {
-            notices.push(not_found());
-            return None;
+    let path = root
+        .join(CONFIG_DIR)
+        .join("themes")
+        .join(format!("{name}.json"));
+    let text = read_text(fs, &path).await.map_err(|error| {
+        if error.io_kind() == Some(ErrorKind::NotFound) {
+            not_found()
+        } else {
+            error.to_string()
         }
-        Err(error) => {
-            notices.push(error.to_string());
-            return None;
-        }
-    };
+    })?;
     let label = format!("theme \"{name}.json\"");
-    match file::parse(&text) {
-        Ok(parsed) => {
-            if !parsed.skipped.is_empty() {
-                notices.push(format!("{label}: skipped {}", parsed.skipped.join(", ")));
-            }
-            Some(Arc::new(parsed.theme))
-        }
-        Err(error) => {
-            notices.push(file::describe(&label, &error));
-            None
-        }
-    }
+    let parsed = file::parse(&text).map_err(|error| file::describe(&label, &error))?;
+    // One notice per key: a notice's text is its fault's identity (themes spec, Errors).
+    notices.extend(
+        parsed
+            .skipped
+            .iter()
+            .map(|key| format!("{label}: skipped {key}")),
+    );
+    Ok(chosen(Arc::new(parsed.theme)))
 }
 
 /// The vault's parsable themes by stem, sorted; a built-in's name, `system` and a broken file are left out.
@@ -229,30 +125,6 @@ pub(crate) async fn list(fs: &dyn Fs, root: &Path) -> Vec<(SharedString, Arc<The
     }
     themes.sort_by(|(a, _), (b, _)| a.cmp(b));
     themes
-}
-
-/// Sets `theme` in `settings.json` and keeps every other key; a file that is not an object is left alone.
-pub(crate) async fn write_choice(fs: &dyn Fs, root: &Path, choice: &Choice) -> Result<(), String> {
-    let failed =
-        |reason: &dyn std::fmt::Display| format!("Couldn't save the theme choice: {reason}");
-    let path = root.join(CONFIG_DIR).join("settings.json");
-    let not_an_object = format!("{CONFIG_DIR}/settings.json is not a JSON object");
-    let mut settings = match read_text(fs, &path).await {
-        Ok(text) => serde_json::from_str::<Value>(&text)
-            .ok()
-            .filter(Value::is_object)
-            .ok_or_else(|| failed(&not_an_object))?,
-        Err(error) if error.io_kind() == Some(ErrorKind::NotFound) => {
-            Value::Object(serde_json::Map::new())
-        }
-        Err(error) => return Err(failed(&error)),
-    };
-    settings["theme"] = Value::from(choice.setting());
-    let mut text = serde_json::to_string_pretty(&settings).map_err(|error| failed(&error))?;
-    text.push('\n');
-    fs.replace_bytes(&path, text.as_bytes())
-        .await
-        .map_err(|error| failed(&error))
 }
 
 #[cfg(test)]

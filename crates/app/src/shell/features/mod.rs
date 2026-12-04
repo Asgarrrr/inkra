@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use gpui::{Action, App, Context, Entity, EventEmitter, KeyContext, Window};
+use gpui::{Action, App, Context, EventEmitter, KeyContext, Window};
 use inkra_layout::ViewId;
 use inkra_vault::EntryId;
 
@@ -14,7 +14,6 @@ use crate::feature::{FeatureHandle, FeatureId, Registry, Slot, over_budget};
 use crate::pane::PaneDecl;
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
-use crate::vault::{ConfigChanged, NoteStore};
 
 mod activation;
 mod cx;
@@ -56,21 +55,6 @@ impl AppShell {
         for id in self.features.due() {
             self.activate(id, window, cx);
         }
-    }
-
-    pub(super) fn watch_config(
-        notes: &Entity<NoteStore>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        cx.subscribe_in(
-            notes,
-            window,
-            |shell, _notes, event: &ConfigChanged, window, cx| {
-                shell.config_changed(&event.0, window, cx);
-            },
-        )
-        .detach();
     }
 
     pub(super) fn run_command(

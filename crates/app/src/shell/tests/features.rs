@@ -9,13 +9,14 @@ use gpui::{App, Focusable, Keystroke, TestAppContext, VisualTestContext, WindowH
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
-use super::themes::pick;
+use super::theme_picker::pick;
 use super::{ab_focused, editor, open, open_vault_with, tab_files};
 use crate::feature::{self, Registry, fakes, over_budget};
 use crate::keymap::key_bindings;
 use crate::quick_open::QuickOpenDelegate;
 use crate::settings::{self, Switches};
 use crate::shell::{AppShell, Left, NoteStore};
+use crate::theme;
 
 const SETTINGS: &str = "/vault/.inkra/settings.json";
 
@@ -227,13 +228,13 @@ fn eager_shell(
     if let Some(settings) = settings {
         fs.insert_file(SETTINGS, settings);
     }
-    let switches = block_on(settings::read(
+    let switches = block_on(settings::load(
         &*fs,
-        Path::new("/vault/.inkra"),
-        &mut Vec::new(),
+        Path::new("/vault"),
+        &settings::Settings::default(),
     ))
-    .features
-    .unwrap_or_default();
+    .settings
+    .features;
     cx.update(bind);
     let (window, _sidebar, _notes) = open_vault_with(
         cx,
@@ -310,18 +311,8 @@ fn a_theme_pick_keeps_a_switch_reload_in_flight(cx: &mut TestAppContext) {
     visual.run_until_parked();
 
     assert!(!names_ping(window, &mut visual));
-}
-
-#[gpui::test]
-fn a_broken_settings_file_keeps_the_switches(cx: &mut TestAppContext) {
-    let (fs, window, mut visual) = ping_shell(cx);
-    switch_ping(&fs, false, &mut visual);
-    assert!(!names_ping(window, &mut visual));
-
-    fs.insert_file(SETTINGS, "{");
-    visual.run_until_parked();
-
-    assert!(!names_ping(window, &mut visual));
+    let dark = visual.update(|_, cx| Arc::ptr_eq(theme::current(cx), theme::builtin::dark()));
+    assert!(dark, "the pick stays");
 }
 
 fn quick_open_shown(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {

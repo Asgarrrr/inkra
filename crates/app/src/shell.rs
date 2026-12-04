@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Rgba, Window, px};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Rgba, Task, Window, px};
 use inkra_vault::{EntryId, New};
 
 use crate::decorations;
@@ -9,8 +9,9 @@ use crate::editor::EditorView;
 use crate::feature::Registry;
 use crate::pane::{CORE_PANES, sides};
 use crate::restore::Opened;
+use crate::settings::SettingsStore;
 use crate::sidebar::{Cursor, NewFolder, NewNote};
-use crate::theme::{self, store::ThemeStore};
+use crate::theme;
 use crate::vault::{GoneChanged, NoteClosed, NoteStore, Save, TrashFailed};
 
 mod activation;
@@ -36,6 +37,7 @@ mod quit;
 mod render;
 mod separator;
 mod session;
+mod settings;
 mod shown;
 mod split;
 mod surface;
@@ -114,7 +116,9 @@ pub(crate) struct AppShell {
     notice: Option<Notice>,
     /// Painted under everything where the window has no blur: an off-screen shot.
     backdrop: Option<Rgba>,
-    themes: ThemeStore,
+    /// The vault's themes, listed before the picker opens.
+    theme_listing: Option<Task<()>>,
+    settings: SettingsStore,
     features: Registry,
 }
 
@@ -222,7 +226,8 @@ impl AppShell {
             left,
             notice: unwatched.as_ref().map(Notice::unwatched),
             backdrop: None,
-            themes: ThemeStore::default(),
+            theme_listing: None,
+            settings: SettingsStore::default(),
             features,
         };
         if cfg!(debug_assertions) {

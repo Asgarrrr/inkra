@@ -30,6 +30,7 @@ use inkra_text::{Buffer, ByteOffset, Version};
 
 use crate::decorations;
 use crate::open::Open;
+use crate::settings;
 use crate::text_input::{self, Mode, TextInput};
 use crate::theme;
 use element::TextElement;
@@ -198,7 +199,7 @@ impl EditorView {
             style,
             wrap_width,
             margin,
-            code_block_wrap: theme::code_block_wrap(cx),
+            code_block_wrap: settings::code_block_wrap(cx),
             theme: theme::current(cx),
             scrolls: &self.scrolls,
             decorations: decorations::drawn(self.input.buffer(), cx),

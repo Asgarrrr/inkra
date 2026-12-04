@@ -18,8 +18,7 @@ use crate::bootstrap::{self, Launch, build_shell, vault_launch, vault_root};
 use crate::feature::Registry;
 use crate::last_vault;
 use crate::restore::Opened;
-use crate::settings::Switches;
-use crate::theme::store::{self, Resolved};
+use crate::settings::{self, Loaded, Settings};
 use crate::timeline::Timeline;
 use crate::vault::NoteStore;
 
@@ -127,19 +126,14 @@ impl AppShell {
             // Before the replace, while the old store lives: it copies out text typed during the leave.
             let left = left.then(notes.update(cx, NoteStore::flush_all), window, cx);
             // The new vault's switches, not the old shell's: a shell never builds a feature its vault disables.
-            let features = Registry::new(
-                catalog,
-                ready
-                    .resolved
-                    .features
-                    .as_ref()
-                    .unwrap_or(&Switches::default()),
-            );
+            let features = Registry::new(catalog, &ready.loaded.settings.features);
             let shell = window.replace_root(cx, |window, cx| {
                 build_shell(fs, ready.launched, ready.opened, left, features, window, cx)
             });
             window.focus(&shell.focus_handle(cx), cx);
-            shell.update(cx, |shell, cx| shell.adopt_theme(ready.resolved, cx));
+            shell.update(cx, |shell, cx| {
+                shell.adopt_settings(ready.loaded, window, cx);
+            });
             shell.read(cx).remember_vault(cx);
         });
         Ok(())
@@ -150,16 +144,16 @@ impl AppShell {
 struct Ready {
     launched: Launch,
     opened: Option<Opened>,
-    resolved: Resolved,
+    loaded: Loaded,
 }
 
 async fn read(fs: Arc<dyn Fs>, root: PathBuf, launched: Launch) -> Result<Ready, VaultError> {
     fs.check_dir(&root).await?;
     let opened = bootstrap::opened(Arc::clone(&fs), &launched).await;
-    let resolved = store::load(&*fs, &root).await;
+    let loaded = settings::load(&*fs, &root, &Settings::default()).await;
     Ok(Ready {
         launched,
         opened,
-        resolved,
+        loaded,
     })
 }

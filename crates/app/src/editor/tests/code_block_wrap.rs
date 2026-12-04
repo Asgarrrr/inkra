@@ -7,7 +7,7 @@ use super::code_block_scroll::{block, swipe_block};
 use super::{assert_x, at, close, dispatching, tall_document};
 use crate::editor::EditorView;
 use crate::editor::layout::painted_clips;
-use crate::theme::set_code_block_wrap;
+use crate::settings::set_code_block_wrap;
 
 #[gpui::test]
 fn a_wrapping_block_has_no_scroll(cx: &mut TestAppContext) {

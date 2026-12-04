@@ -106,7 +106,7 @@ Files:
 - `theme/builtin.rs` — Flexoki dark and light
 - `theme/file.rs` — the JSON format and its tolerant parse
 - `theme/markdown.rs` — `markdown_style(base, styles, &Theme)`
-- `theme/store.rs` — `ThemeStore`
+- `theme/store.rs` — `Choice`, `Chosen`, `resolve`, `list`
 - `theme/picker.rs` — `ThemeDelegate`
 
 ## Components
@@ -157,7 +157,9 @@ and clears itself when the `revision` changes.
 Colours are `#rgb`, `#rrggbb` or `#rrggbbaa`. `settings.json` is
 `{ "theme": "Solarized" }`; a missing key or `"system"` follows the system.
 Writing it reads the file as a `serde_json::Value`, sets `theme`, and writes it
-back with `Fs::replace`, so keys this version does not know survive.
+back with `Fs::replace_bytes` (`settings::write_theme`), so keys this version
+does not know survive. A file the read refuses is left alone. There is no conflict check:
+an outside save landing between the read and the rename (milliseconds) is replaced.
 
 ## Data flow
 
@@ -166,17 +168,22 @@ back with `Fs::replace`, so keys this version does not know survive.
   is named, only that theme's file, then installs the resolved theme. The first
   frame is in the right theme: no flash. A missing or broken file falls back to
   the system theme, and the error reaches the notice once the window is open.
+- **One rule.** `settings.rs` owns `settings.json`. A value that reads is taken; an absent
+  key is its default; a value that is present but does not read (the file, a key's type, a
+  theme name, a theme file) reads as the base, with one notice. The base is the file's last read, so on reload the
+  adopted value stays; at launch and ⌘O the base is the defaults. A missing file reads as
+  the base, silently: Zed's watcher keeps the last content when the file is deleted.
 - **System appearance.** With no choice, `observe_window_appearance` switches
   between Flexoki dark and light.
-- **`ThemeStore`** (entity) holds the theme list (built-ins, plus the vault's,
-  listed when the picker opens), the chosen name and the `revision`.
+- **The chosen theme.** `SettingsStore` holds it among the adopted settings.
+  `theme::store::list` lists the vault's themes when the picker opens.
   `apply(theme, cx)` does nothing when the colours are equal.
 - **Hot reload.** `inkra_vault::Watch::changed` drops every dotted path today.
   It returns `Changed::Config(path)` for a path under `<root>/.inkra/` that is
   not a temporary file. The existing consumer (`app/src/vault/watch.rs`) routes
-  it to `ThemeStore`: no second watcher. A change to the active theme's file or
-  to `settings.json` reloads and applies. The echo of our own write reloads
-  identical content, which `apply` ignores.
+  it to the shell's `SettingsStore`. Any change under `.inkra/` reloads
+  `settings.json` and the theme it names; equal values change nothing. The echo of our own
+  write reloads identical content, which `apply` ignores.
 - **Picker.** `PickerDelegate` gains `selected_changed(ix, cx)`, empty by
   default. `ThemeDelegate` previews there (`apply` without writing), restores
   the previous theme on `Dismissed`, and applies and writes on confirm.
@@ -185,22 +192,31 @@ back with `Fs::replace`, so keys this version does not know survive.
 
 | Case | Effect |
 |---|---|
-| JSON syntax error | file skipped; notice `theme "x.json": line 4: …` |
-| `appearance` missing or not `light`/`dark` | file skipped; notice names the line |
-| unknown key, invalid colour, `colors` not an object | key skipped, base value kept; notice lists the keys |
-| named theme not found | system theme; notice |
-| `settings.json` write fails | theme applied for the session; notice, via the save path's retry |
+| JSON syntax error | at launch, file skipped (system theme); on reload, the adopted theme kept; notice `theme "x.json": line 4: …` |
+| `appearance` missing or not `light`/`dark` | at launch, file skipped (system theme); on reload, the adopted theme kept; notice names the line |
+| unknown key, invalid colour, `colors` not an object | key skipped, base value kept; one notice per key |
+| named theme not found | at launch, system theme; on reload, the adopted theme kept; notice |
+| `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
+| `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
+
+A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
+shows only the notices the last read did not have. A notice's text names its file, its key and
+its cause, so equal text is the same fault read again; no notice holds two faults. At launch and ⌘O the last read is none, so
+every fault speaks. A fault that goes away and comes back speaks again. A dismissed notice stays
+dismissed, and another notice stays, while the files under `.inkra/` keep changing.
 
 ## Deviations from Zed
 
 - One `tokens!` macro instead of `Refineable` + an `Option<String>` content
   struct: per-key tolerance with one list of names (D9).
 - About 28 tokens, not about 143: a note app, not an IDE.
-- No `ThemeRegistry` Global, no theme families, no extensions: `ThemeStore`
+- No `ThemeRegistry` Global, no theme families, no extensions: `theme::store`
   lists two built-ins and one folder.
 - Themes are per vault, not per user (D2).
 - The system appearance is observed, not read once (Zed's `SystemAppearance`
   is a snapshot).
+- One owner with three typed fields, no registered setting types; an unknown theme name
+  keeps the adopted theme on reload, where Zed falls back to its default theme.
 
 ## As built
 
@@ -215,7 +231,12 @@ The code (merged 2026-11-05, #94 and #88–#93, then #100) differs from the text
 - `parse_color` is stricter than `Rgba::try_from`.
 - Several notices join with "; ".
 - A root `Rescan` also reloads the config.
-- `ThemeStore` is a plain struct on `AppShell`, not an entity. It owns the choice: `pick` drops a reload in flight and chains the write after the previous one.
+- `SettingsStore` (`settings.rs`) is a plain struct on `AppShell`. It holds the file's last
+  read and the adopted settings. A reload changes a field only where the file changed (a
+  three-way merge), so a pick stays until the file states another theme. `theme::store`
+  resolves a `Choice` and knows no settings file.
+- No `ThemeStore` (removed 2026-12): `SettingsStore` holds the chosen theme, and
+  `theme::store::list` lists the themes when the picker opens.
 - `builtin::all()` is the one table of built-in names; `Choice` holds `"system"`.
 
 ## Assumption
