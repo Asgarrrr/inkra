@@ -687,8 +687,8 @@ stable API promise, a marketplace, multiple instances of one pane.
   refuses a shared feature id, pane id or layer name when the crate compiles, and `Registry::new`
   refuses a shared action type in every build (D3). Reason: the registry, the dock and gpui's
   dispatch each take the first match, so a clash would compile and fail silently.
-- Zed's extension manifest keys each contribution by a string name, and an extension adds no
-  action, key binding or panel (`vendor/zed-reference/crates/extension/src/extension_manifest.rs:88-126`).
+- Zed's extension manifest lists each contribution as data, by a string name or a path, and an
+  extension adds no action, key binding or panel (`vendor/zed-reference/crates/extension/src/extension_manifest.rs:88-126`).
   We deviate: a feature adds commands, keys and panes, and a command is its gpui action type
   (D8). Reason: the palette lists the action listeners rendered on the dispatch path, and gpui
   knows only the action types the binary links (`gpui/src/action.rs:282`), so a name would add no
