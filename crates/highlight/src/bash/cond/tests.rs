@@ -169,6 +169,20 @@ fn a_paren_in_a_regex_holds_any_text_up_to_its_own_paren() {
             ("e", Function),
         ],
     );
+    check(
+        "[[ a =~ (<b>) ]]",
+        &[
+            ("[[", Punctuation),
+            ("a", String),
+            ("=~", Operator),
+            ("(", String),
+            ("<", String),
+            ("b", String),
+            (">", String),
+            (")", String),
+            ("]]", Punctuation),
+        ],
+    );
 }
 
 #[test]
@@ -206,6 +220,19 @@ fn a_word_double_bracket_after_the_regex_operator_closes_the_conditional() {
             ("]]", Punctuation),
             ("&&", Operator),
             ("b", Function),
+        ],
+    );
+    check(
+        "[[ a == =~ ]] && echo yes",
+        &[
+            ("[[", Punctuation),
+            ("a", String),
+            ("==", Operator),
+            ("=~", Operator),
+            ("]]", Punctuation),
+            ("&&", Operator),
+            ("echo", Function),
+            ("yes", String),
         ],
     );
     check(
@@ -312,6 +339,40 @@ fn single_brackets_keep_the_command_rules() {
             ("|", Operator),
             ("c", Function),
             ("]", String),
+        ],
+    );
+    check(
+        "[ ( a | b ) ]",
+        &[
+            ("[", Punctuation),
+            ("(", Punctuation),
+            ("a", String),
+            ("|", Operator),
+            ("b", Function),
+            (")", Punctuation),
+            ("]", Punctuation),
+        ],
+    );
+}
+
+#[test]
+fn a_double_bracket_in_single_brackets_closes_no_conditional() {
+    check(
+        "[[ $( [ a = ]] ] ) == b ]] && c",
+        &[
+            ("[[", Punctuation),
+            ("$(", Punctuation),
+            ("[", Punctuation),
+            ("a", String),
+            ("=", Operator),
+            ("]]", Punctuation),
+            ("]", String),
+            (")", Punctuation),
+            ("==", Operator),
+            ("b", String),
+            ("]]", Punctuation),
+            ("&&", Operator),
+            ("c", Function),
         ],
     );
 }
