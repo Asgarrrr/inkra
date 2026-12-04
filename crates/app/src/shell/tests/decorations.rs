@@ -425,6 +425,40 @@ fn a_layer_left_out_loses_its_listener(cx: &mut TestAppContext) {
     assert_eq!(warning_runs(window, &mut visual), [(8, false)]);
 }
 
+/// `todo` and `other` colour the same words. The note stays tracked while either is on, and only a
+/// layer switched on hears it (deviation 12).
+#[gpui::test]
+fn a_note_stays_tracked_while_any_layer_is_on(cx: &mut TestAppContext) {
+    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    let install = |features: &[FeatureId], visual: &mut VisualTestContext| {
+        let features = features.to_vec();
+        visual.update(|_, cx| decorations::install([&TODO_DECL, &OTHER], features, cx));
+        visual.run_until_parked();
+        let tracked = visual.update(|_, cx| decorations::tracked(cx));
+        (tracked, warning_runs(window, visual))
+    };
+    let coloured = (1, vec![(2, false), (4, true), (2, false)]);
+    install(&[TODO_FAKE.id, OTHER_FAKE], &mut visual);
+    let _listening = visual
+        .update(|_, cx| decorations::listen(OTHER.id, Rc::new(fakes::listener(OTHER.id)), cx));
+    visual.run_until_parked();
+    assert_eq!(fakes::heard_on(OTHER.id), ["opened"]);
+    fakes::heard();
+
+    assert_eq!(install(&[OTHER_FAKE], &mut visual), coloured);
+    assert_eq!(install(&[], &mut visual), (0, vec![(8, false)]));
+    assert_eq!(install(&[OTHER_FAKE], &mut visual), coloured);
+    assert_eq!(
+        (fakes::heard_on(OTHER.id), fakes::heard()),
+        (vec!["opened"], vec![])
+    );
+    assert_eq!(install(&[TODO_FAKE.id, OTHER_FAKE], &mut visual), coloured);
+    assert_eq!(
+        (fakes::heard_on(OTHER.id), fakes::heard()),
+        (vec![], vec!["lost"])
+    );
+}
+
 /// Four notes tracked, `b` and `d` shown in two groups. The switch off drops every entry and typing
 /// makes none; the switch on lets each shown note hear one `opened` (deviation 12).
 #[gpui::test]
