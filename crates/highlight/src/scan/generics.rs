@@ -1,6 +1,7 @@
 //! Where a line's generic lists close: a short look-ahead, then one pairing of the line.
 
 use std::cell::OnceCell;
+use std::ops::Range;
 
 use super::{is_word, prefix_end};
 
@@ -67,45 +68,16 @@ impl<'a> Generics<'a> {
 
     /// `end` from the `LOOK_AHEAD` bytes from `open`, when they decide it.
     fn look_ahead(&self, open: usize) -> Result<Option<usize>, Undecided> {
-        // The walk's stack, top at bit 0, a set bit a list and a clear one a group. `open`'s list
-        // is its highest set bit, so the stack is empty once that list pops.
-        let mut stack = 1_u64;
+        let mut bits = Bits {
+            stack: 1,
+            end: None,
+        };
         let limit = open + LOOK_AHEAD;
-        // A range, so every step is past the one before whatever a literal function answers.
-        let mut walk = open + 1..self.bytes.len().min(limit);
-        while let Some(at) = walk.next() {
-            match angle(self.bytes, at, self.literal) {
-                Angle::ListOpen => stack = stack << 1 | 1,
-                Angle::ListClose if stack & 1 == 1 => {
-                    stack >>= 1;
-                    if stack == 0 {
-                        return Ok(Some(at + 1));
-                    }
-                }
-                angle @ (Angle::BraceOpen | Angle::GroupClose | Angle::Semicolon) => {
-                    stack >>= stack.trailing_ones();
-                    if stack == 0 {
-                        return Ok(None);
-                    }
-                    match angle {
-                        Angle::BraceOpen => stack <<= 1,
-                        Angle::GroupClose => stack >>= 1,
-                        _ => {}
-                    }
-                }
-                Angle::GroupOpen => stack <<= 1,
-                Angle::Literal(literal) => {
-                    if let Some(end) = literal(self.bytes, at) {
-                        if end >= self.bytes.len() {
-                            return Ok(None);
-                        }
-                        walk.start = walk.start.max(end);
-                    }
-                }
-                _ => {}
-            }
-        }
-        if self.bytes.len() <= limit {
+        let stop = self.walk(open + 1..self.bytes.len().min(limit), &mut bits);
+        if bits.done() {
+            Ok(bits.end)
+        } else if stop >= self.bytes.len() {
+            // The line, or a literal open to its end, ended with the list open.
             Ok(None)
         } else {
             Err(Undecided)
@@ -114,48 +86,36 @@ impl<'a> Generics<'a> {
 
     /// Every `<` from `from` whose list closes, with its end, as `(open, end)` in the line's order.
     fn pair(&self, from: usize) -> Vec<(usize, usize)> {
-        let bytes = self.bytes;
-        let mut ends = Vec::new();
-        // The open lists, as indices into `ends`, and groups, as `None`.
-        let mut opens: Vec<Option<usize>> = Vec::new();
-        let mut walk = from..bytes.len();
+        let mut pairing = Pairing::default();
+        self.walk(from..self.bytes.len(), &mut pairing);
+        // Open ones dropped, so a line of lists that never close searches an empty table.
+        pairing
+            .ends
+            .into_iter()
+            .filter_map(|(open, end)| Some((open, end?)))
+            .collect()
+    }
+
+    /// Moves `stack` by each byte of `walk` but a literal's, which it skips whole, until the stack
+    /// is done: where the walk stopped.
+    fn walk(&self, mut walk: Range<usize>, stack: &mut impl Stack) -> usize {
+        // A range, so every step is past the one before whatever a literal function answers.
         while let Some(at) = walk.next() {
-            match angle(bytes, at, self.literal) {
-                Angle::ListOpen => {
-                    opens.push(Some(ends.len()));
-                    ends.push((at, None));
-                }
-                Angle::ListClose => {
-                    if let Some(&Some(index)) = opens.last() {
-                        ends[index].1 = Some(at + 1);
-                        opens.pop();
-                    }
-                }
-                angle @ (Angle::BraceOpen | Angle::GroupClose | Angle::Semicolon) => {
-                    while let Some(Some(_)) = opens.last() {
-                        opens.pop();
-                    }
-                    match angle {
-                        Angle::BraceOpen => opens.push(None),
-                        Angle::GroupClose => {
-                            opens.pop();
-                        }
-                        _ => {}
-                    }
-                }
-                Angle::GroupOpen => opens.push(None),
+            match angle(self.bytes, at, self.literal) {
                 Angle::Literal(literal) => {
-                    if let Some(end) = literal(bytes, at) {
+                    if let Some(end) = literal(self.bytes, at) {
                         walk.start = walk.start.max(end);
                     }
                 }
-                Angle::Other => {}
+                angle => {
+                    angle.apply(stack, at);
+                    if stack.done() {
+                        break;
+                    }
+                }
             }
         }
-        // Open ones dropped, so a line of lists that never close searches an empty table.
-        ends.into_iter()
-            .filter_map(|(open, end)| Some((open, end?)))
-            .collect()
+        walk.start
     }
 }
 
@@ -181,6 +141,109 @@ enum Angle {
     /// A byte that can start a literal, which the walk skips whole, to the end the function gives.
     Literal(LiteralEnd),
     Other,
+}
+
+impl Angle {
+    /// Moves `stack` as the byte at `at`, of this angle, does.
+    fn apply(self, stack: &mut impl Stack, at: usize) {
+        match self {
+            Angle::ListOpen => stack.push_list(at),
+            Angle::ListClose => {
+                if stack.list_on_top() {
+                    stack.pop(Some(at + 1));
+                }
+            }
+            Angle::GroupOpen => stack.push_group(),
+            Angle::GroupClose | Angle::BraceOpen | Angle::Semicolon => {
+                while stack.list_on_top() {
+                    stack.pop(None);
+                }
+                match self {
+                    Angle::GroupClose => stack.pop(None),
+                    Angle::BraceOpen => stack.push_group(),
+                    _ => {}
+                }
+            }
+            Angle::Literal(_) | Angle::Other => {}
+        }
+    }
+}
+
+/// Open lists and the groups nested in them, top last, as `Angle::apply` moves them.
+trait Stack {
+    /// Pushes the list whose `<` is at `open`.
+    fn push_list(&mut self, open: usize);
+    fn push_group(&mut self);
+    fn list_on_top(&self) -> bool;
+    /// Pops the top entry, if any: a list that closes at `end`, or never when `end` is `None`.
+    fn pop(&mut self, end: Option<usize>);
+    /// Whether the walk may stop.
+    fn done(&self) -> bool;
+}
+
+/// The look-ahead's stack, a bit per entry, top at bit 0, a set bit a list and a clear one a group.
+/// The list asked about is the highest set bit, so the stack is empty once that list pops.
+struct Bits {
+    stack: u64,
+    /// The end of the last list popped.
+    end: Option<usize>,
+}
+
+impl Stack for Bits {
+    fn push_list(&mut self, _: usize) {
+        self.stack = self.stack << 1 | 1;
+    }
+
+    fn push_group(&mut self) {
+        self.stack <<= 1;
+    }
+
+    fn list_on_top(&self) -> bool {
+        self.stack & 1 == 1
+    }
+
+    fn pop(&mut self, end: Option<usize>) {
+        self.stack >>= 1;
+        self.end = end;
+    }
+
+    fn done(&self) -> bool {
+        self.stack == 0
+    }
+}
+
+/// The pairing's stack, which walks the whole line.
+#[derive(Default)]
+struct Pairing {
+    /// Every list pushed, as `(open, end)` in the line's order; `end` once it closes.
+    ends: Vec<(usize, Option<usize>)>,
+    /// The open lists, as indices into `ends`, and groups, as `None`.
+    opens: Vec<Option<usize>>,
+}
+
+impl Stack for Pairing {
+    fn push_list(&mut self, open: usize) {
+        self.opens.push(Some(self.ends.len()));
+        self.ends.push((open, None));
+    }
+
+    fn push_group(&mut self) {
+        self.opens.push(None);
+    }
+
+    fn list_on_top(&self) -> bool {
+        matches!(self.opens.last(), Some(Some(_)))
+    }
+
+    fn pop(&mut self, end: Option<usize>) {
+        if let Some(Some(index)) = self.opens.pop() {
+            self.ends[index].1 = end;
+        }
+    }
+
+    fn done(&self) -> bool {
+        false
+    }
 }
 
 fn angle(bytes: &[u8], at: usize, literal: Option<LiteralEnd>) -> Angle {
