@@ -74,9 +74,10 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   30 s timeout, the edit gets no diagnostics; run `./scripts/check.sh`.
 - **Test files.** `scripts/test-files.sh` lists them, for the line ceilings and the duplication
   ratchet alike. A test file is what the code compiles only under test: the file of a
-  `#[cfg(test)] mod name;`, every file below that module, and a crate's `tests/` directory. A
-  file name decides nothing: `feature/fakes.rs` is a test file, and a `*_tests.rs` declared
-  without `#[cfg(test)]` is source. ast-grep finds the declarations, so a `#[cfg(test)]` in a
+  `#[cfg(test)] mod name;`, every file below that module, and a crate's `tests/` directory. For
+  these two scripts a file name decides nothing: `feature/fakes.rs` is a test file, and a
+  `*_tests.rs` declared without `#[cfg(test)]` is source. The ast-grep rules still skip test
+  files by name, since `ignores` takes globs and cannot call the script. ast-grep finds the declarations, so a `#[cfg(test)]` in a
   comment or a string does not count. A `#[cfg(any(test, ...))]` module is source, since a
   feature builds it outside tests. A declaration the script cannot resolve to a file fails it.
 - **The line ceilings.** `scripts/line-ceilings.tsv` lists every source file past 400
