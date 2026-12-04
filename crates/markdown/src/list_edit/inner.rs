@@ -112,25 +112,21 @@ impl<'a> Line<'a> {
         };
         let doc = self.doc;
         let first = line_start(doc.text, doc.markdown.structure.items[holder].marker.get());
-        let mut above = std::iter::successors(Some(self.range.start), |&start| {
+        let above = std::iter::successors(Some(self.range.start), |&start| {
             start.checked_sub(1).map(|end| line_start(doc.text, end))
         })
         .skip(1)
         .take_while(|&start| start >= first)
-        .map(|start| doc.line_at(start));
-        let shows = |line: &Line<'_>| line.inner().shown > last;
-        let found;
-        let source = if shows(self) {
-            self
-        } else {
-            let Some(line) = above.find(shows) else {
+        .map(|start| Some(doc.line_at(start)));
+        // `None` stands for this line, whose walk is already read.
+        for line in std::iter::once(None).chain(above) {
+            let inner = line.as_ref().unwrap_or(self).inner();
+            if inner.shown > last {
+                if let Some(walk) = &inner.walk {
+                    walk.write(quotes, prefix);
+                }
                 return;
-            };
-            found = line;
-            &found
-        };
-        if let Some(walk) = &source.inner().walk {
-            walk.write(quotes, prefix);
+            }
         }
     }
 }
