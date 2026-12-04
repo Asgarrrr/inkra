@@ -166,6 +166,29 @@ fn reenabled_backlinks_returns_to_its_dock(cx: &mut TestAppContext) {
     check_layout(&window, &mut cx);
 }
 
+/// Alone in the right dock, backlinks took its group with it: switched on, it returns in a new one.
+#[gpui::test]
+fn reenabled_backlinks_alone_on_its_side_returns_in_a_new_group(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = linked_shell(cx);
+    let right_groups = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, _, _| {
+                let groups = shell.layout.dock_groups(Side::Right).into_iter();
+                groups
+                    .map(|group| shell.group(group).views().map(|(_, view)| view).collect())
+                    .collect::<Vec<Vec<_>>>()
+            })
+            .unwrap()
+    };
+    switch(&fs, "backlinks", false, &mut cx);
+    assert!(right_groups(&mut cx).is_empty());
+
+    switch(&fs, "backlinks", true, &mut cx);
+
+    assert_eq!(right_groups(&mut cx), [[BACKLINKS]]);
+    check_layout(&window, &mut cx);
+}
+
 #[gpui::test]
 fn disabled_backlinks_panel_is_released(cx: &mut TestAppContext) {
     let (fs, window, mut cx) = linked_shell(cx);
