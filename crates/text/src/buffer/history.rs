@@ -42,6 +42,11 @@ impl Edit {
     }
 }
 
+/// The text the first of `edits` replaced: a hull's old text until an edit reaches outside it.
+fn first_removed(edits: &[Edit]) -> &[u8] {
+    edits.first().map_or(&[], |edit| edit.removed.as_bytes())
+}
+
 #[derive(Debug)]
 pub(super) struct Transaction {
     pub(super) edits: Vec<Edit>,
@@ -149,7 +154,7 @@ impl Buffer {
     /// A step exists only while it changes the text: a transaction that changes nothing records
     /// nothing, and an open step that comes back to its text drops, its version with it.
     fn record(&mut self, now: Option<Instant>, edits: Vec<Edit>, hull: Hull) {
-        if hull.changes_nothing(&self.text) {
+        if hull.changes_nothing(first_removed(&edits), &self.text) {
             return;
         }
         self.redo_stack.clear();
@@ -157,10 +162,15 @@ impl Buffer {
         if let (Some(now), Some(open)) = (now, self.open.as_mut())
             && now.saturating_duration_since(open.last_edit_at) < GROUP_INTERVAL
         {
+            let first = first_removed(&open.step.edits);
+            open.hull
+                .merge(first, hull, first_removed(&edits), &self.text);
             open.step.edits.extend(edits);
             open.last_edit_at = now;
-            open.hull.merge(hull, &self.text);
-            if open.hull.changes_nothing(&self.text) {
+            if open
+                .hull
+                .changes_nothing(first_removed(&open.step.edits), &self.text)
+            {
                 self.open = None;
             }
             return;
@@ -267,10 +277,15 @@ impl Txn<'_> {
         let Some(edit) = self.buffer.edit(range, text) else {
             return;
         };
-        let removed = edit.removed.as_bytes();
+        let first = first_removed(&self.edits);
         match &mut self.hull {
-            Some(hull) => hull.then(edit.splice(), removed, &self.buffer.text),
-            None => self.hull = Some(Hull::new(edit.splice(), removed)),
+            Some(hull) => hull.then(
+                first,
+                edit.splice(),
+                edit.removed.as_bytes(),
+                &self.buffer.text,
+            ),
+            None => self.hull = Some(Hull::new(edit.splice())),
         }
         self.edits.push(edit);
     }

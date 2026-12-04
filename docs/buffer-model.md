@@ -101,13 +101,20 @@ lengths decide first, in O(1); only a level hull is compared, once, and the comp
 stops at the first byte that differs. No check replays an edit, so its cost does not
 grow with the step's edits.
 
-`before` lives only on the open step, and goes when the step closes or drops. A typing
-run holds nothing in it. Select-all then type holds the note until the step closes. A
-run that types at one end of a note and, within `GROUP_INTERVAL`, at the other also
-holds the note: its first far edit copies the gap once. Measured 2026-12-04 on a 512 KB
-note, release build: a plain key costs 34–35 ns, as before the rule; the first far edit
-costs about 20 µs; a level key that compares the whole note costs 17–23 µs, the same at
-the 1st and the 1000th key.
+Until an edit reaches past the hull, `before` is the first edit's removed text, read
+where the edit keeps it. The first edit that reaches past copies it into the hull once,
+and the hull grows from there. A transaction folds its own edits the same way, and the
+step folds the transaction's hull. So a one-edit transaction copies nothing, and no
+byte is copied twice, except when a transaction whose own hull grew joins an open step.
+
+The copy lives only on the open step, and goes when the step closes or drops. A typing
+run holds none. A `⌫` run into old text holds the bytes it erased: 10,000 `⌫` hold
+about 10 KB. Select-all then type holds the note once, in the first edit. A run that
+types at one end of a note and, within `GROUP_INTERVAL`, at the other holds the note:
+its first far edit copies the gap. Measured 2026-12-04 on a 512 KB note, release build,
+paired with the commit before the rule: a plain key costs 38–47 ns against 33–41 ns; a
+`⌫` into old text 42–52 ns against 32–40 ns; select-all then delete, or then a key,
+7–8 µs, as before; the first far edit about 15 µs against 8–10 µs.
 
 ### Re-entrancy
 

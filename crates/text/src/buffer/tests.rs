@@ -471,6 +471,42 @@ fn a_key_that_brings_the_run_back_to_its_text_compares_the_hull_once_and_drops_t
     assert_eq!(buf.undo(), None);
 }
 
+#[test]
+fn a_select_all_step_copies_none_of_the_text_it_replaced() {
+    let mut buf = Buffer::new("abcdefgh");
+    let before = hull::copied_count();
+    apply(
+        &mut buf,
+        &[
+            Change::Timed(0, 0, 8, "x"),
+            Change::Timed(50, 1, 1, "y"),
+            Change::Untimed(&[(0, 2, "")]),
+        ],
+    );
+
+    assert_eq!(hull::copied_count() - before, 0);
+    assert_eq!(buf.text(), "");
+}
+
+#[test]
+fn a_backspace_run_into_old_text_copies_each_erased_byte_once() {
+    let mut buf = Buffer::new("abcdefgh");
+    let before = hull::copied_count();
+    apply(
+        &mut buf,
+        &[
+            Change::Timed(0, 7, 8, ""),
+            Change::Timed(10, 6, 7, ""),
+            Change::Timed(20, 5, 6, ""),
+            Change::Timed(30, 4, 5, ""),
+            Change::Timed(40, 3, 4, ""),
+        ],
+    );
+
+    assert_eq!(hull::copied_count() - before, 5);
+    assert_eq!(buf.text(), "abc");
+}
+
 /// `⌫` at the end, then a key and `⌫` at the start, alternating in one run: the step's edits grow,
 /// its hull does not.
 #[test]

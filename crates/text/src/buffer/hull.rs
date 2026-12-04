@@ -1,12 +1,11 @@
 use std::collections::VecDeque;
 
-use crate::offset::ByteOffset;
-
 use super::Splice;
 
 #[cfg(test)]
 thread_local! {
     static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static COPIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Bytes handed to `Hull::changes_nothing`'s comparison so far on this thread.
@@ -15,41 +14,37 @@ pub(super) fn compared_count() -> usize {
     COMPARED.with(std::cell::Cell::get)
 }
 
-/// Edits composed into one splice, with the text that splice replaced.
+/// Bytes copied into a hull's old text so far on this thread.
+#[cfg(test)]
+pub(super) fn copied_count() -> usize {
+    COPIED.with(std::cell::Cell::get)
+}
+
+/// Edits composed into one splice, with the text that splice replaced. Every method takes
+/// `first`, the removed text of the hull's first edit, which the edit owns.
 pub(super) struct Hull {
-    at: ByteOffset,
-    inserted_len: usize,
-    /// The text under the hull before its first edit: bytes a later edit reaches outside the hull
-    /// were untouched by the earlier ones, so they are old text too.
-    before: VecDeque<u8>,
+    splice: Splice,
+    /// The text the splice replaced, once an edit reached outside it: bytes no earlier edit
+    /// touched, so old text too. `None` while that text is `first`.
+    grown: Option<VecDeque<u8>>,
 }
 
 impl Hull {
-    /// `splice`, which replaced `removed`.
-    #[inline]
-    pub(super) fn new(splice: Splice, removed: &[u8]) -> Self {
+    pub(super) fn new(splice: Splice) -> Self {
         Self {
-            at: splice.at,
-            inserted_len: splice.inserted_len,
-            before: removed.to_vec().into(),
-        }
-    }
-
-    #[inline]
-    pub(super) fn splice(&self) -> Splice {
-        Splice {
-            at: self.at,
-            removed_len: self.before.len(),
-            inserted_len: self.inserted_len,
+            splice,
+            grown: None,
         }
     }
 
     /// Folds `next`, which replaced `removed` in the text this hull led to; `text` is the text after it.
-    #[inline]
-    pub(super) fn then(&mut self, next: Splice, removed: &[u8], text: &str) {
-        let hull = self.splice().then(next);
+    pub(super) fn then(&mut self, first: &[u8], next: Splice, removed: &[u8], text: &str) {
+        let hull = self.splice.then(next);
         let text = text.as_bytes();
-        let (start, end) = (self.at.get(), (self.at + self.inserted_len).get());
+        let (start, end) = (
+            self.splice.at.get(),
+            (self.splice.at + self.splice.inserted_len).get(),
+        );
         let (at, past) = (next.at.get(), (next.at + next.removed_len).get());
         if at < start {
             let front = &removed[..start.min(past) - at];
@@ -59,39 +54,66 @@ impl Hull {
             } else {
                 &[]
             };
-            self.before.extend(front.iter().chain(gap));
-            self.before.rotate_right(front.len() + gap.len());
+            let before = self.grown(first);
+            before.extend(front.iter().chain(gap));
+            before.rotate_right(front.len() + gap.len());
+            #[cfg(test)]
+            COPIED.set(COPIED.get() + front.len() + gap.len());
         }
         if past > end {
             let gap: &[u8] = if at > end { &text[end..at] } else { &[] };
-            self.before.extend(gap);
-            self.before.extend(&removed[end.max(at) - at..]);
+            let back = &removed[end.max(at) - at..];
+            self.grown(first).extend(gap.iter().chain(back));
+            #[cfg(test)]
+            COPIED.set(COPIED.get() + gap.len() + back.len());
         }
+        self.splice = hull;
         debug_assert_eq!(
-            self.before.len(),
+            self.before(first).0.len() + self.before(first).1.len(),
             hull.removed_len,
             "the old text and the hull disagree"
         );
-        (self.at, self.inserted_len) = (hull.at, hull.inserted_len);
     }
 
-    /// Folds `next`, made on the text this hull led to; `text` is the text after it.
-    #[inline]
-    pub(super) fn merge(&mut self, mut next: Self, text: &str) {
-        let splice = next.splice();
-        self.then(splice, next.before.make_contiguous(), text);
+    /// Folds `next`, made on the text this hull led to; `next_first` is its first edit's removed
+    /// text and `text` the text after it.
+    pub(super) fn merge(&mut self, first: &[u8], mut next: Self, next_first: &[u8], text: &str) {
+        let removed: &[u8] = match &mut next.grown {
+            Some(grown) => grown.make_contiguous(),
+            None => next_first,
+        };
+        self.then(first, next.splice, removed, text);
     }
 
     /// Whether the text under the hull, in `text`, is the text the hull replaced.
-    #[inline]
-    pub(super) fn changes_nothing(&self, text: &str) -> bool {
-        if self.before.len() != self.inserted_len {
+    pub(super) fn changes_nothing(&self, first: &[u8], text: &str) -> bool {
+        let Splice {
+            at,
+            removed_len,
+            inserted_len,
+        } = self.splice;
+        if removed_len != inserted_len {
             return false;
         }
         #[cfg(test)]
-        COMPARED.set(COMPARED.get() + self.inserted_len);
-        let now = &text.as_bytes()[self.at.get()..(self.at + self.inserted_len).get()];
-        let (head, tail) = self.before.as_slices();
+        COMPARED.set(COMPARED.get() + inserted_len);
+        let now = &text.as_bytes()[at.get()..(at + inserted_len).get()];
+        let (head, tail) = self.before(first);
         now[..head.len()] == *head && now[head.len()..] == *tail
+    }
+
+    fn before<'a>(&'a self, first: &'a [u8]) -> (&'a [u8], &'a [u8]) {
+        match &self.grown {
+            Some(grown) => grown.as_slices(),
+            None => (first, &[]),
+        }
+    }
+
+    fn grown(&mut self, first: &[u8]) -> &mut VecDeque<u8> {
+        self.grown.get_or_insert_with(|| {
+            #[cfg(test)]
+            COPIED.set(COPIED.get() + first.len());
+            first.to_vec().into()
+        })
     }
 }
