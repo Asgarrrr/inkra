@@ -344,8 +344,9 @@ note:
   vault and no watch (`bootstrap.rs:30-50`, `store.rs:51-55`).
 - The new state has no entry for the id, after F9's reclaim: gone from disk
   (F9, W2c). No reload check.
-- The new entry's mtime differs from the previous state's entry for the id, or
-  the previous state has none: queue a reload check.
+- The new entry's `Stamp` (mtime and size) differs from the previous state's
+  entry for the id, or the previous state has none: queue a reload check. A
+  write that keeps the mtime, as a coarse clock allows, still changes the size.
 - Otherwise nothing.
 
 This is O(open notes): two `Vault::entry` lookups each (`vault.rs:101-107`), no
@@ -362,10 +363,10 @@ of every write queued before it. It proceeds in this order:
 
 1. Foreground, one update. Stop if the note is not `Lifecycle::Open` (closed,
    or `Trashing`; `session/lifecycle.rs`, `is_open`), the note is dirty (`is_dirty`, `store.rs:101-105`), or
-   `vault.absolute(id)` is `None`. Else take the path and the entry's mtime.
+   `vault.absolute(id)` is `None`. Else take the path and the entry's stamp.
 2. Background. Read the expected stamp (`Writer::expected`). Stop if the entry's
-   mtime (taken in step 1) equals the expected stamp's mtime. Else `fs.load(path)`. Stop if the load fails, or if
-   `loaded.stamp == expected`.
+   stamp (taken in step 1) equals it. Else `fs.load(path)`. Stop if the load
+   fails, or if `loaded.stamp == expected`.
 3. On to F8 with the loaded file.
 
 A failed load is logged, as a failed scan is (`NoteStore::swapped`), and the
@@ -375,19 +376,19 @@ next swap (F9).
 **Our own save's echo loads nothing.**
 
 - No scan runs during the save. `write` re-keys the live vault to the saved
-  mtime (`save.rs`, `Scans::reidentify`) before the echo's scan takes its
-  base. The echo's swap finds the same mtime in both states and queues nothing.
+  stamp (`save.rs`, `Scans::reidentify`) before the echo's scan takes its
+  base. The echo's swap finds the same stamp in both states and queues nothing.
   This is Zed's "identical `File`" (`buffer_store.rs:564-592`).
 - A scan runs during the save. The re-key is recorded and replayed onto the new
   state only (`Scans::reidentify`, then `replace` in
-  `crates/vault/src/scans.rs`), so the live state still holds the old mtime
-  and the swap queues a check. Step 2 finds the entry's mtime
-  equal to the expected stamp's, which `write_through` set from the same
+  `crates/vault/src/scans.rs`), so the live state still holds the old stamp
+  and the swap queues a check. Step 2 finds the entry's stamp
+  equal to the expected stamp, which `write_through` set from the same
   `saved.stamp` (`writer.rs:50-53`), and stops before loading.
 
 - A check queued earlier, for an external change, can run while a scan holds
   the save's re-key: a scan started by the save's own echo, or any other. Step
-  1 then reads the live entry's old mtime, and step 2 loads once and stops at
+  1 then reads the live entry's old stamp, and step 2 loads once and stops at
   `loaded.stamp == expected`. One spare load, never a reload
   (`a_check_queued_before_our_save_loads_once_while_a_scan_holds_the_rekey`,
   `vault/tests/reload.rs`).
@@ -836,10 +837,10 @@ not guarded, as F9's limit.
   selection and the index need nothing. The index keys by id, and ids stay
   stable. Its `forget` and `apply` heal a note that left and came back through
   the next diff.
-- The reload check that the swap queues finds the entry's mtime equal to the
-  expected stamp's, which the save set, and stops before loading (F7, the
+- The reload check that the swap queues finds the entry's stamp equal to the
+  expected stamp, which the save set, and stops before loading (F7, the
   echo). A later save landing during the echo's scan is replayed after the
-  reclaim, so the entry holds its mtime and the check stops the same way.
+  reclaim, so the entry holds its stamp and the check stops the same way.
 - The race path already kept the id before this rule, so the rule is
   consistent with it. If a scan runs while the recreating save lands, the swap
   replays its re-key, and `reidentify` moves the row minted for the inode to
@@ -1016,10 +1017,10 @@ new to the vault at its last path.
   - A present dirty note whose trash waits on its preempted write
     (`block_save`), its folder removed outside meanwhile: the trash resolves
     `true`, the note leaves `open` and `current`, `NoteClosed` is emitted, and
-    no `TrashFailed`.
+    no trash failure.
   - A dirty gone note whose autosave recreated the file, trashed while the
     echo's swap is held (`block_read_dir`): the file is trashed, the note
-    closes, and no `TrashFailed`. Failed first: the file stayed on disk.
+    closes, and no trash failure. Failed first: the file stayed on disk.
   - A gone note with an unrelated file at its path, trashed while the swap is
     held: the note closes, and the file stays untouched.
 - Shell: the banner shows only while the note showing is gone, following

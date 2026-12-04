@@ -536,7 +536,7 @@ number.
     a `Buffer::new`, a renamed import or a type alias of `Buffer`, and
     `<Buffer>::new` elsewhere in `app` outside `NameField`, the bench and tests.
     A reload parses its new text beside its diff when the diff edits something;
-    `parses::adopt` keeps that parse at the version the apply makes. Zed also
+    `parses::set` keeps that parse at the version the apply makes. Zed also
     builds its text buffer in the load task (`project/src/buffer_store.rs:710-719`),
     but parses after the buffer exists, keyed by version, with a 1 ms main-thread
     wait; we parse in the load task, because a first frame without the parse

@@ -20,7 +20,7 @@ actions!(vault, [Save]);
 
 pub(crate) use events::{
     Cause, ConfigChanged, ConflictPreserved, Failed, Failure, GoneChanged, NoteClosed, NoteSaved,
-    Op, TrashFailed,
+    Op,
 };
 #[cfg(any(test, feature = "shot"))]
 pub(crate) use store::AUTOSAVE_DELAY;

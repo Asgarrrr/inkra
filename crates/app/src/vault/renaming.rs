@@ -31,7 +31,7 @@ impl Renaming {
         true
     }
 
-    /// Called by `flush_all`, the store's last write; a rename whose `Fs::rename` runs keeps answering no path.
+    /// Called by `NoteStore::close`, the store's last act; a rename whose `Fs::rename` runs keeps answering no path.
     pub(super) fn close(&mut self) {
         self.closed = true;
     }

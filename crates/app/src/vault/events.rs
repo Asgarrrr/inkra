@@ -64,7 +64,8 @@ impl Failure {
     }
 }
 
-/// A save, a rename, an open or a trash failed (quit-and-failures spec, Q9).
+/// A save, a rename, an open or a trash failed (quit-and-failures spec, Q9); a failed trash's only
+/// outcome, as `NoteClosed` is a done one's.
 #[derive(Debug)]
 pub(crate) struct Failed {
     pub(crate) id: EntryId,
@@ -87,11 +88,6 @@ impl EventEmitter<ConflictPreserved> for NoteStore {}
 pub(crate) struct NoteClosed(pub(crate) EntryId);
 
 impl EventEmitter<NoteClosed> for NoteStore {}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TrashFailed(pub(crate) EntryId);
-
-impl EventEmitter<TrashFailed> for NoteStore {}
 
 /// The note's file left the vault, or came back (watcher spec, F9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

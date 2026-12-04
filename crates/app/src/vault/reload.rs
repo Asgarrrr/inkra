@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui::{AsyncApp, Context, Entity, WeakEntity, prelude::*};
 use inkra_markdown::ParsedText;
 use inkra_text::{Diff, Version};
-use inkra_vault::{EntryId, Vault};
+use inkra_vault::{Entry, EntryId, Vault};
 
 use super::session::PendingSave;
 use super::{GoneChanged, NoteStore};
@@ -22,8 +22,8 @@ impl NoteStore {
         let live = vault.read(cx);
         let swaps = self.sessions.swapped(
             |id| {
-                let before = previous.entry(id).map(|entry| entry.mtime);
-                (live.entry(id).map(|entry| entry.mtime), before)
+                let before = previous.entry(id).map(Entry::stamp);
+                (live.entry(id).map(Entry::stamp), before)
             },
             |id| self.renaming.resolve(id, previous),
         );
@@ -68,7 +68,7 @@ impl NoteStore {
 
     /// Every foreground step looks the note up afresh and stops if it closed.
     async fn reload(id: EntryId, this: WeakEntity<Self>, cx: &mut AsyncApp) -> Option<()> {
-        let (fs, writer, path, mtime) = this
+        let (fs, writer, path, listed) = this
             .update(cx, |this, cx| {
                 let life = &this.sessions.get(id)?.life;
                 let note = life.bound()?;
@@ -76,8 +76,8 @@ impl NoteStore {
                     return None;
                 }
                 let path = this.path_of(id, cx)?;
-                let mtime = this.vault.as_ref()?.read(cx).entry(id)?.mtime;
-                Some((Arc::clone(&this.fs), note.writer(), path, mtime))
+                let listed = this.vault.as_ref()?.read(cx).entry(id)?.stamp();
+                Some((Arc::clone(&this.fs), note.writer(), path, listed))
             })
             .ok()??;
 
@@ -85,7 +85,7 @@ impl NoteStore {
             .background_spawn(async move {
                 let expected = writer.expected().await;
                 // Our own save, whose re-key the swap has not seen yet.
-                if mtime == expected.mtime {
+                if listed == expected {
                     return None;
                 }
                 let loaded = fs

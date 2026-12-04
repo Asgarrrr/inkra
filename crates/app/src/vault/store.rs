@@ -75,7 +75,7 @@ impl NoteStore {
             held_reload: None,
             // Each failed write logged itself (`Failure::report`): a Dock quit has no window to ask in.
             _quit: cx.on_app_quit(|store, cx| {
-                let flush = store.flush_all(cx);
+                let flush = store.close(cx);
                 async move {
                     flush.await;
                 }
@@ -201,13 +201,12 @@ impl NoteStore {
             return Task::ready(openable(&session.life).cloned());
         }
 
-        let Some(path) = self.path_of(id, cx) else {
-            return Task::ready(None);
-        };
         let fs = Arc::clone(&self.fs);
         let openers = decorations::openers(cx);
 
-        cx.spawn(async move |this, cx| {
+        // On the chain: during the note's own `Fs::rename` no path is safe, so the load waits for it.
+        self.queue(id, PendingSave::Keep, cx, async move |this, cx| {
+            let path = this.update(cx, |this, cx| this.path_of(id, cx)).ok()??;
             let (parsed, stamp, opened) = match cx
                 .background_spawn(async move {
                     let loaded = fs.load(&path).await?;

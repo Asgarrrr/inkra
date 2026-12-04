@@ -14,7 +14,7 @@ use crate::buffer_events::Reloaded;
 use crate::test_support::{
     autosave, conflicts, edit, entry_id, failures, index_sync, named, opened, scan_notes,
 };
-use crate::vault::{GoneChanged, NoteClosed, NoteStore, Op, TrashFailed};
+use crate::vault::{Failed, GoneChanged, NoteClosed, NoteStore, Op};
 
 const A: &str = "/vault/f/a.md";
 
@@ -207,7 +207,7 @@ async fn the_quit_flush_writes_a_dirty_gone_note_at_its_last_path(cx: &mut TestA
     cx.run_until_parked();
     edit(&buffer, cx, "X");
 
-    notes.update(cx, NoteStore::flush_all).await;
+    notes.update(cx, NoteStore::close).await;
 
     assert_eq!(on_disk(&fs).as_deref(), Some("Xalpha"));
 }
@@ -376,8 +376,10 @@ fn trash_failures(
     let failed = Rc::new(Cell::new(0));
     let subscription = cx.update(|cx| {
         let failed = Rc::clone(&failed);
-        cx.subscribe(notes, move |_, _: &TrashFailed, _| {
-            failed.set(failed.get() + 1);
+        cx.subscribe(notes, move |_, event: &Failed, _| {
+            if event.failure.op() == Op::Trash {
+                failed.set(failed.get() + 1);
+            }
         })
     });
     (failed, subscription)
@@ -436,7 +438,6 @@ async fn trashing_a_gone_note_trashes_the_file_its_own_save_recreated(cx: &mut T
 async fn trashing_a_gone_note_whose_file_cannot_be_read_fails(cx: &mut TestAppContext) {
     let (fs, notes, a, buffer) = open_a(cx).await;
     let (closed, _closed) = closed_events(&notes, cx);
-    let (trash_failed, _trash_failures) = trash_failures(&notes, cx);
     let (failed, _failures) = failures(&notes, cx);
     fs.remove(Path::new(A));
     cx.run_until_parked();
@@ -449,7 +450,6 @@ async fn trashing_a_gone_note_whose_file_cannot_be_read_fails(cx: &mut TestAppCo
     cx.run_until_parked();
 
     assert_eq!(*failed.borrow(), [(a, Op::Trash)]);
-    assert_eq!(trash_failed.get(), 1);
     assert!(closed.borrow().is_empty(), "the note stays open");
     assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_some()));
     assert_eq!(on_disk(&fs).as_deref(), Some("Xalpha"));

@@ -62,7 +62,7 @@ Two fallbacks stay:
 
 - `bootstrap`'s global `Quit` handler (`cx.quit()`) answers `⌘Q` when no
   window is focused.
-- `NoteStore`'s `on_app_quit(flush_all)` is the last resort (Q3).
+- `NoteStore`'s `on_app_quit(close)` is the last resort (Q3).
 
 ### Q2. The chained pre-quit flush
 
@@ -88,7 +88,7 @@ callback from `applicationWillTerminate:` (`gpui_macos/src/platform.rs:1395`),
 and gpui's `shutdown` gives `on_app_quit` futures `SHUTDOWN_TIMEOUT`, 200 ms
 (`gpui/src/app.rs:80,1073`).
 
-So for those quits, `on_app_quit(flush_all)` is the main path, not a rare last
+So for those quits, `on_app_quit(close)` is the main path, not a rare last
 resort. It is off-chain (Q2) and bounded at 200 ms. `gpui_macos` is vendored
 and stays unpatched.
 
@@ -183,18 +183,21 @@ Every fs op on a note resolves its path through `NoteStore::path_of`:
 - **`Renaming` holds the id whose `Fs::rename` runs.** `path_of` answers `None`
   for it: no path is safe. The link sets it before the `await` and clears it in
   the update after it, on success and failure alike. The lock makes it one id.
-- **The quit flush closes the store to renames.** `flush_all` is the store's
-  last write: its two callers, the quit hook and the vault switch, drop the
-  store after it. It calls `Renaming::close` in the update that reads its
-  paths. A rename still waiting for the lock is abandoned: its path read
-  answers nothing, so it starts no `Fs::rename` and answers `false`. Without
+- **The quit flush closes the store to renames.** `NoteStore::close` is the
+  store's last act: its two callers, the quit hook and the vault switch, drop
+  the store after it. It calls `Renaming::close`, then `flush_all`, in the
+  update that reads the paths. `flush_all` alone leaves renames as they are,
+  and only `close` calls it. A rename still waiting for the lock is abandoned:
+  its path read answers nothing, so it starts no `Fs::rename` and answers
+  `false`. Without
   this, a rename that started after the flush read its paths moved the file,
   and the flush's write landed beside it, at the old path. A rename already
   inside its `Fs::rename` keeps answering no path, so the flush skips its note.
   Trash and create stay open: the flush skips a trashing note, and a create
   moves no path the flush reads.
-- **A write, a trash or a second rename queued behind the rename** runs at
-  once, at the new path. The autosave does not wait for the rescan.
+- **A write, a trash, an open or a second rename queued behind the rename** runs at
+  once, at the new path. An open is queued too: off the chain, it read no path during the
+  rename and answered `None`. The autosave does not wait for the rescan.
 - **The rename answers when its link ends.** `true` means the file moved. A
   failed `Fs::rename` answers `false` and reports through
   `NoteStore::fail(id, Op::Rename, ..)`.
@@ -292,9 +295,10 @@ another view.
   logged at `warn` before; it now logs at `error` once per attempt, up to
   `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
   `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
-  in older specs, are this event with that op. `TrashFailed` stays: it is the
-  trash's outcome for the tabs, beside `NoteClosed`; its log line and its
-  notice come from `Failed`.
+  in older specs, are this event with that op. So is `TrashFailed`: a failed
+  trash's one event is `Failed` with `Op::Trash`, the trash's outcome for the
+  tabs beside `NoteClosed`. The shell's tabs rebind on it, and its notice
+  words it.
 - **The note is the caller's, never the error's.** `VaultError::Io.path` is the
   path the failing call touched (a temp, a conflict copy, a folder): diagnosis
   for the log. No reader titles a note from it. The leave's `flush_all` returns
@@ -460,3 +464,13 @@ listing, for the `open-failed` scene and its test.
 - Deviation from Zed: Zed's initiator awaits the operation and owns its subject.
   Our operations run on the note's chain with no initiator, so the store attaches
   the subject to the event.
+
+## As built (quality pass 2026-12-04)
+
+- `TrashFailed` is gone. A failed trash emits `Failed` with `Op::Trash` once;
+  the shell's tabs rebind on it (`AppShell::trash_failed`), beside the notice's
+  subscriber. Before, one failure was two events, and a new failure path that
+  emitted only `Failed` would have left the tab on `Shown::Trashing`.
+- `open_note` loads on the note's chain (`queue`, `PendingSave::Keep`); a bound note still
+  answers at once. Measured on a restored 50 KB note, release build, 25 interleaved launches
+  each: `opening` to `landed` median 1231 µs before, 1234 µs after.

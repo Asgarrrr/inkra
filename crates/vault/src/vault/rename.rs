@@ -41,10 +41,6 @@ impl Vault {
             })
             .collect();
         let displaced = order::at(entries, to).map(|at| subtree(entries, at));
-        let gone: Vec<EntryId> = displaced
-            .clone()
-            .map(|block| entries[block].iter().map(|entry| entry.id).collect())
-            .unwrap_or_default();
         let mut rows: Vec<Entry> = entries
             .iter()
             .enumerate()
@@ -57,28 +53,20 @@ impl Vault {
         let start = rows.partition_point(|entry| {
             compare(&Key::new(&entry.path, entry.kind), &key) == Ordering::Less
         });
-        let end = start + moved.len();
         rows.splice(start..start, moved);
 
-        // Only the rows between the block's two places moved, unless a displaced block shifted every later one.
-        let first = displaced
-            .as_ref()
-            .map_or(moving.start, |block| block.start.min(moving.start))
-            .min(start);
-        let last = if gone.is_empty() {
-            end.max(moving.end)
-        } else {
-            rows.len()
-        };
         let state = Arc::make_mut(&mut self.state);
-        for id in &gone {
-            state.by_id.remove(id);
-        }
-        for (at, entry) in rows.iter().enumerate().take(last).skip(first) {
-            state.by_id.insert(entry.id, at);
-        }
-        if !gone.is_empty() {
+        if let Some(block) = displaced {
+            for entry in &state.entries[block] {
+                state.by_id.remove(&entry.id);
+            }
             state.departures.renew();
+        }
+        // Only a row whose index changed needs a new `by_id` entry; no bound decides which moved.
+        for (at, entry) in rows.iter().enumerate() {
+            if state.entries.get(at).is_none_or(|old| old.id != entry.id) {
+                state.by_id.insert(entry.id, at);
+            }
         }
         state.entries = rows.into();
         true

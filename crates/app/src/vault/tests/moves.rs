@@ -61,7 +61,7 @@ async fn the_quit_flush_during_a_rename_rescan_writes_the_new_name_only(cx: &mut
     let renamed = store.update(cx, |store, cx| store.rename(a, "z", cx));
     cx.run_until_parked();
     edit(&buffer, cx, "X");
-    let errors = store.update(cx, NoteStore::flush_all).await;
+    let errors = store.update(cx, NoteStore::close).await;
 
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -91,7 +91,7 @@ async fn the_quit_flush_while_the_rename_runs_writes_nothing_and_reports_it(
     let renamed = store.update(cx, |store, cx| store.rename(a, "z", cx));
     cx.run_until_parked();
     edit(&buffer, cx, "X");
-    let failures = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::close).await;
 
     let [failure] = &failures[..] else {
         panic!("the unwritten note is reported: {failures:?}");
@@ -449,4 +449,26 @@ async fn a_folder_renamed_while_a_child_is_renamed_lists_the_child_at_its_new_na
     );
     assert_eq!(fs.read_to_string(Path::new("/vault/g/b.md")), None);
     scan.release();
+}
+
+/// An open queues behind the note's own `Fs::rename`, as every other operation on its chain does.
+#[gpui::test]
+async fn an_open_during_the_notes_rename_loads_it_at_its_new_path(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, _b) = two_notes(cx, &fs);
+    let gate = fs.block_after_rename("/vault/a.md");
+
+    let renamed = store.update(cx, |store, cx| store.rename(a, "z", cx));
+    cx.run_until_parked();
+    let opening = store.update(cx, |store, cx| store.open_note(a, cx));
+    gate.release();
+
+    assert!(renamed.await);
+    let buffer = opening
+        .await
+        .expect("the open waits for the rename, then loads");
+    assert_eq!(
+        buffer.read_with(cx, |buffer, _| buffer.text().to_owned()),
+        "alpha"
+    );
 }

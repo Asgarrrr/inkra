@@ -348,8 +348,8 @@ pub(crate) struct NoteClosed(pub(crate) EntryId);
 
 On failure it restores the note (`Lifecycle::trash_failed`), reports
 `Failure { op: Trash, cause }` through `NoteStore::fail` (a log line and the
-notice "Couldn't move “a” to the Trash: <reason>"), and emits `TrashFailed`,
-which rebinds a `Trashing` tab. Success-ordered, not
+notice "Couldn't move “a” to the Trash: <reason>"). That one `Failed` also
+rebinds a `Trashing` tab. Success-ordered, not
 optimistic: an optimistic close that then failed would leave the editor blank
 and the buffer unreachable, which is worse than a failed save, where
 the note at least stays visibly dirty.
@@ -604,7 +604,7 @@ Precedent: the existing ordering tests in `app/src/vault.rs`.
 | Order every filesystem operation on one note | the per-`EntryId` chain | `app/src/vault.rs` |
 | Create, rename or trash, from any caller | `NoteStore::create` / `rename` / `trash` | `app/src/vault.rs` |
 | Tell anyone the note on screen was closed under it | `NoteClosed` | `app/src/vault.rs` |
-| Tell anyone a delete failed | `TrashFailed` | `app/src/vault.rs` |
+| Tell anyone a delete failed | `Failed` with `Op::Trash` | `app/src/vault.rs` |
 | A single-line editable text view | `NameField` | `app/src/field.rs` |
 | The sidebar's in-place create/rename row | `EditState` | `app/src/sidebar.rs` |
 | Confirm before something destructive | `Window::prompt`, first used here | `app/src/sidebar.rs` |

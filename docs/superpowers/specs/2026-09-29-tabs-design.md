@@ -753,7 +753,7 @@ replaces the last S6 bullet: `show` no longer forgets a note being trashed.
 
 - **The rule: a note leaves the tabs only on `NoteClosed`.** While its trash
   is pending, every tab, stack and closed entry keeps it. `NoteClosed`
-  forgets it everywhere, as before. `TrashFailed` shows it again in the
+  forgets it everywhere, as before. A failed trash's `Failed` shows it again in the
   active tab if that tab is still on it, at the top of the note.
 - **`Shown` replaces `Option<Bound>`.** `Empty`, `Bound(Bound)` or
   `Trashing(EntryId)`. Only `Bound` holds an editor (T2), so nothing can be
@@ -769,7 +769,7 @@ replaces the last S6 bullet: `show` no longer forgets a note being trashed.
   open; a trash outcome updates the tab like a landing and keeps it.** `show`
   is the user path: it drops `activation`, then calls `display`. `display`
   binds, shows `Trashing` or shows `Empty`, and touches no `activation`. The
-  `NoteClosed` and `TrashFailed` handlers (`note_closed`, `trash_failed`)
+  `NoteClosed` and failed-trash handlers (`note_closed`, `trash_failed`)
   call `display`. So an open started from a `Trashing` tab, here or in a new
   tab, lands whatever the trash's outcome.
 - **`Parked` holds `(EntryId, Option<ParkedView>)`.** A tab left while
@@ -779,7 +779,7 @@ replaces the last S6 bullet: `show` no longer forgets a note being trashed.
   same loss hits a tab that arrives at the note while `Trashing`, even with a
   view parked before the trash: `display` drops the view it unparked. The
   view cannot be re-anchored without an editor. A failed trash is rare.
-- **The focus on `TrashFailed`.** The shell focuses the note only if its root
+- **The focus on a failed trash.** The shell focuses the note only if its root
   holds the focus, or if an open picker restores to the root (`land_focus`
   then retargets the dismissal, `Modal::restores`). The root holds it when
   the `Trashing` tab took it there through `show_place`. A tree the user

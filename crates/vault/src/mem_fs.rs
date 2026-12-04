@@ -27,17 +27,15 @@ use crate::watch::Watch;
 
 use errors::{io, stamp_of};
 pub use faults::Gate;
-use mint::Identity;
+use mint::{Identity, Mint};
 use tree::{Body, Node, Slot, Tree};
 
 #[derive(Default)]
 struct State {
     tree: Tree,
-    /// The highest inode held or given: a mint takes the one after.
-    last_inode: u64,
+    mint: Mint,
     unreadable: BTreeSet<PathBuf>,
     unwritable: BTreeSet<PathBuf>,
-    clock: u64,
     /// Separate from `unwritable`: that fails a write to a file that already
     /// exists, but a create/rename has no file at the destination yet.
     uncreatable: BTreeSet<PathBuf>,

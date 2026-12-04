@@ -40,7 +40,7 @@ async fn a_rename_waiting_when_the_quit_flush_runs_is_abandoned(cx: &mut TestApp
     cx.run_until_parked();
     edit(&buffer, cx, "X");
 
-    let flush = store.update(cx, NoteStore::flush_all);
+    let flush = store.update(cx, NoteStore::close);
     link.release();
     let failures = flush.await;
     cx.run_until_parked();

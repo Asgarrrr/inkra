@@ -16,7 +16,7 @@ use proptest::test_runner::TestCaseError;
 
 use super::identity_tests::{NAMES, Op, ROOT, absent, at, op, run, writer};
 use super::tree::{Node, Slot, Tree};
-use super::{MemFs, State};
+use super::{MemFs, Mint, State};
 use crate::fs::{Fs, Result, VaultError};
 use crate::watch::Watch;
 
@@ -199,8 +199,7 @@ type Failing = BTreeMap<PathBuf, (u32, ErrorKind)>;
 #[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
     tree: Tree,
-    last_inode: u64,
-    clock: u64,
+    mint: Mint,
     trashed: BTreeMap<PathBuf, Node>,
     refusing: BTreeMap<&'static str, BTreeSet<PathBuf>>,
     failing: BTreeMap<&'static str, Failing>,
@@ -219,10 +218,9 @@ impl Snapshot {
         // No `..`: a field added to `State` stops this compiling until the snapshot holds it.
         let State {
             tree,
-            last_inode,
+            mint,
             unreadable,
             unwritable,
-            clock,
             uncreatable,
             blocked_loads,
             held_loads,
@@ -247,8 +245,7 @@ impl Snapshot {
         } = &*state;
         Self {
             tree: tree.clone(),
-            last_inode: *last_inode,
-            clock: *clock,
+            mint: mint.clone(),
             trashed: trashed.clone(),
             refusing: BTreeMap::from([
                 ("unreadable", unreadable.clone()),
@@ -326,11 +323,11 @@ fn allowed(
             "the copy took a taken name"
         );
         // Storing the copy is one mint: one inode, the copy's, and one tick of the clock.
-        expected.last_inode = before.last_inode + 1;
-        expected.clock = before.clock + 1;
+        expected.mint.last_inode = before.mint.last_inode + 1;
+        expected.mint.clock = before.mint.clock + 1;
         prop_assert_eq!(
             copy.identity.inode,
-            expected.last_inode,
+            expected.mint.last_inode,
             "the copy holds the inode minted"
         );
         let stamped = (copy.mtime, copy.identity);
