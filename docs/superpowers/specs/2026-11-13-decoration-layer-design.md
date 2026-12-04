@@ -433,8 +433,8 @@ number.
    covers the typed text too (D3, D5).
 6. **"Undeclared" means not in the catalog.** A publish to a layer that no
    feature declares panics (`rank`). A publish carries no feature, so a
-   publish to another feature's layer does not panic. `on_text_change` checks
-   in debug builds that its layer belongs to its feature (D12).
+   publish to another feature's layer does not panic. `on_text_change` asserts
+   in every build that its layer belongs to its feature (D12).
 7. **A note launched alone gets no colours.** A note opened from the command
    line (`bootstrap.rs`, `Launch::Note`) has no vault, and with no vault no
    feature activates: the shell holds no registry (registry spec, D4). No layer
