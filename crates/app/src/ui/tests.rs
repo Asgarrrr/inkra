@@ -147,8 +147,5 @@ fn label_height(size: LabelSize, cx: &mut TestAppContext) -> gpui::Pixels {
 #[gpui::test]
 fn a_label_is_its_own_line_box(cx: &mut TestAppContext) {
     assert_eq!(label_height(LabelSize::Ui, cx), theme::UI_LINE_HEIGHT);
-    assert_eq!(
-        label_height(LabelSize::Small, cx),
-        theme::HEADER_COUNT_LINE_HEIGHT
-    );
+    assert_eq!(label_height(LabelSize::Small, cx), theme::SMALL_LINE_HEIGHT);
 }

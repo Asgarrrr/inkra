@@ -158,7 +158,7 @@ pub(crate) const CODE_BLOCK_BAR_INSET: Pixels = px(1.);
 
 pub(crate) const CODE_BLOCK_BAR_RADIUS: Pixels = px(1.5);
 
-/// Chrome: the sidebar today, a status line or tab bar later. Stated, not
+/// Chrome text: rows, tabs, headers, labels and banners. Stated, not
 /// inherited — gpui's default line box (`phi()` on 16px) is taller than a 22px row.
 pub(crate) const UI_TEXT_SIZE: Pixels = px(14.);
 /// One line of chrome text, and therefore exactly one picker or backlink row: a
@@ -198,15 +198,16 @@ pub(crate) const TREE_TOP_GAP: Pixels = px(4.);
 /// One level of the tree.
 pub(crate) const INDENT_STEP: Pixels = px(12.);
 
-/// The line between two groups of a picker's rows.
+/// Every chrome hairline: under a strip or a header, around the active tab, beside a dock, between groups.
 pub(crate) const RULE_WIDTH: Pixels = px(1.);
 
-/// The mock's backlinks header (D4).
+/// Every pane's header row (`PanelHeader`).
 pub(crate) const PANEL_HEADER_HEIGHT: Pixels = px(34.);
 
-pub(crate) const HEADER_COUNT_TEXT_SIZE: Pixels = px(11.5);
+/// Small chrome text (`LabelSize::Small`): a header's count, a tooltip.
+pub(crate) const SMALL_TEXT_SIZE: Pixels = px(11.5);
 
-pub(crate) const HEADER_COUNT_LINE_HEIGHT: Pixels = px(16.);
+pub(crate) const SMALL_LINE_HEIGHT: Pixels = px(16.);
 
 /// The reference's title row.
 pub(crate) const TITLE_BAR_HEIGHT: Pixels = px(40.);
