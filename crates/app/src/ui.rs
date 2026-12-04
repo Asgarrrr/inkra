@@ -1,6 +1,7 @@
 //! The chrome's components: the look lives here, the views keep their handlers.
 
 mod assets;
+mod banner;
 mod button;
 mod color;
 mod context_menu;
@@ -23,6 +24,7 @@ use gpui::{
 };
 
 pub(crate) use assets::{Assets, IconName};
+pub(crate) use banner::{Severity, banner};
 pub(crate) use button::Button;
 pub(crate) use color::Color;
 pub(crate) use context_menu::{ContextMenu, MenuClosed, MenuEntry};
