@@ -86,7 +86,7 @@ impl State {
         if self.unwritable.contains(note) {
             return Err(io(&destination, ErrorKind::PermissionDenied));
         }
-        let stamped = self.mint();
+        let stamped = self.mint.fresh();
         self.tree.store(&destination, Body::File(bytes), stamped);
         self.changed(&destination);
         Ok(destination)
