@@ -78,7 +78,9 @@ injection one.
 ### A step changes the text
 
 A step exists only while its net effect changes the text. A transaction whose edits
-leave the text as they found it records nothing, as an empty one does. An open step
+leave the text as they found it records nothing, as an empty one does. It closes no
+step either: `a` at t0, a `transact` that replaces `a` by `a` at t0+50 ms, and `b` at
+t0+100 ms make one step `ab`. An open step
 that comes back to the text it started from drops, so typing `x` then `⌫` in one run
 leaves no step. The editor restores no selection on undo (see "The range undo and redo
 return"), so a step that changed no text would undo into nothing visible. Zed keeps
@@ -90,13 +92,16 @@ Redo follows one rule: a change of the text clears the redo stack, and a transac
 that changes nothing clears nothing. A run that cancels has already cleared redo with
 its first key, which did change the text.
 
-The open step keeps two sums: the bytes its edits removed and the bytes they inserted.
-A transaction adds its own edits to them, O(1) for a keystroke. While the sums differ,
-the step changed the text and the check ends there. When they match, the buffer replays
-the step's edits backwards over the span they touched and compares, O(span + the step's
-edits). The span runs from the step's first touched byte to its last, not over the
-document. A run that types at one end of a note and, within `GROUP_INTERVAL`, at the
-other spans the whole note, and each of its keys that brings the sums level replays it.
+The open step keeps its edits composed into one hull `Splice`: one fold per key, O(1).
+While the hull's removed and inserted lengths differ, the step changed the text and
+the check ends there. When they match, the buffer copies the hull's bytes, replays the
+step's edits backwards on the copy, and compares it with the text: two passes over the
+hull, plus one per edit of the step. The hull runs from the step's first touched byte
+to its last, not over the document. A run that types at one end of a note and, within
+`GROUP_INTERVAL`, at the other spans the whole note, and each of its keys that brings
+the lengths level replays it. Measured 2026-12-04 on a 512 KB note, release build: a
+plain key costs 42 ns, before and after the rule; such a level key costs about 19 µs,
+linear in the hull. `docs/roadmap.md` holds the compare that does not copy.
 
 ### Re-entrancy
 

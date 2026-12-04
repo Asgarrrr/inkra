@@ -418,7 +418,7 @@ fn a_run_that_cancels_leaves_the_note_clean_and_writes_nothing(cx: &mut TestAppC
     assert_eq!(saved.load(Ordering::SeqCst), 0);
 }
 
-/// The save holds the version of `beforex`: no later text may reach that version again.
+/// `⌫` then `y` remove and insert one byte each: a run that keeps the length still changed the text.
 #[gpui::test]
 fn typing_after_a_save_and_an_erase_reaches_the_disk(cx: &mut TestAppContext) {
     let fs = Arc::new(MemFs::new());
