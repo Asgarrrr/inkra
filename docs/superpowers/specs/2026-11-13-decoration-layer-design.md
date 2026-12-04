@@ -174,8 +174,8 @@ reload that rewrites much of the note, the core clears the layer for that note
 and sends `Lost`.
 
 A layer catches up with the log at every `sync` and at the start of every
-publish, and a view draws no layer behind the buffer's edit mark (`Drawn`), so
-a missed listener call never draws a mark out of date.
+publish. A view draws no layer behind the buffer's edit mark (`Drawn`), so a
+missed listener call never draws a mark out of date.
 
 ### D7. Markdown stays the base; layers paint over it
 
@@ -382,7 +382,7 @@ Each slice ends green on `./scripts/check.sh`.
 4. **Edits and late publishes.** `on_text_change`, `TextChange::Edited`,
    publish at an old mark, `Lost` on overflow, the switch off and on, catalog
    order. A listener call's 2 ms log.
-5. **Open with colours.** `LayerDecl::open`, the open task's step, the shared
+5. **Open with colours.** `LayerDecl.open`, the open task's step, the shared
    deadline and the log of an open that ignores it, the seed handover,
    the activation that comes after a landing.
    The keystroke measurement and the shift bench.
@@ -555,8 +555,6 @@ number.
 | click and hover on a range | a feature that reacts to its marks (a link preview) |
 | writing through a layer | a feature that edits text it decorates; it goes through `transact_at` |
 | auto-disable after overruns, preemption | the external tier |
-| highlighting on this contract | built (`2026-11-14-code-highlighting-design.md`) |
-
 ## Open questions
 
 - **O1. `ColorToken` from `tokens!`.** The macro lists every `ThemeColors`

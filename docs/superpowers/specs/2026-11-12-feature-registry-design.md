@@ -109,9 +109,9 @@ else depends on it. Otherwise it is core.
 | settings, themes, command palette | |
 
 Each core item fails the test on the code. The file tree is the only surface for
-new folder, rename and trash (`keymap.rs:71,74`). The palette is the only door to a
+new folder, rename and trash (`keymap.rs:74,77`). The palette is the only door to a
 command with no key (`SelectTheme`, `RebuildIndex`). Following a link resolves
-through the index (`activation.rs:246-257`). A core item uses a registry contract
+through the index (`shell/activation.rs:278-301`). A core item uses a registry contract
 where one exists (Files implements `Pane`) and has no manifest. The tree gets a
 switch when its operations have a second surface; the palette when a second
 surface lists every command.
@@ -196,9 +196,11 @@ registry from it. `AppShell::new` builds `VaultPanes` first, then installs the l
 the layout from the registry it holds, so no second value says whether a registry exists. Zed's
 features register per workspace through `observe_new::<Workspace>`; see "What Zed does" for where
 we differ. The wiring lives in `shell/features/mod.rs`. Known limit: the registry is per vault, but
-decoration layers are keyed by the `App` (decoration layer spec, deviation 18). So two live vault
-shells in one `App` panic at the listener assert in `decorations/listen.rs` when the second
-activates a feature with a layer. Trigger: several windows (open-a-vault spec, D2).
+decoration layers are keyed by the `App` (decoration layer spec, deviation 18). With two live
+vault shells in one `App`, the listener assert in `decorations/listen.rs` panics when the second
+shell activates a feature whose layer the first shell's feature already listens to. `⌘O` does not
+reach it: `replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec,
+D2).
 
 A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
@@ -628,22 +630,23 @@ From the engine demos. Listed so D3 and D4 leave room; none is built here.
   spec must replace: the index by a value API with revisions and cancellation, the
   picker and panes by declarative equivalents.
 
-As built (plugin audit 2026-12-03), every contribution kind is native, at floor 2:
+As built (plugin audit 2026-12-03), commands, pane move actions and `activate` are native, at
+floor 2:
 
 - a command is its gpui action type: `CommandDecl` holds a `UnitAction` (a `TypeId` and a
   function that boxes the action) and a function that builds its `KeyBinding`;
 - a pane's move action, `PaneDecl.move_action`, is a `UnitAction` too;
-- a header button, `PaneButton`, holds no gpui type, but it runs its command;
 - `activate` takes an `Activation`, whose `new`, `subscribe`, `on_text_change` and
   `register_pane` take or hand out gpui entities and contexts.
 
 Floor 1 is this closed list:
 
 - the manifest's plain fields: `id`, `default_on`, `after_first_frame`, a command's keys, a
-  `PaneDecl`'s `id`, `title`, `icon`, `icon_id`, `header_id` and `side`, a `PaneButton`, a
-  `LayerDecl`'s `id`;
+  `PaneDecl`'s `id`, `title`, `icon`, `icon_id`, `header_id` and `side`, a `PaneButton` (data
+  that runs a floor-2 command), a `LayerDecl`'s `id`;
 - the calls `shown()`, `recent()` and `open(file, at, Open)`;
 - the value `on_note_shown` delivers, an `Option<EntryId>`;
+- the value `on_text_change` delivers, a `TextChange` (`inkra_editor::TextChange`);
 - `LayerDecl.open`, a pure `fn(&ParsedText, Instant) -> Vec<Chunk>`.
 
 Everything else a feature reaches is floor 2: the other methods of `Activation` and
@@ -684,18 +687,19 @@ stable API promise, a marketplace, multiple instances of one pane.
   it (D9).
 - Zed panics, in debug builds only, when two panels share an activation priority
   (`vendor/zed-reference/crates/workspace/src/dock.rs:788-794`). We deviate: `Catalog::new`
-  refuses a shared feature id, pane id or layer name when the crate compiles, and `Registry::new`
+  refuses a shared feature id, a shared pane id, or two layers of one feature with one name
+  when the crate compiles, and `Registry::new`
   refuses a shared action type in every build (D3). Reason: the registry, the dock and gpui's
   dispatch each take the first match, so a clash would compile and fail silently.
 - Zed's extension manifest lists each contribution as data, by a string name or a path, and an
   extension adds no action, key binding or panel (`vendor/zed-reference/crates/extension/src/extension_manifest.rs:88-126`).
   We deviate: a feature adds commands, keys and panes, and a command is its gpui action type
   (D8). Reason: the palette lists the action listeners rendered on the dispatch path, and gpui
-  knows only the action types the binary links (`gpui/src/action.rs:282`), so a name would add no
-  runtime extensibility.
+  knows only the action types the binary links (`gpui/src/action.rs:282`). So a name would add
+  no runtime extensibility.
 - Zed reads settings in layers: its defaults, the user's file, then each worktree's
   `.zed/settings.json` (`vendor/zed-reference/crates/settings/src/settings_store.rs:154-169`),
-  and `disable_ai` can be set per project (`project/src/project.rs:1236-1252`). We deviate: a
+  and a project's file can set `disable_ai` (`project/src/project.rs:1236-1252`). We deviate: a
   switch lives only in the vault's `.inkra/settings.json`, over the manifest's `default_on`; no
   app-wide file sets a default. Reason: the owner's verdict, switches are per vault (D7).
 - Zed's built-ins do not use the extension API; only the sinks are shared
@@ -730,7 +734,7 @@ and count tests.
    predicate API (as built, none: D9), a fake pane with an input field. Tests: D9's list; the hidden-dock
    case (hide the right dock, open a note, show the dock, the rows are right); zero
    rebuilds while hidden; the fake pane's input loses focus when hidden; the shots
-   unchanged. `inkra-tabs` changes, so `cargo mutants --in-diff` runs on it.
+   unchanged. As built, `inkra-tabs` does not change (D9).
 3. **Vault search on the registry.** Its manifest, `⌘⇧F` gated by its switch, the
    picker owned by the feature through `toggle_picker`, a hit opened selected through
    `open(file, at, Open)`; the core action and binding go. Tests: `⌘⇧F` on, off, on

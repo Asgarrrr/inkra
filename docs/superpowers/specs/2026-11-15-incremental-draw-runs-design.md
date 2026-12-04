@@ -307,10 +307,10 @@ No site can bump without logging. The four sites:
 |---|---|---|
 | Sync | `decorations::sync`, when a layer's `catch_up` moved | `Shift`; `Whole` when a layer was lost |
 | Publish | `decorations::publish`, when the marks changed | `Whole` until S3, then `Range` |
-| Switch | `enable` in `decorations/mod.rs`, which `decorations::install` calls, per entry whose layer switched | `Whole` |
-| Seed | `decorations::seed`, when a layer's `HeardLayer::land` landed chunks | `Whole`: the marks cover the note |
+| Switch | `enable` in `decorations/mod.rs`, which `decorations::install` calls, per entry whose layer a switch-off cleared | `Whole` |
+| Seed | `decorations::seed`, when a layer's `HeardLayer::land` changed its marks | `Whole`: the marks cover the note |
 
-`HeardLayer::catch_up` returns `Result<bool, Lost>` instead of `bool`, so
+`HeardLayer::catch_up` returns `Option<Moved>` instead of `bool`, so
 `sync` can tell a lost layer from a shift. `Layer::catch_up` already returns
 `Lost` and clears its marks.
 
@@ -704,7 +704,7 @@ S1a deviations from this spec:
    pass 400 lines. The colours variant of the keystroke test is S1b's.
 
 Architecture run 5 replaces deviation 3: `Splice::compose` in `inkra-text`
-composes the splices into one composed splice, and `inkra_highlight::dirty` is gone. It
+composes the splices into one, and `inkra_highlight::dirty` is gone. It
 derives the removed length from the splices' net length delta, where `carry`
 read the old length from the previous layout's last line.
 
