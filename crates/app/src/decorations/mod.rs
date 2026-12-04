@@ -81,22 +81,26 @@ impl Entry {
 }
 
 /// Declares `layers`, each on while its feature is in `features`. The one writer of both, so no
-/// caller sees a layer declared with its switch not yet written (deviation 18).
+/// caller sees a layer declared with its switch not yet written (deviation 18). Redraws every
+/// window once when it changed what they draw.
 pub(crate) fn install(
     layers: impl IntoIterator<Item = &'static LayerDecl>,
     features: impl IntoIterator<Item = FeatureId>,
     cx: &mut App,
 ) {
-    declare(layers, cx);
-    enable(features, cx);
+    let dropped = declare(layers, cx);
+    let switched = enable(features, cx);
+    if dropped || switched {
+        cx.refresh_windows();
+    }
 }
 
 /// Declares `layers`: an id names a layer, and the newest decl wins. With the declared ids in the
 /// same order, each layer takes its decl and keeps its listener, switch and marks. Any other list
 /// declares each layer off and drops every published mark; a layer declared again keeps its
-/// listener, one left out loses it.
+/// listener, one left out loses it. Returns whether it dropped a buffer's entry.
 /// Relies on distinct ids: the first layer with an id takes its listener, and `rank` finds only it.
-fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
+fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) -> bool {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
     if decorations
@@ -108,7 +112,7 @@ fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
         for (declared, decl) in decorations.declared.iter_mut().zip(layers) {
             declared.decl = decl;
         }
-        return;
+        return false;
     }
     let mut old = std::mem::take(&mut decorations.declared);
     decorations.declared = layers
@@ -122,13 +126,14 @@ fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
             enabled: false,
         })
         .collect();
-    decorations.entries.clear();
+    !std::mem::take(&mut decorations.entries).is_empty()
 }
 
-/// Switches each layer on when its feature is in `features`. A layer switched off drops its marks
-/// and redraws; one switched either way is heard as lost, so a listener publishes it all again.
-/// With every layer off, no buffer stays tracked: each is heard as opened at its next sync.
-fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
+/// Switches each layer on when its feature is in `features`, and returns whether a switch moved.
+/// A layer switched off drops its marks; one switched either way is heard as lost, so a listener
+/// publishes it all again. With every layer off, no buffer stays tracked: each is heard as opened
+/// at its next sync.
+fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) -> bool {
     let features: Vec<_> = features.into_iter().collect();
     let Decorations {
         declared,
@@ -152,9 +157,7 @@ fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
     if !any_on(declared) {
         entries.clear();
     }
-    if switched {
-        cx.refresh_windows();
-    }
+    switched
 }
 
 /// Whether a layer is on: while none is, `Decorations` tracks no buffer (deviation 12).

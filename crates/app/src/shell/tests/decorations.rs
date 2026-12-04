@@ -304,21 +304,32 @@ fn a_layer_declared_again_keeps_its_listener_and_its_switch(cx: &mut TestAppCont
     assert_eq!(fakes::heard(), ["edited"]);
 }
 
-/// The set the shell declared, installed again: no mark drops and no switch moves, so the listener
-/// hears only the typing.
+/// The set the shell declared, installed again: no mark drops, no switch moves and no window
+/// redraws, so an edit no view was told of stays unheard until the typing, then each is heard.
 #[gpui::test]
 fn installing_the_declared_layers_again_changes_nothing(cx: &mut TestAppContext) {
     let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
     fakes::heard();
+    let buffer =
+        editor(&window, &mut visual).read_with(&visual, |editor, _| editor.buffer().clone());
+    buffer.update(&mut visual, |buffer, _| {
+        buffer.transact_at(Instant::now(), |buffer| buffer.insert(at(0), "x"));
+    });
 
     visual.update(|_, cx| fakes::install_todo(cx));
-    visual.simulate_input("x");
     visual.run_until_parked();
-
-    assert_eq!(fakes::heard(), ["edited"]);
+    assert_eq!(fakes::heard(), Vec::<&str>::new());
     assert_eq!(
         warning_runs(window, &mut visual),
         [(2, false), (4, true), (2, false)]
+    );
+
+    visual.simulate_input("y");
+    visual.run_until_parked();
+    assert_eq!(fakes::heard(), ["edited", "edited"]);
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(3, false), (4, true), (3, false)]
     );
 }
 
