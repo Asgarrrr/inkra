@@ -173,10 +173,12 @@ impl Registry {
         changed
     }
 
+    /// `None` unless the feature is dormant: an off or active feature cannot activate.
     pub(crate) fn begin(&self, feature: FeatureIx) -> Option<Begun> {
-        Some(Begun(feature))
+        matches!(self.slot(feature), Slot::Dormant).then_some(Begun(feature))
     }
 
+    /// The one writer of `Active`.
     pub(crate) fn finish(&mut self, Begun(feature): Begun, handle: FeatureHandle) {
         self.slots[feature.0] = Slot::Active(handle);
     }
@@ -187,10 +189,6 @@ impl Registry {
 
     pub(crate) fn slot(&self, feature: FeatureIx) -> &Slot {
         &self.slots[feature.0]
-    }
-
-    pub(crate) fn slot_mut(&mut self, feature: FeatureIx) -> &mut Slot {
-        &mut self.slots[feature.0]
     }
 
     /// `None` unless the feature is active and handles `action`.

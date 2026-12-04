@@ -200,7 +200,7 @@ fn activate_pane(fcx: &mut Activation) {
     });
     INPUT.set(Some(input.downgrade()));
     PANE_ACTIVATIONS.set(PANE_ACTIVATIONS.get() + 1);
-    fcx.register_pane(PANE_FAKE_VIEW, input);
+    fcx.register_pane(&PANE_FAKE_DECL, input);
 }
 
 /// The live `InputPane`'s focus and how many times it was hidden; `None` once no feature holds it.

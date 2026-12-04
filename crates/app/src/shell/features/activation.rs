@@ -11,30 +11,71 @@ use inkra_vault::EntryId;
 
 use super::{FeatureCx, NoteShown};
 use crate::decorations::{self, LayerId, TextChange};
-use crate::feature::{FeatureHandle, Slot};
-use crate::pane::{Pane, PaneEntry};
+use crate::feature::{FeatureHandle, Manifest};
+use crate::pane::{Pane, PaneDecl, PaneEntry};
 
 /// Wiring during `activate`, released when the feature switches off; derefs as gpui's `Context` to `App`.
-pub(crate) struct Activation<'a, 'b>(pub(super) FeatureCx<'a, 'b>);
+/// It wires only what its manifest declares.
+pub(crate) struct Activation<'a, 'b> {
+    fcx: FeatureCx<'a, 'b>,
+    manifest: &'static Manifest,
+    wired: Wired,
+}
+
+/// What an activation wired, stored by the shell once `activate` returns.
+pub(super) struct Wired {
+    pub(super) handle: FeatureHandle,
+    pub(super) panes: Vec<(ViewId, PaneEntry)>,
+}
 
 impl<'a, 'b> Deref for Activation<'a, 'b> {
     type Target = FeatureCx<'a, 'b>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.fcx
     }
 }
 
 impl DerefMut for Activation<'_, '_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+        &mut self.fcx
+    }
+}
+
+impl<'a, 'b> Activation<'a, 'b> {
+    pub(super) fn begin(fcx: FeatureCx<'a, 'b>, manifest: &'static Manifest) -> Self {
+        Self {
+            fcx,
+            manifest,
+            wired: Wired {
+                handle: FeatureHandle::default(),
+                panes: Vec::new(),
+            },
+        }
+    }
+
+    pub(super) fn wired(self) -> Wired {
+        self.wired
     }
 }
 
 impl Activation<'_, '_> {
     /// `A` is one of the manifest's commands; `f` runs on each dispatch of it.
+    ///
+    /// # Panics
+    /// If `A` is not a command of the manifest.
     pub(crate) fn on_command<A: Action>(&mut self, f: impl Fn(&mut FeatureCx) + 'static) {
-        self.handle().on(TypeId::of::<A>(), Rc::new(f));
+        let action = TypeId::of::<A>();
+        assert!(
+            self.manifest
+                .commands
+                .iter()
+                .any(|decl| decl.action.type_id() == action),
+            "{} is not a command of {}",
+            A::name_for_type(),
+            self.manifest.id.name()
+        );
+        self.wired.handle.on(action, Rc::new(f));
     }
 
     /// Held by the feature: switching it off releases the entity.
@@ -47,33 +88,26 @@ impl Activation<'_, '_> {
         &mut self,
         build: impl FnOnce(&mut Context<T>) -> T,
     ) -> Entity<T> {
-        let entity = self.0.cx.new(build);
-        self.handle().hold(entity.clone().into_any());
+        let entity = self.fcx.cx.new(build);
+        self.wired.handle.hold(entity.clone().into_any());
         entity
     }
 
-    /// `entity` draws `view`, one of this feature's panes, until the feature switches off.
-    pub(crate) fn register_pane<T: Pane>(&mut self, view: ViewId, entity: Entity<T>) {
-        debug_assert!(
-            self.0
-                .shell
-                .features
-                .manifest(self.0.feature)
+    /// `entity` draws `pane` until the feature switches off.
+    ///
+    /// # Panics
+    /// If `pane` is not a pane of the manifest.
+    pub(crate) fn register_pane<T: Pane>(&mut self, pane: &'static PaneDecl, entity: Entity<T>) {
+        assert!(
+            self.manifest
                 .panes
                 .iter()
-                .any(|pane| pane.id == view),
-            "{view:?} is not a pane of {}",
-            self.0.shell.features.manifest(self.0.feature).id.name()
+                .any(|declared| declared.id == pane.id),
+            "{:?} is not a pane of {}",
+            pane.id,
+            self.manifest.id.name()
         );
-        let entry = PaneEntry::new(entity);
-        if !self.0.shell.is_visible(view) {
-            entry.hidden(self.0.cx);
-        }
-        if let Some(panes) = &mut self.0.shell.panes {
-            panes.entries.insert(view, entry);
-        }
-        // Its dock drew an empty body until now, and a settled vault notifies nothing else.
-        self.0.cx.notify();
+        self.wired.panes.push((pane.id, PaneEntry::new(entity)));
     }
 
     /// Each `E` from `entity` reaches `f` while the feature is on.
@@ -82,58 +116,46 @@ impl Activation<'_, '_> {
         entity: &Entity<T>,
         f: impl Fn(&E, &mut FeatureCx) + 'static,
     ) {
-        let id = self.0.feature;
-        let subscription = self.0.cx.subscribe_in(
+        let id = self.fcx.feature;
+        let subscription = self.fcx.cx.subscribe_in(
             entity,
-            self.0.window,
+            self.fcx.window,
             move |shell, _, event: &E, window, cx| {
                 shell.with_feature(id, window, cx, |mut fcx| f(event, &mut fcx));
             },
         );
-        self.handle().keep(subscription);
+        self.wired.handle.keep(subscription);
     }
 
     /// Each change of the file shown reaches `f` once while the feature is on, never a repeat; `shown()` reads the last.
     pub(crate) fn on_note_shown(&mut self, f: impl Fn(Option<EntryId>, &mut FeatureCx) + 'static) {
-        let id = self.0.feature;
-        let shell = self.0.cx.entity();
-        let subscription = self.0.cx.subscribe_in(
+        let id = self.fcx.feature;
+        let shell = self.fcx.cx.entity();
+        let subscription = self.fcx.cx.subscribe_in(
             &shell,
-            self.0.window,
+            self.fcx.window,
             move |shell, _, event: &NoteShown, window, cx| {
                 shell.with_feature(id, window, cx, |mut fcx| f(event.0, &mut fcx));
             },
         );
-        self.handle().keep(subscription);
+        self.wired.handle.keep(subscription);
     }
 
     /// Each change to a buffer `layer` is drawn over reaches `f` once while the feature is on.
+    ///
+    /// # Panics
+    /// If `layer` is not a layer of the manifest.
     pub(crate) fn on_text_change(
         &mut self,
         layer: LayerId,
         f: impl Fn(&Entity<Buffer>, TextChange, &mut App) + 'static,
     ) {
-        debug_assert!(
-            self.0
-                .shell
-                .features
-                .manifest(self.0.feature)
-                .layers
-                .iter()
-                .any(|decl| decl.id == layer),
+        assert!(
+            self.manifest.layers.iter().any(|decl| decl.id == layer),
             "{layer:?} is not a layer of {}",
-            self.0.shell.features.manifest(self.0.feature).id.name()
+            self.manifest.id.name()
         );
-        let subscription = decorations::listen(layer, Rc::new(f), self.0.cx);
-        self.handle().keep(subscription);
-    }
-
-    fn handle(&mut self) -> &mut FeatureHandle {
-        match self.0.shell.features.slot_mut(self.0.feature) {
-            Slot::Active(handle) => handle,
-            Slot::Off | Slot::Dormant => {
-                unreachable!("an Activation exists only while its feature is active")
-            }
-        }
+        let subscription = decorations::listen(layer, Rc::new(f), self.fcx.cx);
+        self.wired.handle.keep(subscription);
     }
 }

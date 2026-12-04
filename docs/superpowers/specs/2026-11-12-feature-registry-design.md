@@ -162,8 +162,7 @@ captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window,
 event subscription does not.
 
 As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/registry.rs`, `shell/features/`):
-`activate` is `fn(&mut Activation)` and returns nothing; the registry creates the handle and
-`Activation` fills it. The manifest has no `name`, and `after_first_frame: bool` replaces
+`activate` is `fn(&mut Activation)` and returns nothing. The manifest has no `name`, and `after_first_frame: bool` replaces
 `triggers` (D6). A catalog is `Catalog::new(&[...])`, a `const fn` evaluated in a `static`, and
 `FeatureId::new` is a `const fn` too. A broken rule fails the build: the id form `[a-z_]+`,
 distinct ids, distinct pane ids, a pane id that is not a core pane's, distinct layer names, a
@@ -172,8 +171,14 @@ const, so `Registry::new` asserts in every build that no two commands or move ac
 action type, core panes' included, and a test runs the check on every catalog. A command is its
 action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. A handler is
 `Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
-the catalog, and only the registry makes one. The handle holds handlers, entities and
-subscriptions, and no tasks: a feature's tasks live in its own entity and end with it.
+the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` for a dormant
+feature only, and `Registry::finish` takes it with the handle: it is the one writer of an active
+slot. `Activation` fills its own handle and pane list, and the shell stores them once `activate`
+returns, so the slot stays dormant while `activate` runs. An activation wires only what its
+manifest declares: `on_command`, `register_pane` and `on_text_change` assert it in every build,
+and an ast-grep rule bans `debug_assert!` under `feature/` and `shell/features/`. The handle
+holds handlers, entities and subscriptions, and no tasks: a feature's tasks live in its own
+entity and end with it.
 `FeatureCx` holds a `&mut Window`, not an `Option`, since every activation and handler runs
 with a window.
 
@@ -295,6 +300,10 @@ backlinks as a feature pane. That makes two implementers, plus a fake pane with 
 input field in tests. This follows Zed's `Panel` trait (`workspace/src/dock.rs:36`),
 reduced to what a note app's docks use.
 
+As built, `Activation::register_pane(&'static PaneDecl, entity)` takes the pane's declaration and
+asserts in every build that the manifest declares it. The shell inserts the entry once
+`activate` returns, after calling `hidden` if the pane does not show.
+
 Focus is optional: backlinks has no `FocusHandle` today, and this spec does not
 give it one. `hidden` replaces Files' special case in `change_layout`
 (`shell/workspace.rs:54-69`): when a pane stops being visible, the shell lands
@@ -373,7 +382,9 @@ itself stale on `NotesChanged` and on a build applying while hidden, and rebuild
 
 Activation states, as built: off, dormant, or active (`Slot`, `feature/registry.rs`).
 `activate` is infallible, so there is no failed state; a feature that cannot start
-(no vault open, D4) returns early and stays inert.
+(no vault open, D4) returns early and stays inert. A panic in `activate` leaves the slot dormant
+and nothing wired: the handle and the panes it filled drop as the panic unwinds. In a release
+build the unwind probably aborts the process, since it reaches an AppKit callback.
 
 ### D7. The switch, per vault
 

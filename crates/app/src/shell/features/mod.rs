@@ -10,7 +10,7 @@ use super::AppShell;
 use super::group::Group;
 use super::parked::Parked;
 use crate::decorations;
-use crate::feature::{FeatureHandle, FeatureIx, Registry, Slot, Switched, over_budget};
+use crate::feature::{FeatureIx, Registry, Slot, Switched, over_budget};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::settings::Switches;
 use crate::timeline::{Step, Timeline};
@@ -88,13 +88,28 @@ impl AppShell {
         self.with_feature(feature, window, cx, |mut fcx| handler(&mut fcx));
     }
 
+    /// A dormant feature only: its slot stays dormant until `finish` stores what it wired.
     fn activate(&mut self, feature: FeatureIx, window: &mut Window, cx: &mut Context<Self>) {
-        // Active before `activate` runs, so `Activation` has a handle to write into.
-        *self.features.slot_mut(feature) = Slot::Active(FeatureHandle::default());
+        let Some(begun) = self.features.begin(feature) else {
+            return;
+        };
         let manifest = self.features.manifest(feature);
-        self.with_feature(feature, window, cx, |fcx| {
-            (manifest.activate)(&mut Activation(fcx));
+        let wired = self.timed(feature, window, cx, |fcx| {
+            let mut activation = Activation::begin(fcx, manifest);
+            (manifest.activate)(&mut activation);
+            activation.wired()
         });
+        self.features.finish(begun, wired.handle);
+        for (view, entry) in wired.panes {
+            if !self.is_visible(view) {
+                entry.hidden(cx);
+            }
+            if let Some(vault) = &mut self.panes {
+                vault.entries.insert(view, entry);
+            }
+            // Its dock drew an empty body until now, and a settled vault notifies nothing else.
+            cx.notify();
+        }
         Timeline::mark(Step::Activated(manifest.id.name()), cx);
     }
 
@@ -108,6 +123,17 @@ impl AppShell {
         if !matches!(self.features.slot(feature), Slot::Active(_)) {
             return None;
         }
+        Some(self.timed(feature, window, cx, f))
+    }
+
+    /// Logs a line past the budget (spec D11).
+    fn timed<R>(
+        &mut self,
+        feature: FeatureIx,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(FeatureCx) -> R,
+    ) -> R {
         let started = Instant::now();
         let result = f(FeatureCx {
             shell: self,
@@ -123,7 +149,7 @@ impl AppShell {
                 id.name()
             );
         }
-        Some(result)
+        result
     }
 
     /// With no vault, no feature activates and no adapter renders.

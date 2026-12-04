@@ -236,7 +236,8 @@ fn apply_says_which_way_each_feature_switched() {
     let [(ping, _), (todo, _)] = registry.enabled().collect::<Vec<_>>()[..] else {
         panic!("both fakes start on");
     };
-    *registry.slot_mut(ping) = Slot::Active(FeatureHandle::default());
+    let begun = registry.begin(ping).expect("ping is dormant");
+    registry.finish(begun, FeatureHandle::default());
     let off = switches(r#"{"ping_fake":false,"todo_fake":false}"#);
 
     let switched = registry.apply(&off);

@@ -71,7 +71,7 @@ fn activate(fcx: &mut Activation) {
         let panel = panel.clone();
         move |file, fcx| fcx.update(&panel, |panel, cx| panel.set_file(file, cx))
     });
-    fcx.register_pane(BACKLINKS, panel);
+    fcx.register_pane(&BACKLINKS_PANE, panel);
 }
 
 impl EventEmitter<FileActivated> for BacklinksPanel {}

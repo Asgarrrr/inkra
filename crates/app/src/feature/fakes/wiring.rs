@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use gpui::{Entity, WeakEntity, actions};
 use inkra_layout::{Side, ViewId};
 
-use super::{InputPane, PANE_FAKE, PANE_FAKE_VIEW, PingFake, TODO_LAYER, todo_listener};
+use super::{InputPane, PANE_FAKE, PANE_FAKE_DECL, PingFake, TODO_LAYER, todo_listener};
 use crate::feature::{Catalog, FeatureId, Manifest};
 use crate::pane::{PaneDecl, UnitAction};
 use crate::shell::Activation;
@@ -81,7 +81,7 @@ fn activate_hold(fcx: &mut Activation) {
     HELD.with_borrow_mut(|all| all.push(held.downgrade()));
     fcx.on_note_shown(|_, _| SHOWN.set(SHOWN.get() + 1));
     let input = input(fcx);
-    fcx.register_pane(HOLD_FAKE_VIEW, input);
+    fcx.register_pane(&HOLD_FAKE_DECL, input);
     assert!(!PANIC.get(), "hold_fake panics while it activates");
 }
 
@@ -90,7 +90,7 @@ fn activate_foreign(fcx: &mut Activation) {
         Foreign::Command => fcx.on_command::<PingFake>(|_| {}),
         Foreign::Pane => {
             let input = input(fcx);
-            fcx.register_pane(PANE_FAKE_VIEW, input);
+            fcx.register_pane(&PANE_FAKE_DECL, input);
         }
         Foreign::Layer => fcx.on_text_change(TODO_LAYER, todo_listener),
     }
