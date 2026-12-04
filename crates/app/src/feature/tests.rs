@@ -120,14 +120,46 @@ fn a_command_on_its_own_pane_s_move_action_is_refused() {
 
 #[test]
 #[should_panic(expected = "a feature id matches [a-z_]+")]
-fn an_id_outside_the_key_context_form_is_refused() {
-    FeatureId::new(black_box("Quick open"));
+fn an_empty_id_is_refused() {
+    FeatureId::new(black_box(""));
+}
+
+#[test]
+#[should_panic(expected = "a feature id matches [a-z_]+")]
+fn an_id_with_a_capital_is_refused() {
+    FeatureId::new(black_box("QuickOpen"));
+}
+
+#[test]
+#[should_panic(expected = "a feature id matches [a-z_]+")]
+fn an_id_with_a_dash_is_refused() {
+    FeatureId::new(black_box("quick-open"));
+}
+
+#[test]
+#[should_panic(expected = "a feature id matches [a-z_]+")]
+fn an_id_with_a_space_is_refused() {
+    FeatureId::new(black_box("quick open"));
 }
 
 #[test]
 #[should_panic(expected = "two features share an id")]
 fn a_catalog_with_one_id_twice_is_refused() {
     catalog(vec![manifest("twin"), manifest("other"), manifest("twin")]);
+}
+
+#[test]
+fn an_id_that_is_a_prefix_of_another_is_accepted() {
+    catalog(vec![manifest("mark"), manifest("marks")]);
+}
+
+#[test]
+#[should_panic(expected = "two panes share a view id")]
+fn a_manifest_with_one_pane_twice_is_refused() {
+    catalog(vec![Manifest {
+        panes: panes(&[&PANE_FAKE_DECL, &PANE_FAKE_DECL]),
+        ..manifest("pane_fake")
+    }]);
 }
 
 #[test]
