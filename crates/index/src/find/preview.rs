@@ -6,7 +6,7 @@ use inkra_markdown::{front_matter, parse};
 use super::Excerpt;
 use super::excerpt::EXCERPT_SCAN_BYTES;
 use super::plain::{LINE_BYTES, Plain};
-use super::terms::CANCEL_EVERY;
+use super::terms::CANCEL_EVERY_BYTES;
 use crate::words::{WORD_MAX_CHARS, cap, fold, word_spans};
 
 const PREVIEW_BYTES: usize = 160;
@@ -101,7 +101,7 @@ fn find(
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
-        let to = scanned.ceil_char_boundary(from + CANCEL_EVERY);
+        let to = scanned.ceil_char_boundary(from + CANCEL_EVERY_BYTES);
         if let Some(at) = scanned[from..to].find(&is) {
             return Some(from + at);
         }

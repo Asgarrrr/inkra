@@ -117,7 +117,7 @@ impl Words {
         let Some(Running { touched, .. }) = running else {
             self.forget_dead_merge();
             return RetiredWords {
-                _held: Held::Foreign { _merged: merged },
+                _released: Released::Foreign { _merged: merged },
             };
         };
         let MergedWords {
@@ -131,7 +131,7 @@ impl Words {
             .filter_map(|&ordinal| Some((ordinal, Arc::clone(self.tiers.fresh.get(ordinal)?))))
             .collect();
         RetiredWords {
-            _held: Held::Replaced {
+            _released: Released::Replaced {
                 _tiers: mem::replace(
                     &mut self.tiers,
                     Tiers {
@@ -292,11 +292,11 @@ pub struct MergedWords {
 /// What an apply let go of; freeing a segment takes milliseconds, so drop it off the foreground.
 #[must_use]
 pub struct RetiredWords {
-    _held: Held,
+    _released: Released,
 }
 
-/// Held only to be dropped.
-enum Held {
+/// What an apply released, held only to be dropped.
+enum Released {
     /// The segment, bits and fresh notes an applied merge replaced.
     Replaced { _tiers: Tiers },
     /// Another store's result, never applied.
