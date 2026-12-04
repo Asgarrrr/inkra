@@ -31,6 +31,8 @@ pub(crate) enum Cause {
     Fs(VaultError),
     /// The note has no path in the vault: a write after its entry left.
     NoPath,
+    /// A trash found the note dirty when it ran: it moves no file holding older text.
+    Unsaved,
 }
 
 /// A failed operation on a note, titled by the store that queued it; building one logs it.
@@ -47,6 +49,7 @@ impl Failure {
         match &cause {
             Cause::Fs(error) => log::error!("{op:?} “{named}”: {error}"),
             Cause::NoPath => log::error!("{op:?} “{named}”: no path in the vault"),
+            Cause::Unsaved => log::error!("{op:?} “{named}”: unsaved text"),
         }
         Self { op, title, cause }
     }
@@ -61,6 +64,11 @@ impl Failure {
 
     pub(crate) fn cause(&self) -> &Cause {
         &self.cause
+    }
+
+    /// A landed save of the note makes the failure untrue: the save itself failed, or unsaved text refused the op.
+    pub(crate) fn ends_on_a_save(&self) -> bool {
+        self.op == Op::Save || matches!(self.cause, Cause::Unsaved)
     }
 }
 

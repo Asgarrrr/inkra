@@ -422,9 +422,9 @@ It is a second parse path for a rare form, and the skipped count tells the user.
 
 Rejected: allowing it in this feature. Moving files needs none of it, and it doubles the
 feature's risk surface. If it lands later, the prompt follows the note prompt
-(`crates/app/src/sidebar/edit.rs:74-86`) and Zed's counts (`project_panel.rs:2836-2896`):
+(`crates/app/src/sidebar/edit.rs:76-88`) and Zed's counts (`project_panel.rs:2836-2896`):
 "Move “Projects” and its 14 notes to the Trash?", with "3 of them have unsaved changes,
-which will be lost." when any are dirty.
+which are saved first." when any are dirty.
 
 **Open question:** whether folder trash joins this feature after all. Recommendation:
 keep it deferred; a folder can be emptied by moving its notes, then trashed in Finder.

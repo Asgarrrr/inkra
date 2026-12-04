@@ -126,6 +126,54 @@ async fn a_failed_trash_shows_a_notice_with_the_note_and_the_reason(cx: &mut Tes
     );
 }
 
+#[gpui::test]
+async fn a_trash_refused_after_a_failed_save_says_why(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    open(&window, &mut visual, a);
+    visual.simulate_input("x");
+    fs.make_unwritable("/vault/a.md");
+
+    let trashed = notes.update(&mut visual, |notes, cx| notes.trash(a, cx));
+    visual.run_until_parked();
+    assert!(!trashed.await);
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some("Couldn't move “a” to the Trash: it has unsaved changes.")
+    );
+}
+
+#[gpui::test]
+async fn a_trash_refused_for_unsaved_changes_clears_its_notice_on_a_landed_save(
+    cx: &mut TestAppContext,
+) {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    open(&window, &mut visual, a);
+    visual.simulate_input("x");
+    fs.fail_next_saves("/vault/a.md", 1, ErrorKind::PermissionDenied);
+    let trashed = notes.update(&mut visual, |notes, cx| notes.trash(a, cx));
+    visual.run_until_parked();
+    assert!(!trashed.await);
+    assert!(
+        notice(&window, &mut visual).is_some(),
+        "the trash was refused"
+    );
+
+    visual.simulate_input("y");
+    wait(&mut visual, AUTOSAVE_DELAY);
+
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
+        Some("alphaxy")
+    );
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
 /// `op` failed on `a`, then a save of `a` landed; the notice left.
 async fn notice_after_a_landed_save(op: Op, cx: &mut TestAppContext) -> Option<String> {
     let (fs, window, mut visual, a, _b) = ab_focused(cx);

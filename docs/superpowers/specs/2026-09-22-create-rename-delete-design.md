@@ -346,7 +346,10 @@ clears `current` when it matched, and emits:
 pub(crate) struct NoteClosed(pub(crate) EntryId);
 ```
 
-On failure it restores the note (`Lifecycle::trash_failed`), reports
+On failure it restores the note (`Lifecycle::trash_failed`), gives back the
+save the trash dropped: it schedules an autosave only when `begin_trash`
+answered `PendingSave::Drop`, a gone note's cancelled save (VAULT-01 review). A
+preempted save already ran, and text typed after it schedules its own. It reports
 `Failure { op: Trash, cause }` through `NoteStore::fail` (a log line and the
 notice "Couldn't move “a” to the Trash: <reason>"). That one `Failed` also
 rebinds a `Trashing` tab. Success-ordered, not
@@ -358,7 +361,12 @@ the note at least stays visibly dirty.
 back to `render_empty`. Same seam as `NoteActivated`, so a tab bar later
 subscribes to it rather than being wired in separately.
 
-Unsaved text in a trashed note is lost. The prompt says so.
+A present note's unsaved text is saved first, and the Trash gets it. If the
+note is still dirty when the trash runs (that save failed, or typing followed
+it), the trash fails with the notice "Couldn't move “a” to the Trash: it has
+unsaved changes." (`Cause::Unsaved`): the file and the buffer stay, and nothing
+is lost. A note gone from the vault keeps the watcher spec's
+rule (F9): its unsaved text is discarded (audit 2026-12-03, VAULT-01).
 
 ### The sidebar
 
@@ -488,8 +496,9 @@ when it is a note, at the vault root when there is nothing selected.
 #### Delete
 
 `Window::prompt(PromptLevel::Info, …)` — "Move “{name}” to the Trash?", buttons
-`["Move to Trash", "Cancel"]`, with the detail "It has unsaved changes, which
-will be lost." when the note is dirty. Re-entrancy is not a hazard: the
+`["Move to Trash", "Cancel"]`, with the detail "Its unsaved changes are saved
+first." when the note is dirty. A row is a present note; one that leaves the
+vault while the prompt waits loses its unsaved text (F9). Re-entrancy is not a hazard: the
 `prompt_builder` is taken and restored synchronously inside one call
 (`window.rs:6459-6481`).
 

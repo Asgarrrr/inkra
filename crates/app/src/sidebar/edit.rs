@@ -54,7 +54,8 @@ impl Rejection {
 }
 
 impl Sidebar {
-    /// Trashing takes the file as it is on disk; the editor's newer text is not recoverable.
+    /// A row is a present note: its unsaved text is saved first, or the trash fails. A note gone
+    /// from the vault while the prompt waits loses it (watcher spec, F9).
     pub(super) fn trash(&mut self, _: &Trash, window: &mut Window, cx: &mut Context<Self>) {
         if self.rows.edit().is_some() {
             return;
@@ -77,7 +78,7 @@ impl Sidebar {
             .notes
             .read(cx)
             .is_dirty(id, cx)
-            .then_some("It has unsaved changes, which will be lost.");
+            .then_some("Its unsaved changes are saved first.");
         let answer = window.prompt(
             PromptLevel::Info,
             &message,
