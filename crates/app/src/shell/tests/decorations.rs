@@ -296,3 +296,29 @@ fn a_layer_left_out_loses_its_listener(cx: &mut TestAppContext) {
     assert_eq!(fakes::heard(), Vec::<&str>::new());
     assert_eq!(warning_runs(window, &mut visual), [(8, false)]);
 }
+
+/// Switched off before the note opens: `sync` leaves the buffer untracked, typing included.
+#[gpui::test]
+fn every_layer_off_tracks_no_buffer(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(TODO_CATALOG, &Switches::default()));
+    visual.run_until_parked();
+    switch(&fs, "todo_fake", false, &mut visual);
+    fs.insert_file("/vault/b.md", "a TODO b\n");
+    visual.run_until_parked();
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    let b = test_support::entry_id(&notes, &mut visual, "b");
+    open(&window, &mut visual, b);
+    let editor = editor(&window, &mut visual);
+    window
+        .update(&mut visual, |_, window, cx| {
+            window.focus(&editor.focus_handle(cx), cx);
+        })
+        .unwrap();
+    visual.simulate_input("x");
+    visual.run_until_parked();
+
+    assert_eq!(visual.update(|_, cx| decorations::tracked(cx)), 0);
+}
