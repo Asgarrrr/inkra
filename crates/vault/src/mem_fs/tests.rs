@@ -124,6 +124,20 @@ fn two_writes_of_one_path_get_different_stamps() {
     assert_ne!(first, second);
 }
 
+/// The vault spec's `MemFs` list: a write ticks the clock one second, forward.
+#[test]
+fn a_write_ticks_the_clock_one_second_forward() {
+    let fs = MemFs::new();
+    fs.insert_file("/vault/a.md", "a");
+    fs.insert_file("/vault/b.md", "b");
+    let (first, second) = (stamp_of(&fs, "/vault/a.md"), stamp_of(&fs, "/vault/b.md"));
+
+    assert_eq!(
+        second.mtime.0.duration_since(first.mtime.0).ok(),
+        Some(Duration::from_secs(1))
+    );
+}
+
 /// Beside the `Fs` rule because its writer keeps the identity, an in-place write `Fs` cannot make.
 #[test]
 fn a_stale_stamp_preserves_the_external_text() {
