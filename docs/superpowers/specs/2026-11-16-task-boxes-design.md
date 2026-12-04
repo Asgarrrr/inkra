@@ -208,26 +208,31 @@ pub enum ItemMarker {
   its task's mapped checkbox and `checked`. Without it, a toggle, a nesting change or a list that gains a digit would leave a
   carried line stale. `changed` walks no new vector (D9).
 
-**The structure `⌘L` reads.** `Markdown` has `structure: Structure`, filled in the parse's one
-pulldown-cmark pass (`parse.rs:90-147`):
+**The structure `⌘L` reads.** `Markdown` has `pub(crate) structure: Structure`, filled in the
+parse's one pulldown-cmark pass (`parse.rs:90-147`):
 
 ```rust
 pub(crate) struct Structure {
-    /// Each list item's marker, the bullet or the first digit, in document order.
-    pub(crate) items: Vec<ByteOffset>,
-    /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub(crate) quotes: Vec<ByteOffset>,
+    /// Each list item, in document order (list editing spec, D1).
+    pub(crate) items: Vec<Item>,
+    /// Each block quote, from where pulldown-cmark starts its range to its end without its last
+    /// line ending, in document order.
+    pub(crate) quotes: Vec<Range<ByteOffset>>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
     pub(crate) skipped: Vec<Range<ByteOffset>>,
+    /// Each leaf block, in document order, disjoint (list editing spec, D10).
+    pub(crate) leaves: Vec<Leaf>,
+    /// Each front matter's start, in document order (list editing spec, D10).
+    pub(crate) front_matter: Vec<ByteOffset>,
 }
 ```
 
-- `crates/markdown/src/structure.rs` holds the type and the collector the parse loop calls once
-  per element it opens, in its `Event::Start` arm. `parse.rs` gains only the field and the call.
-- An item holds its marker only. `⌘L` reads the content start of the one item it needs per line,
-  from the line's start (D6), so the parse reads no blank after a marker.
+- `crates/markdown/src/structure.rs` holds the type and the collector the parse loop calls with
+  every event. It returns the index of the item an event opens, which `Items` records.
+- An item holds its marker, its end, its parent and its list, and no blank after its marker. `⌘L`
+  reads the content start of the one item it needs per line, from the line's start (D6).
 - `Items` decides the box, so it records each line holding a task with no box. The parse merges
   those lines into `skipped`, in order.
 - A range in `skipped` ends before its last `\n`, as a `CodeBlock`'s does, so no offset reaches

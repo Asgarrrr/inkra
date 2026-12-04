@@ -63,6 +63,14 @@ fn a_line_that_leaves_a_quote_inside_its_item_fails_the_lines() {
     assert_eq!(fails("- a\n\n  > q\n  > r\n  z", &blank), [3]);
 }
 
+/// A hunk past the text start leaves the line its head, which holds no leaf before the hunk: the
+/// result reads a paragraph there, so the kinds differ (J1 amendment 4).
+#[test]
+fn a_head_that_holds_no_leaf_fails_the_lines() {
+    let joined = candidate(vec![edit(3..4, "")], Plan::default());
+    assert_eq!(fails("- > a", &joined), [3]);
+}
+
 /// `q` enters a quote that opens at its own text start, inside its item.
 #[test]
 fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
