@@ -25,7 +25,6 @@ use crate::file_kind::FileKind;
 use crate::open::{FileActivated, Open};
 use crate::sidebar::Sidebar;
 
-mod activation;
 mod backlinks;
 mod backlinks_feature;
 mod block_scrolls;
@@ -60,6 +59,7 @@ mod images;
 mod list_seed;
 mod modal;
 mod nav;
+mod note_activation;
 mod notices;
 mod open;
 mod open_first;
