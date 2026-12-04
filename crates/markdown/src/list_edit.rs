@@ -1,6 +1,7 @@
 //! The list commands' shared reading of the parse: the caret's line, a line's holder, and the
 //! container prefix every inserted `\n` takes (list editing spec, D1, D2, D9).
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
@@ -11,6 +12,7 @@ use crate::items::{Marker, marker_end};
 use crate::spans::{last_before, line_end, line_ranges, line_start, to_offsets, touches};
 use crate::structure::Fallback;
 use crate::{Gutter, Markdown};
+use inner::Inner;
 
 pub use indent::{indent_items, outdent_items};
 pub use newline::continue_list;
@@ -50,11 +52,11 @@ impl<'a> Doc<'a> {
     }
 
     fn line(self, range: Range<usize>) -> Line<'a> {
-        Line {
-            doc: self,
-            gutter: self.markdown.gutter_on(ByteOffset::new(range.start)),
-            range,
-        }
+        Line::new(
+            self,
+            range.clone(),
+            self.markdown.gutter_on(ByteOffset::new(range.start)),
+        )
     }
 
     /// Whether item `at` is a gutter item: its marker lies in its marker line's gutter, so in its
@@ -121,14 +123,27 @@ struct Empty {
     text_start: usize,
 }
 
-/// A line as the parse reads it: its range without its `\n`, and its gutter.
+/// A line as the parse reads it: its range without its `\n`, and its gutter; its holder and its
+/// inner walk are read once.
 struct Line<'a> {
     doc: Doc<'a>,
     range: Range<usize>,
     gutter: Option<&'a Gutter>,
+    holder: OnceCell<Option<usize>>,
+    inner: OnceCell<Inner>,
 }
 
 impl<'a> Line<'a> {
+    fn new(doc: Doc<'a>, range: Range<usize>, gutter: Option<&'a Gutter>) -> Self {
+        Self {
+            doc,
+            range,
+            gutter,
+            holder: OnceCell::new(),
+            inner: OnceCell::new(),
+        }
+    }
+
     /// The lines below it.
     fn below(&self) -> impl Iterator<Item = Line<'a>> + use<'a> {
         let doc = self.doc;
@@ -190,10 +205,12 @@ impl<'a> Line<'a> {
     /// The innermost gutter item holding it: the last item whose marker lies before it, walked up
     /// through its parents until a gutter item ends past it (D1).
     fn holder(&self) -> Option<usize> {
-        let items = &self.doc.markdown.structure.items;
-        self.holder_from(last_before(items, self.range.start, |item| {
-            item.marker.get()
-        }))
+        *self.holder.get_or_init(|| {
+            let items = &self.doc.markdown.structure.items;
+            self.holder_from(last_before(items, self.range.start, |item| {
+                item.marker.get()
+            }))
+        })
     }
 
     /// `holder`, walked up from `last`, the last item whose marker lies before it.
@@ -288,7 +305,7 @@ impl<'a> Line<'a> {
         !marked
             && !self.is_blank()
             && (gutter.is_some_and(|gutter| gutter.quotes.len() < gutter.depth)
-                || self.inner_markers().count() < self.inner_quotes()
+                || self.shows_fewer_inner()
                 || self
                     .holder()
                     .is_some_and(|at| self.indent(self.lead_end()) < self.doc.content_indent(at)))

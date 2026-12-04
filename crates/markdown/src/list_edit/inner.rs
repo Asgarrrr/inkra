@@ -10,21 +10,57 @@ use crate::gutters::{InnerWalk, Written};
 use crate::items::marker_end;
 use crate::spans::line_start;
 
+/// What the walk to a line's inner `>`s reads, once per line.
+#[derive(Clone, Copy)]
+pub(super) struct Inner {
+    /// The quotes that open inside its innermost gutter holder and hold it.
+    quotes: usize,
+    /// The inner `>`s it shows; a lazy line shows fewer than hold it.
+    shown: usize,
+    /// The first byte past its text start and the inner `>`s it shows, each with its blank.
+    quoted_start: usize,
+}
+
 impl<'a> Line<'a> {
     /// How many quotes that open inside its innermost gutter holder hold it, one opening among the
     /// `>`s it shows included: no gutter counts them.
     pub(super) fn inner_quotes(&self) -> usize {
-        let last = self
-            .inner_markers()
-            .last()
-            .map_or(self.range.start, |(at, _)| at);
-        let last = ByteOffset::new(last);
+        self.inner().quotes
+    }
+
+    /// The first byte past its text start and the `>`s of its inner quotes it shows, each with the
+    /// blank after it: where `↩` reads its text from.
+    pub(super) fn quoted_start(&self) -> usize {
+        self.inner().quoted_start
+    }
+
+    /// Whether it shows fewer inner `>`s than quotes inside its holder hold it.
+    pub(super) fn shows_fewer_inner(&self) -> bool {
+        let inner = self.inner();
+        inner.shown < inner.quotes
+    }
+
+    fn inner(&self) -> Inner {
+        *self.inner.get_or_init(|| self.read_inner())
+    }
+
+    /// One walk to its inner `>`s; a line that shows none allocates nothing.
+    fn read_inner(&self) -> Inner {
+        let marks: Vec<_> = self.inner_markers().collect();
         let line = ByteOffset::new(self.range.start);
-        self.quotes_in_holder()
+        let last = ByteOffset::new(marks.last().map_or(self.range.start, |&(at, _)| at));
+        let quotes = self
+            .quotes_in_holder()
             .iter()
             .take_while(|quote| quote.start <= last)
             .filter(|quote| quote.end >= line)
-            .count()
+            .count();
+        let read_through = quotes.min(marks.len()).checked_sub(1);
+        Inner {
+            quotes,
+            shown: marks.len(),
+            quoted_start: read_through.map_or(self.text_start(), |at| marks[at].1),
+        }
     }
 
     /// The quotes that open inside its innermost gutter holder's content, in start order.
@@ -79,25 +115,26 @@ impl<'a> Line<'a> {
         };
         let doc = self.doc;
         let first = line_start(doc.text, doc.markdown.structure.items[holder].marker.get());
-        let starts = std::iter::successors(Some(self.range.start), |&start| {
+        let mut above = std::iter::successors(Some(self.range.start), |&start| {
             start.checked_sub(1).map(|end| line_start(doc.text, end))
         })
-        .take_while(|&start| start >= first);
-        let source = starts
-            .map(|start| doc.line_at(start))
-            .find(|line| line.inner_markers().nth(last).is_some());
-        if let Some(walk) = source.and_then(|source| source.inner_walk()) {
+        .skip(1)
+        .take_while(|&start| start >= first)
+        .map(|start| doc.line_at(start));
+        let shows = |line: &Line<'_>| line.inner().shown > last;
+        let found;
+        let source = if shows(self) {
+            self
+        } else {
+            let Some(line) = above.find(shows) else {
+                return;
+            };
+            found = line;
+            &found
+        };
+        if let Some(walk) = source.inner_walk() {
             walk.write(doc.text, quotes, prefix);
         }
-    }
-
-    /// The first byte past its text start and the `>`s of its inner quotes it shows, each with the
-    /// blank after it: where `↩` reads its text from. A lazy line shows fewer.
-    pub(super) fn quoted_start(&self) -> usize {
-        self.inner_markers()
-            .take(self.inner_quotes())
-            .last()
-            .map_or(self.text_start(), |(_, end)| end)
     }
 }
 

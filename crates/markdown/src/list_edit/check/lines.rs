@@ -255,11 +255,6 @@ impl<'a> Walk<'a> {
             .gutters
             .first_from(start)
             .filter(|gutter| gutter.range.start.get() == start);
-        let line = Line {
-            doc: self.doc,
-            range,
-            gutter,
-        };
-        (line, self.items.at(start))
+        (Line::new(self.doc, range, gutter), self.items.at(start))
     }
 }
