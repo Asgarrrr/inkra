@@ -169,7 +169,7 @@ distinct ids, distinct pane ids, a pane id that is not a core pane's, a button's
 core or catalog pane (D5), distinct layer names, a layer that is its manifest's, and layers that
 imply `after_first_frame`. `TypeId ==` is not
 const, so `Registry::new` asserts in every build that no two commands or move actions share an
-action type, core panes' included, and that each lies in its feature's namespace (D8). Every shell
+action type, and that a feature's namespace holds exactly its manifest's actions (D8). Every shell
 test builds a registry, so each test catalog meets both asserts. A command is its
 action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. A handler is
 `Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
@@ -457,18 +457,21 @@ command's action is a unit action (`UnitAction::of`, checked at compile time), s
 `CommandDecl` keeps its fields private behind `const fn` getters, so the keys bind the action
 type the adapter listens to.
 
-A feature's actions are its own. The name of each command's action and of each feature pane's
-move action lies in the feature's namespace, `<feature id>::`: the first argument of gpui's
-`actions!`. `Registry::new` asserts it in every build and names the action that breaks it. Core
-code names no feature action. Together, no listener is shared between the core and a feature,
-whatever has focus. Without the rule, quick open's command could be `sidebar::Rename`: the
-sidebar's listener runs first while the sidebar has focus, and the command dies there. A core
-pane is not a feature, so its move action keeps its core namespace (`docks::MoveFilesToOtherDock`);
-the action type assert refuses a feature that takes it. The rule renamed
+A feature's actions are its own. A feature's namespace, `<feature id>::` (the first argument of
+gpui's `actions!`), holds exactly its manifest's actions: each command's action and each feature
+pane's move action lies in it, and no other action gpui registered does. `Registry::new` asserts
+both directions in every build, against gpui's list of registered actions, and names the action
+that breaks the rule. Without the first direction, quick open's command could be
+`sidebar::Rename`: the sidebar's listener runs first while the sidebar has focus, and the command
+dies there. Without the second, a feature named `sidebar` could take the same action. A core pane
+is not a feature, so its move action keeps its core namespace (`docks::MoveFilesToOtherDock`); no
+manifest can take it, since `docks::` also holds `SplitView`, which carries data. The rule renamed
 `docks::MoveBacklinksToOtherDock` to `backlinks::MoveBacklinksToOtherDock`. The palette drops
 the namespace, so its label stays "Move backlinks to other dock"; no session or settings file
-holds an action name. "Core code names no feature action" is a convention: no rule checks it.
-`no_feature_action_is_a_core_action` checks the editor's dispatch path with every feature off.
+holds an action name. Core names no feature action: this is a convention, which
+`no_feature_action_is_a_core_action` pins on the editor's dispatch path with every feature off.
+One case passes the assert: a feature that declared every action of a core namespace would share
+that core's listeners.
 
 Tests: a cross-feature test that no two commands share a key in one context, with
 the list checked before deduplication. `simulate_keystrokes` for `⌘P` with quick
