@@ -171,7 +171,8 @@ imply `after_first_frame`. `TypeId ==` is not
 const, so `Registry::new` asserts in every build that no two commands or move actions share an
 action type, and that a feature's namespace holds exactly its manifest's actions (D8). Every shell
 test builds a registry, so each test catalog meets both asserts. A command is its
-action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. A handler is
+action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. `CommandDecl` has
+no `label`: the palette names a command by its action's name (`humanize`). A handler is
 `Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
 the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` for a dormant
 feature only, and `Registry::finish` takes it with the handle: it is the one writer of an active
@@ -194,7 +195,10 @@ entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds t
 registry from it. `AppShell::new` builds `VaultPanes` first, then installs the layers and restores
 the layout from the registry it holds, so no second value says whether a registry exists. Zed's
 features register per workspace through `observe_new::<Workspace>`; see "What Zed does" for where
-we differ. The wiring lives in `shell/features/mod.rs`.
+we differ. The wiring lives in `shell/features/mod.rs`. Known limit: the registry is per vault, but
+decoration layers are keyed by the `App` (decoration layer spec, deviation 18). So two live vault
+shells in one `App` panic at the listener assert in `decorations/listen.rs` when the second
+activates a feature with a layer. Trigger: several windows (open-a-vault spec, D2).
 
 A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
@@ -624,6 +628,27 @@ From the engine demos. Listed so D3 and D4 leave room; none is built here.
   spec must replace: the index by a value API with revisions and cancellation, the
   picker and panes by declarative equivalents.
 
+As built (plugin audit 2026-12-03), every contribution kind is native, at floor 2:
+
+- a command is its gpui action type: `CommandDecl` holds a `UnitAction` (a `TypeId` and a
+  function that boxes the action) and a function that builds its `KeyBinding`;
+- a pane's move action, `PaneDecl.move_action`, is a `UnitAction` too;
+- a header button, `PaneButton`, holds no gpui type, but it runs its command;
+- `activate` takes an `Activation`, whose `new`, `subscribe`, `on_text_change` and
+  `register_pane` take or hand out gpui entities and contexts.
+
+Floor 1 is this closed list:
+
+- the manifest's plain fields: `id`, `default_on`, `after_first_frame`, a command's keys, a
+  `PaneDecl`'s `id`, `title`, `icon`, `icon_id`, `header_id` and `side`, a `PaneButton`, a
+  `LayerDecl`'s `id`;
+- the calls `shown()`, `recent()` and `open(file, at, Open)`;
+- the value `on_note_shown` delivers, an `Option<EntryId>`;
+- `LayerDecl.open`, a pure `fn(&ParsedText, Instant) -> Vec<Chunk>`.
+
+Everything else a feature reaches is floor 2: the other methods of `Activation` and
+`FeatureCx`, and the free functions it calls, such as `decorations::publish`.
+
 ### D14. Not built
 
 Native dylibs, an out-of-process host, webviews, a hook-everything event bus, a
@@ -657,6 +682,22 @@ stable API promise, a marketplace, multiple instances of one pane.
   closes a modal of the same type, and nothing closes a modal when a feature goes off. We
   deviate: `toggle_picker` records the feature that opened the modal, so its switch-off closes
   it (D9).
+- Zed panics, in debug builds only, when two panels share an activation priority
+  (`vendor/zed-reference/crates/workspace/src/dock.rs:788-794`). We deviate: `Catalog::new`
+  refuses a shared feature id, pane id or layer name when the crate compiles, and `Registry::new`
+  refuses a shared action type in every build (D3). Reason: the registry, the dock and gpui's
+  dispatch each take the first match, so a clash would compile and fail silently.
+- Zed's extension manifest keys each contribution by a string name, and an extension adds no
+  action, key binding or panel (`vendor/zed-reference/crates/extension/src/extension_manifest.rs:88-126`).
+  We deviate: a feature adds commands, keys and panes, and a command is its gpui action type
+  (D8). Reason: the palette lists the action listeners rendered on the dispatch path, and gpui
+  knows only the action types the binary links (`gpui/src/action.rs:282`), so a name would add no
+  runtime extensibility.
+- Zed reads settings in layers: its defaults, the user's file, then each worktree's
+  `.zed/settings.json` (`vendor/zed-reference/crates/settings/src/settings_store.rs:154-169`),
+  and `disable_ai` can be set per project (`project/src/project.rs:1236-1252`). We deviate: a
+  switch lives only in the vault's `.inkra/settings.json`, over the manifest's `default_on`; no
+  app-wide file sets a default. Reason: the owner's verdict, switches are per vault (D7).
 - Zed's built-ins do not use the extension API; only the sinks are shared
   (`crates/extension/src/extension_host_proxy.rs:26-35`). We dogfood (B1).
 - Zed's extensions draw no UI. We plan a declarative UI (B5), in a later spec.
@@ -682,8 +723,9 @@ and count tests.
    transaction's modal steps. Tests: `⌘P` on, off, on again; disable with the picker
    open and a query outstanding.
 2. **Pane contract and backlinks.** `Pane`, `PaneEntry`, `PaneHeader`, Files and
-   backlinks through them, header buttons as actions, the `PaneShown` trigger by
-   `window.defer`, `shown()` and `NoteShown` replacing `activation.rs:226`, `vault()`,
+   backlinks through them, header buttons as actions, the `PaneShown` trigger (as built, run by
+   the `start_launch` task for a pane visible at launch, then by `change_layout`: D6),
+   `shown()` and `NoteShown` replacing `activation.rs:226`, `vault()`,
    no work while hidden, the disable transaction's pane steps and the `inkra-tabs`
    predicate API, a fake pane with an input field. Tests: D9's list; the hidden-dock
    case (hide the right dock, open a note, show the dock, the rows are right); zero
