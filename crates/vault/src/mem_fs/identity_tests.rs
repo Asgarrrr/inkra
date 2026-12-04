@@ -18,6 +18,11 @@ fn live(fs: &MemFs) -> BTreeMap<PathBuf, FileIdentity> {
     let mut folders = vec![PathBuf::from(ROOT)];
     while let Some(folder) = folders.pop() {
         for entry in block_on(fs.read_dir(&folder)).unwrap_or_default() {
+            assert_eq!(
+                entry.path.parent(),
+                Some(folder.as_path()),
+                "listed outside its folder"
+            );
             if !entry.kind.is_file() {
                 folders.push(entry.path.clone());
             }

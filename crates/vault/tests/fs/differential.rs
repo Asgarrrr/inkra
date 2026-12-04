@@ -70,6 +70,11 @@ fn walk(fs: &dyn Fs, root: &Path) -> BTreeMap<PathBuf, Node> {
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
         for entry in block_on(fs.read_dir(&folder)).expect("read_dir of a listed folder") {
+            assert_eq!(
+                entry.path.parent(),
+                Some(folder.as_path()),
+                "listed outside its folder"
+            );
             let bytes = entry.kind.is_file().then(|| {
                 block_on(fs.read_bytes(&entry.path, u64::MAX)).expect("read_bytes of a listed file")
             });
