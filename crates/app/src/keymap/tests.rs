@@ -52,15 +52,32 @@ fn focus_stacks(features: &[&Manifest]) -> Vec<Vec<KeyContext>> {
     stacks
 }
 
+fn live(binding: &KeyBinding, stack: &[KeyContext]) -> bool {
+    binding
+        .predicate()
+        .is_none_or(|predicate| predicate.depth_of(stack).is_some())
+}
+
+/// A feature's keys match in every focus while the shell names the feature, and in none once it
+/// is off (registry spec, D8).
+#[test]
+fn a_feature_s_keys_are_live_only_while_it_is_on() {
+    let mut checked = 0;
+    for manifest in known() {
+        let (on, off) = (focus_stacks(&[manifest]), focus_stacks(&[]));
+        for binding in feature::bindings(&[manifest]) {
+            assert!(on.iter().all(|stack| live(&binding, stack)));
+            assert!(!off.iter().any(|stack| live(&binding, stack)));
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no feature binds a key");
+}
+
 /// Pairs that can both fire in one focus on keys that are equal or one a chord prefix of the other.
 /// `features` is the list as bound, before any deduplication.
 fn conflicts(core: &[KeyBinding], features: &[KeyBinding], known: &[&Manifest]) -> usize {
     let stacks = focus_stacks(known);
-    let live = |binding: &KeyBinding, stack: &[KeyContext]| {
-        binding
-            .predicate()
-            .is_none_or(|predicate| predicate.depth_of(stack).is_some())
-    };
     let clash = |a: &KeyBinding, b: &KeyBinding| {
         let (a_keys, b_keys) = (a.keystrokes(), b.keystrokes());
         (a_keys.starts_with(b_keys) || b_keys.starts_with(a_keys))
