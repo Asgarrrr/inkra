@@ -80,6 +80,7 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   files by name, since `ignores` takes globs and cannot call the script. ast-grep finds the declarations, so a `#[cfg(test)]` in a
   comment or a string does not count. A `#[cfg(any(test, ...))]` module is source, since a
   feature builds it outside tests. A declaration the script cannot resolve to a file fails it.
+  So does any `#[path]` mod under a crate's `src/`, since the script resolves modules by the default layout only.
 - **The line ceilings.** `scripts/line-ceilings.tsv` lists every source file past 400
   lines with its length as a ceiling. Test files are
   exempt: adding a test must not force a split first. The hook still warns on them past 400. A listed file fails when

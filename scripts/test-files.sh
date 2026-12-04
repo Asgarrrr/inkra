@@ -34,6 +34,29 @@ rule:
     kind: attribute_item
     regex: ^#\[cfg\(test\)\]$'
 
+# Modules are resolved by the default layout, so a `#[path]` mod under src/ would be read at the wrong file.
+path_rule='id: path-module
+language: Rust
+rule:
+  kind: mod_item
+  follows:
+    stopBy:
+      not:
+        any:
+          - kind: attribute_item
+          - kind: line_comment
+          - kind: block_comment
+    kind: attribute_item
+    regex: ^#\[path\b'
+
+pathed=$(ast-grep scan --inline-rules "$path_rule" --json=stream crates |
+  jq -r 'select(.file | test("^crates/[^/]+/src/")) | "\(.file):\(.range.start.line + 1)"')
+if [ -n "$pathed" ]; then
+  echo "ERROR: a #[path] mod under src/, which this script cannot resolve; use the default module layout:" >&2
+  echo "$pathed" >&2
+  exit 1
+fi
+
 declared=$(ast-grep scan --inline-rules "$rule" --json=stream crates |
   jq -r '"\(.file)\t\(.metaVariables.single.NAME.text)"')
 
