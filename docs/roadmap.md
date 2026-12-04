@@ -166,7 +166,7 @@ Deferred table of its own.
 | Code blocks: highlighting | The next step asked for; tree-sitter or syntect is that spec's choice. | — |
 | Code blocks: copy button on hover, editing comforts (Tab, closing fence, Enter keeps indent) | Asked 2026-11-07; the button needs a per-block hover state. | — |
 | List editing: a split inside indented code keeps the code's indent on the new line | The owner asks for it, or the J2 judge of `⇥` lands. Today the written prefix's width decides the tail's kind (`superpowers/specs/2026-11-19-list-editing-design.md`, Known limits). | — |
-| List editing: the parse tells fenced code from indented code, so the judge sees a fence a split opens (gap A) | The owner asks for it, or the J2 judge of `⇥` lands. Same spec, Known limits. | — |
+| List editing: the parse tells fenced code from indented code, so the judge sees a fence a split opens before indented code | The owner asks for it, or the J2 judge of `⇥` lands. Same spec, Known limits. | — |
 
 Known limits, accepted:
 

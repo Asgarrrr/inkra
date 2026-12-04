@@ -1803,8 +1803,6 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     moved its markers past the quote's `>`: `- a\n  - |b\n  > 1. c` gave `- a\n- b\n> 1. c`, which
     left `c` outside the item. Adopted siblings are now gutter items only, and an item inside an
     inner quote is never moved on its own: `-\n\t> |- ` writes nothing.
-  - `code_below`, a skip of the `↩` properties, counted a quote part's end from its bytes, so a tab
-    before the last `>` hid the indent that made code: `> > a\n>\t\t>   b`.
 
   Measured against base `357d2335` on 59,952 generated notes: 1,706,325 `↩` cases, and 1,766,277
   each for `⇥` and `⇧⇥`. A break is text whose quotes change.
@@ -1815,8 +1813,9 @@ J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is f
     where base's `\t> ` broke it.
   - `↩`, a break → a refusal: 83. `a\n \t>1. |` takes the plain key, where base deleted the quote.
   - `↩`, an edit that holds → a refusal: 3,736. Known limits, the tab before the last `>`.
-  - `↩`, an edit that holds or a refusal → a break: 588. Known limits: 281 D8 headings, 211 gap A
-    fences, 96 tails whose kind the written prefix's width decides.
+  - `↩`, an edit that holds or a refusal → a break: 588. Known limits: 281 D8 headings, 211 fences
+    a split opens from indented code, 96 where the written prefix's width moves the tail or a line
+    below it.
   - `↩`, a break → another break: 655. `>>* a|\n \t-` writes `>> ` where base wrote `> > `.
   - `⇥`, no hunks → a refusal: 360. `a\n \t>1. |` types the plain tab.
   - `⇥`, no hunks → an edit: 110, of which 9 break (Known limits, J2).
@@ -1928,22 +1927,21 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   on base. Against base, 3,736 of 1,706,325 generated `↩` cases edit on base and refuse here.
 - After a refusal the plain `\n` goes in, and it writes no container prefix, so the text after the
   caret can leave its quotes or its code: `>>     -|\t> a` gives `>>     -\n\t> a`, where `a` was
-  code in two quotes and becomes a paragraph in one. The behaviour review counts 12,286 such
-  breaks in the 12,533 `↩` cases, of 25.0 million, that edit on base and refuse here.
+  code in two quotes and becomes a paragraph in one.
 
 **Remaining.** The judge passes these, since the structure holds.
 
 - The transient heading (D8): the judge's one exemption, accepted by decision 3 of 2026-11-19
   (Risks). `↩` can make one from a lazy line it moves under the new item: `- a|\nb\n  -` gives
   `- a\n- \n  b\n  -`, where `b` and the fallback line read as a heading until the item gets text.
-  Base does the same; the input already reads as a heading (gap B). A lazy `-` that a split
+  Base does the same; the input already reads as a heading. A lazy `-` that a split
   leaves under a paragraph is an underline too: `> a\n>\t\t>|- ` gives `> a\n>\t\t>\n> - `,
   where `a` and `>` read as a heading. Base refuses that one; 281 of 1,706,325 generated `↩`
   cases commit such a heading where base refused.
 - One that breaks the structure: the judge reads indented and fenced code as one leaf kind, so a
   split in the blanks before indented code that leaves its rest under four columns opens a fence:
   `>     |  ```` gives `>\n>   ````. Where a line below would change kind, the judge refuses.
-  Base commits it too (gap A). The written quote part reaches it on 211 of 1,706,325 generated `↩`
+  Base commits it too. The written quote part reaches it on 211 of 1,706,325 generated `↩`
   cases where base refused, as `>>   |   ```\n* a`. Splitting `Code` into two kinds in the parse
   closes it (roadmap).
 - Quoted indented code that no item holds loses its code indent under rule 2: the parse records a
@@ -1956,13 +1954,15 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   stands before a `>` of the copied quote part: a tab's stop is absolute. `>>  \t-|\tb` gives
   `>>  \t-\n>> |\tb`, where `b` turns from code into a paragraph. Base wrote `> > \tb` and kept it
   code, as `> > ` happens to be four columns wide. Against base, on the 1,706,325 generated `↩`
-  cases, it differs both ways where both edit. 747 tails leave code (523 into a paragraph, 221
-  into a fence, 3 into no leaf), 70 with a tab right after the caret and 677 with a tab before a
-  `>`. 96 of them break quotes too, 90 where the tail opens a fence. 6 tails enter
-  code, as `>>  - \n>>  \t    co|de` gives `>>  - \n>>  \t    co\n>>        de`, where base left
-  `de` as item text. A split inside indented code that keeps the code's indent waits (roadmap).
+  cases, 979 tails differ in kind where both edit; the counts take every leaf kind, and no tail
+  turns into a rule. In 620 the tail's kind changes here and not on base: 601 from code (523 into
+  a paragraph, 75 into a fence, 3 into no leaf), and 19 from tight item text (9 into a fence, 5
+  into a heading, 5 into a paragraph). 89 of the 620 break quotes too. In the other 359, base
+  changes the kind and the tail keeps it here: `>>  - \n>>  \t    co|de` gives
+  `>>  - \n>>  \t    co\n>>        de`, where `de` stays code. A split inside indented code that keeps
+  the code's indent waits (roadmap).
 - An item inside an inner quote gets no item part, and the judge checks gutter holders only:
-  `- a\n  > - b\n  >   - c\n  >  |   d` takes `d` out of `b` and `c`, as on base.
+  `- a\n  > - b\n  >   - c\n  >  |   d` takes `d` out of `c`, while `d` stays in `b`, as on base.
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
   only the markers a command rewrites read their blanks anew (L2 amendment 6). Where that changes
   the structure, the judge refuses the edit; elsewhere the text only moves.
