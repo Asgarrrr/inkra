@@ -106,11 +106,14 @@ const fn holds(mut panes: &[&PaneDecl], view: ViewId) -> bool {
 /// `==` on `str` is not `const`.
 const fn same(a: &str, b: &str) -> bool {
     let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
     while let ([x, a_rest @ ..], [y, b_rest @ ..]) = (a, b) {
         if *x != *y {
             return false;
         }
         (a, b) = (a_rest, b_rest);
     }
-    a.is_empty() && b.is_empty()
+    true
 }
