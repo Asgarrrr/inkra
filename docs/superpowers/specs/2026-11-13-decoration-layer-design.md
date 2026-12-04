@@ -119,7 +119,8 @@ The listener receives a `TextChange`:
   it since, and the text is still at that edit mark.
 - `Edited(splices)`: the splices since the last call.
 - `Lost`: the core dropped the layer's marks for this note and needs a full
-  recompute. This follows a log overflow (D6) or a switch on (D10).
+  recompute. This follows a layer's own fall out of the log (D6) or a switch
+  (D10).
 
 The listener runs once per change, after the buffer's lease drops, so it may
 read the buffer. It runs for every source of change: typing, undo, paste,
@@ -165,9 +166,12 @@ typing interval therefore lands only once the edits stop: every publish meets
 a splice made during its run.
 
 `edits_since(at)` returns `None` once the ring dropped splices past `at`. The
-core then drops the publish, clears the layer for that note, and sends `Lost`.
-The same happens when a layer's own edit mark falls out of the ring, for
-example after a reload that rewrites much of the note.
+core then drops the whole publish, as it drops a chunk a splice reached: the
+layer keeps what it holds, and no signal is sent. The publisher recomputes from
+what it hears and holds, as for a reached chunk. Only the layer's own catch-up
+loses it: when the layer's edit mark falls out of the ring, for example after a
+reload that rewrites much of the note, the core clears the layer for that note
+and sends `Lost`.
 
 A layer catches up with the log at the start of every read and every publish,
 so a missed listener call cannot leave a mark out of date.
@@ -329,7 +333,9 @@ A note open:
 - a chunk untouched by the splices keeps its marks, shifted only;
 - a publish at an old mark lands equal to a publish at the current mark,
   except on bytes inserted since, unless an edit since reached its chunk: then
-  it lands nothing (code highlighting spec, S2b deviation 1).
+  it lands nothing (code highlighting spec, S2b deviation 1);
+- a publish at any edit mark, mapped or past the log, leaves every newer chunk
+  as it was, and every mark covers only bytes it was computed on.
 
 `app`, headless `#[gpui::test]` against `MemFs`, with the test feature:
 

@@ -585,8 +585,16 @@ fn turn_strategy() -> impl Strategy<Value = Turn> {
             .prop_map(|(at, len, text)| (at, len, text.unwrap_or_default())),
         1..4,
     );
-    let publish = (any::<usize>(), (any::<usize>(), any::<usize>()), any::<bool>())
-        .prop_map(|(seen, bounds, removal)| Turn::Publish { seen, bounds, removal });
+    let publish = (
+        any::<usize>(),
+        (any::<usize>(), any::<usize>()),
+        any::<bool>(),
+    )
+        .prop_map(|(seen, bounds, removal)| Turn::Publish {
+            seen,
+            bounds,
+            removal,
+        });
     prop_oneof![
         3 => edits.prop_map(Turn::Edit),
         1 => any::<usize>().prop_map(Turn::Overflow),

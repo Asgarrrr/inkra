@@ -454,15 +454,14 @@ an edit changes it again.
    still saw the entry would spawn nothing, and a borrow held across it would
    panic. Zed clears its task before it reparses again (`buffer.rs:2013-2015`).
 3. Upgrade the buffer's `WeakEntity`. If it is gone, the note closed: stop.
-4. If `edits_since(at)` holds, publish the chunks at `at`. The core maps the
-   late publish, and decoration layer deviation 15 keeps every chunk published
-   since. If the log dropped the splices since `at`, drop the chunks and
-   publish an empty batch at the current edit mark instead. Publishing the
-   chunks at `at` would clear the whole layer (`layer.rs`, `publish`), newer
-   chunks included, though the layer itself still follows the log. Either
-   publish catches the layer up, as D9's read requires. If the layer itself
-   is behind the log, its catch-up clears it either way, and its listener
-   hears `Lost` at the next sync, as any lost layer does.
+4. Publish the chunks at `at`. The core maps the late publish, and decoration
+   layer deviation 15 keeps every chunk published since. A chunk a splice
+   since reached lands nothing (S2b deviation 1); if the log dropped the
+   splices since `at`, the whole batch lands nothing (decoration layer D6).
+   The publish catches the layer up either way, as D9's read requires. If the
+   layer itself is behind the log, its catch-up clears it, and its listener
+   hears `Lost` at the next sync, as any lost layer does. Step 5 relexes
+   whatever did not land.
 5. Run `batch` on the current text with no dirty range, publish its clears and
    empty chunks, and spawn the next task if blocks are still pending.
 
