@@ -76,10 +76,9 @@ impl MemFs {
         if state.unwritable.contains(path) {
             return Err(io(&destination, ErrorKind::PermissionDenied));
         }
-        // As `create_exclusive`: the copy takes a name `conflict_path` found free.
+        // `conflict_path` found the name free beside the note, under this lock.
         let copy = Body::File(existing.clone());
-        let put = state.put(&destination, copy);
-        put.map_err(|kind| io(&destination, kind))?;
+        state.put_free(&destination, copy);
         state.changed(&destination);
         Ok(Some((destination, stamp)))
     }

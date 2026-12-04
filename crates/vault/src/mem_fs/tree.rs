@@ -142,7 +142,8 @@ impl Tree {
         }
     }
 
-    fn store(&mut self, path: &Path, body: Body, (mtime, identity): Stamped) -> Stamped {
+    /// A node at `path`, which the caller found free under a folder: nothing is left to refuse.
+    pub(super) fn store(&mut self, path: &Path, body: Body, (mtime, identity): Stamped) -> Stamped {
         let node = Node {
             mtime,
             identity,
