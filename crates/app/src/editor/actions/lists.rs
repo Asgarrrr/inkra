@@ -99,7 +99,7 @@ impl EditorView {
             }
             None if plain => {
                 self.edit_buffer(window, cx, |state, buffer, now| {
-                    state.insert(buffer, now, "\t")
+                    state.insert(buffer, now, "\t");
                 });
             }
             None => {}
