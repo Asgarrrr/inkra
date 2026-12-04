@@ -248,7 +248,7 @@ fn trash_takes_a_folder_with_its_subtree() {
 }
 
 #[test]
-#[should_panic(expected = "MemFs fixture")]
+#[should_panic(expected = "MemFs fixture: /vault/f: IsADirectory")]
 fn a_fixture_file_over_a_folder_panics() {
     let fs = MemFs::new();
     fs.insert_dir("/vault/f");
@@ -256,7 +256,7 @@ fn a_fixture_file_over_a_folder_panics() {
 }
 
 #[test]
-#[should_panic(expected = "MemFs fixture")]
+#[should_panic(expected = "MemFs fixture: /vault/a.md: AlreadyExists")]
 fn a_fixture_folder_over_a_file_panics() {
     let fs = MemFs::new();
     fs.insert_file("/vault/a.md", "a");
@@ -264,7 +264,7 @@ fn a_fixture_folder_over_a_file_panics() {
 }
 
 #[test]
-#[should_panic(expected = "MemFs fixture")]
+#[should_panic(expected = "MemFs fixture: /vault/a.md/b.md: AlreadyExists")]
 fn a_fixture_file_under_a_file_panics() {
     let fs = MemFs::new();
     fs.insert_file("/vault/a.md", "a");
@@ -272,7 +272,7 @@ fn a_fixture_file_under_a_file_panics() {
 }
 
 #[test]
-#[should_panic(expected = "MemFs fixture")]
+#[should_panic(expected = "MemFs fixture: /vault/a.md/b.md: AlreadyExists")]
 fn a_fixture_link_under_a_file_panics() {
     let fs = MemFs::new();
     fs.insert_file("/vault/a.md", "a");
@@ -281,7 +281,7 @@ fn a_fixture_link_under_a_file_panics() {
 
 /// As `ln`: a link from nothing fails, so a test cannot think it made one.
 #[test]
-#[should_panic(expected = "MemFs fixture")]
+#[should_panic(expected = "MemFs fixture: /vault/gone.md: NotFound")]
 fn a_fixture_link_from_nothing_panics() {
     let fs = MemFs::new();
     fs.insert_dir("/vault");
@@ -290,7 +290,7 @@ fn a_fixture_link_from_nothing_panics() {
 
 /// As `ln`: a link onto a taken name fails, so a test cannot think it replaced a note.
 #[test]
-#[should_panic(expected = "MemFs fixture")]
+#[should_panic(expected = "MemFs fixture: /vault/b.md: AlreadyExists")]
 fn a_fixture_link_onto_a_taken_name_panics() {
     let fs = MemFs::new();
     fs.insert_file("/vault/a.md", "a");
@@ -298,9 +298,22 @@ fn a_fixture_link_onto_a_taken_name_panics() {
     fs.hard_link(Path::new("/vault/a.md"), "/vault/b.md");
 }
 
+fn create_note(fs: &MemFs, path: &str) -> Option<u64> {
+    let created = block_on(fs.create(Path::new(path), New::Note));
+    created.ok().map(|identity| identity.inode)
+}
+
 #[test]
-#[should_panic(expected = "no inode left to mint")]
-fn the_mint_after_a_given_last_but_one_inode_is_the_last() {
+fn an_empty_fs_mints_inodes_from_one_in_order() {
+    let fs = MemFs::new();
+
+    let minted = ["/a.md", "/b.md", "/c.md"].map(|path| create_note(&fs, path));
+
+    assert_eq!(minted, [Some(1), Some(2), Some(3)]);
+}
+
+/// A fixture's `u64::MAX - 1`, with the mint after it.
+fn fs_given_the_last_but_one_inode() -> MemFs {
     let fs = MemFs::new();
     fs.insert_dir("/vault");
     let given = FileIdentity {
@@ -308,16 +321,28 @@ fn the_mint_after_a_given_last_but_one_inode_is_the_last() {
         inode: u64::MAX - 1,
     };
     fs.insert_file_with_identity("/vault/a.md", "a", given);
-    fs.insert_file("/vault/b.md", "b");
+    fs
+}
 
-    let minted = block_on(fs.load(Path::new("/vault/b.md"))).map(|loaded| loaded.identity.inode);
-    assert_eq!(minted.ok(), Some(u64::MAX));
-    fs.insert_file("/vault/c.md", "c");
+#[test]
+fn the_mint_after_a_given_last_but_one_inode_is_the_last() {
+    let fs = fs_given_the_last_but_one_inode();
+
+    assert_eq!(create_note(&fs, "/vault/b.md"), Some(u64::MAX));
+}
+
+#[test]
+#[should_panic(expected = "no inode left to mint after 18446744073709551615")]
+fn the_mint_after_the_last_minted_inode_panics() {
+    let fs = fs_given_the_last_but_one_inode();
+    let _ = create_note(&fs, "/vault/b.md");
+
+    let _ = create_note(&fs, "/vault/c.md");
 }
 
 /// The panic is the mint's: a save, not a fixture, finds no inode left.
 #[test]
-#[should_panic(expected = "no inode left to mint")]
+#[should_panic(expected = "no inode left to mint after 18446744073709551615")]
 fn a_given_last_inode_is_admitted_and_the_next_mint_panics() {
     let fs = MemFs::new();
     fs.insert_dir("/vault");
