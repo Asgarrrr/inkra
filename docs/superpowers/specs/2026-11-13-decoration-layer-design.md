@@ -508,12 +508,12 @@ number.
     switched-on feature may activate anywhere in the call: in its pane's
     `change_layout` or in `activate_due`. gpui delivers the events it
     subscribes to at the effect flush, after the call. Its listener hears a
-    note when a view syncs it (`EditorView::refresh`), and the switch-on
-    sends `Lost` at the first sync after `install_layers` (D10); `install`
-    and `listen` each request a redraw, which syncs every view shown. The
-    order is not observable: with `install_layers` before the arms or after
-    `activate_due`, the suite and a probe built to see it read the same heard
-    lists, tracked set, drawn revision and warnings. So a layer's listener,
+    note when a view syncs it (`EditorView::refresh`). The switch-on sends
+    `Lost` at the first sync after `install_layers` (D10). `install` and
+    `listen` each request a redraw, which syncs every view shown. The order is
+    not observable. With `install_layers` before the arms or after
+    `activate_due`, the suite reads the same heard lists, tracked set, drawn
+    revision and warnings. So a layer's listener,
     and every task it owns, lives only while its feature is on, and no
     publisher asks the switch.
     The list `install` takes is the truth for the decls. An id names a layer,
