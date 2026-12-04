@@ -9,7 +9,7 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
 use super::{Check, Map, Plan, Who};
-use crate::list_edit::{Doc, Empty, Line, blanks};
+use crate::list_edit::{Doc, Empty, Line};
 use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, Leaf, LeafKind};
 
@@ -178,17 +178,10 @@ fn replaces(hunk: Option<&Hunk>, start: usize) -> bool {
     hunk.is_some_and(|hunk| hunk.range.start.get() <= start)
 }
 
-/// The first byte of a line's text, past its quote part, its item part, the `>`s of the quotes
-/// inside its holder, and its blanks.
-fn text_start(line: &Line<'_>) -> usize {
-    let start = line.quoted_start();
-    start + blanks(&line.doc.text[start..line.range.end])
-}
-
-/// The byte that places a non-blank line in the result: its text start, or on an empty marker line
+/// The byte that places a non-blank line in the result: its typed start, or on an empty marker line
 /// its last container byte, a marker or an inner `>`.
 fn anchor(line: &Line<'_>) -> usize {
-    let start = text_start(line);
+    let start = line.typed_start();
     if start < line.range.end {
         return start;
     }
@@ -211,9 +204,9 @@ fn opener(line: &Line<'_>, before: usize) -> Option<usize> {
 }
 
 /// Whether `line`, `before` items opening above it, is an empty marker line: no text past its
-/// text start, or a fallback item.
+/// typed start, or a fallback item.
 fn empty_marker(line: &Line<'_>, before: usize) -> bool {
-    text_start(line) == line.range.end || fallback(line, before).is_some()
+    line.typed_start() == line.range.end || fallback(line, before).is_some()
 }
 
 /// The empty item the fallback reads on `line`, `before` items opening above it, where no item
