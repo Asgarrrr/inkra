@@ -349,6 +349,17 @@ fn only_a_dormant_feature_begins_and_finish_makes_it_active() {
     assert!(registry.begin(ping).is_none(), "an active feature");
 }
 
+/// A switch that lands before the launch task must not activate a feature before the first frame.
+#[test]
+fn no_feature_is_due_before_the_launch() {
+    let mut registry = Registry::new(&EAGER_CATALOG, &switches(r#"{"eager_fake":false}"#));
+    registry.apply(&Switches::default());
+    assert!(registry.due().is_empty());
+
+    registry.launch();
+    assert_eq!(registry.due().len(), 1);
+}
+
 #[test]
 fn apply_says_which_way_each_feature_switched() {
     let mut registry = Registry::new(&TODO_CATALOG, &Switches::default());
