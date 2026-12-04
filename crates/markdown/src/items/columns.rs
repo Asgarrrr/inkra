@@ -149,27 +149,31 @@ impl<'b> Blanks<'b> {
     fn quote(&mut self, opens: bool) -> Option<(usize, usize, usize)> {
         let save = *self;
         let before = self.scan(3);
-        if self.bytes.get(self.at) != Some(&b'>') || (opens && self.left > 0) {
-            *self = save;
-            return None;
+        match self.bytes.get(self.at) {
+            Some(b'>') if !opens || self.left == 0 => {
+                let at = self.at;
+                self.at += 1;
+                Some((at, before, self.scan(1)))
+            }
+            _ => {
+                *self = save;
+                None
+            }
         }
-        let at = self.at;
-        self.at += 1;
-        Some((at, before, self.scan(1)))
     }
 
     /// Crosses every byte before `to`, a scanned tab's columns first; returns the columns crossed.
     fn cross(&mut self, to: usize) -> usize {
         let mut columns = std::mem::take(&mut self.left);
-        while self.at < to {
-            if self.bytes[self.at] == b'\t' {
-                columns += 4 - (self.at - self.tab_stop) % 4;
-                self.tab_stop = self.at + 1;
+        for at in self.at..to {
+            if self.bytes[at] == b'\t' {
+                columns += 4 - (at - self.tab_stop) % 4;
+                self.tab_stop = at + 1;
             } else {
                 columns += 1;
             }
-            self.at += 1;
         }
+        self.at = to;
         columns
     }
 
@@ -179,21 +183,19 @@ impl<'b> Blanks<'b> {
         self.left -= taken;
         let mut columns = wanted - taken;
         while columns > 0 {
-            match self.bytes.get(self.at) {
-                Some(b' ') => {
-                    self.at += 1;
-                    columns -= 1;
-                }
+            let width = match self.bytes.get(self.at) {
+                Some(b' ') => 1,
                 Some(b'\t') => {
                     let width = 4 - (self.at - self.tab_stop) % 4;
-                    self.at += 1;
-                    self.tab_stop = self.at;
-                    let taken = width.min(columns);
-                    columns -= taken;
-                    self.left = width - taken;
+                    self.tab_stop = self.at + 1;
+                    width
                 }
                 _ => break,
-            }
+            };
+            self.at += 1;
+            let taken = width.min(columns);
+            columns -= taken;
+            self.left = width - taken;
         }
         wanted - columns
     }
