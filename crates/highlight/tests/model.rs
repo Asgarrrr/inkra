@@ -9,7 +9,7 @@ use inkra_editor::Layer;
 use inkra_highlight::{
     Batch, BlockChunk, TokenClass, backlog, batch, block_marks, lex_backlog, open_chunks,
 };
-use inkra_markdown::parse;
+use inkra_markdown::{ParsedText, parse};
 use inkra_text::{Buffer, ByteOffset, EditMark};
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -303,9 +303,10 @@ fn step(model: &mut Model, step: Step) -> Result<(), TestCaseError> {
             } = model;
             *layer = Layer::new(buffer.edit_mark());
             *flight = None;
-            let count = k % (parse(buffer.text()).code_blocks.len() + 1);
+            let parsed = ParsedText::new(buffer.text().to_owned());
+            let count = k % (parsed.markdown().code_blocks.len() + 1);
             let mut calls = 0;
-            let seed = open_chunks(buffer.text(), || {
+            let seed = open_chunks(&parsed, || {
                 calls += 1;
                 calls <= count
             });

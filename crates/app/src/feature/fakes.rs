@@ -11,6 +11,7 @@ use gpui::{
     Window, actions, div,
 };
 use inkra_layout::{Side, ViewId};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 
 use super::{Catalog, CommandDecl, FeatureId, Manifest};
@@ -234,10 +235,11 @@ fn todo_mark((start, word): (usize, &str)) -> (Range<ByteOffset>, MarkStyle) {
     )
 }
 
-/// Marks each to-do marker of `text` before `deadline`, unless `set_unbounded` lifted it, in one
-/// chunk that ends where it stopped.
-pub(crate) fn open_todo(text: &str, deadline: Instant) -> Vec<Chunk> {
+/// Marks each to-do marker of `parsed`'s text before `deadline`, unless `set_unbounded` lifted it,
+/// in one chunk that ends where it stopped.
+pub(crate) fn open_todo(parsed: &ParsedText, deadline: Instant) -> Vec<Chunk> {
     OPENS.set(OPENS.get() + 1);
+    let text = parsed.text();
     let mut stop = text.len();
     let mut marks = Vec::new();
     for found in text.match_indices("TODO") {

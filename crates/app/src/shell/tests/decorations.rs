@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext, Focusable, TestAppContext, VisualTestContext, WindowHandle};
+use inkra_markdown::ParsedText;
 use inkra_text::Buffer;
 use inkra_vault::mem_fs::MemFs;
 
@@ -190,8 +191,13 @@ fn a_released_buffer_drops_its_entry_and_a_late_publish_is_a_no_op(cx: &mut Test
 fn a_landing_after_the_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
     cx.update(fakes::install_todo);
     let buffer = cx.new(|_| Buffer::new("TODO\n"));
-    let opened = cx
-        .update(|cx| decorations::run_openers("TODO\n", &decorations::openers(cx), Instant::now()));
+    let opened = cx.update(|cx| {
+        decorations::run_openers(
+            &ParsedText::new("TODO\n".into()),
+            &decorations::openers(cx),
+            Instant::now(),
+        )
+    });
 
     cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
     cx.update(|cx| decorations::seed(&buffer, opened, cx));

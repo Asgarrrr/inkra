@@ -212,7 +212,7 @@ impl NoteStore {
                 .background_spawn(async move {
                     let loaded = fs.load(&path).await?;
                     let parsed = ParsedText::new(loaded.text);
-                    let opened = decorations::run_openers(parsed.text(), &openers, Instant::now());
+                    let opened = decorations::run_openers(&parsed, &openers, Instant::now());
                     Ok::<_, VaultError>((parsed, loaded.stamp, opened))
                 })
                 .await

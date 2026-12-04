@@ -4,6 +4,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Entity, Subscription, TestAppContext, prelude::*};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset, Txn};
 
 use super::*;
@@ -185,7 +186,8 @@ pub(super) fn kept(text: &str, relexed: &[usize]) -> Vec<(usize, usize, ColorTok
 /// Lands the first `count` blocks of `buffer`'s text, planted, as the open function would.
 pub(super) fn seed(buffer: &Entity<Buffer>, count: usize, cx: &mut App) {
     let mut calls = 0;
-    let mut chunks: Vec<_> = inkra_highlight::open_chunks(buffer.read(cx).text(), || {
+    let parsed = ParsedText::new(buffer.read(cx).text().to_owned());
+    let mut chunks: Vec<_> = inkra_highlight::open_chunks(&parsed, || {
         calls += 1;
         calls <= count
     })
@@ -324,7 +326,7 @@ fn far() -> Instant {
 #[gpui::test]
 fn a_seeded_open_lexes_nothing_on_its_first_hearing(cx: &mut TestAppContext) {
     let (buffer, _listening) = opened(cx, PROSE_RUST_NOPE, |buffer, cx| {
-        let mut opened = open::open(PROSE_RUST_NOPE, far());
+        let mut opened = open::open(&ParsedText::new(PROSE_RUST_NOPE.into()), far());
         plant(&mut opened);
         decorations::seed(buffer, vec![(SYNTAX, opened)], cx);
     });
@@ -440,8 +442,11 @@ fn the_declared_open_function_lands_colours_the_first_hearing_keeps(cx: &mut Tes
     let buffer = cx.new(|_| Buffer::new(PROSE_RUST_NOPE));
     let listening = cx.update(|cx| {
         decorations::install(MANIFEST.layers, [FEATURE], cx);
-        let mut opened =
-            decorations::run_openers(PROSE_RUST_NOPE, &decorations::openers(cx), far());
+        let mut opened = decorations::run_openers(
+            &ParsedText::new(PROSE_RUST_NOPE.into()),
+            &decorations::openers(cx),
+            far(),
+        );
         for (_, opened) in &mut opened {
             plant(opened);
         }
