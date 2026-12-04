@@ -21,11 +21,11 @@ enum Row {
     Flushed,
 }
 
-/// What a failure says: its op, its title, and its cause's io kind (`None` for `NoPath`).
+/// What a failure says: its op, its title, and its cause's io kind (`None` for `NoPath` and `Unsaved`).
 pub(super) fn report(failure: &Failure) -> Report {
     let kind = match failure.cause() {
         Cause::Fs(error) => error.io_kind(),
-        Cause::NoPath => None,
+        Cause::NoPath | Cause::Unsaved => None,
     };
     (failure.op(), failure.title().map(str::to_owned), kind)
 }

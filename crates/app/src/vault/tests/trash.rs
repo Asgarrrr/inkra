@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -159,6 +160,32 @@ async fn a_delete_during_the_autosave_window_trashes_the_newest_text(cx: &mut Te
         Some("Xalpha"),
         "the pending write must land before the delete takes the file"
     );
+}
+
+/// Moving the file would put the older text in the Trash and close the buffer holding the newer.
+#[gpui::test]
+async fn a_trash_whose_preempted_write_failed_keeps_the_note_and_its_file(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, _b) = two_notes(cx, &fs);
+    let buffer = opened(&store, cx, a).await;
+    let (failed, _failures) = failures(&store, cx);
+    edit(&buffer, cx, "X");
+    fs.fail_next_saves("/vault/a.md", 1, ErrorKind::StorageFull);
+
+    assert!(!store.update(cx, |store, cx| store.trash(a, cx)).await);
+    cx.run_until_parked();
+
+    assert_eq!(*failed.borrow(), [(a, Op::Save), (a, Op::Trash)]);
+    assert_eq!(fs.trashed(Path::new("/vault/a.md")), None);
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
+        Some("alpha")
+    );
+    store.update(cx, |store, cx| {
+        assert_eq!(store.current(), Some(a));
+        let kept = store.buffer_for(a).map(|kept| kept.read(cx).text());
+        assert_eq!(kept.as_deref(), Some("Xalpha"));
+    });
 }
 
 /// `Ops::cancel` returning the chain before the line that clears

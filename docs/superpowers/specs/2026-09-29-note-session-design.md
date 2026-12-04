@@ -211,7 +211,9 @@ nothing), then chains `op`. `rename` passes `Write`, `trash` passes what
    `OpenNote`; there is no `Location` without one, and no observer without one.
 2. **Trashing is one state.** The five hand checks become `claim`, `is_open`,
    `swapped` and `begin_trash`. `write` still runs for a trashing note: the
-   preempted write of a present note must land before the delete.
+   preempted write of a present note must land before the delete. The trash
+   link enforces it: `trash_target` moves a vault file only for a clean note,
+   and a dirty one fails the trash with `Cause::Unsaved` (VAULT-01).
 3. **Only `begin_trash` enters `Trashing`,** and it refuses `Detached`, a
    note already trashing, and a closed or present note with no entry. So no
    `Detached` note is ever trashing.

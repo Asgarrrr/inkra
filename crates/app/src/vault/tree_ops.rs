@@ -40,18 +40,19 @@ impl NoteStore {
                 return false;
             };
             let removed = match target {
-                Some(target) => {
-                    cx.background_spawn(async move { target.trash(&*fs).await })
-                        .await
-                }
-                None => Ok(()),
+                Ok(Some(target)) => cx
+                    .background_spawn(async move { target.trash(&*fs).await })
+                    .await
+                    .map_err(Cause::Fs),
+                Ok(None) => Ok(()),
+                Err(cause) => Err(cause),
             };
             drop(tree);
 
             this.update(cx, |this, cx| {
-                if let Err(error) = removed {
+                if let Err(cause) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
-                    this.fail(id, Op::Trash, Cause::Fs(error), cx);
+                    this.fail(id, Op::Trash, cause, cx);
                     return false;
                 }
                 // Closed only once the file is actually gone: an
@@ -80,14 +81,21 @@ impl NoteStore {
         Some(entry.path.as_path().to_path_buf())
     }
 
-    /// `None`: nothing on disk is the note's. With no entry, only the file at a gone note's last path
+    /// `Ok(None)`: nothing on disk is the note's. With no entry, only the file at a gone note's last path
     /// may be: a trashing note claims nothing at a swap, so the vault may never see what the note's own save wrote.
-    fn trash_target(&self, id: EntryId, cx: &App) -> Option<TrashTarget> {
+    /// A vault file moves only under a clean note: else its preempted write failed, and the Trash would get older text.
+    fn trash_target(&self, id: EntryId, cx: &App) -> Result<Option<TrashTarget>, Cause> {
         if let Some(path) = self.path_of(id, cx) {
-            return Some(TrashTarget::Entry(path));
+            if self.is_dirty(id, cx) {
+                return Err(Cause::Unsaved);
+            }
+            return Ok(Some(TrashTarget::Entry(path)));
         }
-        let (path, note) = self.sessions.get(id)?.life.last_write()?;
-        Some(TrashTarget::LastWrite(path.clone(), note.writer()))
+        let last = self
+            .sessions
+            .get(id)
+            .and_then(|session| session.life.last_write());
+        Ok(last.map(|(path, note)| TrashTarget::LastWrite(path.clone(), note.writer())))
     }
 
     /// The id comes from `Fs::create`'s identity, never the path — a

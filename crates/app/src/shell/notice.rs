@@ -134,6 +134,7 @@ fn failure_text(failure: &Failure) -> String {
     match failure.cause() {
         Cause::Fs(error) => format!("{what}: {}", reason(error)),
         Cause::NoPath => format!("{what}: its file is no longer in the vault."),
+        Cause::Unsaved => format!("{what}: its changes could not be saved."),
     }
 }
 

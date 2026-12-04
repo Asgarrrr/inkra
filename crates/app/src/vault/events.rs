@@ -31,6 +31,8 @@ pub(crate) enum Cause {
     Fs(VaultError),
     /// The note has no path in the vault: a write after its entry left.
     NoPath,
+    /// A trash found the note's text unsaved: its preempted write did not land.
+    Unsaved,
 }
 
 /// A failed operation on a note, titled by the store that queued it; building one logs it.
@@ -47,6 +49,7 @@ impl Failure {
         match &cause {
             Cause::Fs(error) => log::error!("{op:?} “{named}”: {error}"),
             Cause::NoPath => log::error!("{op:?} “{named}”: no path in the vault"),
+            Cause::Unsaved => log::error!("{op:?} “{named}”: unsaved text"),
         }
         Self { op, title, cause }
     }
