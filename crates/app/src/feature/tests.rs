@@ -126,6 +126,17 @@ fn a_command_on_a_core_view_s_action_is_refused() {
     }]);
 }
 
+/// The sidebar listens to `Rename` while it has focus: a feature named after its namespace would
+/// share that listener.
+#[test]
+#[should_panic(expected = "the manifest of sidebar does not declare sidebar::")]
+fn a_feature_named_after_a_core_namespace_is_refused() {
+    registry(vec![Manifest {
+        commands: vec![CommandDecl::new::<crate::sidebar::Rename>(&[])].leak(),
+        ..manifest("sidebar")
+    }]);
+}
+
 /// `pane` only starts the namespace `pane_fake`.
 #[test]
 #[should_panic(expected = "pane_fake::MovePaneFakeToOtherDock lies outside")]
@@ -134,6 +145,28 @@ fn a_pane_moved_outside_its_feature_s_namespace_is_refused() {
         panes: panes(&[&PANE_FAKE_DECL]),
         ..manifest("pane")
     }]);
+}
+
+/// `fake` only ends the namespace `pane_fake`.
+#[test]
+#[should_panic(expected = "pane_fake::MovePaneFakeToOtherDock lies outside")]
+fn a_pane_moved_into_a_namespace_ending_with_its_feature_s_id_is_refused() {
+    registry(vec![Manifest {
+        panes: panes(&[&PANE_FAKE_DECL]),
+        ..manifest("fake")
+    }]);
+}
+
+#[test]
+#[should_panic(expected = "pane_fake::MovePaneFakeToOtherDock lies outside")]
+fn a_second_manifest_outside_its_namespace_is_refused() {
+    registry(vec![
+        manifest("first"),
+        Manifest {
+            panes: panes(&[&PANE_FAKE_DECL]),
+            ..manifest("second")
+        },
+    ]);
 }
 
 #[test]
