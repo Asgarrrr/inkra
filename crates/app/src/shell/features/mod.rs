@@ -168,7 +168,7 @@ impl AppShell {
         context
     }
 
-    /// A feature switched off closes its modal and its panes' tabs before its handle drops; one
+    /// A feature switched off drops its handle and closes its modal and its panes' tabs; one
     /// switched on puts its panes back, inactive, and activates now if it waits for the first frame.
     pub(super) fn apply_switches(
         &mut self,
@@ -182,7 +182,7 @@ impl AppShell {
         }
         decorations::enable(self.features.enabled().map(|(_, manifest)| manifest.id), cx);
         for change in changed {
-            let (feature, handle) = match change {
+            let feature = match change {
                 Switched::On(feature) => {
                     let panes = self.features.manifest(feature).panes;
                     self.change_layout(window, cx, |shell, _, cx| {
@@ -192,7 +192,10 @@ impl AppShell {
                     });
                     continue;
                 }
-                Switched::Off(feature, handle) => (feature, handle),
+                Switched::Off(feature, handle) => {
+                    drop(handle);
+                    feature
+                }
             };
             let panes = self.features.manifest(feature).panes;
             if self
@@ -215,8 +218,6 @@ impl AppShell {
                     vault.entries.remove(&pane.id);
                 }
             }
-            // The handle goes last: its entities outlive their modal and their tabs.
-            drop(handle);
         }
         self.activate_due(window, cx);
         cx.notify();

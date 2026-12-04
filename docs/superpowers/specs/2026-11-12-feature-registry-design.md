@@ -521,6 +521,11 @@ As built, step 2 closes only the modal the feature opened. `toggle_picker` takes
 owner and builds the `Modal` with it, its dismissal and its pick in one call, so no caller sets
 the owner afterwards. The palette and the theme picker have no owner.
 
+As built, step 5 comes first, and its place is free. The modal holds its own clone of the picker,
+and each pane entry holds its own clone of its pane, so steps 2 to 4 read nothing the handle held.
+gpui releases an entity and delivers an event only when the update's effects flush, after every
+step.
+
 Tests, each a `#[gpui::test]` on `MemFs`:
 
 - disable quick open with its picker open and a query outstanding: no modal, focus

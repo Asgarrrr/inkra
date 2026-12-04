@@ -44,7 +44,7 @@ pub(crate) enum Slot {
 /// What one `apply` changed for one feature.
 pub(crate) enum Switched {
     On(FeatureIx),
-    /// The handle it held if it was active, for the caller to drop once its modal and panes are gone.
+    /// The handle it held if it was active.
     Off(FeatureIx, Option<FeatureHandle>),
 }
 
