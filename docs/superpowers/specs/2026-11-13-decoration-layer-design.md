@@ -209,8 +209,8 @@ since. The feature reads the landed chunks back and publishes the rest
 later, in its own background task. The first frame with the text has the
 colours the functions finished.
 
-A function cannot be preempted. One that ignores its deadline delays the
-landing; D11 logs it. The external tier needs real preemption (registry D13),
+A function cannot be preempted. One that ignores its deadline, by returning
+more than 2 ms after it, delays the landing; D11 logs it. The external tier needs real preemption (registry D13),
 and its WASM epoch gives it.
 
 A feature with layers activates after the first frame
@@ -256,8 +256,10 @@ colours appear as the feature publishes.
 ### D11. The budget
 
 The keystroke budget is shared and measured, not enforced, as registry D11
-does for activations. Each listener call and each open function is timed. One
-over 2 ms logs a line with the feature id and the layer.
+does for activations. A call logs a line with the feature id and the layer
+when it returns more than 2 ms after the moment it should have stopped
+working. That moment is a listener call's start, and an open function's D8
+deadline, or its start when an earlier open function used the deadline up.
 
 The gates are count tests and one measurement:
 
@@ -365,9 +367,10 @@ Each slice ends green on `./scripts/check.sh`.
    shape count. Render the scene.
 4. **Edits and late publishes.** `on_text_change`, `TextChange::Edited`,
    publish at an old mark, `Lost` on overflow, the switch off and on, catalog
-   order. The 2 ms log.
+   order. A listener call's 2 ms log.
 5. **Open with colours.** `LayerDecl::open`, the open task's step, the shared
-   deadline, the seed handover, the activation that comes after a landing.
+   deadline and the log of an open that ignores it, the seed handover,
+   the activation that comes after a landing.
    The keystroke measurement and the shift bench.
 
 ## Deviations from Zed and CodeMirror 6

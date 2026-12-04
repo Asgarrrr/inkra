@@ -31,28 +31,41 @@ pub(crate) fn listen(layer: LayerId, listener: Rc<Listener>, cx: &mut App) -> Su
     Subscription::new(move || drop(listener))
 }
 
-/// Tells each listener what it has not heard, timing each call (D11).
+/// Tells each listener what it has not heard; a call may work until it starts (D11).
 pub(super) fn tell(
     buffer: &Entity<Buffer>,
     unheard: Vec<(Rc<Listener>, LayerId, TextChange)>,
     cx: &mut App,
 ) {
     for (listener, layer, change) in unheard {
-        timed(layer, || listener(buffer, change, cx));
+        timed(layer, Instant::now(), || {
+            listener(buffer, change, cx);
+        });
     }
 }
 
-/// `call`'s result; past its budget, a line names `layer` and its feature (D11).
-pub(super) fn timed<T>(layer: LayerId, call: impl FnOnce() -> T) -> T {
-    let started = Instant::now();
+/// `call`'s result; one that returns over budget after `until`, or after its start if later, logs
+/// a line naming `layer` and its feature (D11).
+pub(super) fn timed<T>(layer: LayerId, until: Instant, call: impl FnOnce() -> T) -> T {
+    let called = Instant::now();
     let result = call();
-    let took = started.elapsed();
-    if over_budget(took) {
-        log::warn!(
-            "layer {} of feature {} took {took:.1?}, over its 2 ms budget",
-            layer.name,
-            layer.feature.name()
-        );
+    if let Some(line) = overrun(layer, until, called, Instant::now()) {
+        log::warn!("{line}");
     }
     result
 }
+
+/// The line a call made at `called` that may work `until` logs, if it returned over budget late.
+fn overrun(layer: LayerId, until: Instant, called: Instant, returned: Instant) -> Option<String> {
+    let late = returned.saturating_duration_since(until.max(called));
+    over_budget(late).then(|| {
+        format!(
+            "layer {} of feature {} returned {late:.1?} after it should have stopped, over its 2 ms budget",
+            layer.name,
+            layer.feature.name()
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -35,7 +35,7 @@ pub(crate) fn openers(cx: &App) -> Vec<(LayerId, OpenFn)> {
         })
 }
 
-/// Runs `openers` in order on `text`, each timed, all within one deadline from `ready`.
+/// Runs `openers` in order on `text`, all within one deadline from `ready`, each timed against it.
 pub(crate) fn run_openers(
     text: &str,
     openers: &[(LayerId, OpenFn)],
@@ -44,7 +44,7 @@ pub(crate) fn run_openers(
     let deadline = ready + LANDING;
     openers
         .iter()
-        .map(|&(layer, open)| (layer, timed(layer, || open(text, deadline))))
+        .map(|&(layer, open)| (layer, timed(layer, deadline, || open(text, deadline))))
         .collect()
 }
 
