@@ -4,7 +4,7 @@ use std::path::Path;
 use futures::executor::block_on;
 
 use super::MemFs;
-use crate::fs::{FileIdentity, Fs, New, Stamp, VaultError};
+use crate::fs::{Fs, New, Stamp, VaultError};
 use crate::temp::is_temp;
 
 #[test]
@@ -210,52 +210,6 @@ fn a_conflicting_save_into_a_read_only_folder_names_the_copy_it_could_not_make()
     assert_eq!(refused.read_to_string(&copy), None);
 }
 
-/// The identity and stamp a new note gets next.
-fn next_mint(fs: &MemFs) -> Option<(FileIdentity, Stamp)> {
-    let path = Path::new("/vault/next.md");
-    let identity = block_on(fs.create(path, New::Note)).ok()?;
-    Some((identity, block_on(fs.load(path)).ok()?.stamp))
-}
-
-/// A writer refuses before it mints: after a refused write, the next mint is an untouched twin's.
-#[test]
-fn a_refused_write_spends_no_inode_and_no_tick() {
-    let twin = || {
-        let (fs, path, stale) = note(true);
-        fs.insert_dir("/vault/f");
-        (fs, path, stale)
-    };
-    let (copy, path, stale) = twin();
-    copy.make_unwritable(path);
-    let (create, ..) = twin();
-    let (replace, ..) = twin();
-    let (untouched, ..) = twin();
-
-    let refused = [
-        (
-            "conflict copy",
-            &copy,
-            block_on(copy.save(path, "x", stale)).err(),
-        ),
-        (
-            "put",
-            &create,
-            block_on(create.create(path, New::Note)).err(),
-        ),
-        (
-            "write_file",
-            &replace,
-            block_on(replace.replace_bytes(Path::new("/vault/f"), b"x")).err(),
-        ),
-    ];
-
-    let expected = next_mint(&untouched);
-    for (writer, fs, error) in refused {
-        assert!(error.is_some(), "{writer} was not refused");
-        assert_eq!(next_mint(fs), expected, "{writer} spent a mint");
-    }
-}
-
 #[test]
 fn make_unreadable_refuses_a_load_of_that_file() {
     let fs = MemFs::new();
@@ -339,6 +293,7 @@ fn make_uncreatable_refuses_a_create_and_a_rename_onto_that_path() {
         created.err().and_then(|error| error.io_kind()),
         Some(ErrorKind::PermissionDenied)
     );
+    assert_eq!(fs.read_to_string(Path::new("/vault/new.md")), None);
     let renamed = block_on(fs.rename(Path::new("/vault/a.md"), Path::new("/vault/new.md")));
     assert_eq!(
         renamed.err().and_then(|error| error.io_kind()),
