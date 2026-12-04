@@ -186,8 +186,7 @@ impl Buffer {
         {
             open.step.edits.extend(edits);
             open.last_edit_at = now;
-            // Two splices always compose.
-            open.hull = Splice::compose([open.hull, hull]).unwrap_or(hull);
+            open.hull = open.hull.then(hull);
             if changes_nothing(&self.text, &open.step.edits, open.hull) {
                 self.open = None;
             }
