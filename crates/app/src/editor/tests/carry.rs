@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
 
 use gpui::{App, Entity, TestAppContext, Window, prelude::*, px};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 
 use super::shapes::{layout_of, reshape, shape};
@@ -292,9 +292,8 @@ fn landing_a_seed_rebuilds_the_whole_note(cx: &mut TestAppContext) {
     window.update(|window, cx| {
         let previous = coloured(&buffer, None, window, cx);
         let opened = decorations::run_openers(
-            TWO_BLOCKS,
+            &ParsedText::new(TWO_BLOCKS.into()),
             &[(TODO_LAYER, fakes::open_todo)],
-            Instant::now(),
         );
         decorations::seed(&buffer, opened, cx);
         let (_, built) = builds(|| coloured(&buffer, Some(&previous), window, cx));

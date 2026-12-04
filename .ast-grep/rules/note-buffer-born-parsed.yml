@@ -1,0 +1,49 @@
+# Decoration layer spec, deviation 19: a note's buffer is born with its parse, in `parses::buffer`.
+id: note-buffer-born-parsed
+language: Rust
+severity: error
+message: "a buffer built outside `parses::buffer`; build a note's buffer from a `ParsedText`"
+note: >-
+  `NameField` and the layout bench build buffers that are no note's.
+  Not caught: a macro that takes the type (`make!(Buffer)`), and a local trait
+  implemented for `Buffer` whose method calls `Self::new`.
+files:
+  - crates/app/src/**/*.rs
+ignores:
+  - crates/app/src/editor/parses.rs
+  - crates/app/src/field.rs
+  - crates/app/src/bench.rs
+  - '**/tests.rs'
+  - '**/*_tests.rs'
+  - '**/test_support.rs'
+  - '**/tests/**'
+rule:
+  all:
+    - any:
+        - kind: scoped_identifier
+          regex: '(^|::)Buffer::new$'
+        - kind: scoped_identifier
+          regex: '::new$'
+          has:
+            field: path
+            kind: bracketed_type
+            regex: '^<\s*(\w+\s*::\s*)*Buffer\s*>$'
+        # A renamed import or a type alias: the calls after it name no `Buffer`.
+        - kind: use_declaration
+          regex: '\bBuffer\s+as\b'
+        - kind: type_item
+          has:
+            field: type
+            regex: '^(\w+\s*::\s*)*Buffer$'
+        # Macro arguments stay unparsed tokens; match the innermost tree's text.
+        - kind: token_tree
+          regex: '\bBuffer\s*>?\s*::\s*new\b'
+          not:
+            has:
+              stopBy: end
+              kind: token_tree
+              regex: '\bBuffer\s*>?\s*::\s*new\b'
+    - not:
+        inside:
+          stopBy: end
+          matches: cfg-test-item

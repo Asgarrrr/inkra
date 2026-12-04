@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AsyncApp, Context, Entity, WeakEntity, prelude::*};
+use inkra_markdown::ParsedText;
+use inkra_text::{Diff, Version};
 use inkra_vault::{EntryId, Vault};
 
 use super::session::PendingSave;
@@ -106,10 +108,8 @@ impl NoteStore {
             .ok()??;
 
         let stamp = loaded.stamp;
-        let diff = cx
-            .background_spawn(
-                async move { Arc::new(inkra_text::diff(version, &text, &loaded.text)) },
-            )
+        let (diff, parsed) = cx
+            .background_spawn(async move { diff_and_parse(version, &text, loaded.text) })
             .await;
 
         #[cfg(test)]
@@ -119,7 +119,9 @@ impl NoteStore {
 
         let adopt = this
             .update(cx, |this, cx| {
-                this.sessions.note_mut(id)?.did_reload(&diff, stamp, cx)
+                this.sessions
+                    .note_mut(id)?
+                    .did_reload(&diff, parsed, stamp, cx)
             })
             .ok()??;
         cx.background_spawn(adopt.run()).await;
@@ -133,4 +135,15 @@ impl NoteStore {
         self.held_reload = Some(held);
         release
     }
+}
+
+/// The diff from `text` at `version` to `loaded`, and `loaded`'s parse when the diff edits something.
+pub(super) fn diff_and_parse(
+    version: Version,
+    text: &str,
+    loaded: String,
+) -> (Arc<Diff>, Option<ParsedText>) {
+    let diff = Arc::new(inkra_text::diff(version, text, &loaded));
+    let parsed = (!diff.hunks().is_empty()).then(|| ParsedText::new(loaded));
+    (diff, parsed)
 }

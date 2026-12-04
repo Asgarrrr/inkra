@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, BorrowAppContext, Entity};
 use inkra_editor::Moved;
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 
 use super::listen::timed;
@@ -14,8 +15,9 @@ use super::{Decorations, LayerId, MarkStyle, entry, rank};
 /// A chunk's range, tag and the marks inside it, as `publish` takes them.
 pub(crate) type Chunk = (Range<ByteOffset>, u64, Vec<(Range<ByteOffset>, MarkStyle)>);
 
-/// Runs off the main thread; returns each chunk it finished before the deadline.
-pub(crate) type OpenFn = fn(&str, Instant) -> Vec<Chunk>;
+/// Runs off the main thread on a note's text and the parse the core made of it; returns each chunk
+/// it finished before the deadline.
+pub(crate) type OpenFn = fn(&ParsedText, Instant) -> Vec<Chunk>;
 
 /// The highlighting spec's landing budget (its D8), shared by every open function of a note.
 const LANDING: Duration = Duration::from_millis(8);
@@ -35,16 +37,16 @@ pub(crate) fn openers(cx: &App) -> Vec<(LayerId, OpenFn)> {
         })
 }
 
-/// Runs `openers` in order on `text`, all within one deadline from `ready`, each timed against it.
+/// Runs `openers` in order on `parsed`, each timed against one deadline it reads from the clock, so
+/// the deadline cannot start before the parse.
 pub(crate) fn run_openers(
-    text: &str,
+    parsed: &ParsedText,
     openers: &[(LayerId, OpenFn)],
-    ready: Instant,
 ) -> Vec<(LayerId, Vec<Chunk>)> {
-    let deadline = ready + LANDING;
+    let deadline = Instant::now() + LANDING;
     openers
         .iter()
-        .map(|&(layer, open)| (layer, timed(layer, deadline, || open(text, deadline))))
+        .map(|&(layer, open)| (layer, timed(layer, deadline, || open(parsed, deadline))))
         .collect()
 }
 

@@ -194,16 +194,18 @@ markdown's concealment is a replace decoration in all but name.
 A layer may declare an open function:
 
 ```rust
-fn(text: &str, deadline: Instant) -> Vec<Chunk>
+fn(parsed: &ParsedText, deadline: Instant) -> Vec<Chunk>
 ```
 
 Each chunk holds its range, its tag and its marks. The function is pure,
-`Send` and gpui-free.
+`Send` and gpui-free. `parsed` is the note's text and its parse, made once for
+the note by the core.
 
-`NoteStore::open_note` (`app/src/vault/store.rs:174`) runs the open functions
-in its background task (`:192`), after the file read and before the buffer is
-built. They run in catalog order and share one deadline: 8 ms after the text is
-ready, the highlighting spec's landing budget (its D8). Each function stops
+`NoteStore::open_note` reads the file and parses it once in its background
+task, as a `ParsedText`. It runs the open functions there, on that text and
+parse, before the buffer is built. They run in catalog order and share one
+deadline: 8 ms after the parse is ready, the highlighting spec's landing budget
+(its D8). Each function stops
 when the deadline passes and returns what it did. Every enabled layer with an
 open function lands what it finished, possibly nothing, and is never left out
 of the landing, even when an earlier function used the deadline up.
@@ -517,6 +519,27 @@ number.
     features. A layer left out loses its listener. Two live
     shells on two vaults would share one switch per layer: multi-window must
     key layers by shell first (D9, D10).
+19. **A note's buffer is born with its parse.** `parses::buffer` builds a
+    buffer from a `ParsedText` and keeps the parse at its first version, so the
+    first frame parses nothing. `open_note` parses every note off the main
+    thread, with or without a layer. A note launched by path (`Launch::Note`)
+    parses on the main thread in `build_shell`, where its load already ran,
+    before the first frame. The `note-buffer-born-parsed` ast-grep rule refuses
+    a `Buffer::new`, a renamed import or a type alias of `Buffer`, and
+    `<Buffer>::new` elsewhere in `app` outside `NameField`, the bench and tests.
+    A reload parses its new text beside its diff when the diff edits something;
+    `parses::adopt` keeps that parse at the version the apply makes. Zed also
+    builds its text buffer in the load task (`project/src/buffer_store.rs:710-719`),
+    but parses after the buffer exists, keyed by version, with a 1 ms main-thread
+    wait; we parse in the load task, because a first frame without the parse
+    draws raw markup and then reflows. The deadline starts after the parse. On a
+    note over 500 000 bytes the first frame comes with the blocks lexed before
+    the deadline coloured. The note lands later than before by at most the
+    landing budget (8 ms), plus one block's lex per open function past the
+    deadline (0.42 ms seen), plus the landing's `decorations::seed` on the main
+    thread, which the deadline does not bound. On 4 MB of 60 KB rust blocks, a
+    release build saw the seed take 2.65 ms and the note land with its parse
+    13.16 ms after its load, against 2.28 ms before.
 
 ## Deferred
 

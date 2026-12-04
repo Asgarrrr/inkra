@@ -470,7 +470,8 @@ Invariants:
   2 s (`a_reload_schedules_no_autosave`, test 17b).
 - `Reloaded` is emitted before `notify`. gpui runs effects in order
   (`gpui/src/app.rs:2117-2142`), so the view maps its offsets (below) before
-  `on_buffer_changed` reparses (`editor/mod.rs`).
+  `on_buffer_changed` reads the parse the reload kept (`editor/mod.rs`,
+  `editor/parses.rs`).
 - A diff with no hunks (a touch, or the same bytes rewritten) edits nothing,
   emits nothing and notifies nothing. Step 4 still adopts the loaded stamp.
   Today such a touch makes the next save preserve the unchanged bytes as a
@@ -516,8 +517,10 @@ The selection and the marked range are plain `ByteOffset`s in `EditorState`
 (`store.rs:20-27`), shared with the view.
 
 Today the view learns of a change it did not make through `cx.observe`
-(`EditorView::new`, `open_buffer`). `on_buffer_changed` (`mod.rs`) reparses and
-repaints and leaves the selection alone. The view's own changes, typing and
+(`EditorView::new`, `open_buffer`). `on_buffer_changed` (`mod.rs`) reads the
+new version's parse from `Parses` (`parses.rs`), which parses on a miss and
+holds a reload's own parse, and repaints; it does not map the selection
+through the change. The view's own changes, typing and
 undo, go through `edit_buffer` (`mod.rs`), where `EditorState` places
 the caret itself (`state.rs:65-78`, `:281-301`). A reload is the first foreign
 change to a note that stays open. A selection left past the new end panics:

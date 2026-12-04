@@ -73,6 +73,37 @@ pub fn parse(text: &str) -> Markdown {
     }
 }
 
+/// A text and its parse, made together: `new` is the one constructor, so no other text can travel
+/// with this parse.
+#[derive(Debug)]
+pub struct ParsedText {
+    text: String,
+    markdown: Markdown,
+}
+
+impl ParsedText {
+    #[must_use]
+    pub fn new(text: String) -> Self {
+        let markdown = parse(&text);
+        Self { text, markdown }
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn markdown(&self) -> &Markdown {
+        &self.markdown
+    }
+
+    #[must_use]
+    pub fn into_parts(self) -> (String, Markdown) {
+        (self.text, self.markdown)
+    }
+}
+
 fn parse_terminated(text: &str) -> Markdown {
     let mut out = Out {
         text,

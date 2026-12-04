@@ -788,4 +788,5 @@ mod headings;
 mod item_properties;
 mod items;
 mod last_line;
+mod parsed_text;
 mod tasks;

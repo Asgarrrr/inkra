@@ -8,7 +8,7 @@ use inkra_markdown::{cycle_tasks, parse};
 use inkra_text::ByteOffset;
 use note::build_note;
 
-/// Bytes: the live-preview spec's X1 table, then the sizes that set `OPEN_PARSE_LIMIT`.
+/// Bytes: the live-preview spec's X1 table, then a note open's parse up to 4 MB.
 const SIZES: [usize; 6] = [5_000, 50_000, 500_000, 1_000_000, 2_000_000, 4_000_000];
 
 fn bench_parse(c: &mut Criterion) {
