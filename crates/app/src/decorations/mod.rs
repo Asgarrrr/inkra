@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::ptr;
 use std::rc::Weak;
 
 use gpui::{App, BorrowAppContext, Entity, EntityId, Global, Subscription, WeakEntity};
@@ -91,36 +92,33 @@ pub(crate) fn install(
     enable(features, cx);
 }
 
-/// Replaces the declared layers, dropping every published mark, unless they are unchanged. A layer
-/// declared again keeps its listener and its switch; one left out loses both.
-/// Relies on distinct ids: the first layer with an id takes its state, and `rank` finds only it.
+/// Replaces the declared layers with `layers`, each off, dropping every published mark, unless
+/// they are the same decls in the same order. A layer declared again keeps its listener; one left
+/// out loses it.
+/// Relies on distinct ids: the first layer with an id takes its listener, and `rank` finds only it.
 fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
+    // By address: every decl is a static, and an open function's address names no function.
     if decorations
         .declared
         .iter()
-        .map(|declared| declared.decl.id)
-        .eq(layers.iter().map(|decl| decl.id))
+        .map(|declared| ptr::from_ref(declared.decl))
+        .eq(layers.iter().map(|&decl| ptr::from_ref(decl)))
     {
         return;
     }
     let mut old = std::mem::take(&mut decorations.declared);
     decorations.declared = layers
         .into_iter()
-        .map(
-            |decl| match old.iter().position(|old| old.decl.id == decl.id) {
-                Some(at) => Declared {
-                    decl,
-                    ..old.swap_remove(at)
-                },
-                None => Declared {
-                    decl,
-                    listener: None,
-                    enabled: false,
-                },
-            },
-        )
+        .map(|decl| Declared {
+            decl,
+            listener: old
+                .iter()
+                .position(|old| old.decl.id == decl.id)
+                .and_then(|at| old.swap_remove(at).listener),
+            enabled: false,
+        })
         .collect();
     decorations.entries.clear();
 }

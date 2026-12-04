@@ -492,9 +492,12 @@ number.
     the `todo_marks` scene and tests. `apply_switches` calls it after a
     switched-off feature's handle dropped and before a switched-on one
     activates. So a layer's listener, and every task it owns, lives only while
-    the layer is on, and no publisher asks the switch. A re-declaration keeps
-    each layer's listener and switch by `LayerId`; a layer left out loses both.
-    Two live shells on two vaults would share one switch per layer:
+    the layer is on, and no publisher asks the switch. The list `install`
+    takes is the truth for the decls. The same decls in the same order change
+    nothing; decls compare by address, as each is a static. Any other list
+    drops every mark, keeps each layer's listener by `LayerId`, declares every
+    layer off, and lets the switches be written again from the features. A
+    layer left out loses its listener. Two live shells on two vaults would share one switch per layer:
     multi-window must key layers by shell first (D9, D10).
 
 ## Deferred

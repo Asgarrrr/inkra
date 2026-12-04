@@ -257,20 +257,24 @@ fn a_late_publish_across_an_off_on_switch_skips_the_chunk_an_edit_reached(cx: &m
     );
 }
 
-/// A layer of a feature no catalog holds, declared by hand.
+/// A feature no catalog holds, its layers declared by hand.
+const OTHER_FAKE: FeatureId = FeatureId::new("other_fake");
+
 static OTHER: LayerDecl = LayerDecl {
-    id: LayerId::new(FeatureId::new("other_fake"), "other"),
+    id: LayerId::new(OTHER_FAKE, "other"),
     open: None,
 };
 
-/// `todo` moves from rank 0 to rank 1 and keeps its listener; its switch, written again, redraws,
-/// so the listener hears the note at once and colours it. `other`, new, starts off with none.
+/// `todo` moves from rank 0 to rank 1 and keeps its listener. Both layers are on, so only a switch
+/// written again from off redraws: the listener then hears the note at once and colours it.
 #[gpui::test]
-fn a_layer_declared_again_keeps_its_listener_and_is_heard_at_once(cx: &mut TestAppContext) {
+fn a_layer_declared_again_keeps_its_listener_and_its_switch(cx: &mut TestAppContext) {
     let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
     fakes::heard();
 
-    visual.update(|_, cx| decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id], cx));
+    visual.update(|_, cx| {
+        decorations::install([&OTHER, &TODO_DECL], [TODO_FAKE.id, OTHER_FAKE], cx);
+    });
     visual.run_until_parked();
     assert_eq!(fakes::heard(), ["opened"]);
     assert_eq!(
@@ -312,9 +316,8 @@ static TODO_OPENING: LayerDecl = LayerDecl {
     open: Some(fakes::open_todo),
 };
 
-/// A second layer of a feature no catalog holds.
 static THIRD: LayerDecl = LayerDecl {
-    id: LayerId::new(FeatureId::new("other_fake"), "third"),
+    id: LayerId::new(OTHER_FAKE, "third"),
     open: None,
 };
 
