@@ -394,7 +394,7 @@ fn the_last_switch_off_tracks_no_buffer(cx: &mut TestAppContext) {
     let new_tab = |id, visual: &mut VisualTestContext| {
         window
             .update(visual, |shell, _, cx| {
-                shell.open(id, None, Open::NewTab, cx)
+                shell.open(id, None, Open::NewTab, cx);
             })
             .unwrap();
         visual.run_until_parked();
