@@ -19,6 +19,7 @@ use crate::picker::PickerDelegate as _;
 use crate::quick_open::QuickOpenDelegate;
 use crate::settings::{Settings, Switches};
 use crate::test_support;
+pub(super) use crate::test_support::at;
 
 use super::{AppShell, EditorView, Left, NoteStore, Shown};
 use crate::file_kind::FileKind;
@@ -388,10 +389,6 @@ pub(super) fn vault_switches(fs: &dyn Fs) -> Switches {
         &Settings::default(),
     ));
     loaded.settings.features
-}
-
-pub(super) fn at(offset: usize) -> ByteOffset {
-    ByteOffset::new(offset)
 }
 
 /// Each tab's file, and the active tab's index.

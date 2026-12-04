@@ -5,10 +5,11 @@ use std::rc::Rc;
 use gpui::{
     Context, Entity, Pixels, Subscription, TestAppContext, VisualTestContext, Window, prelude::*,
 };
-use inkra_text::{Buffer, ByteOffset};
+use inkra_text::Buffer;
 
 use super::EditorView;
 use crate::keymap::key_bindings;
+pub(super) use crate::test_support::at;
 use crate::text_input::InputHost;
 
 mod atoms;
@@ -144,10 +145,6 @@ pub(super) const TALL: usize = 200;
 
 pub(super) fn tall_document() -> String {
     "line\n".repeat(TALL)
-}
-
-pub(super) fn at(offset: usize) -> ByteOffset {
-    ByteOffset::new(offset)
 }
 
 pub(super) fn assert_x(actual: Pixels, expected: f32) {
