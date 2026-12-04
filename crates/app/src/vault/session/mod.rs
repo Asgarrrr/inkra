@@ -136,6 +136,7 @@ impl Adopt {
     }
 }
 
+/// Per entry: a folder's rename and an asset's read queue here too; only a note binds a buffer.
 #[derive(Default)]
 pub(super) struct NoteSession {
     queue: Queue,

@@ -1,4 +1,5 @@
-//! A note's chain: every filesystem operation on it, in issue order, and its pending save.
+//! An entry's chain: every filesystem operation on a note, a folder or an asset, in issue order,
+//! and a note's pending save.
 
 use std::time::Duration;
 
@@ -82,7 +83,7 @@ impl Queue {
 }
 
 impl NoteStore {
-    /// Runs `op` after every operation already queued on the note's chain, `pending` applied first,
+    /// Runs `op` after every operation already queued on the entry's chain, `pending` applied first,
     /// and resolves to its result, or `T::default()` if the store drops it first.
     pub(in crate::vault) fn queue<T, Op>(
         &mut self,
@@ -113,7 +114,7 @@ impl NoteStore {
             .spawn(async move { wait.await.unwrap_or_default() })
     }
 
-    /// Appends `body` to the note's chain; `body` awaits the link before it, handed in.
+    /// Appends `body` to the entry's chain; `body` awaits the link before it, handed in.
     pub(in crate::vault) fn link<Body>(&mut self, id: EntryId, cx: &mut Context<Self>, body: Body)
     where
         Body: AsyncFnOnce(Option<Task<()>>, WeakEntity<Self>, &mut AsyncApp) + 'static,
