@@ -14,7 +14,7 @@ use crate::buffer_events::Reloaded;
 use crate::test_support::{
     autosave, conflicts, edit, entry_id, failures, index_sync, named, opened, scan_notes,
 };
-use crate::vault::{Failed, GoneChanged, NoteClosed, NoteStore, Op};
+use crate::vault::{GoneChanged, NoteClosed, NoteStore, Op};
 
 const A: &str = "/vault/f/a.md";
 
@@ -369,28 +369,12 @@ async fn trashing_a_dirty_gone_note_closes_it_and_writes_nothing(cx: &mut TestAp
     trashing_a_gone_note_closes_it(cx, Edited::Dirty).await;
 }
 
-fn trash_failures(
-    notes: &Entity<NoteStore>,
-    cx: &mut TestAppContext,
-) -> (Rc<Cell<usize>>, Subscription) {
-    let failed = Rc::new(Cell::new(0));
-    let subscription = cx.update(|cx| {
-        let failed = Rc::clone(&failed);
-        cx.subscribe(notes, move |_, event: &Failed, _| {
-            if event.failure.op() == Op::Trash {
-                failed.set(failed.get() + 1);
-            }
-        })
-    });
-    (failed, subscription)
-}
-
 /// Removed outside while the trash waits on the preempted write: the trash finds no entry and still closes it.
 #[gpui::test]
 async fn a_note_removed_outside_while_its_trash_waits_still_closes(cx: &mut TestAppContext) {
     let (fs, notes, a, buffer) = open_a(cx).await;
     let (closed, _closed) = closed_events(&notes, cx);
-    let (failed, _failures) = trash_failures(&notes, cx);
+    let (failed, _failures) = failures(&notes, cx);
     edit(&buffer, cx, "X");
     let gate = fs.block_save(A);
 
@@ -405,7 +389,12 @@ async fn a_note_removed_outside_while_its_trash_waits_still_closes(cx: &mut Test
     assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_none()));
     assert_eq!(notes.read_with(cx, |notes, _| notes.current()), None);
     assert_eq!(*closed.borrow(), [NoteClosed(a)]);
-    assert_eq!(failed.get(), 0);
+    // The preempted write into the removed folder fails; the trash does not.
+    assert!(
+        !failed.borrow().contains(&(a, Op::Trash)),
+        "{:?}",
+        failed.borrow()
+    );
 }
 
 /// Its own save recreated the file before the vault saw it: the trash removes it, or it returns as a new note.
@@ -413,7 +402,7 @@ async fn a_note_removed_outside_while_its_trash_waits_still_closes(cx: &mut Test
 async fn trashing_a_gone_note_trashes_the_file_its_own_save_recreated(cx: &mut TestAppContext) {
     let (fs, notes, a, buffer) = open_a(cx).await;
     let (closed, _closed) = closed_events(&notes, cx);
-    let (failed, _failures) = trash_failures(&notes, cx);
+    let (failed, _failures) = failures(&notes, cx);
     fs.remove(Path::new(A));
     cx.run_until_parked();
     let scan = fs.block_read_dir("/vault/f");
@@ -428,7 +417,7 @@ async fn trashing_a_gone_note_trashes_the_file_its_own_save_recreated(cx: &mut T
 
     assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_none()));
     assert_eq!(*closed.borrow(), [NoteClosed(a)]);
-    assert_eq!(failed.get(), 0);
+    assert!(failed.borrow().is_empty(), "{:?}", failed.borrow());
     assert_eq!(on_disk(&fs), None);
     assert_eq!(fs.trashed(Path::new(A)).as_deref(), Some("Xalpha"));
 }
@@ -484,7 +473,7 @@ async fn trashing_a_gone_note_leaves_a_file_that_is_not_utf8(cx: &mut TestAppCon
 async fn trashing_a_gone_note_leaves_an_unrelated_file_at_its_path(cx: &mut TestAppContext) {
     let (fs, notes, a, _buffer) = open_a(cx).await;
     let (closed, _closed) = closed_events(&notes, cx);
-    let (failed, _failures) = trash_failures(&notes, cx);
+    let (failed, _failures) = failures(&notes, cx);
     fs.remove(Path::new(A));
     cx.run_until_parked();
     let scan = fs.block_read_dir("/vault/f");
@@ -498,7 +487,7 @@ async fn trashing_a_gone_note_leaves_an_unrelated_file_at_its_path(cx: &mut Test
 
     assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_none()));
     assert_eq!(*closed.borrow(), [NoteClosed(a)]);
-    assert_eq!(failed.get(), 0);
+    assert!(failed.borrow().is_empty(), "{:?}", failed.borrow());
     assert_eq!(on_disk(&fs).as_deref(), Some("unrelated"));
     assert_eq!(fs.trashed(Path::new(A)), None);
 }

@@ -187,8 +187,15 @@ fn a_folder_renamed_onto_a_stale_folder_takes_its_place() {
     assert_eq!(listing(&vault), listing(&rescanned(&fs, &before)));
 }
 
-/// A tree of notes and folders, and one of its rows with a fresh name in the same folder.
-fn tree_and_rename() -> impl Strategy<Value = (Vec<String>, usize, String)> {
+/// Where a rename lands: a fresh name beside its row, or another row's path, gone from the disk.
+#[derive(Clone, Debug)]
+enum Dest {
+    Fresh(String),
+    Row(usize),
+}
+
+/// A tree of notes and folders, one of its rows, and where that row is renamed to.
+fn tree_and_rename() -> impl Strategy<Value = (Vec<String>, usize, Dest)> {
     let path = prop::collection::vec(
         prop::sample::select(vec!["a", "b", "c.md", "d.md", "e.png"]),
         1..4,
@@ -199,19 +206,24 @@ fn tree_and_rename() -> impl Strategy<Value = (Vec<String>, usize, String)> {
         path.push((*last).to_owned());
         path.join("/")
     });
-    prop::collection::btree_set(path, 1..12)
-        .prop_flat_map(|files| {
-            let files: Vec<String> = files.into_iter().collect();
-            let fresh = prop::sample::select(vec!["n.md", "n.png", "n", "0", "zz.md"]);
-            (Just(files), any::<prop::sample::Index>(), fresh)
-        })
-        .prop_map(|(files, pick, fresh)| (files, pick.index(usize::MAX), fresh.to_owned()))
+    let dest = prop_oneof![
+        prop::sample::select(vec!["n.md", "n.png", "n", "0", "zz.md"])
+            .prop_map(|fresh| Dest::Fresh(fresh.to_owned())),
+        any::<prop::sample::Index>().prop_map(|at| Dest::Row(at.index(usize::MAX))),
+    ];
+    (
+        prop::collection::btree_set(path, 1..12),
+        any::<prop::sample::Index>(),
+        dest,
+    )
+        .prop_map(|(files, pick, dest)| (files.into_iter().collect(), pick.index(usize::MAX), dest))
 }
 
 proptest! {
-    /// A rename to a fresh name leaves the vault as a rescan of the renamed disk would.
+    /// A rename leaves the vault as a rescan of the renamed disk would. A destination the vault
+    /// still lists was removed outside first: `Fs::rename` refuses an occupied one.
     #[test]
-    fn a_rename_equals_a_rescan_of_the_renamed_disk((files, pick, fresh) in tree_and_rename()) {
+    fn a_rename_equals_a_rescan_of_the_renamed_disk((files, pick, dest) in tree_and_rename()) {
         let fs = MemFs::new();
         fs.insert_dir(ROOT);
         for file in &files {
@@ -220,7 +232,15 @@ proptest! {
         let mut vault = scan(&fs);
         let rows: Vec<(EntryId, RelPath)> = vault.entries().map(|e| (e.id, e.path.clone())).collect();
         let (id, from) = rows[pick % rows.len()].clone();
-        let to = rel(&from.as_path().with_file_name(&fresh).to_string_lossy());
+        let to = match dest {
+            Dest::Fresh(name) => rel(&from.as_path().with_file_name(&name).to_string_lossy()),
+            Dest::Row(at) => rows[at % rows.len()].1.clone(),
+        };
+        prop_assume!(!from.starts_with(&to) && !to.starts_with(&from));
+        let displaced = vault.entries().any(|e| e.path == to);
+        if displaced {
+            fs.remove(&Path::new(ROOT).join(to.as_path()));
+        }
         prop_assume!(block_on(fs.rename(&Path::new(ROOT).join(from.as_path()), &Path::new(ROOT).join(to.as_path()))).is_ok());
         let before = vault.clone();
 
@@ -229,6 +249,7 @@ proptest! {
         assert_consistent(&vault);
         let oracle = rescanned(&fs, &before);
         prop_assert_eq!(listing(&vault), listing(&oracle));
-        prop_assert!(vault == oracle);
+        // A displaced row keeps its inode for the next walk, where a rescan forgets it: rows compare.
+        prop_assert!(displaced || vault == oracle);
     }
 }

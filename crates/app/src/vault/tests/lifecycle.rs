@@ -26,6 +26,20 @@ async fn two_loads_of_one_note_settle_on_one_buffer(cx: &mut TestAppContext) {
     assert_eq!(second.map(|buffer| buffer.entity_id()), held);
 }
 
+/// The second open waits behind the first on the note's chain, so it finds the buffer bound.
+#[gpui::test]
+async fn a_second_open_of_a_loading_note_reads_the_file_once(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, _b) = two_notes(cx, &fs);
+
+    let first = store.update(cx, |store, cx| store.open_note(a, cx));
+    let second = store.update(cx, |store, cx| store.open_note(a, cx));
+    let (first, second) = (first.await, second.await);
+
+    assert!(first.is_some() && second.is_some());
+    assert_eq!(fs.loads(Path::new("/vault/a.md")), 1);
+}
+
 /// The defect: weak handles meant switching notes dropped the last one, so
 /// returning reloaded from disk and lost the text and the undo history.
 #[gpui::test]
