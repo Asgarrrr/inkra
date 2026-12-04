@@ -458,7 +458,8 @@ number.
     is on. Turning it on sends `Lost`, or a first `Opened { fresh: false }` to
     a note the core does not track (D10). The last switch-off drops every
     entry, so with every layer off the core tracks no buffer: `sync` returns
-    at once and makes none.
+    at once, and a landing drops the layers switched off since its open
+    functions ran before it makes an entry.
 13. **`sync` bumps the revision too.** A non-empty layer behind the edit mark
     draws something else once it catches up, so the revision moves. An undo
     can otherwise bring back a version the layout shaped with older marks (D9).
