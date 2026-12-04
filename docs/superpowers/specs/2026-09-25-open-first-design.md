@@ -139,7 +139,8 @@ walk after the previous one (`crates/app/src/vault/tree_ops.rs:201-226`).
   save: an atomic save gives the note a new inode, and a save in place moves its
   mtime. The worker records each patch made
   while a scan runs, and replays it onto that scan's result before the swap.
-  A save during a scan is the only source of a patch. Replaying is
+  A save during a scan is the only source of a patch; our own rename is not one, it
+  makes the walk's base stale (below). Replaying is
   O(patches × entries): each replayed re-key of a live id runs
   `by_identity.retain` over every entry. A scan usually replays one patch,
   about 57 µs at 50,000 entries (the `vault` bench).
@@ -157,6 +158,24 @@ walk after the previous one (`crates/app/src/vault/tree_ops.rs:201-226`).
   copy both 50,000-entry maps on the foreground. The swap replays the re-keys
   onto the result, or onto the live vault when the walk failed. The base is
   taken in the turn that starts the scan, so no re-key escapes the record.
+- **Our own rename drops the running walk** (2026-12-03, audit VAULT-05).
+  `Scans::renamed` changes the live vault in the foreground update after
+  `Fs::rename` returns. A scan running then was based on the old paths, and
+  `applied` gives ids by those paths (watcher spec, F5), so no replay after it
+  can correct it. A swap landing between the call and the update is read against
+  the old paths as well; the update moves the note only while the vault still
+  lists it at the old path. Its base turns `Stale`: the swap drops the walk's
+  result, carries its waiters, and starts a scan that reads everything, based on
+  the live vault. Re-keys recorded so far apply first, in the order the saves
+  happened, then the rename; both are built on a clone that replaces the live
+  vault only when the rename moved something, so a rename that moves nothing
+  leaves them recorded. Later re-keys apply at once: the rename already paid the
+  copy of the shared state that "only records" avoids, once per gesture
+  (measured 2026-12-03 on `MemFs` at 50,100 entries, under load: the copy of
+  both id maps 60 µs, the whole `Scans::renamed` 0.48 ms, medians). A dropped
+  root pass rebases its full pass in the same call. A row the vault listed at the
+  destination loses its path, not its identity: its inode keeps the id, so the
+  next walk lists the file where it moved, or forgets the id if it is gone.
 - **Corrected (review, 2026-09-26): a re-key carries the save's mtime.** Two
   saves during one held scan replay two re-keys, but the walk read only the
   first save. The entry kept that save's mtime, so `IndexSync` reloaded the
@@ -597,8 +616,8 @@ the same machine gave a first frame of 382–518 ms (nested) and 494–501 ms
     still finds the note;
   - three requests during a held scan cost one more scan, and each `oneshot`
     resolves after it;
-  - a folder renamed during a held walk keeps its notes, then the next scan
-    moves them;
+  - a folder renamed during a held walk lists its notes at the new name from
+    the rename on; the held walk is dropped;
   - `⌘P` during the scan shows "Scanning the vault…", then results, with a
     `simulate_keystrokes` test;
   - the startup load runs one index build;

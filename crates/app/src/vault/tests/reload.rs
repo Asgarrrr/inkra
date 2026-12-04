@@ -13,9 +13,8 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, Stamp};
 
 use crate::buffer_events::Reloaded;
-use crate::test_support::{conflicts, edit, entry_id, opened, scan_notes};
+use crate::test_support::{autosave, conflicts, edit, entry_id, opened, scan_notes};
 use crate::vault::NoteStore;
-use crate::vault::store::AUTOSAVE_DELAY;
 
 const A: &str = "/vault/a.md";
 
@@ -60,11 +59,6 @@ fn saved_version(notes: &Entity<NoteStore>, cx: &mut TestAppContext, id: EntryId
 fn expected(notes: &Entity<NoteStore>, cx: &mut TestAppContext, id: EntryId) -> Stamp {
     let writer = notes.read_with(cx, |notes, _| notes.sessions.note(id).unwrap().writer());
     futures::executor::block_on(writer.expected())
-}
-
-fn autosave(cx: &mut TestAppContext) {
-    cx.executor().advance_clock(AUTOSAVE_DELAY);
-    cx.run_until_parked();
 }
 
 /// The one preserved file's text.

@@ -1,10 +1,12 @@
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::SystemTime;
 
 use futures::executor::block_on;
 
 use super::MemFs;
-use crate::fs::{Fs, New, VaultError};
+use crate::fs::{Fs, Mtime, New, Stamp, VaultError};
+use crate::temp::is_temp;
 
 #[test]
 fn block_after_rename_parks_after_the_file_moved() {
@@ -139,6 +141,86 @@ fn fail_next_saves_after_preserve_keeps_one_copy_and_reports_unwritten() {
         .filter(|entry| entry.path.to_string_lossy().contains("conflict"))
         .count();
     assert_eq!(copies, 1);
+}
+
+/// The path an io error names, under an `Unwritten`'s preserving save.
+fn failed_at(error: &VaultError) -> &Path {
+    match error {
+        VaultError::Io { path, .. } | VaultError::NotUtf8 { path } => path,
+        VaultError::Unwritten { source, .. } => failed_at(source),
+    }
+}
+
+/// A note and its stamp, then the same note rewritten behind it when `conflicting`.
+fn note(conflicting: bool) -> (MemFs, &'static Path, Stamp) {
+    let fs = MemFs::new();
+    let path = Path::new("/vault/a.md");
+    fs.insert_file(path, "alpha");
+    let stamp = block_on(fs.load(path)).expect("loads").stamp;
+    if conflicting {
+        fs.insert_file(path, "theirs");
+    }
+    (fs, path, stamp)
+}
+
+#[test]
+fn a_save_that_fails_to_write_names_its_temp_as_real_fs_does() {
+    let (unwritable, path, stamp) = note(false);
+    unwritable.make_unwritable(path);
+    let (failing, _, _) = note(false);
+    failing.fail_next_saves(path, 1, ErrorKind::Interrupted);
+    let (after_preserve, _, stale) = note(true);
+    after_preserve.fail_next_saves_after_preserve(path, 1, ErrorKind::Interrupted);
+    let missing = MemFs::new();
+    missing.insert_dir("/vault");
+    let unfiled = Path::new("/vault/f/a.md");
+    let absent = Stamp {
+        mtime: Mtime(SystemTime::UNIX_EPOCH),
+        size: 0,
+    };
+    let cases = [
+        ("make_unwritable", path, unwritable.save(path, "x", stamp)),
+        ("fail_next_saves", path, failing.save(path, "x", stamp)),
+        (
+            "fail_next_saves_after_preserve",
+            path,
+            after_preserve.save(path, "x", stale),
+        ),
+        (
+            "a missing folder",
+            unfiled,
+            missing.save(unfiled, "x", absent),
+        ),
+    ];
+
+    for (seam, note, save) in cases {
+        let error = block_on(save).expect_err(seam);
+        let at = failed_at(&error);
+        assert!(
+            is_temp(at.file_name().unwrap_or_default()) && at.parent() == note.parent(),
+            "{seam}: {error}"
+        );
+    }
+}
+
+/// `RealFs::preserve` creates the copy first, so a read-only folder refuses it there.
+#[test]
+fn a_conflicting_save_into_a_read_only_folder_names_the_copy_it_could_not_make() {
+    let (refused, path, stale) = note(true);
+    refused.make_unwritable(path);
+    let (writable, _, _) = note(true);
+
+    let error = block_on(refused.save(path, "x", stale)).expect_err("a read-only folder");
+    let copy = block_on(writable.save(path, "x", stale))
+        .expect("writes")
+        .preserved
+        .expect("a conflict copy");
+
+    let VaultError::Io { path: at, source } = &error else {
+        panic!("nothing was preserved, so not Unwritten: {error}");
+    };
+    assert_eq!((at, source.kind()), (&copy, ErrorKind::PermissionDenied));
+    assert_eq!(refused.read_to_string(&copy), None);
 }
 
 #[test]

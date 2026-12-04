@@ -121,8 +121,8 @@ prompt is open does nothing.
 ### Q6. The logger: the `log` facade, filtered by target, stderr
 
 `logger.rs` holds the process's only `log::Log`. `run` installs it first.
-`NoteStore`'s `on_app_quit` logs each write `flush_all` reports as failed
-(`log::error!("quit flush: …")`): a Dock quit has no window left to ask in.
+`flush_all` reports each failed write as a `Failure`, which logs itself at `error`
+(`Failure::report`): a Dock quit has no window left to ask in.
 
 - **The `log` facade**, which gpui already uses: gpui's own errors reach
   the same stderr.
@@ -137,41 +137,98 @@ prompt is open does nothing.
 - **One line, never a panic:** `LEVEL target: message`, written with
   `writeln!` and its error ignored. `eprintln!` panics on a closed stderr.
 
-`flush_all` keeps its synchronous copy (Q2). Its future joins the background
-writes and collects each `Err`. A `None`, a write overtaken by a newer one, is
-not an error.
+`flush_all` keeps its synchronous copy (Q2), which takes each note's title too.
+Its future joins the background writes and reports each `Err` as a `Failure`
+with that title. A `None`, a write overtaken by a newer one, is not an error.
 
 ### Q7. A rename's new path, before its rescan lands
 
-`NoteStore.moves` holds our own rename until its rescan swaps in. `None`
-means `Fs::rename` runs and no path is safe. `Some(path)` is the new path
-while the vault still lists the old one. `NoteStore::path_of` reads `moves`
-first, then the vault. Every fs op on a note resolves its path through
-`path_of`: `write_path`, `trash_target`, a rename's source, `open_note`,
-`NoteStore::read_bytes` and `create`'s parent.
+`Fs::rename` runs on the background. Once it returns `Ok`, the rename's next
+foreground update calls `Scans::renamed`, which moves the entry, and a folder's
+subtree, to the new path. A scan running at that update was based on the old
+paths, so its walk is dropped at its swap and a scan that reads everything
+follows (open-first O2). A swap that lands between the call and the update is
+read against the old paths too: the update moves the note if that walk still
+lists it at the old path, and keeps the walk's answer otherwise. The vault is
+the one answer to "where is this note"; the store keeps no path of its own.
+Every fs op on a note resolves its path through `NoteStore::path_of`:
+`write_path`, `trash_target`, `open_note`, `NoteStore::read_bytes` and
+`create`'s parent.
 
-- **The rename's chain link ends after `Fs::rename`.** It records the new
-  path in `moves` and requests the rescan in the same turn. A write, a trash
-  or a second rename queued behind it runs at once, at the new path. The
-  autosave no longer waits for the rescan.
-- **The rename's own rescan drops the move.** A detached task waits for that
-  rescan and removes the move when it swaps in, unless a later rename
-  replaced it. The `Task<bool>` the caller gets resolves after that rescan,
-  as before. Dropping it never skips the cleanup: it mirrors `queue`'s
-  oneshot.
-- **`flush_all` skips a `None` move.** It cannot join the chain, so a note
-  whose rename runs has no safe path. Its text stays unsaved. `write` cannot
-  meet a `None` move: it runs on the chain, after the rename's link.
-- **A failed `Fs::rename` restores** the move that was there before it.
+- **A row the vault lists at the new path is stale** (`Fs::rename` refuses an
+  occupied destination). It loses its path, not its identity: its file may be
+  elsewhere, and a walk that finds the inode lists it there under its id.
+  `Scans::renamed` answers like a swap, with the state before the rename as the
+  replaced one. The store runs `after_swap` on it, F7's open-note check: an
+  open note at that row turns gone, as if a walk had found its file deleted; a
+  closed one leaves the vault. F9 then applies unchanged.
+- **Our tree mutations reach the vault in the order the disk saw them.** Our
+  rename, trash and create each hold `NoteStore::tree_mutations`, one
+  store-wide `futures::lock::Mutex`, from reading their paths in the vault to
+  their `Fs` call's return. A rename holds it on to its update, which writes
+  the vault; trash's and create's updates do not. Each mutation
+  therefore reads the paths the one before it left. Without it, a folder
+  renamed while its child's `Fs::rename` ran moved the child's old row, and the
+  child's update then found it off its old path: the vault listed the child
+  under a name the disk no longer had, and its save made a file there. A trash
+  inside a folder whose rename ran read the folder's old path and failed with
+  `TrashFailed`. A create there read the old path too, and failed with
+  `NotFound`.
+- **Lock order: a note's chain first, then the lock.** Rename and trash take the
+  lock inside their chain link. Create runs on no chain, and releases the lock
+  before it awaits its rescan. Nothing waits on a chain while it holds the
+  lock, so no cycle forms.
+- **`Renaming` holds the id whose `Fs::rename` runs.** `path_of` answers `None`
+  for it: no path is safe. The link sets it before the `await` and clears it in
+  the update after it, on success and failure alike. The lock makes it one id.
+- **The quit flush closes the store to renames.** `flush_all` is the store's
+  last write: its two callers, the quit hook and the vault switch, drop the
+  store after it. It calls `Renaming::close` in the update that reads its
+  paths. A rename still waiting for the lock is abandoned: its path read
+  answers nothing, so it starts no `Fs::rename` and answers `false`. Without
+  this, a rename that started after the flush read its paths moved the file,
+  and the flush's write landed beside it, at the old path. A rename already
+  inside its `Fs::rename` keeps answering no path, so the flush skips its note.
+  Trash and create stay open: the flush skips a trashing note, and a create
+  moves no path the flush reads.
+- **A write, a trash or a second rename queued behind the rename** runs at
+  once, at the new path. The autosave does not wait for the rescan.
+- **The rename answers when its link ends.** `true` means the file moved. A
+  failed `Fs::rename` answers `false` and reports through
+  `NoteStore::fail(id, Op::Rename, ..)`.
+- **The link's update checks its own note.** A swap during the `await` skips
+  the note, whose path is not safe then. If that swap removed the note's id, the
+  update turns the note gone, at the new path on success and the old one on
+  failure, so its saves do not fail with no path.
+- **The follow-up rescan is not awaited.** It brings the vault in line with
+  the disk (an outside change, a spelling the volume normalised, a folder's
+  mtime). A failed walk is a scan failure: logged, not retried, as open-first
+  decides. The vault already lists the rename, so no path waits on that walk.
+- **`flush_all` skips the note whose rename runs.** It cannot join the chain.
+  Its text stays unsaved. `write` cannot meet that state: it runs on the chain,
+  after the rename's link.
 
 Edge cases left:
 
-- A note inside a renamed folder resolves the old folder until the swap.
-  This is unchanged: such a note was never chained to the folder's rename.
-- A failed rescan keeps the move. The next swap that lists the note does not
-  drop it; only the rename's own rescan does.
-- An external move between our rename and its rescan is handled: that rescan
-  is authoritative, and the move goes when it swaps in.
+- An outside move between our rename and the next swap: the vault says the new
+  path until a walk sees the move. A save in that window recreates the file at
+  the new path. No design closes this without a walk.
+- A note inside a folder whose `Fs::rename` runs is not on the folder's chain,
+  and saves stay outside the lock. Its save in that window fails with
+  `NotFound`, since `Fs::save` fails on a missing folder, and the failure is
+  reported. `NotFound` is not transient, so no retry follows: the text stays
+  unsaved in the buffer until the next edit or `⌘S`, which saves at the new
+  path. Closing it takes a rename exclusive with every own `Fs` call on a vault
+  path, with those calls shared among themselves: a read-write lock whose read
+  side every save takes. Not built: the window is one `Fs::rename`, and the
+  save is the hot path. The roadmap carries it, triggered by the tree
+  organizer, whose moves make the window routine.
+
+Replaced (2026-12-03, audit VAULT-05): `NoteStore.moves` held a rename's path
+until the rename's own rescan answered. "A failed rescan keeps the move. The
+next swap that lists the note does not drop it; only the rename's own rescan
+does." A failed walk then left the path forever, and a later save recreated the
+note at it after an outside move.
 
 `MemFs::block_after_rename` parks a rename after the move, the gate
 `the_quit_flush_while_the_rename_runs_writes_nothing` needs. `mem_fs.rs` ends
@@ -180,9 +237,13 @@ near 400 lines and is not split here; its new test lives in
 
 ### Q8. A failed save: the failed dot, transient retries, one conflict copy
 
-`NoteStore::failed` handles both `SaveFailed` emits in `write`: a note with
-no path in the vault (`error: None`) and a failed `Fs::save`. It logs the
-error, counts it on `OpenNote.failures`, and emits `SaveFailed { id, error }`.
+`NoteStore::failed` handles both failures in `write`: a note with no path in
+the vault and a failed `Fs::save`. It counts the failure on
+`OpenNote.failures`, and reports it through `NoteStore::fail`, as
+`Failed { id, Failure { op: Save, .. } }`; a note with no path is
+`Cause::NoPath`. `write` and `flush_all` take the path from `write_path`,
+which answers the path or that `Failure`, so neither skips such a note
+unreported.
 A landed write or an applied reload zeroes the count, where `saved_version`
 moves.
 
@@ -221,16 +282,30 @@ surface. The store reports a failure as an event; the shell subscribes
 (detached, as its other subscriptions) and words it. A view never holds
 another view.
 
-- **Five events.** `SaveFailed`, `RenameFailed`, `OpenFailed` and
-  `ConflictPreserved` each set the notice. `NoteSaved` clears it.
-  `RenameFailed` carries its `VaultError`. `OpenFailed` is new: `open_note`
-  no longer drops a load error with `.ok()?`.
-- **One line, no path.** The text names the note by its title and gives the
-  OS reason (`reason`): "Couldn't save “a”: permission denied". A
+- **One failure event.** A failed save, rename, open or trash is
+  `Failed { id, failure }`. `Failure { op, title, cause }` is built only by
+  `Failure::report`, which logs it at `error`. `NoteStore::fail(id, op,
+  cause)` titles it from the id it emits for, so a title and an id cannot
+  disagree; `flush_all` builds through the same `NoteStore::failure`. A failed save
+  logged at `warn` before; it now logs at `error` once per attempt, up to
+  `1 + RETRY_LIMIT` lines per edit. `ConflictPreserved` sets the notice too;
+  `NoteSaved` clears it. `SaveFailed`, `RenameFailed` and `OpenFailed`, named
+  in older specs, are this event with that op. `TrashFailed` stays: it is the
+  trash's outcome for the tabs, beside `NoteClosed`; its log line and its
+  notice come from `Failed`.
+- **The note is the caller's, never the error's.** `VaultError::Io.path` is the
+  path the failing call touched (a temp, a conflict copy, a folder): diagnosis
+  for the log. No reader titles a note from it. The leave's `flush_all` returns
+  `Vec<Failure>`, titled by the old store when it copied the buffers.
+- **A failed trash** reads "Couldn't move “a” to the Trash: <reason>".
+- **One line, no path.** The text names the note by the `Failure`'s title,
+  for every op and for the left-behind list alike, and gives the OS reason
+  (`reason`): "Couldn't save “a”: permission denied". One function words
+  every op (`failure_text`). A
   `VaultError::Unwritten` shows its cause's reason. The line is truncated,
   never wrapped, under the gone banner and above the editor.
 - **Latest wins; two ways out.** A new failure replaces the notice. The
-  dismiss button (`IconButton`) clears it. A `SaveFailed` notice also clears
+  dismiss button (`IconButton`) clears it. A failed save's notice also clears
   when a write of that note lands (`Notice.cleared_by_save`). Other notices
   have no such note, so a later save leaves them. `write` emits `NoteSaved`
   before `ConflictPreserved`, so a conflict notice survives its own write.
@@ -303,6 +378,10 @@ listing, for the `open-failed` scene and its test.
   `mem_fs/fault_tests.rs`.
 - `vault/tests/moves.rs`: the autosave, the quit flush during the rescan and
   during the rename, a trash, an open, two renames, and the dropped task.
+- Superseded by Q7 as rewritten on 2026-12-03: `moves` became `Renaming`, and
+  the rename writes into the vault (`Scans::renamed`). The fix round of the same
+  audit moved the lock to `NoteStore::tree_mutations`, held by trash and create
+  too, and added `Renaming::close` for the quit flush.
 
 ## As built (S4)
 
@@ -343,3 +422,39 @@ listing, for the `open-failed` scene and its test.
 - `shot/stage.rs`, `shot/scenes/failures.rs`: `unwatched` and `create-refused`.
 - Sites outside the contract's list that call `create` and now unwrap its
   result: `vault/tests/scans.rs`.
+
+## As built (audit 2026-12-03, VAULT-B1 and VAULT-04)
+
+- `vault/events.rs`: `Op`, `Cause`, `Failure` and `Failed` replace `SaveFailed`,
+  `RenameFailed` and `OpenFailed`. `TrashFailed` keeps its type, its emit and its
+  subscriber.
+- `vault/store.rs`: `NoteStore::fail(id, op, cause)` titles a `Failure` from
+  `id` and emits it; `save.rs`, `tree_ops.rs` and `store.rs` report through it.
+  Only `flush_all`, which returns its failures, calls the builder,
+  `NoteStore::failure`, directly. The
+  trash keeps its `Result`: on `Err` it runs `Lifecycle::trash_failed`,
+  reports `Op::Trash`, then emits `TrashFailed`.
+- `vault/tree_ops.rs`: `Owner::of` classifies the file at a gone note's last
+  path in one `match`: ours, theirs (absent, another stamp, not UTF-8) or
+  unknown (any other load error), which fails the trash (watcher spec, F9).
+  This supersedes the design note's `LastWrite` bullet, which closed the note.
+  A stat would make `NotUtf8` impossible, but `Fs` has none; the method would
+  be `Fs::stamp(path) -> Result<Stamp>`.
+- `shell/notice.rs`: one `Failed` subscriber and `failure_text`.
+- `test_support.rs`: `failures`, beside `conflicts`. `vault/tests/failures.rs`
+  holds one row per `Op`, and one for the leave's `flush_all`.
+- `vault/save.rs`: `flush_all` returns `Vec<Failure>`, a dirty note with no
+  path included (`write_path` answers its `Cause::NoPath`, shared with
+  `write`). The quit hook and
+  `left_unsaved` log nothing; `left_unsaved` words the first with
+  `failure_text`. `failed_path`, which titled a note from an error's path, is
+  gone.
+- `inkra-vault`: `VaultError::Io.path` documents that it is diagnosis.
+  `MemFs::save_text` follows `RealFs::save`'s steps: a conflicting save into a
+  read-only folder fails at the conflict copy, and a failed temp write at the
+  temp. `fail_next_saves` still fires before the conflict check, so on a
+  conflicting save it preserves nothing, where `RealFs`'s failed temp write
+  would preserve first.
+- Deviation from Zed: Zed's initiator awaits the operation and owns its subject.
+  Our operations run on the note's chain with no initiator, so the store attaches
+  the subject to the event.

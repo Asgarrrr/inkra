@@ -253,6 +253,30 @@ fn an_unwritable_detached_note_asks_first(cx: &mut TestAppContext) {
     assert_eq!(
         notice(&window, &mut visual),
         Some(format!(
+            "Couldn't save “a.md”: {}",
+            io::Error::from(io::ErrorKind::PermissionDenied)
+        )),
+        "named as its tab and the prompt name it"
+    );
+}
+
+/// The failed write's error names the temp it wrote; the note comes from the store that wrote it.
+#[gpui::test]
+fn a_note_left_unsaved_is_named_by_its_title(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = saving(cx);
+    fs.insert_file("/other/c.md", "gamma");
+    open(&window, &mut visual, a);
+    fs.make_unwritable("/vault/a.md");
+    visual.simulate_input("x");
+
+    cmd_o(&mut visual);
+    choose(&mut visual, "/other");
+    visual.simulate_prompt_answer("Open Anyway");
+    visual.run_until_parked();
+
+    assert_eq!(
+        notice(&window, &mut visual),
+        Some(format!(
             "Couldn't save “a”: {}",
             io::Error::from(io::ErrorKind::PermissionDenied)
         ))

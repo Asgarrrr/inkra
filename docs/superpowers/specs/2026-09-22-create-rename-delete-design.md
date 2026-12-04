@@ -37,6 +37,8 @@ next sibling, else previous (`:2993-3070`); identity survives a rename by
 inode, reconciled during the rescan (`crates/worktree/src/worktree.rs:3326-3358`),
 which `Vault::apply` already does; an explicit rescan after our own mutation
 rather than waiting on a watcher (`crates/project/src/worktree_store.rs:721-730`).
+Deviation (2026-12-03): our rename also writes itself into the vault before that
+rescan (quit-and-failures Q7); Zed's scanner refreshes the two paths before its next read.
 
 Rejected: `RelPath` semantics that let a typed name create nested directories;
 the undo manager over filesystem operations (`:2159-2181`) — Trash is the
@@ -334,9 +336,12 @@ clears `current` when it matched, and emits:
 pub(crate) struct NoteClosed(pub(crate) EntryId);
 ```
 
-On failure it clears `trashing` and emits `TrashFailed`. Success-ordered, not
+On failure it restores the note (`Lifecycle::trash_failed`), reports
+`Failure { op: Trash, cause }` through `NoteStore::fail` (a log line and the
+notice "Couldn't move “a” to the Trash: <reason>"), and emits `TrashFailed`,
+which rebinds a `Trashing` tab. Success-ordered, not
 optimistic: an optimistic close that then failed would leave the editor blank
-and the buffer unreachable, which is worse than the `SaveFailed` path, where
+and the buffer unreachable, which is worse than a failed save, where
 the note at least stays visibly dirty.
 
 `AppShell` subscribes to `NoteClosed` and sets `self.editor = None`, falling

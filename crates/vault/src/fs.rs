@@ -122,7 +122,12 @@ pub struct Saved {
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
     #[error("{path}: {source}")]
-    Io { path: PathBuf, source: io::Error },
+    Io {
+        /// The path the failing call touched (the note, its temp, its conflict copy, a folder):
+        /// diagnosis, never the operation's subject.
+        path: PathBuf,
+        source: io::Error,
+    },
     #[error("{path}: not valid UTF-8")]
     NotUtf8 { path: PathBuf },
     /// The save preserved the note's bytes, then failed to write: `stamp` is the kept bytes'.

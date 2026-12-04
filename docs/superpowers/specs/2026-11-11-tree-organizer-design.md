@@ -181,6 +181,18 @@ operation sets `moves[d] = None` for each open note `d` under the folder. After 
 sets `moves[d] = Some(new path)`, and the rescan's landing removes each one, as for the
 folder itself. A save in the `None` window reports `SaveFailed` with no error and keeps the
 text (`save.rs:168-171`). This is the existing rename's behaviour, extended to the subtree.
+
+> **Rewritten 2026-12-03 (audit VAULT-05), before this spec is built.** `moves` is gone
+> (quit-and-failures Q7). The plan, not built: while a folder's `Fs::rename` runs,
+> `Renaming` answers `None` for the folder and for every id the vault lists under its
+> path. `running` becomes `Option<(EntryId, RelPath)>`, and `resolve` tests
+> `entry.path.starts_with(from)`. A save then reports no path, as this decision intends,
+> and `Scans::renamed` moves the folder's subtree in the link's update. No mark outlives
+> the link, and no descendant waits on the rescan. The same rule absorbs Q7's edge case,
+> a note inside a folder whose `Fs::rename` runs, only for a save that starts during the
+> move. A save already writing when the move starts reads no mark, so building this also
+> needs saves to take the read side of a lock that a move takes exclusively (Q7, edge
+> cases left; roadmap).
 Rejected: leaving Q7's edge case as is. A move of a folder is a common gesture, unlike a
 folder rename, and it would show a save failure notice on every open note inside it.
 A residual window remains; see R2.
@@ -277,8 +289,9 @@ each source `EntryId` to a set of `(old NoteRef, new written text)` pairs. A `No
 the written path, the `.md` flag and the style (`target.rs:23-29`). The plan holds no byte
 range: the user may type in a source before the plan applies.
 
-**The order.** The plan applies only after the move's `Task<bool>` resolves `true`, which
-happens after its rescan landed (`tree_ops.rs:190-206`). If it resolves `false`, the plan
+**The order.** The plan applies only after the move's `Task<bool>` resolves `true`. Since
+2026-12-03 (audit VAULT-05) that happens once the link's update ran, and the vault then
+lists the new path; it no longer waits for the rescan. If it resolves `false`, the plan
 is dropped. So the rename never depends on the rewrite, and a rewrite failure never undoes
 the rename. Before applying, the app checks that the moved entry's `vault_path` equals the
 destination the plan assumed. If another operation moved it first, the plan is dropped and

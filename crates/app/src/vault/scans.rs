@@ -5,7 +5,8 @@ use std::sync::Arc;
 use futures::channel::oneshot;
 use gpui::{Context, Entity, Priority, prelude::*};
 use inkra_vault::{
-    Claims, EntryId, FileIdentity, Listed, Pending, Scan, Scanned, Scans, Stamp, Swapped, Vault,
+    Claims, EntryId, FileIdentity, Listed, Pending, RelPath, Scan, Scanned, Scans, Stamp, Swapped,
+    Vault,
 };
 
 use super::NoteStore;
@@ -118,6 +119,26 @@ impl NoteStore {
         self.spawn_scan(next, cx);
     }
 
+    /// Our own rename, after `Fs::rename` returned `Ok`: answered as a swap, so a row it displaces
+    /// leaves through the same open-note check.
+    pub(super) fn renamed(
+        &mut self,
+        id: EntryId,
+        from: &RelPath,
+        to: &RelPath,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(vault) = self.vault.clone() else {
+            return;
+        };
+        let (swapped, ()) = self.apply(
+            &vault,
+            |scans, live, _| (scans.renamed(live, id, from, to), ()),
+            cx,
+        );
+        self.after_swap(&vault, swapped, cx);
+    }
+
     /// Runs one of `Scans`' swaps on the live vault in this turn, with the open notes' claims.
     fn apply<T>(
         &mut self,
@@ -145,7 +166,8 @@ impl NoteStore {
         cx: &mut Context<Self>,
     ) -> bool {
         match swapped.replaced {
-            Ok(previous) => {
+            Ok(None) => false,
+            Ok(Some(previous)) => {
                 self.check_open_notes(vault, &previous, cx);
                 // The replaced state may be the last owner of 50,000 entries: freeing them is foreground time.
                 cx.background_spawn(async move { drop(previous) }).detach();

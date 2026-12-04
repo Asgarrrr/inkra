@@ -271,6 +271,9 @@ elsewhere in the same walk (renamed away) mints a fresh id.
   A re-key therefore records, when it is queued, whether the live vault
   already mapped its inode to the note; such an in-place re-key replays as an
   ordinary `reidentify`, the save's mtime winning as it does outside a scan.
+- Our own rename never reaches it against a base that lacks the rename: a walk
+  whose base predates one is dropped (open-first O2, 2026-12-03). Its "previous
+  entry" is always the one the live vault lists.
 - A walk says how much it answers for in one field, `Walk::reach`: `Partial`,
   `Whole` or `Incomplete`, so "whole and failed" cannot be written. `Whole` is
   set only by a walk from the root. `applied` forgets the identities of
@@ -807,6 +810,14 @@ entry holds that save's mtime.
   outside. A file then appears at `shared.md`. The lower id reclaims it; the
   other finds that id in `open`, refuses, and stays gone.
 
+**A displaced note's save (2026-12-03).** Our rename onto a path the vault
+still lists for another note's stale row takes that row's path, not its id
+(open-first O2). If the displaced note then saves at its last path, it writes
+into the file our rename put there, and that inode answers to the displaced
+note from then on: the renamed note loses its id at the next walk. The path
+override this replaced (quit-and-failures Q7) reached the same state. Recorded,
+not guarded, as F9's limit.
+
 **Writing a gone note.**
 
 - Typing makes the note dirty; autosave writes it to its last path. `write()`
@@ -902,6 +913,16 @@ is discarded: the confirmation already says it will be lost. Details:
   last loaded. Otherwise, or with no file there, it closes the note and
   touches nothing: a file that appeared at the path meanwhile is not the
   note's. Never "trash whatever sits at the path".
+  The step asks one question of the file at the last path: is it the
+  note's last write? Three answers (`Owner::of`). Absent (`NotFound`) or
+  not ours (another stamp, or not UTF-8, which the note never writes): the
+  note closes and the file stays. Ours: the file is trashed. Unknown (any
+  other load error, and the file may be the note's own write): the trash
+  fails like any failed trash, with its notice, and the note and the file
+  stay (audit 2026-12-03, VAULT-04 review).
+  Gap: a folder at the path (`IsADirectory`) or a parent that is not a
+  folder (`NotADirectory`) proves the file absent but reads as unknown,
+  because `MemFs::load` answers `NotFound` there and no test can pin them.
   - A load, not a new `Fs` stat method: `reload` already compares a loaded
     stamp with the expected one, a trash of a gone note is rare, and a note
     is small. A second `Fs` backend owes nothing new.

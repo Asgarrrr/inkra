@@ -12,6 +12,8 @@ use crate::test_support::detached_store;
 use super::NoteStore;
 
 mod autosave;
+mod displaced;
+mod failures;
 mod gone;
 mod lifecycle;
 mod moves;
@@ -22,6 +24,7 @@ mod retry;
 mod scans;
 mod sessions;
 mod trash;
+mod tree_mutations;
 mod watch;
 
 pub(super) fn open_shell(

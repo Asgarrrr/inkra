@@ -1,4 +1,4 @@
-//! The one line reporting a failure: failed saves, renames and opens, and a preserved conflict (quit-and-failures spec, Q9).
+//! The one line reporting a failure: failed saves, renames, opens and trashes, and a preserved conflict (quit-and-failures spec, Q9).
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -11,7 +11,7 @@ use super::session_writes::wait;
 use super::{ab_focused, open, shell_focused};
 use crate::shell::AppShell;
 use crate::test_support::conflicts;
-use crate::vault::AUTOSAVE_DELAY;
+use crate::vault::{AUTOSAVE_DELAY, Op};
 
 pub(super) fn notice(
     window: &WindowHandle<AppShell>,
@@ -95,6 +95,102 @@ async fn a_failed_rename_shows_a_notice(cx: &mut TestAppContext) {
     assert_eq!(
         notice(&window, &mut visual).as_deref(),
         Some("Couldn't rename “a”: permission denied")
+    );
+}
+
+#[gpui::test]
+async fn a_failed_trash_shows_a_notice_with_the_note_and_the_reason(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, b) = ab_focused(cx);
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    open(&window, &mut visual, a);
+    fs.make_untrashable("/vault/a.md");
+    fs.make_untrashable("/vault/b.md");
+
+    let trashed = notes.update(&mut visual, |notes, cx| notes.trash(a, cx));
+    visual.run_until_parked();
+    assert!(!trashed.await);
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some("Couldn't move “a” to the Trash: permission denied")
+    );
+
+    let trashed = notes.update(&mut visual, |notes, cx| notes.trash(b, cx));
+    visual.run_until_parked();
+    assert!(!trashed.await);
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some("Couldn't move “b” to the Trash: permission denied"),
+        "a note never opened reports too"
+    );
+}
+
+/// `op` failed on `a`, then a save of `a` landed; the notice left.
+async fn notice_after_a_landed_save(op: Op, cx: &mut TestAppContext) -> Option<String> {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    let notes = window
+        .update(&mut visual, |shell, _, _| shell.notes.clone())
+        .unwrap();
+    match op {
+        Op::Save => fs.fail_next_saves("/vault/a.md", 1, ErrorKind::PermissionDenied),
+        Op::Rename => {
+            fs.make_uncreatable("/vault/z.md");
+            let renamed = notes.update(&mut visual, |notes, cx| notes.rename(a, "z", cx));
+            visual.run_until_parked();
+            assert!(!renamed.await);
+        }
+        Op::Open => {
+            fs.make_unreadable("/vault/a.md");
+            open(&window, &mut visual, a);
+            fs.make_readable("/vault/a.md");
+        }
+        Op::Trash => {
+            fs.make_untrashable("/vault/a.md");
+            let trashed = notes.update(&mut visual, |notes, cx| notes.trash(a, cx));
+            visual.run_until_parked();
+            assert!(!trashed.await);
+        }
+    }
+    open(&window, &mut visual, a);
+    for typed in ["x", "y"] {
+        visual.simulate_input(typed);
+        wait(&mut visual, AUTOSAVE_DELAY);
+    }
+    assert_ne!(
+        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
+        Some("alpha"),
+        "a save of `a` landed"
+    );
+    notice(&window, &mut visual)
+}
+
+#[gpui::test]
+async fn a_failed_save_notice_clears_on_a_landed_save(cx: &mut TestAppContext) {
+    assert_eq!(notice_after_a_landed_save(Op::Save, cx).await, None);
+}
+
+#[gpui::test]
+async fn a_failed_rename_notice_survives_a_landed_save(cx: &mut TestAppContext) {
+    assert_eq!(
+        notice_after_a_landed_save(Op::Rename, cx).await.as_deref(),
+        Some("Couldn't rename “a”: permission denied")
+    );
+}
+
+#[gpui::test]
+async fn a_failed_open_notice_survives_a_landed_save(cx: &mut TestAppContext) {
+    assert_eq!(
+        notice_after_a_landed_save(Op::Open, cx).await.as_deref(),
+        Some("Couldn't open “a”: permission denied")
+    );
+}
+
+#[gpui::test]
+async fn a_failed_trash_notice_survives_a_landed_save(cx: &mut TestAppContext) {
+    assert_eq!(
+        notice_after_a_landed_save(Op::Trash, cx).await.as_deref(),
+        Some("Couldn't move “a” to the Trash: permission denied")
     );
 }
 

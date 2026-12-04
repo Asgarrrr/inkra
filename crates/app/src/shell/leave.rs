@@ -5,10 +5,9 @@ use std::time::Duration;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::{App, AsyncWindowContext, Context, PromptLevel, Task, Window};
-use inkra_vault::VaultError;
 
 use super::AppShell;
-use crate::vault::NoteStore;
+use crate::vault::{Failure, NoteStore};
 
 /// A leave's settle waits this long for its writes, then asks; an open's read stops past it.
 pub(super) const QUIT_WAIT: Duration = Duration::from_secs(3);
@@ -27,16 +26,16 @@ impl Left {
     /// These writes, then `writes`; detached as well as held, so a dropped `Left` cancels no write.
     pub(super) fn then(
         self,
-        writes: impl Future<Output = Vec<VaultError>> + 'static,
+        writes: impl Future<Output = Vec<Failure>> + 'static,
         window: &Window,
         cx: &mut App,
     ) -> Self {
         let task = window
             .spawn(cx, async move |cx| {
-                let errors = writes.await;
+                let failures = writes.await;
                 let _ = cx.update(|window, cx| {
                     if let Some(Some(shell)) = window.root::<AppShell>() {
-                        shell.update(cx, |shell, cx| shell.left_unsaved(&errors, cx));
+                        shell.update(cx, |shell, cx| shell.left_unsaved(&failures, cx));
                     }
                 });
                 self.0.await;

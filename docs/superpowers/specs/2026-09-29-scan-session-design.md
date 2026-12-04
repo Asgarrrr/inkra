@@ -67,7 +67,8 @@ lives in `inkra-vault` because every type it touches (`Vault`, `Walk`, `Fs`,
 
 - The coalescing state: the running scan, the next scan (`Next`), and the
   waiters of `rescan()`.
-- The re-key log, and the rule "record during a scan, apply otherwise".
+- The re-key log, the rule "record during a scan whose base is current, apply
+  otherwise", and the stale base our rename leaves.
 - The swap's order: reclaim, replay, replace. The error path's order: replay
   with `reidentify`, then O8's mark on the full pass only.
 - The choice of walk, and the `changed` comparison off the foreground.
@@ -145,7 +146,8 @@ in "Built".
 3. **A re-key during a scan only records.** `Scans::reidentify` computes
    `in_place = live.id_for(identity) == Some(id)` at the record, as today, and
    returns `false`. With no scan, it calls `Vault::reidentify` and returns its
-   result.
+   result. Once a rename made the base `Stale`, a re-key applies to `live` at
+   once (open-first O2, 2026-12-03).
 4. **The swap's order is one function body.** On success: reclaim against
    `claims`, in `BTreeMap` (id) order, then `replay_reidentify` for each
    re-key in record order, then `mem::replace`. `notify` is
@@ -157,12 +159,15 @@ in "Built".
 6. **The root swap rebases in the same call.** `swap_root` takes the re-keys,
    swaps, and returns the full pass's `Scan`, based on `live` after the swap
    and carrying the root listing as its seed. It always sets `notify` on
-   success, as `swap(..., true, Pass::Root)` does today.
+   success, as `swap(..., true, Pass::Root)` does today. A `Stale` base drops
+   the listing; the full pass is based on `live` with no seed, and the base is
+   current again.
 7. **The full swap ends the scan.** `swap` answers the waiters only when
    `applied`; a failed walk drops them, so each receiver gets `Canceled`. It
    then picks the next scan as `scan_ended` does: `Batch(_)` after an
    incomplete walk becomes `Batch(Everything)`, an empty `Batch` starts
-   nothing, and anything else starts.
+   nothing, and anything else starts. A `Stale` base drops the walk's result,
+   `Ok` or `Err`; its waiters move to the next scan, a `Rescan`.
 8. **The walk's choice is `Scan::walk`'s.** With a seed: `walk_seeded`.
    `Folders` on a base that `has_read_whole`: `walk_changed`. Otherwise a
    full `walk` from the root, whose error is the `Scanned` error. Then

@@ -7,9 +7,9 @@ use gpui::{App, Context, Entity, Subscription, Task, prelude::*};
 use inkra_text::Buffer;
 use inkra_vault::{EntryId, Fs, Pending, Scans, Stamp, Vault, VaultError};
 
-use super::OpenFailed;
-use super::moves::Moves;
+use super::renaming::Renaming;
 use super::session::{Lifecycle, Location, OpenNote, PendingSave, Sessions};
+use super::{Cause, Failed, Failure, Op};
 use crate::decorations;
 
 /// A file's path and what reading it returned.
@@ -26,7 +26,9 @@ pub(crate) struct NoteStore {
     /// `Buffer::version` can't order writes: undo lowers it.
     next_write: u64,
     pub(super) scans: Scans,
-    pub(super) moves: Moves,
+    pub(super) renaming: Renaming,
+    /// Held by our rename, trash and create from their path read on: each reads the paths the one before left (quit-and-failures spec, Q7).
+    pub(super) tree_mutations: Arc<futures::lock::Mutex<()>>,
     _watch: Option<Task<()>>,
     /// Why there is no watch; the shell takes it once, for the opening notice.
     unwatched: Option<VaultError>,
@@ -63,17 +65,17 @@ impl NoteStore {
             current: None,
             next_write: 0,
             scans: Scans::default(),
-            moves: Moves::default(),
+            renaming: Renaming::default(),
+            tree_mutations: Arc::default(),
             _watch: watch,
             unwatched,
             #[cfg(test)]
             held_reload: None,
+            // Each failed write logged itself (`Failure::report`): a Dock quit has no window to ask in.
             _quit: cx.on_app_quit(|store, cx| {
                 let flush = store.flush_all(cx);
                 async move {
-                    for error in flush.await {
-                        log::error!("quit flush: {error}");
-                    }
+                    flush.await;
                 }
             }),
         };
@@ -155,6 +157,17 @@ impl NoteStore {
         name.map(|name| name.to_string_lossy().into_owned())
     }
 
+    /// A failed operation on `id`, titled from the id it was queued for; building it logs it.
+    pub(super) fn failure(&self, id: EntryId, op: Op, cause: Cause, cx: &App) -> Failure {
+        Failure::report(op, self.title(id, cx), cause)
+    }
+
+    /// The one way an operation on a note reports its failure to the shell.
+    pub(super) fn fail(&self, id: EntryId, op: Op, cause: Cause, cx: &mut Context<Self>) {
+        let failure = self.failure(id, op, cause, cx);
+        cx.emit(Failed { id, failure });
+    }
+
     /// Whether `id` has a session: a note open, gone or detached, which leaves only on `NoteClosed`.
     pub(crate) fn holds(&self, id: EntryId) -> bool {
         self.sessions.get(id).is_some()
@@ -203,7 +216,9 @@ impl NoteStore {
             {
                 Ok(landed) => landed,
                 Err(error) => {
-                    let _ = this.update(cx, |_, cx| cx.emit(OpenFailed { id, error }));
+                    let _ = this.update(cx, |this, cx| {
+                        this.fail(id, Op::Open, Cause::Fs(error), cx);
+                    });
                     return None;
                 }
             };

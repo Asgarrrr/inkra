@@ -4,8 +4,8 @@
 use gpui::actions;
 
 mod events;
-mod moves;
 mod reload;
+mod renaming;
 mod save;
 mod scans;
 mod session;
@@ -19,8 +19,8 @@ mod tests;
 actions!(vault, [Save]);
 
 pub(crate) use events::{
-    ConfigChanged, ConflictPreserved, GoneChanged, NoteClosed, NoteSaved, OpenFailed, RenameFailed,
-    SaveFailed, TrashFailed,
+    Cause, ConfigChanged, ConflictPreserved, Failed, Failure, GoneChanged, NoteClosed, NoteSaved,
+    Op, TrashFailed,
 };
 #[cfg(any(test, feature = "shot"))]
 pub(crate) use store::AUTOSAVE_DELAY;

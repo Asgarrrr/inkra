@@ -1,14 +1,12 @@
-use std::cell::RefCell;
 use std::path::Path;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
-use crate::test_support::{detached_store, entry_id};
-use crate::vault::{NoteStore, RenameFailed};
+use crate::test_support::{detached_store, entry_id, failures};
+use crate::vault::{NoteStore, Op};
 
 use super::{activate, click_row, open_vault, tree_focused, two_notes, vault_names};
 
@@ -249,14 +247,7 @@ async fn a_failed_rename_is_reported(cx: &mut TestAppContext) {
     let (window, sidebar, notes, a, _b) = two_notes(cx, &fs);
     let visual = tree_focused(cx, window, &sidebar);
     fs.make_uncreatable("/vault/plan.md");
-
-    let failed = Rc::new(RefCell::new(Vec::new()));
-    let _guard = cx.update(|cx| {
-        let failed = Rc::clone(&failed);
-        cx.subscribe(&notes, move |_, event: &RenameFailed, _| {
-            failed.borrow_mut().push(event.id);
-        })
-    });
+    let (failed, _guard) = failures(&notes, cx);
 
     assert!(
         !notes
@@ -265,7 +256,7 @@ async fn a_failed_rename_is_reported(cx: &mut TestAppContext) {
     );
     visual.run_until_parked();
 
-    assert_eq!(*failed.borrow(), [a]);
+    assert_eq!(*failed.borrow(), [(a, Op::Rename)]);
     assert_eq!(
         vault_names(&notes, cx),
         ["a.md", "b.md"],
