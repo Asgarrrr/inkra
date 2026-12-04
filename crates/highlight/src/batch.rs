@@ -7,7 +7,7 @@ use inkra_markdown::{CodeBlock, Markdown, Span, content_lines};
 use inkra_text::ByteOffset;
 
 use crate::plan::{MAIN_THREAD_BUDGET, Plan, plan};
-use crate::{TokenClass, block_tokens, info_language};
+use crate::{Language, TokenClass, highlight, info_language};
 
 /// The longest block, in bytes, fences included, that is ever lexed; a longer one gets an empty chunk
 /// (D10, deviation 11).
@@ -28,8 +28,9 @@ pub struct Batch {
     /// In order, the empty chunk of each block `plan` lexes with an unknown language or over
     /// `BLOCK_LIMIT` (deviation 11), and the chunk of each the main thread lexes (D10).
     pub lexed: Vec<BlockChunk>,
-    /// The index of each other block `plan` lexes, in order: the backlog's (D10).
-    pub pending: Vec<usize>,
+    /// The index of each other block `plan` lexes, in order, with its language: the backlog's
+    /// (D10).
+    pub pending: Vec<(usize, Language)>,
 }
 
 /// What one listener call publishes over `text`, parsed as `markdown`, given the layer's `held`
@@ -58,13 +59,13 @@ pub fn batch(
     for index in lex {
         let block = &markdown.code_blocks[index];
         let len = block.range.end - block.range.start;
-        if unlexed(text, block) {
-            lexed.push((block.range.clone(), block.shape, Vec::new()));
-        } else if len <= budget && meets(&block.range) {
-            budget -= len;
-            lexed.push(block_chunk(text, &markdown.spans, block));
-        } else {
-            pending.push(index);
+        match lexes_in(text, block) {
+            None => lexed.push((block.range.clone(), block.shape, Vec::new())),
+            Some(language) if len <= budget && meets(&block.range) => {
+                budget -= len;
+                lexed.push(block_chunk(text, &markdown.spans, block, language));
+            }
+            Some(language) => pending.push((index, language)),
         }
     }
     Batch {
@@ -81,23 +82,32 @@ pub fn block_marks(
     spans: &[Span],
     block: &CodeBlock,
 ) -> Vec<(Range<ByteOffset>, TokenClass)> {
-    block_tokens(
-        text,
-        block.language.clone(),
-        content_lines(text, spans, block),
-    )
+    let mut tokens = Vec::new();
+    if let Some(language) = info_language(text, block.language.clone()) {
+        highlight(language, content_lines(text, spans, block), &mut tokens);
+    }
+    tokens
 }
 
-pub(crate) fn block_chunk(text: &str, spans: &[Span], block: &CodeBlock) -> BlockChunk {
-    let marks = block_marks(text, spans, block);
-    (block.range.clone(), block.shape, marks)
+/// `block`'s chunk, its content lines lexed in `language`.
+pub(crate) fn block_chunk(
+    text: &str,
+    spans: &[Span],
+    block: &CodeBlock,
+    language: Language,
+) -> BlockChunk {
+    let mut tokens = Vec::new();
+    highlight(language, content_lines(text, spans, block), &mut tokens);
+    (block.range.clone(), block.shape, tokens)
 }
 
-/// Whether `block` gets an empty chunk with no lex: its info word names no known language, or it
-/// is over `BLOCK_LIMIT` (deviation 11).
-pub(crate) fn unlexed(text: &str, block: &CodeBlock) -> bool {
-    block.range.end - block.range.start > BLOCK_LIMIT
-        || info_language(text, block.language.clone()).is_none()
+/// The language `block` lexes in; `None`, for an empty chunk with no lex, when its info word names
+/// no known language or it is over `BLOCK_LIMIT` (deviation 11).
+pub(crate) fn lexes_in(text: &str, block: &CodeBlock) -> Option<Language> {
+    if block.range.end - block.range.start > BLOCK_LIMIT {
+        return None;
+    }
+    info_language(text, block.language.clone())
 }
 
 #[cfg(test)]

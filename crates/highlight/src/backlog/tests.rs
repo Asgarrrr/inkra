@@ -1,7 +1,7 @@
 use inkra_markdown::parse;
 
 use super::*;
-use crate::{TokenClass, block_marks};
+use crate::{Language, TokenClass, block_marks};
 
 /// A rust block whose range is `len` bytes, fences included.
 fn rust_block(len: usize) -> String {
@@ -9,9 +9,19 @@ fn rust_block(len: usize) -> String {
     format!("```rust\nlet {}\n```\n", "x".repeat(len - fences))
 }
 
-/// How many of the `pending` blocks of `text` one backlog takes.
-fn taken(text: &str, pending: &[usize]) -> usize {
-    lex_backlog(backlog(text, &parse(text), pending)).len()
+/// The blocks at `indices`, pending in `language`.
+fn pending(indices: &[usize], language: Language) -> Vec<(usize, Language)> {
+    indices.iter().map(|&index| (index, language)).collect()
+}
+
+/// How many of the rust blocks at `indices` in `text` one backlog takes.
+fn taken(text: &str, indices: &[usize]) -> usize {
+    lex_backlog(backlog(
+        text,
+        &parse(text),
+        &pending(indices, Language::Rust),
+    ))
+    .len()
 }
 
 #[test]
@@ -69,13 +79,13 @@ let e
 fn lex_backlog_gives_the_marks_block_marks_gives_on_the_pending_blocks() {
     let markdown = parse(NOTE);
     assert_eq!(markdown.code_blocks.len(), 5);
-    let pending = [0, 1, 2, 4];
+    let pending = pending(&[0, 1, 2, 4], Language::Rust);
 
     let lexed = lex_backlog(backlog(NOTE, &markdown, &pending));
 
     let expected: Vec<_> = pending
         .iter()
-        .map(|&index| {
+        .map(|&(index, _)| {
             let block = &markdown.code_blocks[index];
             let marks = block_marks(NOTE, &markdown.spans, block);
             (block.range.clone(), block.shape, marks)
@@ -91,7 +101,11 @@ fn a_block_cut_inside_a_bash_conditional_leaves_the_next_block_in_commands() {
     let text = "```bash\n[[ a &&\n```\n\n```bash\n[[ a =~ (b\n```\n\n```bash\nls x\n```\n";
     let markdown = parse(text);
 
-    let lexed = lex_backlog(backlog(text, &markdown, &[0, 1, 2]));
+    let lexed = lex_backlog(backlog(
+        text,
+        &markdown,
+        &pending(&[0, 1, 2], Language::Bash),
+    ));
 
     let ls = text.find("ls x").expect("the last block's line");
     let at = ByteOffset::new;
@@ -115,13 +129,13 @@ fn lex_pending_lexes_every_pending_block_across_backlogs() {
     ]
     .join("\n");
     let markdown = parse(&text);
-    let pending = [0, 2, 3];
-    assert_eq!(taken(&text, &pending), 2);
+    let indices = [0, 2, 3];
+    assert_eq!(taken(&text, &indices), 2);
 
-    let lexed = lex_pending(&text, &markdown, &pending);
+    let lexed = lex_pending(&text, &markdown, &pending(&indices, Language::Rust));
 
     let ranges: Vec<_> = lexed.iter().map(|(range, _, _)| range.clone()).collect();
-    let expected: Vec<_> = pending
+    let expected: Vec<_> = indices
         .iter()
         .map(|&index| markdown.code_blocks[index].range.clone())
         .collect();

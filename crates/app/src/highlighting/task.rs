@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use gpui::{App, AppContext as _, Entity, EntityId, Task, WeakEntity};
-use inkra_highlight::{BlockChunk, backlog, lex_backlog};
+use inkra_highlight::{BlockChunk, Language, backlog, lex_backlog};
 use inkra_markdown::Markdown;
 use inkra_text::{Buffer, EditMark};
 
@@ -29,7 +29,7 @@ pub(super) fn spawn(
     flights: &Rc<RefCell<Flights>>,
     buffer: &Entity<Buffer>,
     markdown: &Markdown,
-    pending: &[usize],
+    pending: &[(usize, Language)],
     cx: &mut App,
 ) {
     let id = buffer.entity_id();

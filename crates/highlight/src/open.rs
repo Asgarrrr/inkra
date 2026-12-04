@@ -2,7 +2,7 @@
 
 use inkra_markdown::{Markdown, ParsedText};
 
-use crate::batch::{block_chunk, unlexed};
+use crate::batch::{block_chunk, lexes_in};
 use crate::{BlockChunk, MAIN_THREAD_BUDGET};
 
 /// The block chunks `parsed` lands at open, in document order: the empty chunk of each block with
@@ -22,14 +22,14 @@ pub fn open_chunks(
     code_blocks
         .iter()
         .filter_map(|block| {
-            if unlexed(text, block) {
+            let Some(language) = lexes_in(text, block) else {
                 return Some((block.range.clone(), block.shape, Vec::new()));
-            }
+            };
             if block.range.end - block.range.start > MAIN_THREAD_BUDGET {
                 return None;
             }
             on_time = on_time && before_deadline();
-            on_time.then(|| block_chunk(text, spans, block))
+            on_time.then(|| block_chunk(text, spans, block, language))
         })
         .collect()
 }
