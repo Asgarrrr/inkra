@@ -53,7 +53,7 @@ use leave::Leave;
 use modal::Modal;
 use notice::Notice;
 use panes::VaultPanes;
-use session::{Restore, SessionFile};
+use session::SessionFile;
 use shown::{Bound, Shown};
 
 pub(crate) use docks::{FILES, FILES_PANE, ToggleLeftDock, ToggleRightDock};
@@ -100,9 +100,8 @@ pub(crate) struct AppShell {
     shown_file: Option<EntryId>,
     /// The commands run from the palette, by action name, newest first.
     recent_commands: Vec<&'static str>,
-    /// `None` unless a vault launched with a session file: nothing else writes one.
+    /// `None` unless a vault launched with a session file: nothing else writes or restores one.
     session: Option<SessionFile>,
-    restore: Restore,
     /// A left press on a title drag region, not yet moved or released (S3-D3).
     title_drag_armed: bool,
     /// A left press on a history arrow, held or having opened the menu.
@@ -201,7 +200,7 @@ impl AppShell {
         Self::start_launch(window, cx);
         let first = notes.read(cx).current();
         let unwatched = notes.update(cx, |notes, _| notes.take_unwatched());
-        let (session, restore) = Self::open_session(file, pending, &notes, window, cx);
+        let session = Self::open_session(file, pending, &notes, window, cx);
         // `root` adopts the note it launches with, so its editor comes with `current`. Restored
         // centre groups start empty, so `showing()` reads this note or nothing.
         let shown_file = editor.zip(first).map(|(editor, note)| {
@@ -226,7 +225,6 @@ impl AppShell {
             shown_file,
             recent_commands: Vec::new(),
             session,
-            restore,
             title_drag_armed: false,
             press: None,
             leaving: None,
