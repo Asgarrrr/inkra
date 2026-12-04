@@ -65,6 +65,7 @@ mod images;
 mod list_seed;
 mod modal;
 mod nav;
+mod no_vault_paths;
 mod note_activation;
 mod notices;
 mod open;
