@@ -71,16 +71,6 @@ impl EditState {
             Editing::Rename { rejected, .. } => *rejected = Some(rejection),
         }
     }
-
-    fn is_creating(&self) -> bool {
-        matches!(
-            self.editing,
-            Editing::Create {
-                phase: Phase::Creating,
-                ..
-            }
-        )
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,10 +371,11 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// The field alone names the create: `confirm` starts none while one is `Creating`.
     fn creating_field(&mut self, field: EntityId) -> Option<&mut EditState> {
         self.rows
             .edit_mut()
-            .filter(|edit| edit.is_creating() && edit.field.entity_id() == field)
+            .filter(|edit| edit.field.entity_id() == field)
     }
 
     fn is_current_name(&self, target: Option<EntryId>, name: &str, cx: &App) -> bool {
