@@ -20,3 +20,6 @@ cc 66d71cd0bcf22a68d6d470692fecc4766343fc20bfacdd11ce9bd8a9fa3e3bae # shrinks to
 cc 9b53e58bd6cf3f0c300cae1ac5ec900e8d0440740fb69458554925987cd84915 # shrinks to setup = [Folder { folder: 0, name: 0 }, Note { folder: 1, name: 0 }], pick = 1, across = [Cross { pick: 0, folder: 0, name: 0, link: true }], inside = [Remove(0), SaveInPlace(0)]
 cc 3927cb413b0f9c328eeb6d127563c7d86ce6a8aa72168a852b5b168c28edd5ca # shrinks to setup = [Folder { folder: 0, name: 0 }, Note { folder: 1, name: 1 }, Note { folder: 1, name: 0 }], pick = 1, across = [Cross { pick: 1, folder: 0, name: 0, link: true }], inside = [Recreate(1)]
 cc 88a5054c5e5767d13d733bf148c42ea8897a98f2638980276b65ca7eb4440383 # shrinks to setup = [Folder { folder: 0, name: 0 }], pick = 0, after = [Remove(1), HardLink { pick: 2, folder: 0, name: 0 }]
+# The seed below: a cross linked into a folder an earlier cross had moved away, so the fixture made
+# that folder again, outside `under`.
+cc f63fdea84d5b2fb6700b6a8e25895774d513f7d3aadc16571322e49fad3ac6bf
