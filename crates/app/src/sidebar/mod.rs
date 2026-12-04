@@ -161,7 +161,7 @@ impl Render for Sidebar {
             .children(
                 self.rows
                     .edit()
-                    .and_then(|edit| edit.rejected)
+                    .and_then(EditState::rejected)
                     .map(|rejected| {
                         div()
                             .w_full()

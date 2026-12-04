@@ -5,7 +5,14 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Vault};
 use proptest::prelude::*;
 
-use super::rows::{Item, Rows};
+use super::rows::{Edit, Item, Place, Rows};
+
+/// The test payload is its own place: `Rows` reads nothing else from it.
+impl Edit for Place {
+    fn place(&self) -> Place {
+        *self
+    }
+}
 
 fn scanned(fs: &MemFs) -> Vault {
     futures::executor::block_on(Vault::scan(fs, Path::new("/vault"))).expect("scan")
@@ -32,17 +39,17 @@ fn flat(names: &[&str]) -> MemFs {
     fs
 }
 
-fn walked(vault: &Vault) -> Rows<()> {
+fn walked(vault: &Vault) -> Rows<Place> {
     let mut rows = Rows::default();
     rows.rewalk(vault.shared_entries(), &HashSet::new());
     rows
 }
 
-fn names(rows: &Rows<()>) -> Vec<Option<String>> {
+fn names(rows: &Rows<Place>) -> Vec<Option<String>> {
     (0..rows.item_count())
         .map(|item| match rows.item(item).expect("inside the list") {
             Item::Row(row) => Some(rows.visible().row(row).name),
-            Item::Field(()) => None,
+            Item::Field(_) => None,
         })
         .collect()
 }
@@ -76,12 +83,12 @@ proptest! {
         let replaced = match slot {
             Slot::None => None,
             Slot::Insert(item) => {
-                rows.insert(item, ());
+                rows.open(item, Place::Insert);
                 None
             }
             Slot::Replace(row) => {
                 let target = rows.visible().entry(row).id;
-                prop_assert_eq!(rows.replace(target, ()), Some(row));
+                rows.open(row, Place::Replace(target));
                 prop_assert_eq!(rows.target(), Some(target));
                 Some(row)
             }
@@ -89,20 +96,20 @@ proptest! {
 
         let inserting = matches!(slot, Slot::Insert(_));
         prop_assert_eq!(rows.item_count(), n + usize::from(inserting));
-        let items: Vec<Item<()>> = (0..rows.item_count()).map(|item| rows.item(item).unwrap()).collect();
+        let items: Vec<Item<Place>> = (0..rows.item_count()).map(|item| rows.item(item).unwrap()).collect();
         prop_assert_eq!(rows.item(rows.item_count()), None);
 
         let listed: Vec<usize> = items
             .iter()
             .filter_map(|item| match item {
                 Item::Row(row) => Some(*row),
-                Item::Field(()) => None,
+                Item::Field(_) => None,
             })
             .collect();
         let expected: Vec<usize> = (0..n).filter(|&row| Some(row) != replaced).collect();
         prop_assert_eq!(listed, expected);
 
-        let fields: Vec<usize> = (0..items.len()).filter(|&item| items[item] == Item::Field(&())).collect();
+        let fields: Vec<usize> = (0..items.len()).filter(|&item| matches!(items[item], Item::Field(_))).collect();
         let field = match slot {
             Slot::None => None,
             Slot::Insert(item) | Slot::Replace(item) => Some(item),
@@ -118,7 +125,7 @@ fn a_create_after_a_shrink_is_clamped_to_the_new_row_count() {
     let fs = flat(&["a", "b", "c"]);
     let mut vault = scanned(&fs);
     let mut rows = walked(&vault);
-    rows.insert(3, ());
+    rows.open(3, Place::Insert);
 
     fs.remove(Path::new("/vault/c.md"));
     fs.remove(Path::new("/vault/b.md"));
@@ -136,7 +143,7 @@ fn a_create_that_still_fits_keeps_its_item_after_a_walk() {
     let fs = flat(&["a", "b", "c"]);
     let mut vault = scanned(&fs);
     let mut rows = walked(&vault);
-    rows.insert(1, ());
+    rows.open(1, Place::Insert);
 
     fs.insert_file("/vault/d.md", "text");
     rescanned(&mut vault, &fs);
@@ -158,7 +165,7 @@ fn a_rename_follows_its_target_when_a_note_sorts_above_it() {
     let mut vault = scanned(&fs);
     let b = id(&vault, "b.md");
     let mut rows = walked(&vault);
-    assert_eq!(rows.replace(b, ()), Some(1));
+    rows.open(1, Place::Replace(b));
 
     fs.insert_file("/vault/0.md", "text");
     rescanned(&mut vault, &fs);
@@ -181,7 +188,8 @@ fn a_rename_closes_when_its_target_moves_under_a_collapsed_folder() {
     let mut vault = scanned(&fs);
     let a = id(&vault, "a.md");
     let mut rows = walked(&vault);
-    rows.replace(a, ());
+    let at = rows.visible().index_of(a).expect("a has a row");
+    rows.open(at, Place::Replace(a));
 
     futures::executor::block_on(inkra_vault::Fs::rename(
         &fs,
@@ -203,7 +211,7 @@ fn a_rename_closes_when_its_target_is_gone() {
     let mut vault = scanned(&fs);
     let b = id(&vault, "b.md");
     let mut rows = walked(&vault);
-    rows.replace(b, ());
+    rows.open(1, Place::Replace(b));
 
     fs.remove(Path::new("/vault/b.md"));
     rescanned(&mut vault, &fs);
@@ -214,26 +222,12 @@ fn a_rename_closes_when_its_target_is_gone() {
 }
 
 #[test]
-fn replacing_a_hidden_id_opens_nothing() {
-    let fs = MemFs::new();
-    fs.insert_file("/vault/Archive/old.md", "o");
-    let vault = scanned(&fs);
-    let old = id(&vault, "Archive/old.md");
-    let mut rows = walked(&vault);
-
-    assert_eq!(rows.replace(old, ()), None);
-    assert!(rows.edit().is_none());
-    assert_eq!(rows.item_count(), 1);
-}
-
-#[test]
 fn closing_hands_back_the_edit_and_restores_the_rows() {
     let vault = scanned(&flat(&["a", "b"]));
-    let mut rows: Rows<&str> = Rows::default();
-    rows.rewalk(vault.shared_entries(), &HashSet::new());
-    rows.insert(1, "field");
+    let mut rows = walked(&vault);
+    rows.open(1, Place::Insert);
 
-    assert_eq!(rows.close(), Some("field"));
+    assert_eq!(rows.close(), Some(Place::Insert));
     assert_eq!(rows.close(), None);
     assert_eq!(rows.item_count(), 2);
     assert_eq!(rows.item(1), Some(Item::Row(1)));

@@ -10,6 +10,7 @@ use inkra_vault::{EntryId, Kind, NameProblem, New};
 use crate::field::{Cancelled, Confirmed, NameField};
 use crate::vault::Created;
 
+use super::rows::{Edit, Place};
 use super::{Rename, Sidebar, Trash};
 
 pub(super) struct EditState {
@@ -17,18 +18,69 @@ pub(super) struct EditState {
     editing: Editing,
     pub(super) depth: usize,
     pub(super) field: Entity<NameField>,
-    /// Must not disappear silently on a refusal — Zed's own confirm does that.
-    pub(super) rejected: Option<Rejection>,
-    /// A create in flight keeps the field open and ignores a second Enter.
-    creating: bool,
     _subscriptions: [Subscription; 2],
 }
 
 /// A create makes a note or a folder; a rename keeps the entry's kind, an asset included.
+/// A rejection must not disappear silently on a refusal — Zed's own confirm does that.
 #[derive(Clone, Copy)]
 enum Editing {
-    Create(New),
-    Rename(Kind),
+    Create {
+        new: New,
+        phase: Phase,
+    },
+    Rename {
+        target: EntryId,
+        kind: Kind,
+        rejected: Option<Rejection>,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Typing,
+    Rejected(Rejection),
+    /// A create in flight keeps the field open and ignores a second Enter.
+    Creating,
+}
+
+impl Edit for EditState {
+    fn place(&self) -> Place {
+        match self.editing {
+            Editing::Create { .. } => Place::Insert,
+            Editing::Rename { target, .. } => Place::Replace(target),
+        }
+    }
+}
+
+impl EditState {
+    pub(super) fn rejected(&self) -> Option<Rejection> {
+        match self.editing {
+            Editing::Create {
+                phase: Phase::Rejected(rejection),
+                ..
+            } => Some(rejection),
+            Editing::Create { .. } => None,
+            Editing::Rename { rejected, .. } => rejected,
+        }
+    }
+
+    fn reject(&mut self, rejection: Rejection) {
+        match &mut self.editing {
+            Editing::Create { phase, .. } => *phase = Phase::Rejected(rejection),
+            Editing::Rename { rejected, .. } => *rejected = Some(rejection),
+        }
+    }
+
+    fn is_creating(&self) -> bool {
+        matches!(
+            self.editing,
+            Editing::Create {
+                phase: Phase::Creating,
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,9 +164,13 @@ impl Sidebar {
 
     pub(super) fn open_create(&mut self, new: New, cx: &mut Context<Self>) -> Entity<NameField> {
         let (parent, item, depth) = self.insertion_point(cx);
-        let edit = Self::edit_state(parent, Editing::Create(new), depth, "", cx);
+        let editing = Editing::Create {
+            new,
+            phase: Phase::Typing,
+        };
+        let edit = Self::edit_state(parent, editing, depth, "", cx);
         let field = edit.field.clone();
-        self.rows.insert(item, edit);
+        self.rows.open(item, edit);
         self.show_field(item, cx);
         field
     }
@@ -132,8 +188,6 @@ impl Sidebar {
             editing,
             depth,
             field,
-            rejected: None,
-            creating: false,
             _subscriptions: subscriptions,
         }
     }
@@ -181,10 +235,15 @@ impl Sidebar {
         let at = visible.index_of(id)?;
         let row = visible.row(at);
         let parent = visible.parent_of(at);
-        let edit = Self::edit_state(parent, Editing::Rename(row.kind), row.depth, &row.name, cx);
+        let editing = Editing::Rename {
+            target: id,
+            kind: row.kind,
+            rejected: None,
+        };
+        let edit = Self::edit_state(parent, editing, row.depth, &row.name, cx);
         let field = edit.field.clone();
-        let item = self.rows.replace(id, edit)?;
-        self.show_field(item, cx);
+        self.rows.open(at, edit);
+        self.show_field(at, cx);
         Some(field)
     }
 
@@ -212,17 +271,19 @@ impl Sidebar {
         let Some(edit) = self.rows.edit() else {
             return;
         };
-        if edit.creating {
-            return;
-        }
-        let (target, parent, editing) = (self.rows.target(), edit.parent, edit.editing);
-        let kind = match editing {
-            Editing::Create(new) => Kind::from(new),
+        let (parent, editing) = (edit.parent, edit.editing);
+        let (target, kind) = match editing {
+            Editing::Create {
+                phase: Phase::Creating,
+                ..
+            } => return,
+            Editing::Create { new, .. } => (None, Kind::from(new)),
             // The kind of the file the name makes: an asset renamed `x.md` becomes a note.
-            Editing::Rename(kind) if kind.is_file() => {
-                Kind::of_file(Path::new(&kind.file_name(name)))
-            }
-            Editing::Rename(kind) => kind,
+            Editing::Rename { target, kind, .. } if kind.is_file() => (
+                Some(target),
+                Kind::of_file(Path::new(&kind.file_name(name))),
+            ),
+            Editing::Rename { target, kind, .. } => (Some(target), kind),
         };
         // Before `check_name`: a note made outside the app may hold a name it now refuses.
         if self.is_current_name(target, name, cx) {
@@ -241,35 +302,40 @@ impl Sidebar {
             });
         if let Some(rejected) = rejected {
             if let Some(edit) = self.rows.edit_mut() {
-                edit.rejected = Some(rejected);
+                edit.reject(rejected);
             }
             cx.notify();
             return;
         }
 
         let name = name.to_owned();
-        if let Editing::Create(new) = editing {
-            let Some(edit) = self.rows.edit_mut() else {
-                return;
-            };
-            edit.creating = true;
-            edit.rejected = None;
-            let field = edit.field.entity_id();
-            let created = self
-                .notes
-                .update(cx, |notes, cx| notes.create(parent, new, &name, cx));
-            cx.spawn(async move |sidebar, cx| {
-                let created = created.await;
-                let _ = sidebar.update(cx, |sidebar, cx| {
-                    sidebar.created(field, created, cx);
-                });
-            })
-            .detach();
-        } else if let Some(id) = target {
-            self.rows.close();
-            self.notes
-                .update(cx, |notes, cx| notes.rename(id, &name, cx))
+        match editing {
+            Editing::Create { new, .. } => {
+                let Some(edit) = self.rows.edit_mut() else {
+                    return;
+                };
+                edit.editing = Editing::Create {
+                    new,
+                    phase: Phase::Creating,
+                };
+                let field = edit.field.entity_id();
+                let created = self
+                    .notes
+                    .update(cx, |notes, cx| notes.create(parent, new, &name, cx));
+                cx.spawn(async move |sidebar, cx| {
+                    let created = created.await;
+                    let _ = sidebar.update(cx, |sidebar, cx| {
+                        sidebar.created(field, created, cx);
+                    });
+                })
                 .detach();
+            }
+            Editing::Rename { target, .. } => {
+                self.rows.close();
+                self.notes
+                    .update(cx, |notes, cx| notes.rename(target, &name, cx))
+                    .detach();
+            }
         }
         cx.notify();
     }
@@ -308,8 +374,7 @@ impl Sidebar {
             }
             Err(rejection) => {
                 if let Some(edit) = self.creating_field(field) {
-                    edit.creating = false;
-                    edit.rejected = Some(rejection);
+                    edit.reject(rejection);
                 }
             }
         }
@@ -319,7 +384,7 @@ impl Sidebar {
     fn creating_field(&mut self, field: EntityId) -> Option<&mut EditState> {
         self.rows
             .edit_mut()
-            .filter(|edit| edit.creating && edit.field.entity_id() == field)
+            .filter(|edit| edit.is_creating() && edit.field.entity_id() == field)
     }
 
     fn is_current_name(&self, target: Option<EntryId>, name: &str, cx: &App) -> bool {

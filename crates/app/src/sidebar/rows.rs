@@ -15,12 +15,16 @@ pub(super) struct Rows<E> {
 
 struct Slot<E> {
     item: usize,
-    place: Place,
     edit: E,
 }
 
-#[derive(Clone, Copy)]
-enum Place {
+/// The payload is the one record of what the field edits, so its place cannot disagree with it.
+pub(super) trait Edit {
+    fn place(&self) -> Place;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Place {
     /// A create: the field shifts the rows below it.
     Insert,
     /// A rename: the field takes its target's row.
@@ -42,7 +46,7 @@ impl<E> Default for Rows<E> {
     }
 }
 
-impl<E> Rows<E> {
+impl<E: Edit> Rows<E> {
     /// Walks, then re-places the field or closes it; returns the field's item.
     /// The target is found inside the walk (rebuild spec S3), never by a second pass.
     pub(super) fn rewalk(
@@ -53,7 +57,7 @@ impl<E> Rows<E> {
         let target = self.target();
         let found = self.visible.rewalk(entries, expanded, target);
         let slot = self.slot.as_mut()?;
-        let item = match slot.place {
+        let item = match slot.edit.place() {
             Place::Replace(_) => found,
             Place::Insert => Some(slot.item.min(self.visible.len())),
         };
@@ -72,14 +76,14 @@ impl<E> Rows<E> {
         let inserting = self
             .slot
             .as_ref()
-            .is_some_and(|slot| matches!(slot.place, Place::Insert));
+            .is_some_and(|slot| slot.edit.place() == Place::Insert);
         self.visible.len() + usize::from(inserting)
     }
 
     pub(super) fn item(&self, item: usize) -> Option<Item<'_, E>> {
         let row = match &self.slot {
             None => item,
-            Some(slot) => match (item.cmp(&slot.item), slot.place) {
+            Some(slot) => match (item.cmp(&slot.item), slot.edit.place()) {
                 (Ordering::Equal, _) => return Some(Item::Field(&slot.edit)),
                 (Ordering::Greater, Place::Insert) => item - 1,
                 _ => item,
@@ -88,25 +92,19 @@ impl<E> Rows<E> {
         (row < self.visible.len()).then_some(Item::Row(row))
     }
 
-    /// Opens a create's field at `item`. Panics past the row count: a caller bug.
-    pub(super) fn insert(&mut self, item: usize, edit: E) {
-        assert!(item <= self.visible.len(), "a field past the list's end");
-        self.slot = Some(Slot {
-            item,
-            place: Place::Insert,
-            edit,
-        });
-    }
-
-    /// Opens a rename's field on `target`'s row; `None`, and no field, when it has no row.
-    pub(super) fn replace(&mut self, target: EntryId, edit: E) -> Option<usize> {
-        let item = self.visible.index_of(target)?;
-        self.slot = Some(Slot {
-            item,
-            place: Place::Replace(target),
-            edit,
-        });
-        Some(item)
+    /// Opens the field at `item`, counted with no field open: a create's goes before that row,
+    /// a rename's on it. Panics when `item` breaks invariant 2 or 3: a caller bug.
+    pub(super) fn open(&mut self, item: usize, edit: E) {
+        match edit.place() {
+            Place::Insert => assert!(item <= self.visible.len(), "a field past the list's end"),
+            Place::Replace(target) => {
+                assert!(
+                    self.visible.entry(item).id == target,
+                    "a rename off its row"
+                );
+            }
+        }
+        self.slot = Some(Slot { item, edit });
     }
 
     pub(super) fn close(&mut self) -> Option<E> {
@@ -122,7 +120,7 @@ impl<E> Rows<E> {
     }
 
     pub(super) fn target(&self) -> Option<EntryId> {
-        match self.slot.as_ref()?.place {
+        match self.slot.as_ref()?.edit.place() {
             Place::Insert => None,
             Place::Replace(target) => Some(target),
         }

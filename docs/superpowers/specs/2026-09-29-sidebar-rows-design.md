@@ -48,6 +48,8 @@ field item" are kept in step by hand in four places.
 `Rows` is the list `uniform_list` draws: the tree's rows plus at most one
 field item. It hides the index mapping and the re-placement rule after a
 walk. It holds no gpui type; the field's gpui state is its payload `E`.
+`Rows` reads the field's place from `E` and stores none of its own (amended
+2026-12-05, below).
 
 ```rust
 pub(super) struct Rows<E> {
@@ -57,8 +59,11 @@ pub(super) struct Rows<E> {
 
 struct Slot<E> {
     item: usize,               // the field's item index
-    place: Place,
     edit: E,
+}
+
+trait Edit {
+    fn place(&self) -> Place;  // read on every call, never copied into the slot
 }
 
 enum Place {
@@ -72,7 +77,7 @@ pub(super) enum Item<'a, E> {
     Field(&'a E),              // so a drawn field never lacks its edit
 }
 
-impl<E> Rows<E> {
+impl<E: Edit> Rows<E> {
     /// Walks, then re-places the field or closes it. Returns the field's item.
     /// Forwards the slot's target into `Visible::rewalk`'s target argument, in
     /// the same walk (rebuild spec S3): never a separate `index_of` pass.
@@ -80,10 +85,9 @@ impl<E> Rows<E> {
     fn visible(&self) -> &Visible;
     fn item_count(&self) -> usize;
     fn item(&self, item: usize) -> Option<Item<'_, E>>;
-    /// Panics past the row count: a caller bug.
-    fn insert(&mut self, item: usize, edit: E);
-    /// `None`, and no slot, when `target` has no row.
-    fn replace(&mut self, target: EntryId, edit: E) -> Option<usize>;
+    /// `item` is counted with no field open. Panics when it breaks invariant 2
+    /// or 3 for `edit.place()`: a caller bug.
+    fn open(&mut self, item: usize, edit: E);
     fn close(&mut self) -> Option<E>;
     fn edit(&self) -> Option<&E>;
     fn edit_mut(&mut self) -> Option<&mut E>;
@@ -100,6 +104,8 @@ Three index spaces exist. An **item** indexes the drawn list, as
 
 1. The field is open exactly when a slot exists. `Sidebar` keeps
    `rows: Rows<EditState>` and loses `editing`, so the pair cannot disagree.
+   The place is the payload's answer, so a slot's place and its edit cannot
+   disagree either.
 2. A rename's slot has `item < visible.len()` and
    `visible.entry(item).id == target`.
 3. A create's slot has `item <= visible.len()`.
@@ -113,9 +119,10 @@ replaces `visible`. No caller sees a slot that points into the previous
 walk. A target found under a collapsed folder, or gone, closes the slot, as
 the rebuild spec (S3) requires.
 
-`E` is a type parameter, not a trait. `Sidebar` uses `Rows<EditState>` and
-the tests use `Rows<()>`. The parameter is what makes invariant 1 a property
-of the type.
+`E` is a type parameter bounded by `Edit`, one method. `Sidebar` uses
+`Rows<EditState>` and the tests use `Rows<Place>`, a place that answers
+itself. The parameter keeps the tests free of a `Window`, and makes
+invariant 1 a property of the type.
 
 ### Selection over rows: two methods on `Visible`
 
@@ -138,7 +145,7 @@ ordering comment. `trash` calls it where it does today, before the prompt.
 | From | To |
 |---|---|
 | `Sidebar::editing` | `Sidebar::rows` (with `visible`) |
-| `EditState::at`, `EditState::target` | `Slot::item`, `Slot::place` |
+| `EditState::at`, `EditState::target` | `Slot::item`, `Slot::place` (the payload's `Edit::place` since 2026-12-05) |
 | `row_at`, `row_count` mapping (`tree.rs`) | `Rows::item`, `Rows::item_count` |
 | the clamp-or-close `match` in `rebuild` | `Rows::rewalk` |
 | `after_deleting` (`tree.rs`) | `Visible::neighbour` |
@@ -148,8 +155,8 @@ What stays on `Sidebar`: fetching the snapshot, `scroll_to_item`,
 `cx.notify`, the editing guards on `step`, `trash` and `rename`, and
 `insertion_point`, because it may expand a folder. `row_count` becomes
 `item_count`, a one-line delegate: `shell/tests/renaming.rs` reads it. `render_rows` matches
-on `Item`. `open_edit` splits into `open_create` calling `insert` and
-`open_rename` calling `replace`; both then scroll to the field's item.
+on `Item`. `open_edit` splits into `open_create` and `open_rename`; both call
+`open`, then scroll to the field's item.
 
 ## Tests
 
@@ -169,7 +176,8 @@ Executable success criteria:
   above it.
 - `rewalk` closes a rename whose target moved under a collapsed folder, and one
   whose target is gone; `edit()` is then `None`.
-- `replace` of a hidden id opens nothing.
+- `replace` of a hidden id opens nothing. (Removed 2026-12-05: `open_rename`
+  finds the row before it builds the edit, and `open` takes that row.)
 - `neighbour`: a middle row gives the row below; the last row gives the row
   above; a lone row and an unknown id give `None`.
 - `step`: no selection enters at the first row going down and at the last row
@@ -239,14 +247,12 @@ Each step ends green on `./scripts/check.sh`.
 ## As built
 
 - `Rows::field_item` is `#[cfg(test)]`. Production reads the field's item
-  from the return of `insert`'s caller, `replace` and `rewalk`, never from a
-  getter.
+  from `open`'s caller and the return of `rewalk`, never from a getter.
 - `open_edit` became `edit_state`, which builds the `EditState`, and
   `show_field`, which scrolls and notifies. `open_create` and `open_rename`
   call both around `insert` and `replace`.
-- `open_rename` finds its row twice: `index_of` for the name, depth and
-  parent, then `replace`. The second pass is O(visible) once per rename
-  gesture, not per walk or keystroke.
+- `open_rename` finds its row once, with `index_of`, for the name, depth and
+  parent; `open` takes that row (2026-12-05; it found the row twice before).
 - `Visible::is_empty` is gone: `step` was its only caller, and
   `Visible::step` reads `len` instead.
 - `step` also treats a selection with no row (a hidden or gone id) as no
@@ -261,3 +267,33 @@ Each step ends green on `./scripts/check.sh`.
   in `shell/tests/creating.rs` now pins it.
 - `.cargo/mutants.toml`'s equivalence entry for `step`'s `> 0` moved with the
   code, from `Sidebar::step` in `tree.rs` to `Visible::step` in `visible.rs`.
+
+## Amendment 2026-12-05: the payload owns the place (PANES-01)
+
+The create-or-rename fact was stored three times: `Place` in the slot,
+`Editing` in `EditState` (file kinds spec), and `creating` beside `rejected`
+(quit spec, S6). `confirm` matched the halves again, and a rename with no
+target fell through in silence. The types allowed states the code never
+built.
+
+One value now describes the edit, in `sidebar/edit.rs`:
+
+```rust
+enum Editing {
+    Create { new: New, phase: Phase },
+    Rename { target: EntryId, kind: Kind, rejected: Option<Rejection> },
+}
+
+enum Phase { Typing, Rejected(Rejection), Creating }
+```
+
+- `Rows` asks the payload for its place through `Edit::place`, and `Slot`
+  keeps only `item` and `edit`. The place is derived, so it cannot disagree
+  with the edit's kind, and a rename always has a target.
+- A create in flight holds no rejection: `Creating` and `Rejected` are two
+  values of one field.
+- A rename keeps its own `rejected`: it has no in-flight phase, because it
+  closes the field when it starts.
+- `insert` and `replace` merge into `open`: with the place in the payload, a
+  second method would only let a caller pass a rename to `insert`.
+- `confirm` matches `Editing` exhaustively.

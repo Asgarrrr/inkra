@@ -13,7 +13,7 @@ use inkra_text::ByteOffset;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, New};
 
-use super::edit::Rejection;
+use super::edit::{EditState, Rejection};
 use super::rows::Item;
 use super::{Kind, Row, Sidebar};
 use crate::keymap::key_bindings;
@@ -51,7 +51,7 @@ impl Sidebar {
     pub(crate) fn rejection_message(&self) -> Option<&'static str> {
         self.rows
             .edit()
-            .and_then(|edit| edit.rejected)
+            .and_then(EditState::rejected)
             .map(Rejection::message)
     }
 
