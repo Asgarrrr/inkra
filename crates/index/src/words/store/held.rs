@@ -17,15 +17,15 @@ impl WordsSnapshot {
             let Some(ordinal) = self.ordinal(id) else {
                 continue;
             };
-            if self.alive.contains(ordinal) {
+            if self.tiers.alive.contains(ordinal) {
                 alive.insert(ordinal, id);
-                held.insert(id, (Vec::new(), self.segment.length(ordinal)));
-            } else if let Some(words) = self.fresh.get(ordinal) {
+                held.insert(id, (Vec::new(), self.tiers.segment.length(ordinal)));
+            } else if let Some(words) = self.tiers.fresh.get(ordinal) {
                 let fresh = words.iter().map(|(word, count)| (word.into(), count));
                 held.insert(id, (fresh.collect(), words.length()));
             }
         }
-        for (word, postings) in self.segment.words() {
+        for (word, postings) in self.tiers.segment.words() {
             for (ordinal, count) in postings {
                 if let Some((words, _)) = alive.get(&ordinal).and_then(|id| held.get_mut(id)) {
                     words.push((word.into(), count));

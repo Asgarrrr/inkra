@@ -163,9 +163,9 @@ fn a_write_that_changes_nothing_copies_nothing() {
     words.remove_all(&HashSet::new());
     let after = words.snapshot();
     assert!(before.ordinals.is_shared(&after.ordinals));
-    assert!(Arc::ptr_eq(&before.segment, &after.segment));
-    assert!(Arc::ptr_eq(&before.alive, &after.alive));
-    assert!(before.fresh.is_shared(&after.fresh));
+    assert!(Arc::ptr_eq(&before.tiers.segment, &after.tiers.segment));
+    assert!(Arc::ptr_eq(&before.tiers.alive, &after.tiers.alive));
+    assert!(before.tiers.fresh.is_shared(&after.tiers.fresh));
 }
 
 #[test]
@@ -184,7 +184,10 @@ fn a_new_note_under_a_snapshot_copies_one_shard_of_each_map() {
     set(&mut words, fresh[0], "neuf");
     let after = words.snapshot();
     assert_eq!(after.ordinals.shards_shared(&before.ordinals), SHARDS - 1);
-    assert_eq!(after.fresh.shards_shared(&before.fresh), SHARDS - 1);
+    assert_eq!(
+        after.tiers.fresh.shards_shared(&before.tiers.fresh),
+        SHARDS - 1
+    );
     assert_eq!(before.ordinals.len() + 1, after.ordinals.len());
     assert_eq!(hit(&before, "neuf", fresh[0]), None);
     assert!(hit(&after, "neuf", fresh[0]).is_some());
@@ -200,8 +203,8 @@ fn a_write_under_a_snapshot_shares_the_segment() {
     set(&mut words, ids[0], "autre");
     words.remove(ids[1]);
     let after = words.snapshot();
-    assert!(Arc::ptr_eq(&before.segment, &after.segment));
-    assert!(!Arc::ptr_eq(&before.alive, &after.alive));
+    assert!(Arc::ptr_eq(&before.tiers.segment, &after.tiers.segment));
+    assert!(!Arc::ptr_eq(&before.tiers.alive, &after.tiers.alive));
     assert_eq!(before.entries(), expected(&[("plan", ids[0], 1)]));
 }
 
@@ -215,7 +218,7 @@ fn a_removed_note_is_invisible_at_once() {
     words.merge_all();
     words.remove(a);
     let snapshot = words.snapshot();
-    assert_eq!(snapshot.segment.notes(), 2, "not merged again");
+    assert_eq!(snapshot.tiers.segment.notes(), 2, "not merged again");
     assert_eq!(snapshot.entries(), expected(&[("plan", b, 1)]));
     assert_eq!(hit(&snapshot, "pl", a), None);
     assert!(hit(&snapshot, "pl", b).is_some());
@@ -256,8 +259,8 @@ fn a_merge_changes_no_entry() {
     let before = entries(&words);
     words.merge_all();
     assert_eq!(entries(&words), before);
-    assert!(words.fresh.is_empty());
-    assert_eq!(words.dead(), 0);
+    assert!(words.tiers.fresh.is_empty());
+    assert_eq!(words.tiers.dead(), 0);
 }
 
 #[test]
