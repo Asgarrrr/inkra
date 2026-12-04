@@ -393,8 +393,9 @@ that answers the kernel's kinds. Not a simulated kernel. It does not model:
   `insert_file` (file-watcher spec, Deferred: "`MemFs::save` in place for a hard-linked path").
   A rename between two links of one inode is `AlreadyExists`; `RealFs` answers `Ok` and keeps
   both names;
-- `.` and `..`. `MemFs` treats them as plain names; `RelPath` drops `.` and refuses `..` before
-  a path reaches `Fs`;
+- `.` and `..`. `MemFs` compares `Path`s, which drop a `.` past the first component and keep
+  `..` as a plain name (`mem_fs/tests.rs`); `RelPath` drops `.` and refuses `..` before a path
+  reaches `Fs`;
 - symlinks, and case and normalization folding (Deferred: "Case-insensitive `MemFs`");
 - the platform Trash. `trashed` keeps what `trash` took, a folder with its subtree; the kind of
   a failed trash is the platform's;

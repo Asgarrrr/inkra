@@ -295,6 +295,21 @@ fn a_fixture_identity_that_leaves_no_inode_to_mint_panics() {
     fs.insert_file_with_identity("/vault/a.md", "a", last);
 }
 
+/// `MemFs` compares `Path`s: a `.` past the first component drops, a `..` stays a plain name.
+#[test]
+fn a_path_drops_a_dot_and_keeps_a_dot_dot_as_a_name() {
+    let fs = MemFs::new();
+    fs.insert_file("/vault/./c.md", "c");
+    fs.insert_dir("/vault/sub");
+
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/c.md")).as_deref(),
+        Some("c")
+    );
+    let up = block_on(fs.load(Path::new("/vault/sub/../c.md")));
+    assert!(matches!(up, Err(error) if error.io_kind() == Some(std::io::ErrorKind::NotFound)));
+}
+
 #[test]
 fn insert_dir_creates_its_parents() {
     let fs = MemFs::new();
