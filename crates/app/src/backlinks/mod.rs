@@ -29,7 +29,7 @@ mod tests;
 
 use job::{Job, READ_SOURCES, Wanted};
 
-actions!(docks, [MoveBacklinksToOtherDock]);
+actions!(backlinks, [MoveBacklinksToOtherDock]);
 
 pub(crate) const BACKLINKS: ViewId = ViewId::new("backlinks");
 

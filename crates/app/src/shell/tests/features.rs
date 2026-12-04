@@ -378,8 +378,8 @@ fn disabling_quick_open_closes_its_picker_mid_query(cx: &mut TestAppContext) {
     assert_eq!(tab_files(&window, &mut visual), (vec![Some(a)], 0));
 }
 
-/// gpui runs the first listener of an action type: a feature command or move action on a core
-/// action type would never run. With every feature off, none of their types has a listener.
+/// `Registry::new` keeps a feature's actions in its own namespace; this pins the core's half: with
+/// every feature off, no listener on the editor's path takes one of their types.
 #[gpui::test]
 fn no_feature_action_is_a_core_action(cx: &mut TestAppContext) {
     let fs = Arc::new(MemFs::new());

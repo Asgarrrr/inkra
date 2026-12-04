@@ -22,7 +22,9 @@ use crate::ui::IconName;
 
 pub(crate) mod wiring;
 
-actions!(fakes, [PingFake, ClashFake, MovePaneFakeToOtherDock]);
+actions!(ping_fake, [PingFake]);
+actions!(pane_fake, [MovePaneFakeToOtherDock]);
+actions!(fakes, [ClashFake]);
 
 pub(crate) struct Ping {
     count: usize,

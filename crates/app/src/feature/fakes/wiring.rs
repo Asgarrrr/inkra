@@ -14,7 +14,8 @@ use crate::picker::letters::Letters;
 use crate::shell::Activation;
 use crate::ui::IconName;
 
-actions!(fakes, [MoveHoldFakeToOtherDock, PickFake]);
+actions!(hold_fake, [MoveHoldFakeToOtherDock]);
+actions!(pick_fake, [PickFake]);
 
 thread_local! {
     static HELD: RefCell<Vec<WeakEntity<Held>>> = const { RefCell::new(Vec::new()) };

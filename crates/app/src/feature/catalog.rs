@@ -2,7 +2,7 @@
 
 use inkra_layout::ViewId;
 
-use super::Manifest;
+use super::{FeatureId, Manifest};
 use crate::pane::{CORE_PANES, PaneDecl, UnitAction};
 
 pub(crate) struct Catalog(&'static [&'static Manifest]);
@@ -38,10 +38,7 @@ impl Catalog {
         let mut actions: Vec<UnitAction> = CORE_PANES
             .iter()
             .map(|pane| pane.move_action)
-            .chain(self.0.iter().flat_map(|manifest| {
-                let commands = manifest.commands.iter().map(|decl| decl.action);
-                commands.chain(manifest.panes.iter().map(|pane| pane.move_action))
-            }))
+            .chain(self.0.iter().copied().flat_map(actions))
             .collect();
         actions.sort_unstable_by_key(|action| action.type_id());
         actions
@@ -49,6 +46,28 @@ impl Catalog {
             .find(|pair| pair[0].type_id() == pair[1].type_id())
             .map(|pair| pair[0].build().name())
     }
+
+    /// The first command or pane move action outside its feature's namespace, `<feature id>::`,
+    /// with that feature. Core code names no feature action, so no listener is shared with it.
+    pub(crate) fn foreign_action(&self) -> Option<(FeatureId, &'static str)> {
+        self.0.iter().find_map(|manifest| {
+            let owner = manifest.id.name();
+            let name = actions(manifest)
+                .map(|action| action.build().name())
+                .find(|name| {
+                    !name
+                        .strip_prefix(owner)
+                        .is_some_and(|rest| rest.starts_with("::"))
+                })?;
+            Some((manifest.id, name))
+        })
+    }
+}
+
+/// Each command's action, then each pane's move action.
+fn actions(manifest: &'static Manifest) -> impl Iterator<Item = UnitAction> {
+    let commands = manifest.commands.iter().map(|decl| decl.action);
+    commands.chain(manifest.panes.iter().map(|pane| pane.move_action))
 }
 
 const fn check_layers(manifest: &Manifest) {
