@@ -146,6 +146,17 @@ fn a_pane_moved_into_a_namespace_ending_with_its_feature_s_id_is_refused() {
     }]);
 }
 
+/// `text` only starts the namespace `text_input`, whose actions gpui has registered.
+#[test]
+fn a_feature_whose_id_starts_another_namespace_is_accepted() {
+    let registry = registry(vec![manifest("text")]);
+    let ids: Vec<&str> = registry
+        .enabled()
+        .map(|(_, manifest)| manifest.id.name())
+        .collect();
+    assert_eq!(ids, ["text"]);
+}
+
 #[test]
 #[should_panic(expected = "pane_fake::MovePaneFakeToOtherDock lies outside")]
 fn a_second_manifest_outside_its_namespace_is_refused() {
