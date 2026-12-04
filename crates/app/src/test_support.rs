@@ -13,7 +13,7 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, Serial, Vault};
 
 use crate::index::IndexSync;
-use crate::vault::{ConflictPreserved, Failed, NoteStore, Op};
+use crate::vault::{AUTOSAVE_DELAY, ConflictPreserved, Failed, NoteStore, Op};
 
 /// A vault of empty notes, `files` relative to `/vault`.
 pub(crate) fn vault(files: &[&str]) -> Arc<MemFs> {
@@ -156,6 +156,12 @@ pub(crate) fn edit(buffer: &Entity<Buffer>, cx: &mut TestAppContext, text: &str)
         });
         cx.notify();
     });
+}
+
+/// Lets the autosave timer fire and every write it starts land.
+pub(crate) fn autosave(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
 }
 
 /// The ids quick open lists for `query`.

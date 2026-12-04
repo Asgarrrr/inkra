@@ -7,7 +7,7 @@ use gpui::{Entity, TestAppContext};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, New};
 
-use crate::test_support::{edit, entry_id, failures, opened, scan_notes, two_notes};
+use crate::test_support::{autosave, edit, entry_id, failures, opened, scan_notes, two_notes};
 use crate::vault::store::AUTOSAVE_DELAY;
 use crate::vault::{Cause, Created, NoteStore, Op};
 
@@ -21,11 +21,6 @@ fn listed(store: &Entity<NoteStore>, cx: &mut TestAppContext, id: EntryId) -> Op
         let entry = store.vault()?.read(cx).entry(id)?;
         Some(entry.path.as_path().to_path_buf())
     })
-}
-
-fn autosave(cx: &mut TestAppContext) {
-    cx.executor().advance_clock(AUTOSAVE_DELAY);
-    cx.run_until_parked();
 }
 
 #[gpui::test]

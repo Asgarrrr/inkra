@@ -13,9 +13,8 @@ use inkra_vault::{Departures, EntryId, Fs};
 
 use crate::buffer_events::Reloaded;
 use crate::test_support::{
-    conflicts, edit, entry_id, failures, index_sync, named, opened, scan_notes,
+    autosave, conflicts, edit, entry_id, failures, index_sync, named, opened, scan_notes,
 };
-use crate::vault::store::AUTOSAVE_DELAY;
 use crate::vault::{GoneChanged, NoteClosed, NoteStore, Op, TrashFailed};
 
 const A: &str = "/vault/f/a.md";
@@ -32,11 +31,6 @@ async fn open_a(
     let buffer = opened(&notes, cx, a).await;
     cx.run_until_parked();
     (fs, notes, a, buffer)
-}
-
-fn autosave(cx: &mut TestAppContext) {
-    cx.executor().advance_clock(AUTOSAVE_DELAY);
-    cx.run_until_parked();
 }
 
 fn is_gone(notes: &Entity<NoteStore>, cx: &mut TestAppContext, id: EntryId) -> bool {
@@ -604,19 +598,25 @@ struct Displaced {
     _events: Subscription,
 }
 
+/// Which of Y and A are open before the rename.
+struct Open {
+    y: bool,
+    a: bool,
+}
+
 /// With A open, A is edited and autosaved while the follow-up scan is held: a save of ours in the window.
-async fn displaced(cx: &mut TestAppContext, y_open: bool, a_open: bool) -> Displaced {
+async fn displaced(cx: &mut TestAppContext, open: Open) -> Displaced {
     let fs = Arc::new(MemFs::new());
     fs.insert_file("/vault/z.md", "zeta");
     fs.insert_file("/vault/a.md", "alpha");
     let notes = scan_notes(cx, Arc::clone(&fs) as Arc<dyn Fs>);
     let (y, a) = (entry_id(&notes, cx, "z"), entry_id(&notes, cx, "a"));
-    let y_buffer = if y_open {
+    let y_buffer = if open.y {
         Some(opened(&notes, cx, y).await)
     } else {
         None
     };
-    let a_buffer = if a_open {
+    let a_buffer = if open.a {
         Some(opened(&notes, cx, a).await)
     } else {
         None
@@ -663,7 +663,7 @@ async fn a_displaced_open_note_turns_gone_like_a_vanished_file(cx: &mut TestAppC
         scan,
         events,
         ..
-    } = displaced(cx, true, true).await;
+    } = displaced(cx, Open { y: true, a: true }).await;
     let (preserved, _conflicts) = conflicts(&notes, cx);
 
     assert_eq!(*events.borrow(), [GoneChanged(y)], "at the rename's update");
@@ -699,7 +699,7 @@ async fn a_displaced_closed_note_just_leaves(cx: &mut TestAppContext) {
         events,
         scan,
         ..
-    } = displaced(cx, false, true).await;
+    } = displaced(cx, Open { y: false, a: true }).await;
     let (listed, now) = notes.read_with(cx, |notes, cx| {
         let vault = notes.vault().expect("a vault").read(cx);
         (vault.entry(y).is_some(), vault.departures().clone())
@@ -727,7 +727,7 @@ async fn a_displaced_open_note_reclaims_the_path_when_ours_is_closed(cx: &mut Te
         y_buffer,
         scan,
         ..
-    } = displaced(cx, true, false).await;
+    } = displaced(cx, Open { y: true, a: false }).await;
     let identity = block_on(fs.load(Path::new("/vault/z.md")))
         .expect("A's file")
         .identity;
@@ -748,7 +748,7 @@ async fn a_displaced_open_note_reclaims_the_path_when_ours_is_closed(cx: &mut Te
 async fn trashing_a_displaced_gone_note_leaves_the_file_at_its_path(cx: &mut TestAppContext) {
     let Displaced {
         fs, notes, y, scan, ..
-    } = displaced(cx, true, true).await;
+    } = displaced(cx, Open { y: true, a: true }).await;
     assert!(is_gone(&notes, cx, y));
 
     assert!(notes.update(cx, |notes, cx| notes.trash(y, cx)).await);
