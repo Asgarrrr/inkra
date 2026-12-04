@@ -27,7 +27,7 @@ use crate::vault::Save;
 
 pub(crate) fn key_bindings() -> Vec<KeyBinding> {
     let mut bindings = core_bindings();
-    bindings.extend(feature::bindings(feature::BUILTIN));
+    bindings.extend(feature::bindings(feature::BUILTIN.manifests()));
     bindings
 }
 

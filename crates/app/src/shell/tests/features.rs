@@ -22,11 +22,11 @@ const SETTINGS: &str = "/vault/.inkra/settings.json";
 
 fn bind(cx: &mut App) {
     cx.bind_keys(key_bindings());
-    cx.bind_keys(feature::bindings(fakes::CATALOG));
+    cx.bind_keys(feature::bindings(fakes::CATALOG.manifests()));
 }
 
 fn fakes_on() -> Registry {
-    Registry::new(fakes::CATALOG, &Switches::default())
+    Registry::new(&fakes::CATALOG, &Switches::default())
 }
 
 /// `/vault/a.md` behind a shell with the fake catalog, its root focused.
@@ -239,7 +239,7 @@ fn eager_shell(
     let (window, _sidebar, _notes) = open_vault_with(
         cx,
         Arc::clone(&fs) as Arc<dyn Fs>,
-        Registry::new(fakes::EAGER_CATALOG, &switches),
+        Registry::new(&fakes::EAGER_CATALOG, &switches),
     );
     let visual = VisualTestContext::from_window(window.into(), cx);
     (fs, window, visual)

@@ -9,20 +9,31 @@ use crate::pane::{PaneButton, PaneDecl};
 use crate::shell::Activation;
 use crate::{backlinks, highlighting, quick_open, vault_search};
 
+mod catalog;
 #[cfg(test)]
 pub(crate) mod fakes;
 mod registry;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use catalog::Catalog;
 pub(crate) use registry::{FeatureHandle, Registry, Slot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FeatureId(&'static str);
 
 impl FeatureId {
-    /// `name` matches `[a-z_]+`: it is also the feature's key context.
+    /// `name` is also the feature's key context, so a `const` outside `[a-z_]+` fails the build.
     pub(crate) const fn new(name: &'static str) -> Self {
+        let mut bytes = name.as_bytes();
+        assert!(!bytes.is_empty(), "a feature id matches [a-z_]+");
+        while let [byte, rest @ ..] = bytes {
+            assert!(
+                byte.is_ascii_lowercase() || *byte == b'_',
+                "a feature id matches [a-z_]+"
+            );
+            bytes = rest;
+        }
         Self(name)
     }
 
@@ -73,17 +84,17 @@ fn bind<A: Action + Default>(keys: &'static str, context: Option<&str>) -> KeyBi
     KeyBinding::new(keys, A::default(), context)
 }
 
-pub(crate) static BUILTIN: &[&Manifest] = &[
+pub(crate) static BUILTIN: Catalog = Catalog::new(&[
     &quick_open::MANIFEST,
     &vault_search::MANIFEST,
     &backlinks::MANIFEST,
     &highlighting::MANIFEST,
-];
+]);
 
 /// Each feature's keys, live only while the shell's key context names the feature.
-pub(crate) fn bindings(catalog: &[&Manifest]) -> Vec<KeyBinding> {
+pub(crate) fn bindings(manifests: &[&Manifest]) -> Vec<KeyBinding> {
     let mut bindings = Vec::new();
-    for manifest in catalog {
+    for manifest in manifests {
         let context = format!("AppShell && {}", manifest.id.name());
         for decl in manifest.commands {
             for &keys in decl.keys {

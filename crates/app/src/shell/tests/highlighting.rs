@@ -9,12 +9,12 @@ use super::features::switch;
 use super::{at, editor};
 use crate::decorations;
 use crate::editor::layout::line_build_count;
-use crate::feature::Manifest;
+use crate::feature::Catalog;
 use crate::highlighting;
 use crate::shell::AppShell;
 use crate::theme::{self, ColorToken};
 
-static CATALOG: &[&Manifest] = &[&highlighting::MANIFEST];
+static CATALOG: Catalog = Catalog::new(&[&highlighting::MANIFEST]);
 
 const K: ColorToken = ColorToken::SyntaxKeyword;
 
@@ -36,7 +36,7 @@ fn marks(
 
 #[gpui::test]
 fn a_rust_block_colours_its_keywords_and_leaves_prose(cx: &mut gpui::TestAppContext) {
-    let (_, window, mut visual) = opened(cx, CATALOG, "prose fn here\n\n```rust\nlet mut\n```\n");
+    let (_, window, mut visual) = opened(cx, &CATALOG, "prose fn here\n\n```rust\nlet mut\n```\n");
 
     assert_eq!(
         marks(window, &mut visual),
@@ -62,7 +62,7 @@ fn a_rust_block_colours_its_keywords_and_leaves_prose(cx: &mut gpui::TestAppCont
 
 /// The colours of `text` once opened.
 fn coloured(cx: &mut TestAppContext, text: &str) -> Vec<(usize, usize, ColorToken)> {
-    let (_, window, mut visual) = opened(cx, CATALOG, text);
+    let (_, window, mut visual) = opened(cx, &CATALOG, text);
     marks(window, &mut visual)
 }
 
@@ -186,7 +186,7 @@ fn the_info_word_matches_in_any_case(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_fence_text_is_never_lexed(cx: &mut TestAppContext) {
-    let (_, window, mut visual) = opened(cx, CATALOG, "```rs mut\nlet\n```\n");
+    let (_, window, mut visual) = opened(cx, &CATALOG, "```rs mut\nlet\n```\n");
 
     assert_eq!(marks(window, &mut visual), [(10, 13, K)]);
     visual.simulate_keystrokes("cmd-up");
@@ -201,7 +201,7 @@ fn the_fence_text_is_never_lexed(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn typing_recolours_the_block(cx: &mut TestAppContext) {
-    let (_, window, mut visual) = opened(cx, CATALOG, "```rust\nle\n```\n");
+    let (_, window, mut visual) = opened(cx, &CATALOG, "```rust\nle\n```\n");
     assert_eq!(marks(window, &mut visual), []);
 
     visual.simulate_keystrokes("cmd-up down right right");
@@ -215,7 +215,7 @@ fn typing_recolours_the_block(cx: &mut TestAppContext) {
 #[gpui::test]
 fn typing_in_a_large_block_with_colours_rebuilds_one_line(cx: &mut TestAppContext) {
     let text = format!("a\n\n```rust\n{}```\n\nb\n", "let x = 1;\n".repeat(50));
-    let (_, window, mut visual) = opened(cx, CATALOG, &text);
+    let (_, window, mut visual) = opened(cx, &CATALOG, &text);
     visual.simulate_keystrokes("cmd-up down down down down right");
     visual.run_until_parked();
     let coloured = marks(window, &mut visual).len();
@@ -234,7 +234,7 @@ fn typing_in_a_large_block_with_colours_rebuilds_one_line(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_changed_info_word_clears_the_block(cx: &mut TestAppContext) {
-    let (_, window, mut visual) = opened(cx, CATALOG, "```rust\nlet\n```\n");
+    let (_, window, mut visual) = opened(cx, &CATALOG, "```rust\nlet\n```\n");
     assert_eq!(marks(window, &mut visual), [(8, 11, K)]);
 
     let buffer =
@@ -257,7 +257,7 @@ fn each_block_colours_and_the_prose_between_stays_plain(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn switching_the_feature_off_clears_the_colours_and_on_restores_them(cx: &mut TestAppContext) {
-    let (fs, window, mut visual) = opened(cx, CATALOG, "```rust\nlet\n```\n");
+    let (fs, window, mut visual) = opened(cx, &CATALOG, "```rust\nlet\n```\n");
     let editor = editor(&window, &mut visual);
     let runs = |visual: &mut VisualTestContext| {
         editor.read_with(visual, |editor, _| editor.line_colors(1).1)

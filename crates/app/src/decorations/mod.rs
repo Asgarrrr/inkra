@@ -31,6 +31,14 @@ impl LayerId {
     pub(crate) const fn new(feature: FeatureId, name: &'static str) -> Self {
         Self { feature, name }
     }
+
+    pub(crate) const fn feature(self) -> FeatureId {
+        self.feature
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        self.name
+    }
 }
 
 pub(crate) struct LayerDecl {

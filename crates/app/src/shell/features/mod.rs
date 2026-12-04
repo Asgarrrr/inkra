@@ -132,15 +132,9 @@ impl AppShell {
 
     /// Every feature's layers, in catalog then manifest order (decoration layer spec, D10).
     pub(super) fn declare_layers(features: &Registry, cx: &mut App) {
-        let catalog = features.catalog();
-        debug_assert!(
-            catalog
-                .iter()
-                .all(|manifest| manifest.layers.is_empty() || manifest.after_first_frame),
-            "a feature with layers activates after the first frame (decoration layer spec, D8)"
-        );
+        let manifests = features.catalog().manifests();
         decorations::declare(
-            catalog.iter().flat_map(|manifest| manifest.layers.iter()),
+            manifests.iter().flat_map(|manifest| manifest.layers.iter()),
             cx,
         );
     }

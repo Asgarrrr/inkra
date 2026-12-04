@@ -1,0 +1,97 @@
+//! A list of manifests whose string rules held when the crate compiled (feature registry spec, D3).
+
+use inkra_layout::ViewId;
+
+use super::Manifest;
+use crate::pane::{CORE_PANES, PaneDecl};
+
+pub(crate) struct Catalog(&'static [&'static Manifest]);
+
+impl Catalog {
+    /// Evaluated in a `static`, so a broken rule fails the build.
+    pub(crate) const fn new(manifests: &'static [&'static Manifest]) -> Self {
+        let mut rest = manifests;
+        while let [manifest, later @ ..] = rest {
+            check_layers(manifest);
+            check_panes(manifest, later);
+            let mut others = later;
+            while let [other, tail @ ..] = others {
+                assert!(
+                    !same(manifest.id.name(), other.id.name()),
+                    "two features share an id"
+                );
+                others = tail;
+            }
+            rest = later;
+        }
+        Self(manifests)
+    }
+
+    pub(crate) fn manifests(&self) -> &'static [&'static Manifest] {
+        self.0
+    }
+}
+
+const fn check_layers(manifest: &Manifest) {
+    assert!(
+        manifest.layers.is_empty() || manifest.after_first_frame,
+        "a feature with layers activates after the first frame"
+    );
+    let mut layers = manifest.layers;
+    while let [layer, rest @ ..] = layers {
+        assert!(
+            same(layer.id.feature().name(), manifest.id.name()),
+            "a layer is its own manifest's"
+        );
+        let mut others = rest;
+        while let [other, tail @ ..] = others {
+            assert!(
+                !same(layer.id.name(), other.id.name()),
+                "two layers of a feature share a name"
+            );
+            others = tail;
+        }
+        layers = rest;
+    }
+}
+
+/// `manifest`'s panes against the core panes, its own others, and every pane of `later`.
+const fn check_panes(manifest: &Manifest, later: &[&Manifest]) {
+    let mut panes = manifest.panes;
+    while let [pane, rest @ ..] = panes {
+        assert!(
+            !holds(CORE_PANES, pane.id),
+            "a feature pane takes a core pane's view id"
+        );
+        let mut shared = holds(rest, pane.id);
+        let mut others = later;
+        while let [other, tail @ ..] = others {
+            shared = shared || holds(other.panes, pane.id);
+            others = tail;
+        }
+        assert!(!shared, "two panes share a view id");
+        panes = rest;
+    }
+}
+
+const fn holds(mut panes: &[&PaneDecl], view: ViewId) -> bool {
+    while let [pane, rest @ ..] = panes {
+        if same(pane.id.name(), view.name()) {
+            return true;
+        }
+        panes = rest;
+    }
+    false
+}
+
+/// `==` on `str` is not `const`.
+const fn same(a: &str, b: &str) -> bool {
+    let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
+    while let ([x, a_rest @ ..], [y, b_rest @ ..]) = (a, b) {
+        if *x != *y {
+            return false;
+        }
+        (a, b) = (a_rest, b_rest);
+    }
+    a.is_empty() && b.is_empty()
+}

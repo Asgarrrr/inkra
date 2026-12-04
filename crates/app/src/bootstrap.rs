@@ -305,7 +305,7 @@ pub fn run() {
 
         let loaded = install_settings(&RealFs, &launched, cx);
         let features = Registry::new(
-            BUILTIN,
+            &BUILTIN,
             loaded
                 .as_ref()
                 .map_or(&Switches::default(), |loaded| &loaded.settings.features),

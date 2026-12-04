@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::{Action, AnyEntity, Subscription};
 use inkra_layout::ViewId;
 
-use super::{BUILTIN, FeatureId, Manifest};
+use super::{BUILTIN, Catalog, FeatureId, Manifest};
 use crate::pane::PaneDecl;
 use crate::settings::Switches;
 use crate::shell::FeatureCx;
@@ -14,7 +14,7 @@ use crate::shell::FeatureCx;
 pub(crate) type Handler = dyn Fn(&dyn Action, &mut FeatureCx);
 
 pub(crate) struct Registry {
-    catalog: &'static [&'static Manifest],
+    catalog: &'static Catalog,
     /// Index-aligned with `catalog`.
     slots: Vec<Slot>,
     /// The shell's first frame is drawn: an `after_first_frame` feature switched on activates at once.
@@ -57,8 +57,9 @@ fn wanted(manifest: &Manifest, switches: &Switches) -> bool {
 }
 
 impl Registry {
-    pub(crate) fn new(catalog: &'static [&'static Manifest], switches: &Switches) -> Self {
+    pub(crate) fn new(catalog: &'static Catalog, switches: &Switches) -> Self {
         let slots = catalog
+            .manifests()
             .iter()
             .map(|manifest| {
                 if wanted(manifest, switches) {
@@ -75,20 +76,21 @@ impl Registry {
         }
     }
 
-    pub(crate) fn disabled(catalog: &'static [&'static Manifest]) -> Self {
+    pub(crate) fn disabled(catalog: &'static Catalog) -> Self {
         Self {
             catalog,
-            slots: catalog.iter().map(|_| Slot::Off).collect(),
+            slots: catalog.manifests().iter().map(|_| Slot::Off).collect(),
             launched: false,
         }
     }
 
-    pub(crate) fn catalog(&self) -> &'static [&'static Manifest] {
+    pub(crate) fn catalog(&self) -> &'static Catalog {
         self.catalog
     }
 
     pub(crate) fn enabled(&self) -> impl Iterator<Item = &'static Manifest> + '_ {
         self.catalog
+            .manifests()
             .iter()
             .zip(&self.slots)
             .filter(|(_, slot)| !matches!(slot, Slot::Off))
@@ -104,6 +106,7 @@ impl Registry {
     /// The dormant feature that declares `view`; `None` if it is core, off or active.
     pub(crate) fn dormant_owner(&self, view: ViewId) -> Option<FeatureId> {
         self.catalog
+            .manifests()
             .iter()
             .zip(&self.slots)
             .find(|(manifest, slot)| {
@@ -122,6 +125,7 @@ impl Registry {
             return Vec::new();
         }
         self.catalog
+            .manifests()
             .iter()
             .zip(&self.slots)
             .filter(|(manifest, slot)| manifest.after_first_frame && matches!(slot, Slot::Dormant))
@@ -133,7 +137,7 @@ impl Registry {
     /// for the caller to drop once its modal is closed.
     pub(crate) fn apply(&mut self, switches: &Switches) -> Vec<(FeatureId, Slot)> {
         let mut replaced = Vec::new();
-        for (manifest, slot) in self.catalog.iter().zip(&mut self.slots) {
+        for (manifest, slot) in self.catalog.manifests().iter().zip(&mut self.slots) {
             let wanted = wanted(manifest, switches);
             if wanted == matches!(slot, Slot::Off) {
                 let new = if wanted { Slot::Dormant } else { Slot::Off };
@@ -144,7 +148,7 @@ impl Registry {
     }
 
     pub(crate) fn manifest(&self, id: FeatureId) -> &'static Manifest {
-        self.catalog[self.index(id)]
+        self.catalog.manifests()[self.index(id)]
     }
 
     pub(crate) fn slot(&self, id: FeatureId) -> &Slot {
@@ -169,7 +173,12 @@ impl Registry {
     }
 
     fn index(&self, id: FeatureId) -> usize {
-        let Some(index) = self.catalog.iter().position(|manifest| manifest.id == id) else {
+        let Some(index) = self
+            .catalog
+            .manifests()
+            .iter()
+            .position(|manifest| manifest.id == id)
+        else {
             panic!("{} is not in this registry's catalog", id.name());
         };
         index
@@ -178,6 +187,6 @@ impl Registry {
 
 impl Default for Registry {
     fn default() -> Self {
-        Self::new(BUILTIN, &Switches::default())
+        Self::new(&BUILTIN, &Switches::default())
     }
 }

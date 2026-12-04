@@ -13,7 +13,7 @@ use gpui::{
 use inkra_layout::{Side, ViewId};
 use inkra_text::{Buffer, ByteOffset};
 
-use super::{CommandDecl, FeatureId, Manifest};
+use super::{Catalog, CommandDecl, FeatureId, Manifest};
 use crate::decorations::{self, Chunk, LayerDecl, LayerId, MarkStyle, TextChange};
 use crate::pane::{Pane, PaneDecl, PaneHeader, boxed};
 use crate::shell::Activation;
@@ -171,11 +171,11 @@ pub(crate) static TODO_FAKE: Manifest = Manifest {
     activate: |fcx| fcx.on_text_change(TODO_LAYER, todo_listener),
 };
 
-pub(crate) static CATALOG: &[&Manifest] = &[&PING_FAKE];
-pub(crate) static EAGER_CATALOG: &[&Manifest] = &[&EAGER_FAKE];
+pub(crate) static CATALOG: Catalog = Catalog::new(&[&PING_FAKE]);
+pub(crate) static EAGER_CATALOG: Catalog = Catalog::new(&[&EAGER_FAKE]);
 /// Backlinks first, so the fake pane docks right after it, as a second feature pane would.
-pub(crate) static PANE_CATALOG: &[&Manifest] = &[&crate::backlinks::MANIFEST, &PANE_FAKE];
-pub(crate) static TODO_CATALOG: &[&Manifest] = &[&PING_FAKE, &TODO_FAKE];
+pub(crate) static PANE_CATALOG: Catalog = Catalog::new(&[&crate::backlinks::MANIFEST, &PANE_FAKE]);
+pub(crate) static TODO_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &TODO_FAKE]);
 
 fn activate_ping(fcx: &mut Activation) {
     let ping = fcx.new(|_| Ping { count: 0 });

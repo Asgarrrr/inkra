@@ -144,7 +144,7 @@ fn restart_with_backlinks_disabled_restores_without_it(cx: &mut TestAppContext) 
     .features;
     let launched = Launch::Vault(Vault::new(Path::new("/vault")), Some(SESSION.into()), None);
 
-    let (window, mut cx) = launch_as(cx, &fs, launched, Registry::new(BUILTIN, &switches));
+    let (window, mut cx) = launch_as(cx, &fs, launched, Registry::new(&BUILTIN, &switches));
     cx.run_until_parked();
 
     assert_gone(&window, &mut cx);

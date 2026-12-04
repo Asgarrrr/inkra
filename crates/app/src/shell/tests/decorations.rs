@@ -13,7 +13,7 @@ use super::features::{shell_with, switch};
 use super::{at, editor, open};
 use crate::decorations;
 use crate::feature::fakes::{self, CATALOG, TODO_CATALOG, TODO_LAYER};
-use crate::feature::{Manifest, Registry};
+use crate::feature::{Catalog, Registry};
 use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::test_support;
@@ -21,7 +21,7 @@ use crate::test_support;
 /// `/vault/a.md` holding `text`, open and focused behind a launched shell with `catalog`, and its disk.
 pub(super) fn opened(
     cx: &mut TestAppContext,
-    catalog: &'static [&'static Manifest],
+    catalog: &'static Catalog,
     text: &str,
 ) -> (Arc<MemFs>, WindowHandle<AppShell>, VisualTestContext) {
     let (fs, window, mut visual) = shell_with(cx, Registry::new(catalog, &Switches::default()));
@@ -51,7 +51,7 @@ fn warning_runs(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> V
 
 #[gpui::test]
 fn the_test_feature_colours_its_words_once_launched(cx: &mut TestAppContext) {
-    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO\n");
+    let (_, window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b TODO\n");
 
     assert_eq!(
         warning_runs(window, &mut visual),
@@ -64,7 +64,7 @@ fn the_test_feature_colours_its_words_once_launched(cx: &mut TestAppContext) {
 fn a_note_opens_with_the_colours_and_seed_from_its_open_function(cx: &mut TestAppContext) {
     fakes::set_silent(true);
     fakes::set_unbounded(true);
-    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "TODO a TODO\n");
+    let (_, window, mut visual) = opened(cx, &TODO_CATALOG, "TODO a TODO\n");
 
     assert_eq!(fakes::heard(), ["opened+fresh"]);
     assert_eq!(
@@ -75,7 +75,7 @@ fn a_note_opens_with_the_colours_and_seed_from_its_open_function(cx: &mut TestAp
 
 #[gpui::test]
 fn each_change_is_heard_once(cx: &mut TestAppContext) {
-    let (_, _window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO\n");
+    let (_, _window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b TODO\n");
     assert_eq!(fakes::heard(), ["opened+fresh"]);
 
     visual.simulate_input("x");
@@ -85,7 +85,7 @@ fn each_change_is_heard_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_change_outside_the_gates_is_heard(cx: &mut TestAppContext) {
-    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO\n");
+    let (_, window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b TODO\n");
     fakes::heard();
 
     let buffer =
@@ -105,7 +105,7 @@ fn a_change_outside_the_gates_is_heard(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_feature_without_layers_tracks_no_buffer(cx: &mut TestAppContext) {
-    let (_, _window, mut visual) = opened(cx, CATALOG, "a TODO b TODO\n");
+    let (_, _window, mut visual) = opened(cx, &CATALOG, "a TODO b TODO\n");
 
     visual.simulate_input("x");
     visual.run_until_parked();
@@ -117,7 +117,7 @@ fn a_feature_without_layers_tracks_no_buffer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_late_publish_lands_mapped(cx: &mut TestAppContext) {
     fakes::set_delay(Some(DELAY));
-    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "ODO\n");
+    let (_, window, mut visual) = opened(cx, &TODO_CATALOG, "ODO\n");
     visual.executor().advance_clock(DELAY);
     visual.simulate_keystrokes("cmd-up");
 
@@ -138,7 +138,7 @@ fn a_late_publish_lands_mapped(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_overflow_sends_lost_and_a_full_publish_restores_the_colours(cx: &mut TestAppContext) {
     fakes::set_delay(Some(DELAY));
-    let (_, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO\n");
+    let (_, window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b TODO\n");
     fakes::set_delay(None);
 
     let buffer =
@@ -184,7 +184,7 @@ fn a_released_buffer_drops_its_entry_and_a_late_publish_is_a_no_op(cx: &mut Test
 
 #[gpui::test]
 fn switching_off_removes_the_colours_and_on_restores_them(cx: &mut TestAppContext) {
-    let (fs, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO\n");
+    let (fs, window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b TODO\n");
 
     switch(&fs, "todo_fake", false, &mut visual);
     assert_eq!(warning_runs(window, &mut visual), [(13, false)]);
@@ -202,7 +202,7 @@ fn switching_off_removes_the_colours_and_on_restores_them(cx: &mut TestAppContex
 #[gpui::test]
 fn a_late_publish_after_the_switch_off_draws_nothing(cx: &mut TestAppContext) {
     fakes::set_delay(Some(DELAY));
-    let (fs, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b\n");
+    let (fs, window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b\n");
     visual.executor().advance_clock(DELAY);
     visual.simulate_keystrokes("cmd-up");
 
@@ -227,7 +227,7 @@ fn a_late_publish_after_the_switch_off_draws_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_late_publish_across_an_off_on_switch_skips_the_chunk_an_edit_reached(cx: &mut TestAppContext) {
     fakes::set_delay(Some(DELAY));
-    let (fs, window, mut visual) = opened(cx, TODO_CATALOG, "a TODO b TODO c\n");
+    let (fs, window, mut visual) = opened(cx, &TODO_CATALOG, "a TODO b TODO c\n");
     visual.executor().advance_clock(DELAY);
     visual.simulate_keystrokes("cmd-up");
 

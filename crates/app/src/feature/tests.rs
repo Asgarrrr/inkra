@@ -7,6 +7,7 @@ use super::fakes::{
 };
 use super::{BUILTIN, Catalog, FeatureId, Manifest};
 use crate::decorations::{LayerDecl, LayerId};
+use crate::pane::PaneDecl;
 use crate::shell::FILES_PANE;
 
 /// Every catalog a shell is built from.
@@ -41,6 +42,10 @@ fn catalog(manifests: Vec<Manifest>) -> Catalog {
         .map(|manifest| &*Box::leak(Box::new(manifest)))
         .collect();
     Catalog::new(manifests.leak())
+}
+
+fn panes(decls: &[&'static PaneDecl]) -> &'static [&'static PaneDecl] {
+    decls.to_vec().leak()
 }
 
 fn layers(ids: &[LayerId]) -> &'static [LayerDecl] {
@@ -113,7 +118,7 @@ fn a_catalog_with_one_id_twice_is_refused() {
 #[should_panic(expected = "a feature pane takes a core pane's view id")]
 fn a_feature_pane_on_a_core_view_is_refused() {
     catalog(vec![Manifest {
-        panes: &[&FILES_PANE],
+        panes: panes(&[&FILES_PANE]),
         ..manifest("files_again")
     }]);
 }
@@ -123,12 +128,12 @@ fn a_feature_pane_on_a_core_view_is_refused() {
 fn two_features_with_one_pane_are_refused() {
     catalog(vec![
         Manifest {
-            panes: &[&PANE_FAKE_DECL],
+            panes: panes(&[&PANE_FAKE_DECL]),
             ..manifest("first")
         },
         manifest("between"),
         Manifest {
-            panes: &[&PANE_FAKE_DECL],
+            panes: panes(&[&PANE_FAKE_DECL]),
             ..manifest("second")
         },
     ]);

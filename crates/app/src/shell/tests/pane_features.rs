@@ -25,7 +25,7 @@ fn pane_shell(cx: &mut TestAppContext) -> (Arc<MemFs>, WindowHandle<AppShell>, V
     let fs = Arc::new(MemFs::new());
     fs.insert_file("/vault/a.md", "alpha");
     cx.update(|cx| cx.bind_keys(key_bindings()));
-    let features = Registry::new(fakes::PANE_CATALOG, &Switches::default());
+    let features = Registry::new(&fakes::PANE_CATALOG, &Switches::default());
     let (window, _sidebar, _notes) = open_vault_with(cx, Arc::clone(&fs) as Arc<dyn Fs>, features);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();

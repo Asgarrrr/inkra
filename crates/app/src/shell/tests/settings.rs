@@ -31,7 +31,7 @@ fn adopted(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (bool,
 #[gpui::test]
 fn a_broken_settings_file_keeps_every_setting(cx: &mut TestAppContext) {
     let (fs, window, mut visual) =
-        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
     fs.insert_file(
         SETTINGS,
         r#"{"theme":"Flexoki Dark","code_block_wrap":true,"features":{"ping_fake":false}}"#,
@@ -70,8 +70,10 @@ fn with_pane(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (boo
 /// A removed file is a missing one: it reads as the base, silently, so nothing changes.
 #[gpui::test]
 fn a_removed_file_keeps_every_setting_until_an_empty_one(cx: &mut TestAppContext) {
-    let (fs, window, mut visual) =
-        shell_with(cx, Registry::new(fakes::PANE_CATALOG, &Switches::default()));
+    let (fs, window, mut visual) = shell_with(
+        cx,
+        Registry::new(&fakes::PANE_CATALOG, &Switches::default()),
+    );
     fs.insert_file(
         SETTINGS,
         r#"{"theme":"Flexoki Dark","code_block_wrap":true,"features":{"pane_fake":false}}"#,
@@ -94,7 +96,7 @@ fn a_removed_file_keeps_every_setting_until_an_empty_one(cx: &mut TestAppContext
 #[gpui::test]
 fn a_bad_value_read_twice_shows_one_notice(cx: &mut TestAppContext) {
     let (fs, window, mut visual) =
-        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
     fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
     visual.run_until_parked();
     let first = notice(&window, &mut visual).expect("a notice");
@@ -114,7 +116,7 @@ const OTHER: &str = "/vault/.inkra/notes.txt";
 #[gpui::test]
 fn a_dismissed_fault_stays_dismissed_when_another_config_file_changes(cx: &mut TestAppContext) {
     let (fs, window, mut visual) =
-        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
     fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
     visual.run_until_parked();
     assert!(notice(&window, &mut visual).is_some());
@@ -147,7 +149,7 @@ fn a_save_failure_stays_when_another_config_file_changes(cx: &mut TestAppContext
 #[gpui::test]
 fn a_fault_fixed_then_broken_again_speaks_again(cx: &mut TestAppContext) {
     let (fs, window, mut visual) =
-        shell_with(cx, Registry::new(fakes::CATALOG, &Switches::default()));
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
     fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
     visual.run_until_parked();
     let fault = notice(&window, &mut visual).expect("a notice");

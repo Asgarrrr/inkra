@@ -85,7 +85,7 @@ fn conflicts(core: &[KeyBinding], features: &[KeyBinding], known: &[&Manifest]) 
 
 fn known() -> Vec<&'static Manifest> {
     let fakes = [&PING_FAKE, &CLASH_FAKE, &UNDO_FAKE, &CHORD_FAKE, &TWIN_FAKE];
-    BUILTIN.iter().copied().chain(fakes).collect()
+    BUILTIN.manifests().iter().copied().chain(fakes).collect()
 }
 
 fn fake_conflicts(manifests: &[&Manifest]) -> usize {
@@ -94,7 +94,7 @@ fn fake_conflicts(manifests: &[&Manifest]) -> usize {
 
 #[test]
 fn builtin_feature_keys_clash_with_no_core_key() {
-    assert_eq!(fake_conflicts(BUILTIN), 0);
+    assert_eq!(fake_conflicts(BUILTIN.manifests()), 0);
 }
 
 #[test]
