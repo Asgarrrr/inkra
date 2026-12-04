@@ -78,11 +78,9 @@ impl Registry {
                 feature.name()
             );
         }
-        let shared = catalog.shared_action();
-        assert!(
-            shared.is_none(),
-            "two commands or move actions share {shared:?}"
-        );
+        if let Some(action) = catalog.shared_action() {
+            panic!("two commands or move actions share {action}");
+        }
         let slots = catalog
             .manifests()
             .iter()
