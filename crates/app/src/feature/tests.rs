@@ -168,6 +168,19 @@ fn two_layers_with_one_name_are_refused() {
 }
 
 #[test]
+fn two_layers_with_distinct_names_are_accepted() {
+    let feature = FeatureId::new("marker");
+    catalog(vec![Manifest {
+        after_first_frame: true,
+        layers: layers(&[
+            LayerId::new(feature, "marks"),
+            LayerId::new(feature, "other"),
+        ]),
+        ..manifest("marker")
+    }]);
+}
+
+#[test]
 #[should_panic(expected = "a layer is its own manifest's")]
 fn a_layer_of_another_feature_is_refused() {
     let theirs = LayerId::new(FeatureId::new("theirs"), "marks");
