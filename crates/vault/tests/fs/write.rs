@@ -145,11 +145,13 @@ fn a_save_under_missing_folders_fails_until_create_parents() {
                 outcome(block_on(fs.create_parents(&note))),
                 outcome(block_on(fs.create_parents(&note))),
             ];
+            let chain = [listed(fs, root), listed(fs, &root.join("f"))];
             let saved = block_on(fs.save(&note, "ours", absent())).expect("save");
             (
                 refused,
                 after_refusal,
                 parents,
+                chain,
                 saved.preserved,
                 read(fs, &note),
                 listed(fs, &folder),
@@ -159,6 +161,7 @@ fn a_save_under_missing_folders_fails_until_create_parents() {
             Some(ErrorKind::NotFound),
             Vec::new(),
             [Ok(()), Ok(())],
+            [entries([("f", Kind::Dir)]), entries([("g", Kind::Dir)])],
             None,
             Some("ours".to_owned()),
             entries([("note.md", Kind::Note)]),
@@ -262,6 +265,23 @@ fn replace_bytes_creates_missing_folders_and_overwrites_any_bytes() {
     );
 }
 
+/// `RealFs` renames a temp over the file, so a cache's identity never survives its rewrite.
+#[test]
+fn replace_bytes_gives_the_file_a_new_identity() {
+    on_both(
+        "replace-identity",
+        |fs, root| {
+            let file = root.join("a.json");
+            put(fs, &file, "one");
+            let before = listed_identity(fs, &file);
+            put(fs, &file, "two");
+            let after = listed_identity(fs, &file);
+            (before.is_some() && after.is_some(), before != after)
+        },
+        &(true, true),
+    );
+}
+
 #[test]
 fn remove_file_removes_a_file_and_a_missing_one_is_ok() {
     on_both(
@@ -320,6 +340,7 @@ fn a_folder_rename_moves_its_subtree_with_its_identity() {
             block_on(fs.rename(&from, &to)).expect("rename the folder");
             (
                 listed(fs, root),
+                listed(fs, &to),
                 read(fs, &to.join("plan.md")),
                 read(fs, &to.join("deep/x.md")),
                 read(fs, &from.join("plan.md")),
@@ -328,6 +349,7 @@ fn a_folder_rename_moves_its_subtree_with_its_identity() {
         },
         &(
             entries([("archive", Kind::Dir)]),
+            entries([("deep", Kind::Dir), ("plan.md", Kind::Note)]),
             Some("p".to_owned()),
             Some("x".to_owned()),
             None,

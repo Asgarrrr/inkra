@@ -203,6 +203,40 @@ fn trash_of_a_missing_note_reports_an_error() {
 }
 
 #[test]
+fn trash_takes_a_folder_with_its_subtree() {
+    let fs = MemFs::new();
+    fs.insert_file("/vault/f/child.md", "child");
+
+    block_on(fs.trash(Path::new("/vault/f"))).expect("trash");
+
+    assert_eq!(
+        fs.trashed(Path::new("/vault/f/child.md")).as_deref(),
+        Some("child")
+    );
+    assert!(
+        block_on(fs.read_dir(Path::new("/vault")))
+            .expect("read_dir")
+            .is_empty()
+    );
+}
+
+#[test]
+#[should_panic(expected = "MemFs fixture")]
+fn a_fixture_file_over_a_folder_panics() {
+    let fs = MemFs::new();
+    fs.insert_dir("/vault/f");
+    fs.insert_file("/vault/f", "x");
+}
+
+#[test]
+#[should_panic(expected = "MemFs fixture")]
+fn a_fixture_folder_over_a_file_panics() {
+    let fs = MemFs::new();
+    fs.insert_file("/vault/a.md", "a");
+    fs.insert_dir("/vault/a.md");
+}
+
+#[test]
 fn insert_dir_creates_its_parents() {
     let fs = MemFs::new();
     fs.insert_dir("/vault/a/b");

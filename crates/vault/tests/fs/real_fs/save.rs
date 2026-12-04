@@ -223,22 +223,6 @@ fn save_preserves_an_external_edit_that_kept_the_size() {
     assert_eq!(fs::read_to_string(&note).expect("read"), "ours");
 }
 
-/// On a local disk the write fails too; the guard's mark is that the error names the note, not a temp file.
-#[test]
-fn save_whose_stat_fails_reports_the_note_and_writes_nothing() {
-    let dir = TempDir::new("stat-fails");
-    let plain = dir.0.join("plain.txt");
-    fs::write(&plain, "plain").expect("write");
-    let note = plain.join("note.md");
-
-    let Err(VaultError::Io { path, .. }) = block_on(RealFs.save(&note, "ours", absent())) else {
-        panic!("a stat under a plain file must fail the save");
-    };
-
-    assert_eq!(path, note);
-    assert_eq!(names(&dir.0), ["plain.txt"]);
-}
-
 #[test]
 fn a_failed_preserve_leaves_the_file_untouched() {
     let dir = TempDir::new("preserve-fails");

@@ -4,13 +4,14 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use futures::executor::block_on;
-use inkra_vault::{Fs, Kind, New, VaultError};
+use inkra_vault::{Fs, Kind, MAX_TEXT_BYTES, New, VaultError};
 
 use crate::{absent, listed, on_both, outcome};
 
 /// The outcome of each call the app or the walk branches on, set up through `fs` alone.
 fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<(&'static str, Result<(), Option<ErrorKind>>)> {
     let (a, b, folder) = (root.join("a.md"), root.join("b.md"), root.join("f"));
+    let gone = root.join("gone.md");
     block_on(fs.create(&a, New::Note)).expect("create a");
     block_on(fs.create(&b, New::Note)).expect("create b");
     block_on(fs.create(&folder, New::Dir)).expect("create f");
@@ -63,6 +64,83 @@ fn failure_kinds(fs: &dyn Fs, root: &Path) -> Vec<(&'static str, Result<(), Opti
             "rename a folder onto its own child",
             outcome(block_on(fs.rename(&folder, &folder.join("child.md")))),
         ),
+        (
+            "save onto a folder",
+            outcome(block_on(fs.save(&folder, "ours", absent()))),
+        ),
+        (
+            "replace_bytes onto a folder",
+            outcome(block_on(fs.replace_bytes(&folder, b"ours"))),
+        ),
+        ("load a folder", outcome(block_on(fs.load(&folder)))),
+        (
+            "read_bytes a folder",
+            outcome(block_on(fs.read_bytes(&folder, MAX_TEXT_BYTES))),
+        ),
+        (
+            "rename a missing note onto itself",
+            outcome(block_on(fs.rename(&gone, &gone))),
+        ),
+        (
+            "rename a note onto itself",
+            outcome(block_on(fs.rename(&a, &a))),
+        ),
+        (
+            "rename a missing note onto a note",
+            outcome(block_on(fs.rename(&gone, &a))),
+        ),
+        (
+            "load under a note",
+            outcome(block_on(fs.load(&a.join("x.md")))),
+        ),
+        (
+            "load two levels under a note",
+            outcome(block_on(fs.load(&a.join("g").join("x.md")))),
+        ),
+        (
+            "save under a note",
+            outcome(block_on(fs.save(&a.join("x.md"), "ours", absent()))),
+        ),
+        (
+            "create a note under a note",
+            outcome(block_on(fs.create(&a.join("x.md"), New::Note))),
+        ),
+        (
+            "create a folder under a note",
+            outcome(block_on(fs.create(&a.join("g"), New::Dir))),
+        ),
+        (
+            "read_dir under a note",
+            outcome(block_on(fs.read_dir(&a.join("g")))),
+        ),
+        (
+            "check_dir under a note",
+            outcome(block_on(fs.check_dir(&a.join("g")))),
+        ),
+        (
+            "remove_file under a note",
+            outcome(block_on(fs.remove_file(&a.join("x.md")))),
+        ),
+        (
+            "rename a note into a note",
+            outcome(block_on(fs.rename(&b, &a.join("x.md")))),
+        ),
+        (
+            "create_parents under a note",
+            outcome(block_on(fs.create_parents(&a.join("x.md")))),
+        ),
+        (
+            "create_parents two levels under a note",
+            outcome(block_on(fs.create_parents(&a.join("g").join("x.md")))),
+        ),
+        (
+            "replace_bytes under a note",
+            outcome(block_on(fs.replace_bytes(&a.join("x.json"), b"{}"))),
+        ),
+        (
+            "remove_file a missing file",
+            outcome(block_on(fs.remove_file(&gone))),
+        ),
     ]
 }
 
@@ -96,6 +174,56 @@ fn io_kinds() {
                 "rename a folder onto its own child",
                 failed(ErrorKind::AlreadyExists),
             ),
+            ("save onto a folder", failed(ErrorKind::IsADirectory)),
+            (
+                "replace_bytes onto a folder",
+                failed(ErrorKind::IsADirectory),
+            ),
+            ("load a folder", failed(ErrorKind::IsADirectory)),
+            ("read_bytes a folder", failed(ErrorKind::IsADirectory)),
+            (
+                "rename a missing note onto itself",
+                failed(ErrorKind::NotFound),
+            ),
+            ("rename a note onto itself", Ok(())),
+            (
+                "rename a missing note onto a note",
+                failed(ErrorKind::NotFound),
+            ),
+            ("load under a note", failed(ErrorKind::NotADirectory)),
+            (
+                "load two levels under a note",
+                failed(ErrorKind::NotADirectory),
+            ),
+            ("save under a note", failed(ErrorKind::NotADirectory)),
+            (
+                "create a note under a note",
+                failed(ErrorKind::NotADirectory),
+            ),
+            (
+                "create a folder under a note",
+                failed(ErrorKind::NotADirectory),
+            ),
+            ("read_dir under a note", failed(ErrorKind::NotADirectory)),
+            ("check_dir under a note", failed(ErrorKind::NotADirectory)),
+            ("remove_file under a note", failed(ErrorKind::NotADirectory)),
+            (
+                "rename a note into a note",
+                failed(ErrorKind::NotADirectory),
+            ),
+            (
+                "create_parents under a note",
+                failed(ErrorKind::AlreadyExists),
+            ),
+            (
+                "create_parents two levels under a note",
+                failed(ErrorKind::NotADirectory),
+            ),
+            (
+                "replace_bytes under a note",
+                failed(ErrorKind::AlreadyExists),
+            ),
+            ("remove_file a missing file", Ok(())),
         ],
     );
 }
@@ -136,15 +264,26 @@ fn a_failed_save_names_the_step_that_failed() {
     on_both(
         "failed-save",
         |fs, root| {
-            let rows = vec![(
-                "under a missing folder",
-                failed_save(fs, &root.join("f").join("a.md")),
-            )];
+            let (a, folder) = (root.join("a.md"), root.join("f"));
+            block_on(fs.create(&a, New::Note)).expect("create a");
+            block_on(fs.create(&folder, New::Dir)).expect("create f");
+            let rows = vec![
+                (
+                    "under a missing folder",
+                    failed_save(fs, &root.join("gone").join("a.md")),
+                ),
+                ("under a note", failed_save(fs, &a.join("x.md"))),
+                ("onto a folder", failed_save(fs, &folder)),
+            ];
             (rows, listed(fs, root))
         },
         &(
-            vec![("under a missing folder", (ErrorKind::NotFound, Named::Temp))],
-            Vec::<(String, Kind)>::new(),
+            vec![
+                ("under a missing folder", (ErrorKind::NotFound, Named::Temp)),
+                ("under a note", (ErrorKind::NotADirectory, Named::Note)),
+                ("onto a folder", (ErrorKind::IsADirectory, Named::Note)),
+            ],
+            vec![("a.md".to_owned(), Kind::Note), ("f".to_owned(), Kind::Dir)],
         ),
     );
 }
