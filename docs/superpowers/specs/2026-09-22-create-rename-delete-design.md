@@ -346,7 +346,9 @@ clears `current` when it matched, and emits:
 pub(crate) struct NoteClosed(pub(crate) EntryId);
 ```
 
-On failure it restores the note (`Lifecycle::trash_failed`), reports
+On failure it restores the note (`Lifecycle::trash_failed`), schedules an
+autosave if the note is dirty, whatever refused the trash (the trash cancelled a
+gone note's pending save; VAULT-01 review), reports
 `Failure { op: Trash, cause }` through `NoteStore::fail` (a log line and the
 notice "Couldn't move “a” to the Trash: <reason>"). That one `Failed` also
 rebinds a `Trashing` tab. Success-ordered, not

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use gpui::{App, Context, Task, prelude::*};
 use inkra_vault::{EntryId, Fs, Kind, Loaded, New, RelPath, Stamp, VaultError};
 
-use super::NoteStore;
 use super::session::{Lifecycle, PendingSave, Writer};
-use super::{Cause, NoteClosed, Op};
+use super::store::AUTOSAVE_DELAY;
+use super::{Cause, NoteClosed, NoteStore, Op};
 
 /// What a create did. `Refused` made nothing on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +52,10 @@ impl NoteStore {
             this.update(cx, |this, cx| {
                 if let Err(cause) = removed {
                     this.sessions.update(id, Lifecycle::trash_failed);
+                    // An open dirty note has a save pending, whatever refused the trash: `Drop` cancelled a gone note's.
+                    if this.is_dirty(id, cx) {
+                        this.schedule_save(id, AUTOSAVE_DELAY, cx);
+                    }
                     this.fail(id, Op::Trash, cause, cx);
                     return false;
                 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui::{Entity, Subscription, TestAppContext};
 use inkra_text::Buffer;
 use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{EntryId, Fs};
+use inkra_vault::{EntryId, Fs, New};
 
 use crate::buffer_events::Reloaded;
 use crate::test_support::{
@@ -443,6 +443,63 @@ async fn trashing_a_gone_note_whose_file_cannot_be_read_fails(cx: &mut TestAppCo
     assert!(notes.read_with(cx, |notes, _| notes.buffer_for(a).is_some()));
     assert_eq!(on_disk(&fs).as_deref(), Some("Xalpha"));
     assert_eq!(fs.trashed(Path::new(A)), None);
+}
+
+/// The trash cancelled its pending save; the failed trash schedules one again.
+#[gpui::test]
+async fn a_dirty_gone_note_whose_trash_fails_still_saves(cx: &mut TestAppContext) {
+    let (fs, notes, a, buffer) = open_a(cx).await;
+    fs.remove(Path::new(A));
+    cx.run_until_parked();
+    let _scan = fs.block_read_dir("/vault/f");
+    edit(&buffer, cx, "X");
+    autosave(cx);
+    edit(&buffer, cx, "Y");
+    fs.make_unreadable(A);
+
+    assert!(!notes.update(cx, |notes, cx| notes.trash(a, cx)).await);
+    fs.make_readable(A);
+    autosave(cx);
+
+    assert_eq!(on_disk(&fs).as_deref(), Some("YXalpha"));
+}
+
+/// Its own running write returns the entry mid-trash while newer text waits: the trash is refused, and
+/// the newer text still saves.
+#[gpui::test]
+async fn a_gone_note_back_and_dirty_mid_trash_saves_after_the_refusal(cx: &mut TestAppContext) {
+    let (fs, notes, a, buffer) = open_a(cx).await;
+    let (failed, _failures) = failures(&notes, cx);
+    fs.remove(Path::new(A));
+    cx.run_until_parked();
+    edit(&buffer, cx, "X");
+    let write = fs.block_save(A);
+    autosave(cx);
+    let scan = fs.block_read_dir("/vault/f");
+    drop(notes.update(cx, NoteStore::rescan));
+    let tree = fs.block_create("/vault/c.md");
+    let created = notes.update(cx, |notes, cx| notes.create(None, New::Note, "c", cx));
+    cx.run_until_parked();
+    edit(&buffer, cx, "Y");
+
+    let trashed = notes.update(cx, |notes, cx| notes.trash(a, cx));
+    write.release();
+    cx.run_until_parked();
+    scan.release();
+    cx.run_until_parked();
+    assert!(
+        !is_gone(&notes, cx, a),
+        "the write's re-key returned the entry"
+    );
+    tree.release();
+    cx.run_until_parked();
+
+    assert!(!trashed.await);
+    assert!(created.await.is_ok());
+    assert_eq!(*failed.borrow(), [(a, Op::Trash)]);
+    assert_eq!(on_disk(&fs).as_deref(), Some("Xalpha"));
+    autosave(cx);
+    assert_eq!(on_disk(&fs).as_deref(), Some("YXalpha"));
 }
 
 /// The note writes only UTF-8, so a file that is not UTF-8 is known not to be its last write.
