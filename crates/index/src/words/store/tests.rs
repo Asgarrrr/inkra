@@ -4,9 +4,11 @@ use std::sync::atomic::AtomicBool;
 
 use inkra_vault::EntryId;
 
-use super::{Words, WordsMerge, WordsSnapshot};
+use super::{Ordinals, Words, WordsMerge, WordsSnapshot};
 use crate::test_support::{id, vault};
 use crate::words::NoteWords;
+use crate::words::ordinal::{Alive, Ordinal};
+use crate::words::segment::Segment;
 use crate::words::shards::SHARDS;
 use crate::{NoteQuery, TermHit};
 
@@ -409,4 +411,14 @@ fn held_is_entries_of_the_picked_notes_with_their_lengths() {
         "a merged note, a fresh one and a re-set one"
     );
     assert_eq!(held, expected);
+}
+
+#[test]
+#[should_panic(expected = "more alive than held")]
+fn restore_refuses_more_alive_ordinals_than_the_segment_holds() {
+    let ids = ids(1);
+    let ordinal = Ordinal::new(0);
+    let ordinals: Ordinals = [(ids[0], ordinal)].into_iter().collect();
+    let alive: Alive = [ordinal].into_iter().collect();
+    let _ = Words::restore(Segment::default(), alive, ordinals, 1, 0);
 }
