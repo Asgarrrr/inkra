@@ -7,14 +7,12 @@ use crate::state::{Nest, Prev};
 
 use super::{Tokens, is_separator};
 
-/// Whether a regex's word ends at `at`, outside its parens: at a blank, `;`, `&`, `)`, a `<` or
-/// `>` that opens no process substitution, or the line end.
+/// Whether a regex's word ends at `at`, outside its parens: at a blank, `;`, `&`, `)` or the line
+/// end.
 fn ends_regex(bytes: &[u8], at: usize) -> bool {
-    match bytes.get(at) {
-        None => true,
-        Some(b'<' | b'>') => bytes.get(at + 1) != Some(&b'('),
-        Some(&byte) => byte.is_ascii_whitespace() || b";&)".contains(&byte),
-    }
+    bytes
+        .get(at)
+        .is_none_or(|&byte| byte.is_ascii_whitespace() || b";&)".contains(&byte))
 }
 
 /// Whether the `(` at `at` opens a process substitution, `<(` or `>(`.
