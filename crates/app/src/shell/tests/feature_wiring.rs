@@ -4,14 +4,16 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use super::features::{shell_with, switch};
 use super::{open, open_vault_with};
-use crate::feature::Registry;
-use crate::feature::fakes::wiring::{self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW};
+use crate::feature::fakes::wiring::{
+    self, FOREIGN_CATALOG, Foreign, HOLD_CATALOG, HOLD_FAKE_VIEW, Held, Rang,
+};
+use crate::feature::{FeatureHandle, Registry, fakes};
 use crate::keymap::key_bindings;
 use crate::settings::Switches;
 use crate::shell::AppShell;
@@ -55,16 +57,19 @@ fn wake(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
     woke
 }
 
-/// Whether the hold fake is dormant, and whether its pane has an entry.
-fn hold_state(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> (bool, bool) {
+fn ring(held: &Entity<Held>, cx: &mut VisualTestContext) {
+    held.update(cx, |_, cx| cx.emit(Rang));
+    cx.run_until_parked();
+}
+
+/// Whether the hold fake's pane has an entry, so its dock draws its body.
+fn has_entry(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
     window
         .update(cx, |shell, _, _| {
-            let dormant = shell.features.dormant_owner(HOLD_FAKE_VIEW).is_some();
-            let entry = shell
+            shell
                 .panes
                 .as_ref()
-                .is_some_and(|panes| panes.entries.contains_key(&HOLD_FAKE_VIEW));
-            (dormant, entry)
+                .is_some_and(|panes| panes.entries.contains_key(&HOLD_FAKE_VIEW))
         })
         .unwrap()
 }
@@ -75,15 +80,19 @@ fn a_panic_in_activate_leaves_the_feature_dormant_and_holding_nothing(cx: &mut T
     wiring::set_panic(true);
     assert!(!wake(window, &mut visual));
 
-    assert_eq!(hold_state(window, &mut visual), (true, false));
+    assert!(!has_entry(window, &mut visual));
     assert_eq!(wiring::held_alive(), [false]);
+    let modal = window
+        .update(&mut visual, |shell, _, _| shell.modal.is_some())
+        .unwrap();
+    assert!(!modal, "an activation opens no modal");
 
     wiring::set_panic(false);
     assert!(
         wake(window, &mut visual),
         "still dormant, so it activates again"
     );
-    assert_eq!(hold_state(window, &mut visual), (false, true));
+    assert!(has_entry(window, &mut visual));
     open(&window, &mut visual, b);
     assert_eq!(wiring::held_alive(), [false, true]);
     assert_eq!(
@@ -98,12 +107,17 @@ fn switching_off_releases_what_the_activation_wired(cx: &mut TestAppContext) {
     let (fs, window, mut visual, a, b) = hold_shell(cx);
     assert!(wake(window, &mut visual));
     open(&window, &mut visual, b);
+    let held = wiring::last_held().expect("the activation made it");
+    ring(&held, &mut visual);
     assert_eq!(
-        (wiring::held_alive(), wiring::shown_heard()),
-        (vec![true], 1)
+        (wiring::held_alive(), wiring::shown_heard(), wiring::rung()),
+        (vec![true], 1, 1)
     );
 
     switch(&fs, "hold_fake", false, &mut visual);
+    ring(&held, &mut visual);
+    assert_eq!(wiring::rung(), 1, "the subscription went with the handle");
+    drop(held);
     assert_eq!(wiring::held_alive(), [false], "only the handle held it");
 
     switch(&fs, "hold_fake", true, &mut visual);
@@ -114,6 +128,37 @@ fn switching_off_releases_what_the_activation_wired(cx: &mut TestAppContext) {
         (vec![false, true], 2),
         "one listener: the first activation's is gone"
     );
+}
+
+#[test]
+#[should_panic(expected = "ping_fake is not dormant at its finish")]
+fn a_second_begun_for_one_feature_panics_at_its_finish() {
+    let mut registry = Registry::new(&fakes::CATALOG, &Switches::default());
+    let (ping, _) = registry.enabled().next().expect("ping starts on");
+    let (first, second) = (registry.begin(ping), registry.begin(ping));
+    registry.finish(first.expect("dormant"), FeatureHandle::default());
+    registry.finish(second.expect("dormant"), FeatureHandle::default());
+}
+
+#[gpui::test]
+#[should_panic(expected = "ping_fake is not dormant at its finish")]
+fn a_finish_after_a_switch_off_panics(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    let begun = window
+        .update(&mut visual, |shell, _, _| {
+            let (ping, _) = shell.features.enabled().next().expect("ping starts on");
+            shell.features.begin(ping)
+        })
+        .unwrap()
+        .expect("dormant");
+    switch(&fs, "ping_fake", false, &mut visual);
+
+    window
+        .update(&mut visual, |shell, _, _| {
+            shell.features.finish(begun, FeatureHandle::default());
+        })
+        .unwrap();
 }
 
 /// A shell whose one feature wires `foreign` when the first frame is drawn.

@@ -73,7 +73,7 @@ impl FeatureCx<'_, '_> {
             Some(feature),
             delegate,
             move |shell, event: &E, window, cx| {
-                shell.with_feature(feature, window, cx, |mut fcx| on_pick(event, &mut fcx));
+                shell.timed(feature, window, cx, |mut fcx| on_pick(event, &mut fcx));
             },
         );
     }

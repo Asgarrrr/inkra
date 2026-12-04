@@ -15,7 +15,7 @@ fn open_letters<const KIND: u8>(
     window: WindowHandle<AppShell>,
     cx: &mut VisualTestContext,
 ) -> Option<Entity<Picker<Letters<KIND>>>> {
-    let picker = window
+    window
         .update(cx, |shell, window, cx| {
             shell.toggle_picker(
                 window,
@@ -23,13 +23,15 @@ fn open_letters<const KIND: u8>(
                 None,
                 |_| Letters::<KIND>::new(ROWS),
                 |_, _: &Dismissed, _, _| {},
-            )
+            );
         })
         .expect("the shell is open");
     cx.run_until_parked();
     cx.executor().advance_clock(DELAY);
     cx.run_until_parked();
-    picker
+    window
+        .update(cx, |shell, _, _| shell.modal_picker::<Letters<KIND>>())
+        .expect("the shell is open")
 }
 
 fn has_modal(window: WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {

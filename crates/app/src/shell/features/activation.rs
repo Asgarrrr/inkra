@@ -1,21 +1,21 @@
 //! `Activation`: what a feature wires up once, while it activates.
 
 use std::any::TypeId;
-use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 
 use gpui::{Action, App, AppContext as _, Context, Entity, EventEmitter};
 use inkra_layout::ViewId;
 use inkra_text::Buffer;
-use inkra_vault::EntryId;
+use inkra_vault::{EntryId, Vault};
 
 use super::{FeatureCx, NoteShown};
 use crate::decorations::{self, LayerId, TextChange};
 use crate::feature::{FeatureHandle, Manifest};
+use crate::index::IndexSync;
 use crate::pane::{Pane, PaneDecl, PaneEntry};
 
-/// Wiring during `activate`, released when the feature switches off; derefs as gpui's `Context` to `App`.
-/// It wires only what its manifest declares.
+/// Wiring during `activate`, released when the feature switches off. It wires only what its manifest
+/// declares, and it reads as `FeatureCx` does but acts on nothing: a command's handler opens a picker.
 pub(crate) struct Activation<'a, 'b> {
     fcx: FeatureCx<'a, 'b>,
     manifest: &'static Manifest,
@@ -28,22 +28,8 @@ pub(super) struct Wired {
     pub(super) panes: Vec<(ViewId, PaneEntry)>,
 }
 
-impl<'a, 'b> Deref for Activation<'a, 'b> {
-    type Target = FeatureCx<'a, 'b>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.fcx
-    }
-}
-
-impl DerefMut for Activation<'_, '_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.fcx
-    }
-}
-
 impl<'a, 'b> Activation<'a, 'b> {
-    pub(super) fn begin(fcx: FeatureCx<'a, 'b>, manifest: &'static Manifest) -> Self {
+    pub(super) fn wiring(fcx: FeatureCx<'a, 'b>, manifest: &'static Manifest) -> Self {
         Self {
             fcx,
             manifest,
@@ -60,6 +46,26 @@ impl<'a, 'b> Activation<'a, 'b> {
 }
 
 impl Activation<'_, '_> {
+    pub(crate) fn index(&self) -> Option<Entity<IndexSync>> {
+        self.fcx.index()
+    }
+
+    pub(crate) fn vault(&self) -> Option<Entity<Vault>> {
+        self.fcx.vault()
+    }
+
+    pub(crate) fn shown(&self) -> Option<EntryId> {
+        self.fcx.shown()
+    }
+
+    pub(crate) fn update<T: 'static, R>(
+        &mut self,
+        entity: &Entity<T>,
+        f: impl FnOnce(&mut T, &mut Context<T>) -> R,
+    ) -> R {
+        self.fcx.update(entity, f)
+    }
+
     /// `A` is one of the manifest's commands; `f` runs on each dispatch of it.
     ///
     /// # Panics
@@ -121,7 +127,7 @@ impl Activation<'_, '_> {
             entity,
             self.fcx.window,
             move |shell, _, event: &E, window, cx| {
-                shell.with_feature(feature, window, cx, |mut fcx| f(event, &mut fcx));
+                shell.timed(feature, window, cx, |mut fcx| f(event, &mut fcx));
             },
         );
         self.wired.handle.keep(subscription);
@@ -135,7 +141,7 @@ impl Activation<'_, '_> {
             &shell,
             self.fcx.window,
             move |shell, _, event: &NoteShown, window, cx| {
-                shell.with_feature(feature, window, cx, |mut fcx| f(event.0, &mut fcx));
+                shell.timed(feature, window, cx, |mut fcx| f(event.0, &mut fcx));
             },
         );
         self.wired.handle.keep(subscription);

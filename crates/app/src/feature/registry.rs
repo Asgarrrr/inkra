@@ -28,6 +28,12 @@ pub(crate) struct FeatureIx(usize);
 /// A dormant feature's activation under way; `finish` takes it once.
 pub(crate) struct Begun(FeatureIx);
 
+impl Begun {
+    pub(crate) fn feature(&self) -> FeatureIx {
+        self.0
+    }
+}
+
 pub(crate) enum Slot {
     Off,
     /// On, not yet activated: its first command activates it.
@@ -38,7 +44,7 @@ pub(crate) enum Slot {
 /// What one `apply` changed for one feature.
 pub(crate) enum Switched {
     On(FeatureIx),
-    /// The handle it held if it was active, for the caller to drop once its modal and panes are gone.
+    /// The handle it held if it was active.
     Off(FeatureIx, Option<FeatureHandle>),
 }
 
@@ -130,12 +136,10 @@ impl Registry {
             .flat_map(|(_, manifest)| manifest.panes.iter().copied())
     }
 
-    /// The dormant feature that declares `view`; `None` if it is core, off or active.
-    pub(crate) fn dormant_owner(&self, view: ViewId) -> Option<FeatureIx> {
+    /// The feature that declares `view`; `None` if it is core.
+    pub(crate) fn owner(&self, view: ViewId) -> Option<FeatureIx> {
         self.features()
-            .find(|(_, manifest, slot)| {
-                matches!(slot, Slot::Dormant) && manifest.panes.iter().any(|pane| pane.id == view)
-            })
+            .find(|(_, manifest, _)| manifest.panes.iter().any(|pane| pane.id == view))
             .map(|(feature, _, _)| feature)
     }
 
@@ -143,16 +147,14 @@ impl Registry {
         self.launched = true;
     }
 
-    /// The dormant `after_first_frame` features, once launched; none before.
-    pub(crate) fn due(&self) -> Vec<FeatureIx> {
+    /// The `after_first_frame` features that `begin`, once launched; none before.
+    pub(crate) fn due(&self) -> Vec<Begun> {
         if !self.launched {
             return Vec::new();
         }
         self.features()
-            .filter(|(_, manifest, slot)| {
-                manifest.after_first_frame && matches!(slot, Slot::Dormant)
-            })
-            .map(|(feature, _, _)| feature)
+            .filter(|(_, manifest, _)| manifest.after_first_frame)
+            .filter_map(|(feature, _, _)| self.begin(feature))
             .collect()
     }
 
@@ -181,8 +183,17 @@ impl Registry {
     }
 
     /// The one writer of `Active`.
+    ///
+    /// # Panics
+    /// If the slot is no longer dormant: a second `Begun` for the feature, or a switch-off since.
     pub(crate) fn finish(&mut self, Begun(feature): Begun, handle: FeatureHandle) {
-        self.slots[feature.0] = Slot::Active(handle);
+        let slot = &mut self.slots[feature.0];
+        assert!(
+            matches!(slot, Slot::Dormant),
+            "{} is not dormant at its finish",
+            self.catalog.manifests()[feature.0].id.name()
+        );
+        *slot = Slot::Active(handle);
     }
 
     pub(crate) fn manifest(&self, feature: FeatureIx) -> &'static Manifest {

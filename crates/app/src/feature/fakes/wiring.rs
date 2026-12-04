@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use gpui::{Entity, WeakEntity, actions};
+use gpui::{Entity, EventEmitter, WeakEntity, actions};
 use inkra_layout::{Side, ViewId};
 
 use super::{InputPane, PANE_FAKE, PANE_FAKE_DECL, PING_FAKE, PingFake, TODO_LAYER, todo_listener};
@@ -20,12 +20,17 @@ actions!(pick_fake, [PickFake]);
 thread_local! {
     static HELD: RefCell<Vec<WeakEntity<Held>>> = const { RefCell::new(Vec::new()) };
     static SHOWN: Cell<usize> = const { Cell::new(0) };
+    static RUNG: Cell<usize> = const { Cell::new(0) };
     static PANIC: Cell<bool> = const { Cell::new(false) };
     static FOREIGN: Cell<Foreign> = const { Cell::new(Foreign::Command) };
 }
 
-/// An entity that only `HOLD_FAKE`'s handle holds.
+/// An entity that only `HOLD_FAKE`'s handle holds; `HOLD_FAKE` hears each `Rang` it emits.
 pub(crate) struct Held;
+
+pub(crate) struct Rang;
+
+impl EventEmitter<Rang> for Held {}
 
 pub(crate) const HOLD_FAKE_VIEW: ViewId = ViewId::new("hold_fake");
 
@@ -39,7 +44,8 @@ pub(crate) static HOLD_FAKE_DECL: PaneDecl = PaneDecl {
     move_action: UnitAction::of::<MoveHoldFakeToOtherDock>(),
 };
 
-/// Wires an entity, a `NoteShown` listener and a pane, then panics if `set_panic` asked.
+/// Wires an entity and a subscription to it, a `NoteShown` listener and a pane, then panics if
+/// `set_panic` asked.
 pub(crate) static HOLD_FAKE: Manifest = Manifest {
     id: FeatureId::new("hold_fake"),
     default_on: true,
@@ -98,6 +104,7 @@ fn input(fcx: &mut Activation) -> Entity<InputPane> {
 fn activate_hold(fcx: &mut Activation) {
     let held = fcx.new(|_| Held);
     HELD.with_borrow_mut(|all| all.push(held.downgrade()));
+    fcx.subscribe(&held, |_: &Rang, _| RUNG.set(RUNG.get() + 1));
     fcx.on_note_shown(|_, _| SHOWN.set(SHOWN.get() + 1));
     let input = input(fcx);
     fcx.register_pane(&HOLD_FAKE_DECL, input);
@@ -118,6 +125,16 @@ fn activate_foreign(fcx: &mut Activation) {
 /// For each `HOLD_FAKE` activation on this thread, whether its entity is still alive.
 pub(crate) fn held_alive() -> Vec<bool> {
     HELD.with_borrow(|all| all.iter().map(|held| held.upgrade().is_some()).collect())
+}
+
+/// The last `HOLD_FAKE` activation's entity, while alive.
+pub(crate) fn last_held() -> Option<Entity<Held>> {
+    HELD.with_borrow(|all| all.last()?.upgrade())
+}
+
+/// How many `Rang` events reached `HOLD_FAKE` on this thread.
+pub(crate) fn rung() -> usize {
+    RUNG.get()
 }
 
 /// How many `NoteShown` events reached `HOLD_FAKE` on this thread.

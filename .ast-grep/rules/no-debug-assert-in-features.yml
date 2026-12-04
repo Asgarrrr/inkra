@@ -2,12 +2,15 @@
 id: no-debug-assert-in-features
 language: Rust
 severity: error
-message: "a `debug_assert!` in the feature registry: a release build skips it; use `assert!`, or make the state unrepresentable"
+message: "a `debug_assert!` in the feature registry, or an import of it under any name: a release build skips it; use `assert!`, or make the state unrepresentable"
 files:
   - crates/app/src/feature/**/*.rs
   - crates/app/src/shell/features/**/*.rs
 rule:
-  kind: macro_invocation
-  has:
-    field: macro
-    regex: '^(.*::)?debug_assert(_eq|_ne)?$'
+  any:
+    - kind: macro_invocation
+      has:
+        field: macro
+        regex: '^(.*::)?debug_assert(_eq|_ne)?$'
+    - kind: use_declaration
+      regex: '\bdebug_assert(_eq|_ne)?\b'

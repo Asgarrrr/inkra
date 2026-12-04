@@ -11,8 +11,8 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::features::{SETTINGS, bind, focus_root, open_b};
 use super::open_vault_with;
-use crate::feature::{Registry, fakes};
-use crate::settings;
+use crate::feature::{Catalog, Registry, fakes};
+use crate::settings::{self, Switches};
 use crate::shell::AppShell;
 
 /// `/vault/a.md` behind a shell with the eager catalog, switched by `settings`; nothing has run since the window opened.
@@ -74,6 +74,23 @@ fn the_new_vault_never_activates_an_eager_feature_it_disables(cx: &mut TestAppCo
         })
         .unwrap();
     assert!(!named);
+}
+
+#[gpui::test]
+fn another_switch_leaves_an_active_eager_feature_alone(cx: &mut TestAppContext) {
+    static EAGER_AND_PING: Catalog = Catalog::new(&[&fakes::EAGER_FAKE, &fakes::PING_FAKE]);
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    cx.update(bind);
+    let features = Registry::new(&EAGER_AND_PING, &Switches::default());
+    let (window, _sidebar, _notes) = open_vault_with(cx, Arc::clone(&fs) as Arc<dyn Fs>, features);
+    let visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    assert_eq!(fakes::eager_count(), 1);
+
+    fs.insert_file(SETTINGS, r#"{"features":{"ping_fake":false}}"#);
+    visual.run_until_parked();
+    assert_eq!(fakes::eager_count(), 1);
 }
 
 #[gpui::test]
