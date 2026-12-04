@@ -6,19 +6,18 @@ use std::num::NonZeroUsize;
 use inkra_text::Hunk;
 
 use super::{Doc, Line, hunk};
+use crate::items::columns::Written;
 use crate::items::marker_end;
 use crate::spans::line_end;
 
 /// `by` columns of spaces at the end of `line`'s leading blanks past its quote part: there, no tab
-/// after them takes them into its own columns. They are written past the line's own bytes, so a
-/// `>` with no blank past it takes one more, as its own.
+/// after them takes them into its own columns. A `>` with no blank past it takes one more, as its
+/// own.
 fn shifted(line: &Line<'_>, by: NonZeroUsize) -> Hunk {
     let at = line.lead_end();
-    let mut written = line.reopened();
-    written.push_blanks(&line.doc.text[line.trimmed_quote_end()..at]);
-    let kept = written.len();
+    let mut written = Written::past_lead(line.gutter, line.doc.text, at);
     written.pad(by.get());
-    hunk(at..at, written.into_string().split_off(kept))
+    hunk(at..at, written.into_string())
 }
 
 /// `by` columns cut from the end of `line`'s leading blanks past its quote part, or all of them

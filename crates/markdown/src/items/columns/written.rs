@@ -4,6 +4,7 @@ use super::{Indent, QuoteStop, scan_quotes};
 use crate::items::gutter::Gutter;
 use crate::items::kind::Kind;
 use crate::items::{Content, column_after};
+use crate::spans::line_start;
 
 /// The columns of text written at a line's start, and where its quote scan stops.
 #[derive(Clone, Copy)]
@@ -116,6 +117,19 @@ impl Written {
         Self::through(line, text, shown(line))
     }
 
+    /// Nothing yet, at `at`, the end of `line`'s leading blanks past its quote part: a quote still
+    /// open there has no blank past its `>`, so the gutter's scan stop is the pen's.
+    pub(crate) fn past_lead(line: Option<&Gutter>, text: &str, at: usize) -> Self {
+        let start = line_start(text, at);
+        Self {
+            text: String::new(),
+            pen: Pen {
+                column: column_after(0, &text.as_bytes()[start..at]),
+                quote: line.map_or(QuoteStop::NONE, Gutter::quote),
+            },
+        }
+    }
+
     fn through(line: Option<&Gutter>, text: &str, depth: usize) -> Self {
         let text = quote_part(line, text, depth);
         Self {
@@ -136,16 +150,6 @@ impl Written {
         if closed {
             self.push_str(" ");
         }
-    }
-
-    /// Blanks its line already holds, copied next, so a blank right past an open quote is the
-    /// quote's as in the line.
-    pub(crate) fn push_blanks(&mut self, blanks: &str) {
-        debug_assert!(
-            blanks.bytes().all(|byte| matches!(byte, b' ' | b'\t')),
-            "{blanks:?} holds a non-blank"
-        );
-        self.push_str(blanks);
     }
 
     /// `columns` more columns of indent, as spaces, after the blank an open quote takes: a command
