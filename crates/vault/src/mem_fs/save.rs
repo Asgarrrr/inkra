@@ -1,9 +1,12 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::MemFs;
+use futures::channel::oneshot;
+
 use super::errors::{io, stamp_of};
-use crate::fs::{Result, Saved, Stamp, VaultError};
+use super::tree::{Body, Node, Slot};
+use super::{Identity, MemFs, State};
+use crate::fs::{FileIdentity, Result, Saved, Stamp, VaultError};
 use crate::temp::temp_path;
 
 impl MemFs {
@@ -24,7 +27,7 @@ impl MemFs {
         let temp = temp_path(path);
         self.state().injected_save_failure(path, &temp)?;
         let preserved = self.preserve(path, expected)?;
-        let refused = {
+        let written = {
             let mut state = self.state();
             state
                 .refused_write(path, &temp)
@@ -32,29 +35,16 @@ impl MemFs {
                     Some(_) => state.injected_failure_after_preserve(path, &temp),
                     None => Ok(()),
                 })
+                .and_then(|()| state.write_note(path, &temp, text))
         };
-        if let Err(source) = refused {
-            return Err(match preserved {
-                Some((preserved, stamp)) => VaultError::Unwritten {
-                    preserved,
-                    stamp,
-                    source: Box::new(source),
-                },
-                None => source,
-            });
-        }
-
-        let (stamp, identity, blocked) = {
-            let mut state = self.state();
-            let identity = Self::fresh_identity(&mut state);
-            let bytes = text.as_bytes().to_vec();
-            let mtime = Self::put_file(&mut state, path.to_path_buf(), bytes, Some(identity));
-            let stamp = stamp_of(text.as_bytes(), mtime);
-            // As `RealFs::save`: a temporary file, renamed onto the note.
-            state.changed(&temp);
-            state.changed(path);
-            (stamp, identity, state.blocked_after_saves.remove(path))
-        };
+        let (stamp, identity, blocked) = written.map_err(|source| match preserved.clone() {
+            Some((preserved, stamp)) => VaultError::Unwritten {
+                preserved,
+                stamp,
+                source: Box::new(source),
+            },
+            None => source,
+        })?;
         if let Some(wait) = blocked {
             let _ = wait.await;
         }
@@ -68,22 +58,57 @@ impl MemFs {
     /// As `RealFs::preserve`: a file changed since `expected` is copied beside the note first.
     /// The copy is the first file a conflicting save creates, so a read-only folder refuses it.
     fn preserve(&self, path: &Path, expected: Stamp) -> Result<Option<(PathBuf, Stamp)>> {
-        let state = self.state();
-        let Some((existing, mtime, _)) = state.files.get(path) else {
+        let mut state = self.state();
+        let Ok(Slot::Taken(Node {
+            body: Body::File(existing),
+            mtime,
+            ..
+        })) = state.tree.resolve(path)
+        else {
             return Ok(None);
         };
         let stamp = stamp_of(existing, *mtime);
         if stamp == expected {
             return Ok(None);
         }
-        let destination =
-            crate::conflict::conflict_path(path, *mtime, |candidate| state.exists(candidate));
+        let taken = |candidate: &Path| matches!(state.tree.resolve(candidate), Ok(Slot::Taken(_)));
+        let destination = crate::conflict::conflict_path(path, *mtime, taken);
         if state.unwritable.contains(path) {
             return Err(io(&destination, ErrorKind::PermissionDenied));
         }
         let bytes = existing.clone();
-        drop(state);
-        self.insert_bytes(destination.clone(), bytes);
+        let copy = state.new_file(&destination, bytes, Identity::Fresh);
+        let put = copy.and_then(|copy| state.tree.put(destination.clone(), copy));
+        put.map_err(|kind| io(&destination, kind))?;
+        state.changed(&destination);
         Ok(Some((destination, stamp)))
+    }
+}
+
+impl State {
+    /// The save's row of the lookup: a folder or a file above is the note's, a missing folder the temp's.
+    fn write_note(
+        &mut self,
+        path: &Path,
+        temp: &Path,
+        text: &str,
+    ) -> Result<(Stamp, FileIdentity, Option<oneshot::Receiver<()>>)> {
+        let bytes = text.as_bytes().to_vec();
+        let node = self
+            .new_file(path, bytes, Identity::Fresh)
+            .and_then(|node| {
+                let stamp = stamp_of(text.as_bytes(), node.mtime);
+                let identity = node.identity;
+                self.tree.put(path.to_path_buf(), node)?;
+                Ok((stamp, identity))
+            });
+        let (stamp, identity) = node.map_err(|kind| match kind {
+            ErrorKind::NotFound => io(temp, kind),
+            kind => io(path, kind),
+        })?;
+        // As `RealFs::save`: a temporary file, renamed onto the note.
+        self.changed(temp);
+        self.changed(path);
+        Ok((stamp, identity, self.blocked_after_saves.remove(path)))
     }
 }

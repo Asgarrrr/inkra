@@ -1,19 +1,22 @@
-use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::MemFs;
+use super::tree::{Body, Node, Slot};
+use super::{Identity, MemFs, State};
 use crate::fs::{FileIdentity, Mtime};
 
+// Each fixture panics on a disk that cannot exist: a file over a folder, a folder over a file,
+// anything under a file, a link from a folder or onto a taken name.
 impl MemFs {
     /// Creates every parent directory. Reuses the identity if the path
     /// already exists, so writing to a file does not change what it is.
     pub fn insert_file(&self, path: impl Into<PathBuf>, text: impl Into<String>) {
-        self.insert(&path.into(), text.into().into_bytes(), None);
+        self.insert(&path.into(), text.into().into_bytes(), Identity::Kept, None);
     }
 
     /// As `insert_file`, with bytes that need not be UTF-8.
     pub fn insert_bytes(&self, path: impl Into<PathBuf>, bytes: impl Into<Vec<u8>>) {
-        self.insert(&path.into(), bytes.into(), None);
+        self.insert(&path.into(), bytes.into(), Identity::Kept, None);
     }
 
     /// As `insert_file`, under a given identity: a real filesystem reuses a freed inode.
@@ -23,57 +26,67 @@ impl MemFs {
         text: impl Into<String>,
         identity: FileIdentity,
     ) {
-        self.insert(&path.into(), text.into().into_bytes(), Some(identity));
+        let bytes = text.into().into_bytes();
+        self.insert(&path.into(), bytes, Identity::Given(identity), None);
     }
 
     /// As `insert_file`, at a given mtime: a real disk's carries nanoseconds, a tick's does not.
     pub fn insert_with_mtime(&self, path: impl Into<PathBuf>, text: &str, mtime: Mtime) {
-        let path = path.into();
-        let mut state = self.state();
-        Self::put_file(&mut state, path.clone(), text.as_bytes().to_vec(), None);
-        if let Some(file) = state.files.get_mut(&path) {
-            file.1 = mtime;
-        }
-        state.changed(&path);
+        let bytes = text.as_bytes().to_vec();
+        self.insert(&path.into(), bytes, Identity::Kept, Some(mtime));
     }
 
-    fn insert(&self, path: &Path, bytes: Vec<u8>, identity: Option<FileIdentity>) {
+    fn insert(&self, path: &Path, bytes: Vec<u8>, identity: Identity, mtime: Option<Mtime>) {
         let mut state = self.state();
-        Self::put_file(&mut state, path.to_path_buf(), bytes, identity);
+        state.make_parents(path);
+        let mut node = fixture(path, state.new_file(path, bytes, identity));
+        node.mtime = mtime.unwrap_or(node.mtime);
+        fixture(path, state.tree.put(path.to_path_buf(), node));
         state.changed(path);
     }
 
-    /// Creates every parent directory, as `insert_file` does.
+    /// Creates every parent directory, as `insert_file` does; an existing folder takes a new stamp.
     pub fn insert_dir(&self, path: impl Into<PathBuf>) {
         let path = path.into();
         let mut state = self.state();
-        Self::insert_parents(&mut state, &path);
-        let identity = Self::fresh_identity(&mut state);
-        let mtime = Self::tick(&mut state);
-        state.dirs.insert(path.clone(), (mtime, identity));
+        state.make_parents(&path);
+        let identity = state.fresh_identity();
+        let mtime = state.tick();
+        let body = Body::Dir;
+        let node = Node {
+            mtime,
+            identity,
+            body,
+        };
+        fixture(&path, state.tree.put(path.clone(), node));
         state.changed(&path);
     }
 
     /// As `rm -r`: a folder goes with its subtree.
     pub fn remove(&self, path: &Path) {
         let mut state = self.state();
-        let files = state.files.keys().filter(|file| file.starts_with(path));
-        let dirs = state.dirs.keys().filter(|dir| dir.starts_with(path));
-        let removed: BTreeSet<PathBuf> = files.chain(dirs).cloned().collect();
-        for gone in &removed {
-            state.files.remove(gone);
-            state.dirs.remove(gone);
-            state.changed(gone);
+        for (gone, _) in state.tree.take(path) {
+            state.changed(&gone);
         }
     }
 
+    /// `to` holds a copy of `from`'s file and its identity; a save through one does not reach the
+    /// other. Links nothing when nothing is at `from`.
     pub fn hard_link(&self, from: &Path, to: impl Into<PathBuf>) {
+        let to = to.into();
         let mut state = self.state();
-        if let Some(entry) = state.files.get(from).cloned() {
-            let to = to.into();
-            state.files.insert(to.clone(), entry);
-            state.changed(&to);
-        }
+        let node = match state.tree.file(from) {
+            Ok((node, _)) => node.clone(),
+            Err(ErrorKind::IsADirectory) => fixture(from, Err(ErrorKind::IsADirectory)),
+            Err(_) => return,
+        };
+        state.make_parents(&to);
+        let free = match state.tree.resolve(&to) {
+            Ok(Slot::Taken(_)) => Err(ErrorKind::AlreadyExists),
+            resolved => resolved.map(drop),
+        };
+        fixture(&to, free.and_then(|()| state.tree.put(to.clone(), node)));
+        state.changed(&to);
     }
 
     /// # Panics
@@ -83,7 +96,10 @@ impl MemFs {
         self.state()
             .trashed
             .get(path)
-            .map(|(bytes, _, _)| utf8(path, bytes))
+            .and_then(|node| match &node.body {
+                Body::File(bytes) => Some(utf8(path, bytes)),
+                Body::Dir => None,
+            })
     }
 
     /// How many loads of `path` have started.
@@ -112,10 +128,27 @@ impl MemFs {
     /// If the bytes at `path` are not UTF-8.
     #[must_use]
     pub fn read_to_string(&self, path: &Path) -> Option<String> {
-        self.state()
-            .files
-            .get(path)
-            .map(|(bytes, _, _)| utf8(path, bytes))
+        let state = self.state();
+        state
+            .tree
+            .file(path)
+            .ok()
+            .map(|(_, bytes)| utf8(path, bytes))
+    }
+}
+
+impl State {
+    fn make_parents(&mut self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            fixture(parent, self.make_dirs(parent));
+        }
+    }
+}
+
+fn fixture<T>(path: &Path, result: Result<T, ErrorKind>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(kind) => panic!("MemFs fixture: {}: {kind:?}", path.display()),
     }
 }
 
