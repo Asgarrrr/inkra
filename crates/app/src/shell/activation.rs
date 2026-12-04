@@ -9,7 +9,6 @@ use inkra_markdown::Link;
 use inkra_text::{Buffer, ByteOffset};
 use inkra_vault::EntryId;
 
-use super::features::NoteShown;
 use super::group::Group;
 use super::parked::Parked;
 use super::surface::Landing;
@@ -256,7 +255,7 @@ impl AppShell {
                     .sidebar
                     .update(cx, |sidebar, cx| sidebar.follow(id, since, cx));
             }
-            cx.emit(NoteShown(file));
+            self.publish_shown(cx);
         }
         match (&self.center().shown, note) {
             (Shown::View(_), _) => {}

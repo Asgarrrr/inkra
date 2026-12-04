@@ -214,7 +214,7 @@ them later:
 | Call | Returns or does | Replaces |
 |---|---|---|
 | `shown()` | the note shown: a note, an image, or nothing | the `set_file` push from `activation.rs:226` |
-| `NoteShown` event | the same value, on every change | |
+| `NoteShown` event | the new value of `shown()`, once per change, never a repeat | |
 | `recent()` | the recent-files order | `shell.recent` |
 | `open(file, Open)` | opens a file in the place `Open` says | `shell.open(...)`; backlink rows' `FileActivated` |
 

@@ -38,8 +38,9 @@ impl FeatureCx<'_, '_> {
         self.shell.panes.as_ref().map(|panes| panes.vault.clone())
     }
 
+    /// What the last `NoteShown` carried.
     pub(crate) fn shown(&self) -> Option<EntryId> {
-        self.shell.showing()
+        self.shell.shown_file
     }
 
     pub(crate) fn recent(&self) -> Vec<EntryId> {

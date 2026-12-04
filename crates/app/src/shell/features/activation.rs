@@ -97,7 +97,7 @@ impl Activation<'_, '_> {
         self.handle().keep(subscription);
     }
 
-    /// Each change of the file shown reaches `f` while the feature is on; `shown()` reads it now.
+    /// Each change of the file shown reaches `f` once while the feature is on, never a repeat; `shown()` reads the last.
     pub(crate) fn on_note_shown(&mut self, f: impl Fn(Option<EntryId>, &mut FeatureCx) + 'static) {
         let id = self.0.feature;
         let shell = self.0.cx.entity();

@@ -97,6 +97,8 @@ pub(crate) struct AppShell {
     modal: Option<Modal>,
     /// The notes shown, newest first; see `remember`.
     recent: Vec<EntryId>,
+    /// The file the last `NoteShown` carried; written only by `publish_shown`.
+    shown_file: Option<EntryId>,
     /// The commands run from the palette, by action name, newest first.
     recent_commands: Vec<&'static str>,
     /// `None` unless a vault launched with a session file: nothing else writes one.
@@ -216,6 +218,7 @@ impl AppShell {
             focus_handle: cx.focus_handle(),
             modal: None,
             recent: Vec::new(),
+            shown_file: None,
             recent_commands: Vec::new(),
             session,
             restore,

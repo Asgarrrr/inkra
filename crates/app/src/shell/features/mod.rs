@@ -21,12 +21,21 @@ mod cx;
 pub(crate) use activation::Activation;
 pub(crate) use cx::FeatureCx;
 
-/// The file `last_center` shows, emitted on each `follow_center`.
-pub(crate) struct NoteShown(pub(crate) Option<EntryId>);
+/// The file `last_center` shows, emitted only by `publish_shown`, on a change.
+pub(crate) struct NoteShown(Option<EntryId>);
 
 impl EventEmitter<NoteShown> for AppShell {}
 
 impl AppShell {
+    /// The one writer of `shown_file` and emitter of `NoteShown`, so a feature never hears a repeat.
+    pub(super) fn publish_shown(&mut self, cx: &mut Context<Self>) {
+        let file = self.showing();
+        if file != self.shown_file {
+            self.shown_file = file;
+            cx.emit(NoteShown(file));
+        }
+    }
+
     /// A task cannot run before the turn that opens the window ends, so it lands after the first draw.
     pub(super) fn start_launch(window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |shell, cx| {
