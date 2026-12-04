@@ -28,7 +28,7 @@ pub struct Markdown {
     /// Sorted by `range.start`; blocks never nest or overlap.
     pub code_blocks: Vec<CodeBlock>,
     /// What `⌘L` reads; the layout reads none of it (task boxes spec, D1).
-    pub structure: Structure,
+    pub(crate) structure: Structure,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

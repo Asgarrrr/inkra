@@ -211,6 +211,8 @@ pub struct Item {
 }
 ```
 
+- `Item`, `Structure`, `Leaf`, `LeafKind` and `Markdown::structure` are `pub(crate)`: only `⌘L`
+  and the list commands, both inside `inkra-markdown`, read them.
 - A `Start` event carries its element's whole range, so `end` costs nothing. `end` drops the range's
   last line ending, so `parse(t)` equals `parse(t + "\n")` and no offset lies past the text.
 - The collector keeps two stacks, of open items and of open lists, each entry with its range's end.

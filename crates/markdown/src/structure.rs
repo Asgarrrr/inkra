@@ -12,33 +12,33 @@ use crate::parse::without_line_ending;
 use crate::spans::{line_end, line_start, to_offsets};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Structure {
+pub(crate) struct Structure {
     /// Each list item, in document order.
-    pub items: Vec<Item>,
+    pub(crate) items: Vec<Item>,
     /// Each block quote, from where pulldown-cmark starts its range to its end without its last
     /// line ending, in document order.
-    pub quotes: Vec<Range<ByteOffset>>,
+    pub(crate) quotes: Vec<Range<ByteOffset>>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
-    pub skipped: Vec<Range<ByteOffset>>,
+    pub(crate) skipped: Vec<Range<ByteOffset>>,
     /// Each leaf block, in document order, disjoint (list editing spec, D10).
-    pub leaves: Vec<Leaf>,
+    pub(crate) leaves: Vec<Leaf>,
     /// Each front matter's start, in document order: pulldown-cmark opens one at any block start
     /// when a closing line follows, however far below (D10).
-    pub front_matter: Vec<ByteOffset>,
+    pub(crate) front_matter: Vec<ByteOffset>,
 }
 
 /// A leaf block: the block that holds a line's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leaf {
+pub(crate) struct Leaf {
     /// From its first text byte to its last line's end, without its line ending.
-    pub range: Range<ByteOffset>,
-    pub kind: LeafKind,
+    pub(crate) range: Range<ByteOffset>,
+    pub(crate) kind: LeafKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LeafKind {
+pub(crate) enum LeafKind {
     Paragraph,
     Heading,
     Code,
@@ -51,12 +51,12 @@ pub enum LeafKind {
 
 /// A list item as the list commands read it (list editing spec, D1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Item {
+pub(crate) struct Item {
     /// Its marker, the bullet or the first digit.
-    pub marker: ByteOffset,
+    pub(crate) marker: ByteOffset,
     /// Its range's end without its last line ending: its block holds the lines that start before
     /// it.
-    pub end: ByteOffset,
+    pub(crate) end: ByteOffset,
     /// Its parent item's index in `Structure::items`, as `u32` to keep `Item` at 32 bytes.
     parent: Option<u32>,
     /// Its list's index, as `u32` for the same reason.
@@ -66,13 +66,13 @@ pub struct Item {
 impl Item {
     /// Its parent item's index in `Structure::items`; `None` for a top-level item.
     #[must_use]
-    pub fn parent(&self) -> Option<usize> {
+    pub(crate) fn parent(&self) -> Option<usize> {
         self.parent.map(|parent| parent as usize)
     }
 
     /// Its list: the index of its `Start(List)` among the note's lists, in document order.
     #[must_use]
-    pub fn list(&self) -> usize {
+    pub(crate) fn list(&self) -> usize {
         self.list as usize
     }
 }
