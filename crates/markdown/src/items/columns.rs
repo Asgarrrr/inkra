@@ -164,11 +164,6 @@ impl Sub for Indent {
 }
 
 impl Gutter {
-    /// Whether its last `>` took no blank, so a blank written right past it is the quote's.
-    pub(crate) fn quote_open(&self) -> bool {
-        self.quote().open
-    }
-
     /// The indent of `at`, a byte on its line at or past its quote part, before any inner `>`: an
     /// item part holds markers and blanks only (D8).
     fn indent(&self, text: &str, at: usize) -> Indent {

@@ -132,6 +132,16 @@ impl Written {
         self.text.push_str(text);
     }
 
+    /// Blanks its line already holds, copied next, so a blank right past an open quote is the
+    /// quote's as in the line.
+    pub(crate) fn push_blanks(&mut self, blanks: &str) {
+        debug_assert!(
+            blanks.bytes().all(|byte| matches!(byte, b' ' | b'\t')),
+            "{blanks:?} holds a non-blank"
+        );
+        self.push_str(blanks);
+    }
+
     /// `columns` more columns of indent, as spaces, after the blank an open quote takes: a command
     /// writes text past them.
     pub(crate) fn pad(&mut self, columns: usize) {

@@ -770,7 +770,9 @@ cannot compile one. An indent is read at a byte of its own line, past its quote 
 inner `>`, whose items count from elsewhere: `Line::indent` and `Markdown::indent` assert both.
 
 A `Written` takes text only as a marker (`push_marker`, from a `Kind` and a step, which ends it),
-or as spaces (`pad`, `pad_to`). A marker that is measured but not written gives its content indent
+as spaces (`pad`, `pad_to`), or as blanks its line already holds (`push_blanks`). So the blank an
+open quote takes is added in one place, `Pen::pad`: the width shift writes its spaces past a
+line's own blanks through it (D7). A marker that is measured but not written gives its content indent
 through `Indent::of_marker`, with no text built. A gutter's quote stop is read through
 `Gutter::quote`, and `Gutter::indent` is private to `items`. Four rules rest on convention, since no
 cheap type closes them:
