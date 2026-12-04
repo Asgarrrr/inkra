@@ -57,10 +57,11 @@ impl Hull {
 
     /// Folds `next`, made on the text this hull led to; `text` is the text after it.
     pub(super) fn merge(&mut self, mut next: Self, text: &str) {
-        let removed: &[u8] = match &mut next.grown {
-            Some(grown) => grown.make_contiguous(),
-            None => next.edits[0].removed.as_bytes(),
-        };
+        if let Some(grown) = &mut next.grown {
+            grown.make_contiguous();
+        }
+        let (removed, tail) = next.before();
+        debug_assert!(tail.is_empty(), "a contiguous deque has no tail");
         self.then(next.splice, removed, text);
         self.edits.extend(next.edits);
     }
