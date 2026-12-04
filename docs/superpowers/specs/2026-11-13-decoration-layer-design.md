@@ -173,8 +173,9 @@ loses it: when the layer's edit mark falls out of the ring, for example after a
 reload that rewrites much of the note, the core clears the layer for that note
 and sends `Lost`.
 
-A layer catches up with the log at the start of every read and every publish,
-so a missed listener call cannot leave a mark out of date.
+A layer catches up with the log at every `sync` and at the start of every
+publish, and a view draws no layer behind the buffer's edit mark (`Drawn`), so
+a missed listener call never draws a mark out of date.
 
 ### D7. Markdown stays the base; layers paint over it
 
@@ -241,13 +242,14 @@ The data and the shift are plain and gpui-free:
   listener has heard the buffer. It decides the `TextChange` of D4, so the
   rules of D6, D8 and D10 live beside the data they read;
 - `app` instantiates `S = MarkStyle` and converts marks into gpui `TextRun`s in
-  `line_runs` (`app/src/editor/layout/runs.rs:53`). This is the only place
+  `line_runs` (`app/src/editor/layout/runs.rs:74`). This is the only place
   that touches gpui.
 
 A gpui fork or a second view kind therefore changes only the conversion.
 
-`Decorations` keeps one revision counter per buffer, bumped by each publish and
-each removal. `DocumentLayout::is_shaped_from` (`layout/mod.rs:128`) joins it,
+`Decorations` keeps one revision per buffer, bumped by every change a view must
+draw: a publish, a switch, a landing, and a sync that moved a layer (deviation
+13). `DocumentLayout::is_shaped_from` (`layout/mod.rs:115`) joins it,
 so a publish reshapes the frame's lines, and a keystroke still shapes once.
 
 ### D10. Catalog order decides between layers
@@ -312,8 +314,8 @@ A keystroke in a note with the test layer:
 3. The listener computes the touched chunk and publishes it at the current
    edit mark. Or it spawns a task, which publishes later at the mark it read.
 4. The frame's layout sees a new decorations revision and reshapes. For each
-   visible line, `line_runs` reads the marks in the line, catches the layer up
-   with the log first, and paints them over the markdown runs.
+   visible line, `line_runs` paints the marks in the line over the markdown
+   runs; in step 2, `sync` caught each enabled layer up with the log (deviation 3).
 
 A note open:
 
@@ -553,7 +555,7 @@ number.
 | click and hover on a range | a feature that reacts to its marks (a link preview) |
 | writing through a layer | a feature that edits text it decorates; it goes through `transact_at` |
 | auto-disable after overruns, preemption | the external tier |
-| highlighting on this contract | its spec revision; blocked on the `streaming-iterator` waiver and, for its S3, the six stale grammars |
+| highlighting on this contract | built (`2026-11-14-code-highlighting-design.md`) |
 
 ## Open questions
 
