@@ -17,7 +17,7 @@ use crate::keymap::key_bindings;
 use crate::pane::UnitAction;
 use crate::settings::{self, Switches};
 use crate::shell::{AppShell, Left, NoteStore};
-use crate::theme;
+use crate::{decorations, theme};
 
 pub(super) const SETTINGS: &str = "/vault/.inkra/settings.json";
 
@@ -263,6 +263,48 @@ fn the_new_vault_switches_off_a_feature_its_settings_disable(cx: &mut TestAppCon
     press_ping(&mut visual);
     assert_eq!(ping(&mut visual), None);
     assert!(!names_ping(window, &mut visual));
+}
+
+/// Quick open's match count for `query`, the picker closed again.
+fn quick_open_matches(
+    query: &str,
+    window: WindowHandle<AppShell>,
+    cx: &mut VisualTestContext,
+) -> usize {
+    cx.simulate_keystrokes("cmd-p");
+    cx.simulate_keystrokes(query);
+    cx.run_until_parked();
+    let (_, matches) = window
+        .update(cx, |shell, _, cx| shell.quick_open_state(cx))
+        .unwrap()
+        .expect("quick open is open");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    matches
+}
+
+#[gpui::test]
+fn after_cmd_o_a_feature_reads_the_new_vault_s_index(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = shell_with(cx, Registry::default());
+    fs.insert_file("/b/xylo.md", "x");
+    assert_eq!(quick_open_matches("a", window, &mut visual), 1);
+    let old = window
+        .update(&mut visual, |shell, _, _| shell.panes().links.downgrade())
+        .unwrap();
+
+    open_b(window, &mut visual);
+    focus_root(window, &mut visual);
+    assert_eq!(quick_open_matches("a", window, &mut visual), 0);
+    assert_eq!(quick_open_matches("x", window, &mut visual), 1);
+    assert!(old.upgrade().is_none(), "the old vault's index is released");
+}
+
+/// Highlighting is on by default and its layer has an open function, so `openers` would list it.
+#[gpui::test]
+fn a_shell_with_no_vault_turns_no_layer_on(cx: &mut TestAppContext) {
+    let (_window, mut visual) = no_vault(cx, &Arc::new(MemFs::new()));
+    let on = visual.update(|_, cx| decorations::openers(cx).len());
+    assert_eq!(on, 0);
 }
 
 #[test]
