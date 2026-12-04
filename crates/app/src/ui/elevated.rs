@@ -18,7 +18,7 @@ pub(crate) fn elevated<E: Styled>(surface: E, elevation: Elevation, cx: &App) ->
     let colors = theme::current(cx).colors;
     let surface = surface
         .bg(colors.elevated_background)
-        .border_1()
+        .border(theme::RULE_WIDTH)
         .border_color(colors.border)
         .rounded(theme::ELEVATED_RADIUS);
     match elevation {

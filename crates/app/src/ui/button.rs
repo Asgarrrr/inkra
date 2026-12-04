@@ -51,7 +51,7 @@ impl RenderOnce for Button {
             .px_3()
             .gap_2()
             .rounded(theme::BUTTON_RADIUS)
-            .border_1()
+            .border(theme::RULE_WIDTH)
             .border_color(colors.border_variant)
             .hover(|style| style.bg(colors.element_hover))
             .role(Role::Button)
