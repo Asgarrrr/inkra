@@ -189,8 +189,10 @@ text (`save.rs:168-171`). This is the existing rename's behaviour, extended to t
 > `entry.path.starts_with(from)`. A save then reports no path, as this decision intends,
 > and `Scans::renamed` moves the folder's subtree in the link's update. No mark outlives
 > the link, and no descendant waits on the rescan. The same rule absorbs Q7's edge case,
-> a note inside a folder whose `Fs::rename` runs. Building it also needs saves to take
-> the read side of a lock that a move takes exclusively (Q7, edge cases left; roadmap).
+> a note inside a folder whose `Fs::rename` runs, only for a save that starts during the
+> move. A save already writing when the move starts reads no mark, so building this also
+> needs saves to take the read side of a lock that a move takes exclusively (Q7, edge
+> cases left; roadmap).
 Rejected: leaving Q7's edge case as is. A move of a folder is a common gesture, unlike a
 folder rename, and it would show a save failure notice on every open note inside it.
 A residual window remains; see R2.

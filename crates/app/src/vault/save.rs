@@ -107,6 +107,7 @@ impl NoteStore {
         })
     }
 
+    /// The store's last write: it closes `Renaming`, so no rename starts after it reads its paths.
     /// Copies buffers and titles out synchronously: shutdown holds the `AppCell`
     /// borrowed, so a later borrow here would panic.
     pub(crate) fn flush_all(

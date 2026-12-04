@@ -22,6 +22,7 @@ impl Renaming {
     }
 
     /// Whether the rename may start; `false` once the store is closed.
+    #[must_use]
     pub(super) fn begin(&mut self, id: EntryId) -> bool {
         if self.closed {
             return false;
