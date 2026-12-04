@@ -41,7 +41,7 @@ impl Begun {
     }
 }
 
-pub(crate) enum Slot {
+pub(super) enum Slot {
     Off,
     /// On, not yet activated: its first command activates it.
     Dormant,
@@ -208,7 +208,7 @@ impl Registry {
         self.catalog.manifests()[feature.0]
     }
 
-    pub(crate) fn slot(&self, feature: FeatureIx) -> &Slot {
+    pub(super) fn slot(&self, feature: FeatureIx) -> &Slot {
         &self.slots[feature.0]
     }
 
