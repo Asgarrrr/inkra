@@ -214,7 +214,8 @@ handle. The ast-grep rule below is the real guard. Dropping the `FeatureHandle` 
 with them the tasks those entities hold, since a dropped gpui `Task` is cancelled.
 
 An ast-grep rule in `.ast-grep/rules/` checks every module of `app` but those it lists as not
-features: `bootstrap`, `shot`, `settings` and `theme`. A new feature is checked by default. The rule
+features: `bootstrap`, `shot`, `settings` and `theme`. A new feature is checked by default. It also
+skips test files, by name (`tests.rs`, `*_tests.rs`, `test_support.rs`, `tests/`). The rule
 bans the registrations that outlive
 every entity: `cx.on_action(`, `set_global(`, `bind_keys(`, `observe_global(`,
 `observe_new(`, `observe_keystrokes(`. `App::on_action` returns no `Subscription`
