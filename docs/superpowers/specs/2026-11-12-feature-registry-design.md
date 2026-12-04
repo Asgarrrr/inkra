@@ -188,7 +188,8 @@ with a window.
 The registry is owned by the shell's `VaultPanes`, one per shell with a vault: `⌘O` builds
 a fresh shell by `replace_root` (`shell/open_vault.rs`), and a feature holds vault-specific
 entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds the next shell's
-registry from it. Zed's features register per workspace through `observe_new::<Workspace>`;
+registry from it. `AppShell::new` builds `VaultPanes` first, then installs the layers and restores
+the layout from the registry it holds, so no second value says whether a registry exists. Zed's features register per workspace through `observe_new::<Workspace>`;
 see "What Zed does" for where we differ. The wiring lives in `shell/features/mod.rs`.
 
 A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is

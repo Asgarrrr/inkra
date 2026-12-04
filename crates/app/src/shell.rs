@@ -142,17 +142,19 @@ impl AppShell {
                 (Some(file), session)
             });
         let catalog = features.catalog();
-        let vault = notes.read(cx).vault().cloned();
-        let features = vault.is_some().then_some(features);
-        Self::install_layers(catalog, features.as_ref(), cx);
-        let feature_panes = features.iter().flat_map(Registry::panes);
+        // With no vault the registry drops here: `panes` is its only owner.
+        let panes = notes
+            .read(cx)
+            .vault()
+            .cloned()
+            .map(|vault| VaultPanes::new(vault, &notes, cache, features, window, cx));
+        let features = panes.as_ref().map(|panes| &panes.features);
+        Self::install_layers(catalog, features, cx);
+        let feature_panes = features.into_iter().flat_map(Registry::panes);
         let (layout, mut groups, pending) = Self::restored_groups(
             read,
             &sides(CORE_PANES.iter().copied().chain(feature_panes)),
         );
-        let panes = vault
-            .zip(features)
-            .map(|(vault, features)| VaultPanes::new(vault, &notes, cache, features, window, cx));
         if let Some(editor) = &editor {
             Self::watch_editor(editor, cx);
         }
