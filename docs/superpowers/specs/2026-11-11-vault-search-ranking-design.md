@@ -473,7 +473,7 @@ commit, a full stable sort. Command: `INKRA_BENCH_VAULT=<dir> cargo bench -p
 inkra-index --bench read_search -- --quick`. The vault came from
 `crates/app/examples/bench_vault.rs`, built with `rustc --edition 2024 -O`
 and run with `TMPDIR` set to a private directory: `bench_vault` uses only
-`std` and writes under `std::env::temp_dir()` (`bench_vault.rs:339`).
+`std` and writes under `std::env::temp_dir()` (its `main`).
 
 Over 2 alternating runs each, `resident` (texts in memory) gave 8.6 and
 9.5 ms on `main`, 8.5 and 8.7 ms with the stable sort. `read4` (4 threads
