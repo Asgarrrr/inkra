@@ -176,8 +176,11 @@ Executable success criteria:
   above it.
 - `rewalk` closes a rename whose target moved under a collapsed folder, and one
   whose target is gone; `edit()` is then `None`.
-- `replace` of a hidden id opens nothing. (Removed 2026-12-05: `open_rename`
-  finds the row before it builds the edit, and `open` takes that row.)
+- A rename of a selection with no row opens nothing:
+  `renaming_a_selection_with_no_row_opens_nothing` in `sidebar/tests.rs`
+  presses `enter` on a note under a collapsed folder. (Until 2026-12-05,
+  `replace` of a hidden id; `open_rename` now finds the row before it builds
+  the edit, and `open` takes that row.)
 - `neighbour`: a middle row gives the row below; the last row gives the row
   above; a lone row and an unknown id give `None`.
 - `step`: no selection enters at the first row going down and at the last row

@@ -654,6 +654,36 @@ fn the_rows_below_a_create_field_shift_down_by_one(cx: &mut TestAppContext) {
     assert_eq!(rows, expected, "the field takes row 1");
 }
 
+/// A selection under a collapsed folder has no row, so the field must not land on another one.
+#[gpui::test]
+fn renaming_a_selection_with_no_row_opens_nothing(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/Archive/old.md", "o");
+    fs.insert_file("/vault/a.md", "alpha");
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (sidebar, mut visual) = drawn(cx, fs as Arc<dyn Fs>);
+    let old = sidebar.update(cx, |sidebar, cx| {
+        sidebar
+            .vault
+            .read(cx)
+            .entries()
+            .find(|entry| entry.display_name() == "old")
+            .map(|entry| entry.id)
+            .expect("the note is in the vault")
+    });
+    sidebar.update(cx, |sidebar, cx| sidebar.select_for_test(old, cx));
+    visual.update(|window, cx| window.focus(&sidebar.focus_handle(cx), cx));
+    let before = sidebar.read_with(cx, |sidebar, _| sidebar.item_count());
+
+    visual.simulate_keystrokes("enter");
+    visual.run_until_parked();
+
+    sidebar.read_with(cx, |sidebar, _| {
+        assert!(!sidebar.is_editing());
+        assert_eq!(sidebar.item_count(), before);
+    });
+}
+
 /// A hidden target has no row, so the field closes rather than land on an undrawn one.
 #[gpui::test]
 fn a_rename_field_closes_when_its_note_moves_under_a_collapsed_folder(cx: &mut TestAppContext) {
