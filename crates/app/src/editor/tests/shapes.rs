@@ -192,7 +192,7 @@ fn a_carried_line_matches_a_fresh_shape(cx: &mut TestAppContext) {
 
 /// Its underline is paint, so its line is rebuilt and keeps its shape (incremental layout spec, D13).
 #[gpui::test]
-fn a_composition_rebuilds_only_its_line_and_reshapes_none(cx: &mut TestAppContext) {
+fn a_composition_rebuilds_only_its_line_and_hands_none_to_shape_text(cx: &mut TestAppContext) {
     let text = "zero\none two\nthree";
     with_editor(cx, "", |_, window, _| {
         let buffer = Buffer::new(text);

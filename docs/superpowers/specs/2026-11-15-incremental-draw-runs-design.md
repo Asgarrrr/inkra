@@ -418,7 +418,7 @@ walks both. Nothing else is dirtied, not even the lines of either selection.
 
   The 13 existing `shapes.rs` tests stay green. Two of them move to the
   one-buffer helper, as above. Since D13, `a_composition_reshapes_only_its_line`
-  is `a_composition_rebuilds_only_its_line_and_reshapes_none`: the marked line
+  is `a_composition_rebuilds_only_its_line_and_hands_none_to_shape_text`: the marked line
   is dirty (D5.4) and rebuilt, and its underline is paint, so it keeps its shape.
 
 ### D11. The bench
