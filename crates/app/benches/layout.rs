@@ -114,6 +114,15 @@ fn one_block() -> String {
     text
 }
 
+/// About 500 KB of prose alone: about 30,000 conceals, none in a block.
+fn prose() -> String {
+    let mut text = String::from("# Title\n\n");
+    while text.len() < 500_000 {
+        text.push_str(PROSE);
+    }
+    text
+}
+
 fn cases() -> Vec<Case> {
     [true, false]
         .into_iter()
@@ -130,6 +139,8 @@ fn cases() -> Vec<Case> {
                 Case::new("one-block-code", one_block(), "fn ", 70, colours),
                 Case::new("one-block-caret", one_block(), "Plain prose", 20, colours)
                     .jumping("fn ", 70),
+                Case::new("prose-caret", prose(), "Plain prose", 20, colours)
+                    .jumping("Plain prose", 70),
             ]
         })
         .collect()
