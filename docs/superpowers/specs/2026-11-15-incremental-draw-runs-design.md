@@ -593,9 +593,9 @@ The viewport alternative bounds every one of these by the screen. It was not
 chosen now for three reasons:
 
 - Our row heights depend on styled runs: heading sizes, bold widths and
-  conceals. An estimate is wrong for most unmeasured lines, so the scroll bar,
-  `row_for_y`, reveals and link landing (`Reveal::Top`) would jump as lines
-  get measured.
+  conceals. An estimate is wrong for most unmeasured lines, so the element's
+  height, `row_for_y`, reveals and link landing (`Reveal::Top`) would jump as
+  lines get measured. The editor has no scroll bar; only a code block has one.
 - It needs the element to own its vertical scroll. That is the roadmap's
   `TextElement` scroll-anchor row, not built yet.
 - It does not remove this design's need: a viewport layout still needs to know
