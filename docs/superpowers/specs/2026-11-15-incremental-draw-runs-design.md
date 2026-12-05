@@ -630,6 +630,17 @@ the specs' bind fell by 71–91 %, 151 KB to 38 ms, with identical glyphs.
 Neither that fix nor colour kept apart from glyph shape makes a bind
 proportional to the screen (design audit 2026-12-05, R-S-A and S-J).
 
+The walk around the shapes is the rest of a bind. It was quadratic in a line's
+markup: `line_runs` mapped each cut through `to_display`, which scans the
+line's segments from the start. It now maps a line's cuts in one pass
+(`to_display_sorted`). Group `layout/walk`, the dense note with every shape
+cached, fell from 21.2 ms (21.1–21.6) to 13.1 ms (12.8–13.2), over four quiet
+rounds. A bind barely sees it: `layout/bind` read 3.88–4.06 s before and
+3.89–4.01 s after. A keystroke in the dense note stays at 0.90–0.95 ms. The
+largest part of the walk left is `rows`, with 16 % of its samples. It maps two
+offsets per row back through `to_buffer`, and each call scans the line's
+segments from the start.
+
 ## Open questions
 
 1. *Keep `LineShape.runs`?* They are compared only for dirty lines now, but they
