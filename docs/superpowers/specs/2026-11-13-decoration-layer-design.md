@@ -213,7 +213,7 @@ of the landing, even when an earlier function used the deadline up.
 
 `run_openers` takes the `ParsedText` and reads the clock for the deadline
 itself, so the deadline cannot start before the parse. Owner verdict
-2026-12-05 confirms this signature and this clock read.
+2026-12-05 confirms the open function's signature and this clock read.
 
 When the note lands, the core stores the marks at edit mark 0 and records that
 edit mark (`HeardLayer::land`). It calls the listener with

@@ -348,8 +348,8 @@ pane's own buttons, then those of every enabled feature's commands, in catalog o
 pane's header does so, core and feature alike, in `render_view_header`: a core header never names a
 feature action, so a feature's button reaches Files only this way. `Catalog::new` refuses a
 button whose pane is neither a core pane nor a pane of the catalog, since no header would draw
-it. A button runs its own command by construction. Owner verdict 2026-12-05: a header button
-is declared on its command, not on `Manifest`. Deviation: not
+it. A button runs its own command by construction. Owner verdict 2026-12-05: a feature
+declares a header button on its command, not on `Manifest`. Deviation: not
 `window.is_action_available`. A core header that names a feature action is a
 core-to-feature dependency, and the call reads the previous frame's dispatch tree,
 so the button would lag a switch by one frame and the first frame would hit the
@@ -500,7 +500,8 @@ A feature's actions are its own. A feature's namespace, `<feature id>::` (the fi
 gpui's `actions!`), holds exactly its manifest's actions: each command's action and each feature
 pane's move action lies in it, and no other action gpui registered does. `Registry::new` asserts
 both directions in every build, against gpui's list of registered actions, and names the action
-that breaks the rule. Without the first direction, quick open's command could be
+that breaks the rule. Owner verdict 2026-12-05 confirms this namespace rule.
+Without the first direction, quick open's command could be
 `sidebar::Rename`: the sidebar's listener runs first while the sidebar has focus, and the command
 dies there. Without the second, a feature named `sidebar` could take the same action. A core pane
 is not a feature, so its move action keeps its core namespace (`docks::MoveFilesToOtherDock`); no
@@ -510,7 +511,7 @@ the namespace, so its label stays "Move backlinks to other dock"; no session or 
 holds an action name. Core names no feature action: this is a convention, which
 `no_feature_action_is_a_core_action` pins on the editor's dispatch path with every feature off.
 One case passes the assert: a feature that declared every action of a core namespace would share
-that core's listeners. Owner verdict 2026-12-05 confirms this namespace rule.
+that core's listeners.
 
 Tests: a cross-feature test that no two commands share a key in one context, with
 the list checked before deduplication. `simulate_keystrokes` for `⌘P` with quick
@@ -709,16 +710,16 @@ From the engine demos. Listed so D3 and D4 leave room; none is built here.
 
 ### D13. Constraints that keep the WASM tier possible
 
-Owner verdict 2026-12-05: the WASM target stays (B2).
+Owner verdict 2026-12-05: the WASM tier stays (B2).
 
 - A manifest's floor-1 fields (the list below) are plain data with no gpui type. A
   contributed header button (`PaneButton`) is data too. A command, a pane's move
   action and `activate` hold gpui types, so they are floor 2 ("As built" below).
 - Shell calls (D4) take and return values; events carry ids and values.
 - A feature never holds a host borrow across a call.
-- The WIT spec must replace every floor-2 item, that is everything outside the floor-1
-  list below: commands, pane move actions and `activate` ("As built" below), `index()`,
-  `vault()`, `toggle_picker` and `Pane`, among others. It replaces the index by a value
+- The WIT spec must replace every floor-2 item: everything outside the floor-1 list
+  below. Among them are commands, pane move actions and `activate` ("As built" below),
+  `index()`, `vault()`, `toggle_picker` and `Pane`. It replaces the index by a value
   API with revisions and cancellation, the picker and panes by declarative equivalents.
 
 As built (plugin audit 2026-12-03), commands, pane move actions and `activate` are native, at
@@ -842,11 +843,11 @@ and count tests.
   for save-and-reload? The neutral audit found no trustworthy numbers; a short
   spike of each would settle it. Next spec.
 
-O6 (a feature's own subscriptions and tasks through the door) is settled 2026-12-05
-by owner verdict: they stay outside it, untimed (D11).
 O2 (highlighting as the second decoration producer) left with D9 of revision 1.
 O3 (switch scope) is settled: per vault.
 O1 (the core list) is settled in revision 4: as in D2, file tree included.
+O6 (a feature's own subscriptions and tasks through the door) is settled 2026-12-05
+by owner verdict: they stay outside it, untimed (D11).
 
 O5 (floor 2) is settled in revision 4. Floor 2 is not a contract. Built-in
 features live in `app`, `pub(crate)`, and use gpui through `FeatureCx` and their
