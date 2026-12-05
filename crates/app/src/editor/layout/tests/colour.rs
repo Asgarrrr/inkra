@@ -6,24 +6,14 @@ use inkra_text::{Buffer, ByteOffset};
 
 use super::super::DocumentLayout;
 use super::Inputs;
-use crate::theme::builtin;
 
-fn layout_at(
+fn layout_of(
+    inputs: &Inputs,
     text: &str,
-    wrap: Option<f32>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> DocumentLayout {
-    let end = ByteOffset::new(text.len());
     let buffer: Entity<Buffer> = cx.new(|_| Buffer::new(text));
-    let inputs = Inputs {
-        selection: end..end,
-        marked: None,
-        wrap_width: wrap.map(px),
-        margin: px(76.),
-        code_block_wrap: false,
-        theme: builtin::dark(),
-    };
     inputs.layout(&buffer, None, window, cx)
 }
 
@@ -36,7 +26,8 @@ fn close(a: Pixels, b: Pixels) -> bool {
 fn a_colour_boundary_cuts_no_font_run(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
     cx.update(|window, cx| {
-        let layout = layout_at("see [x](y) here", None, window, cx);
+        let text = "see [x](y) here";
+        let layout = layout_of(&Inputs::at_end(text, None), text, window, cx);
         let line = &layout.lines[0].line;
         assert_eq!(line.shape.text.as_ref(), "see x here");
         assert_eq!(
@@ -52,7 +43,8 @@ fn a_colour_boundary_cuts_no_font_run(cx: &mut TestAppContext) {
 fn a_font_boundary_cuts_no_paint_run(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
     cx.update(|window, cx| {
-        let layout = layout_at("a **b** c\nend", None, window, cx);
+        let text = "a **b** c\nend";
+        let layout = layout_of(&Inputs::at_end(text, None), text, window, cx);
         let line = &layout.lines[0].line;
         assert_eq!(line.shape.text.as_ref(), "a b c");
         assert_eq!(line.shape.fonts.len(), 3, "bold between two plain runs");
@@ -71,7 +63,7 @@ fn each_painted_row_holds_its_rows_glyphs(cx: &mut TestAppContext) {
             "word ".repeat(12),
             "word ".repeat(30)
         );
-        let layout = layout_at(&text, Some(160.), window, cx);
+        let layout = layout_of(&Inputs::at_end(&text, Some(160.)), &text, window, cx);
         let line = &layout.lines[0].line;
         let shape = &line.shape;
         let painted = shape.row_layouts();

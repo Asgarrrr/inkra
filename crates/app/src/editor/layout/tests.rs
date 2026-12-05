@@ -152,6 +152,19 @@ struct Inputs {
 }
 
 impl Inputs {
+    /// The caret at `text`'s end, nothing marked, the dark theme, wrapped at `wrap` pixels if any.
+    fn at_end(text: &str, wrap: Option<f32>) -> Self {
+        let end = ByteOffset::new(text.len());
+        Self {
+            selection: end..end,
+            marked: None,
+            wrap_width: wrap.map(px),
+            margin: px(76.),
+            code_block_wrap: false,
+            theme: builtin::dark(),
+        }
+    }
+
     /// `layout` is the carried layout, the one a click lands on.
     fn apply(&mut self, buffer: &mut Buffer, step: &Step, layout: &DocumentLayout) {
         match step {
