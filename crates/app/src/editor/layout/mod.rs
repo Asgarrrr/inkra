@@ -15,10 +15,11 @@ mod shape;
 #[cfg(test)]
 pub(crate) use blocks::label_shape_count;
 #[cfg(test)]
-pub(crate) use line::{line_shape_count, painted_rows};
+pub(crate) use line::line_shape_count;
 #[cfg(test)]
 pub(crate) use paint::{
-    painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_tops,
+    painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_rows,
+    painted_tops,
 };
 pub(crate) use scrolls::BlockScrolls;
 pub(crate) use shape::shape_document;

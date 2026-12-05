@@ -22,6 +22,8 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     static PAINTED_TOPS: std::cell::RefCell<Vec<Pixels>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    static PAINTED_ROWS: std::cell::RefCell<Vec<Pixels>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     static PAINTED_BOXES: std::cell::RefCell<Vec<PaintedBox>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static PAINTED_MARKS: std::cell::RefCell<Vec<PaintedMark>> =
@@ -65,6 +67,12 @@ pub(crate) fn painted_blocks() -> Range<usize> {
 #[cfg(test)]
 pub(crate) fn painted_tops() -> Vec<Pixels> {
     PAINTED_TOPS.with(|painted| painted.borrow().clone())
+}
+
+/// The window y of each text row the last paint on this thread drew.
+#[cfg(test)]
+pub(crate) fn painted_rows() -> Vec<Pixels> {
+    PAINTED_ROWS.with(|painted| painted.borrow().clone())
 }
 
 /// Each clipped line the last paint on this thread drew: its text's window x, and its mask.
@@ -128,8 +136,9 @@ impl DocumentLayout {
         }
     }
 
-    /// One `LineShape::paint` per line in the content mask; it steps rows down at each wrap. A
-    /// failed line is skipped and logged, not fatal, so one bad glyph run doesn't blank the page.
+    /// Each line in the content mask paints its rows, each one row below the last; gpui skips the
+    /// paint runs before a row's first glyph. A failed line is skipped and logged, not fatal, so one
+    /// bad glyph run doesn't blank the page.
     pub(crate) fn paint(&self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let mask = window.content_mask().bounds;
         let lines = self.visible_lines(mask.top() - origin.y, mask.bottom() - origin.y);
@@ -141,7 +150,7 @@ impl DocumentLayout {
         #[cfg(test)]
         PAINTED_TOPS.with(|painted| painted.borrow_mut().clear());
         #[cfg(test)]
-        super::line::PAINTED_ROWS.with(|painted| painted.borrow_mut().clear());
+        PAINTED_ROWS.with(|painted| painted.borrow_mut().clear());
         #[cfg(test)]
         PAINTED_BOXES.with(|painted| painted.borrow_mut().clear());
         #[cfg(test)]
@@ -180,14 +189,15 @@ impl DocumentLayout {
                     ));
                 });
             }
-            let painted = window.with_content_mask(mask, |window| {
-                line.shape.paint(
-                    line_origin + point(x, px(0.)),
-                    line.row_height,
-                    &line.paint_runs,
-                    window,
-                    cx,
-                )
+            let painted = window.with_content_mask(mask, |window| -> gpui::Result<()> {
+                let (mut at, runs) = (line_origin + point(x, px(0.)), &line.paint_runs);
+                for row in line.shape.row_layouts() {
+                    #[cfg(test)]
+                    PAINTED_ROWS.with(|painted| painted.borrow_mut().push(at.y));
+                    row.paint(at, line.row_height, TextAlign::Left, None, runs, window, cx)?;
+                    at.y += line.row_height;
+                }
+                Ok(())
             });
             if let Err(err) = painted {
                 log::warn!("failed to paint line {index}: {err}");

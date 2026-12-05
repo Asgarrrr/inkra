@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, DecorationRun, Font, Hsla, Pixels, ShapedLine, SharedString, TextAlign, TextRun,
-    Window, WrappedLineLayout, point, size,
+    Bounds, DecorationRun, Font, Hsla, Pixels, ShapedLine, SharedString, TextRun, Window,
+    WrappedLineLayout, point, size,
 };
 use inkra_markdown::DisplayLine;
 use inkra_text::ByteOffset;
@@ -19,20 +19,12 @@ use crate::theme::TASK_BOX_SIZE;
 #[cfg(test)]
 thread_local! {
     static LINES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    pub(super) static PAINTED_ROWS: std::cell::RefCell<Vec<Pixels>> =
-        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Lines handed to `shape_text` so far on this thread.
 #[cfg(test)]
 pub(crate) fn line_shape_count() -> usize {
     LINES.with(std::cell::Cell::get)
-}
-
-/// The window y of each text row the last paint on this thread drew.
-#[cfg(test)]
-pub(crate) fn painted_rows() -> Vec<Pixels> {
-    PAINTED_ROWS.with(|painted| painted.borrow().clone())
 }
 
 /// One font over `len` bytes: all of a run's style its glyphs depend on.
@@ -129,26 +121,6 @@ impl LineShape {
     #[cfg(test)]
     pub(super) fn same_args(&self, other: &Self) -> bool {
         other.shaped_from(&self.text, self.font_size, &self.fonts, self.wrap)
-    }
-
-    /// Each row one `line_height` below the last, as gpui paints a wrapped line; `runs` covers the
-    /// whole text, and gpui skips the runs before a row's first glyph.
-    pub(super) fn paint(
-        &self,
-        origin: gpui::Point<Pixels>,
-        line_height: Pixels,
-        runs: &[DecorationRun],
-        window: &mut Window,
-        cx: &mut App,
-    ) -> gpui::Result<()> {
-        let mut origin = origin;
-        for row in self.row_layouts() {
-            #[cfg(test)]
-            PAINTED_ROWS.with(|painted| painted.borrow_mut().push(origin.y));
-            row.paint(origin, line_height, TextAlign::Left, None, runs, window, cx)?;
-            origin.y += line_height;
-        }
-        Ok(())
     }
 
     /// One `gpui::LineLayout` per row, each painted one row below the last.
