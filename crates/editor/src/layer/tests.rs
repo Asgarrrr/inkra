@@ -309,6 +309,21 @@ fn a_publish_past_the_ring_lands_nothing() {
     }
 }
 
+/// A late result costs the reach check alone: no pass over its marks, so a bad one goes unread.
+#[test]
+fn a_reached_chunk_lands_nothing_without_reading_its_marks() {
+    let mut buffer = twenty();
+    let old = buffer.edit_mark();
+    let mut layer = Layer::new(old);
+    buffer.transact(|buffer| buffer.insert(at(4), "x"));
+    let outside = vec![(span(3..30), 'a')];
+
+    let published = layer.publish(&buffer, Vec::new(), vec![(span(0..10), 0, outside)], old);
+
+    assert_eq!(published, Ok(None));
+    assert!(layer.is_empty());
+}
+
 #[test]
 fn an_older_publish_beside_a_newer_chunk_lands() {
     let mut buffer = twenty();

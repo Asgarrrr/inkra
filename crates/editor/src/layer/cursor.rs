@@ -31,7 +31,11 @@ impl<S: Clone + PartialEq> Cursor<S> {
     /// Applies `change`, computed at `at`, to what its range holds, except a chunk computed later,
     /// which stays: a clear leaves a hole, a fill takes its place. Returns the span of the marks
     /// that changed.
-    pub(super) fn replace(&mut self, change: Change<S>, at: EditMark) -> Option<Range<ByteOffset>> {
+    pub(super) fn replace(
+        &mut self,
+        change: Change<Chunk<S>>,
+        at: EditMark,
+    ) -> Option<Range<ByteOffset>> {
         let (chunk, new) = match change {
             Change::Clear(range) => (range, None),
             Change::Fill(new) => (new.start..new.end(), Some(new)),
@@ -60,7 +64,7 @@ impl<S: Clone + PartialEq> Cursor<S> {
                 tail = old.piece(chunk.end..old.end());
             }
         }
-        pieces.extend(new.as_ref().and_then(|new| new.piece(gap..chunk.end)));
+        pieces.extend(new.and_then(|new| new.rest(gap)));
         pieces.extend(tail);
         let after = marks(&pieces, &chunk);
         for piece in pieces.into_iter().rev() {

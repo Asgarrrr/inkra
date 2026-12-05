@@ -43,12 +43,13 @@ struct Mark<S> {
 /// A chunk as `Layer::publish` takes it: its range, its tag and the marks inside it.
 type Published<S> = (Range<ByteOffset>, u64, Vec<(Range<ByteOffset>, S)>);
 
-/// One change of a publish.
-enum Change<S> {
+/// One change of a publish. A fill holds what was published until `follow_all` finds that it
+/// lands, and only then a `Chunk`, so a late result reached since is never built.
+enum Change<F> {
     /// Empties the range.
     Clear(Range<ByteOffset>),
     /// Puts the chunk in place of what its range holds.
-    Fill(Chunk<S>),
+    Fill(F),
 }
 
 impl<S: Clone + PartialEq> Layer<S> {
@@ -133,7 +134,7 @@ impl<S: Clone + PartialEq> Layer<S> {
         let last = first
             + self.chunks[first..]
                 .iter()
-                .take_while(|chunk| reaches(chunk, splice))
+                .take_while(|chunk| reaches(&(chunk.start..chunk.end()), splice))
                 .count();
         let reached: Vec<_> = self
             .chunks
@@ -141,7 +142,7 @@ impl<S: Clone + PartialEq> Layer<S> {
             .filter_map(|chunk| map_chunk(chunk, splice))
             .collect();
         for chunk in &mut self.chunks[first..] {
-            pass(chunk, splice);
+            chunk.start = pass(chunk.start, splice);
         }
         self.chunks.splice(first..first, reached);
     }
@@ -150,17 +151,17 @@ impl<S: Clone + PartialEq> Layer<S> {
     /// range with its tag and its marks. All are computed at the edit mark `at` and mapped through
     /// the edits since (D6), except where a chunk computed later lies: that one stays. A chunk an
     /// edit since reached lands nothing, as its marks are stale (code highlighting spec, S2b
-    /// deviation 1). The whole batch lands nothing once the buffer's log dropped a splice since
-    /// `at`. Inside the batch, a later change wins over an earlier one. A chunk holds its tag while
-    /// it stays whole and its bytes unchanged. `Ok(Some(span))` when a change moved marks: in
-    /// `buffer`'s text, from the first to the last mark any change moved.
+    /// deviation 1), and none of them is read. The whole batch lands nothing once the buffer's log
+    /// dropped a splice since `at`. Inside the batch, a later change wins over an earlier one. A
+    /// chunk holds its tag while it stays whole and its bytes unchanged. `Ok(Some(span))` when a
+    /// change moved marks: in `buffer`'s text, from the first to the last mark any change moved.
     ///
     /// # Errors
     /// `Lost` when the layer itself could not catch up: it is cleared and the batch dropped.
     ///
     /// # Panics
-    /// If a range is reversed, a chunk's marks are unsorted, overlapping or outside it, or once
-    /// mapped, a range is past the end of `buffer` or a bound splits a char.
+    /// If a range is reversed, the marks of a chunk that lands are unsorted, overlapping or outside
+    /// it, or once mapped, a range is past the end of `buffer` or a bound splits a char.
     pub fn publish(
         &mut self,
         buffer: &Buffer,
@@ -168,11 +169,11 @@ impl<S: Clone + PartialEq> Layer<S> {
         chunks: Vec<Published<S>>,
         at: EditMark,
     ) -> Result<Option<Range<ByteOffset>>, Lost> {
-        for range in &removed {
+        for range in removed
+            .iter()
+            .chain(chunks.iter().map(|(range, _, _)| range))
+        {
             check::<S>(range, &[]);
-        }
-        for (range, _, marks) in &chunks {
-            check(range, marks);
         }
         self.catch_up(buffer)?;
         let Some(splices) = buffer.edits_since(at) else {
@@ -182,16 +183,13 @@ impl<S: Clone + PartialEq> Layer<S> {
             return Ok(None);
         }
         let splices: Vec<_> = splices.collect();
-        let fills = chunks
-            .into_iter()
-            .map(|(range, tag, marks)| Change::Fill(Chunk::new(range, at, Some(tag), marks)));
         let mut cursor = Cursor::new(std::mem::take(&mut self.chunks));
         let span = removed
             .into_iter()
             .map(Change::Clear)
-            .chain(fills)
+            .chain(chunks.into_iter().map(Change::Fill))
             .filter_map(|change| {
-                let change = follow_all(change, &splices)?;
+                let change = follow_all(change, &splices, at)?;
                 change.check(buffer);
                 cursor.replace(change, at)
             })
@@ -276,9 +274,18 @@ impl<S: Clone> Chunk<S> {
             Self::new(range, self.published, tag, marks)
         })
     }
+
+    /// As `piece` from `from` to the end, without a copy when that is the whole chunk.
+    fn rest(self, from: ByteOffset) -> Option<Self> {
+        if from == self.start {
+            Some(self)
+        } else {
+            self.piece(from..self.end())
+        }
+    }
 }
 
-impl<S> Change<S> {
+impl<S> Change<Chunk<S>> {
     /// What holds of a change once mapped: it lies in `buffer` and no bound splits a char.
     fn check(&self, buffer: &Buffer) {
         let (chunk, marks) = match self {

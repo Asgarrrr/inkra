@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
-use inkra_text::{ByteOffset, Splice};
+use inkra_text::{ByteOffset, EditMark, Splice};
 
-use super::{Change, Chunk};
+use super::{Change, Chunk, Published, check};
 
 /// D3: what is left of `mark` after `splice`, left and right of the inserted bytes, which it never
 /// covers. The two pieces are one when they touch.
@@ -40,7 +40,9 @@ fn map_range(range: Range<ByteOffset>, splice: Splice) -> Option<Range<ByteOffse
 /// the splice reaches it.
 pub(super) fn map_chunk<S: Clone>(chunk: Chunk<S>, splice: Splice) -> Option<Chunk<S>> {
     let start = chunk.start;
-    let tag = chunk.tag.filter(|_| !reaches(&chunk, splice));
+    let tag = chunk
+        .tag
+        .filter(|_| !reaches(&(start..chunk.end()), splice));
     let range = map_range(start..chunk.end(), splice)?;
     let marks = chunk.marks.into_iter().flat_map(|mark| {
         let (left, right) = map_mark(mark.range(start), splice);
@@ -52,36 +54,49 @@ pub(super) fn map_chunk<S: Clone>(chunk: Chunk<S>, splice: Splice) -> Option<Chu
     Some(Chunk::new(range, chunk.published, tag, marks))
 }
 
-/// Whether `splice` removes one of the chunk's bytes or inserts strictly inside it.
-pub(super) fn reaches<S>(chunk: &Chunk<S>, splice: Splice) -> bool {
-    chunk.start < splice.at + splice.removed_len && splice.at < chunk.end()
+/// Whether `splice` removes one of the range's bytes or inserts strictly inside it.
+pub(super) fn reaches(range: &Range<ByteOffset>, splice: Splice) -> bool {
+    range.start < splice.at + splice.removed_len && splice.at < range.end
 }
 
-/// Moves the start of a chunk `splice` does not reach past what it did before the chunk.
-pub(super) fn pass<S>(chunk: &mut Chunk<S>, splice: Splice) {
-    if splice.at + splice.removed_len <= chunk.start {
-        chunk.start = chunk.start + splice.inserted_len - splice.removed_len;
+/// Where the start of a range `splice` does not reach moves: past what it did before the start.
+pub(super) fn pass(start: ByteOffset, splice: Splice) -> ByteOffset {
+    if splice.at + splice.removed_len <= start {
+        start + splice.inserted_len - splice.removed_len
+    } else {
+        start
     }
 }
 
-/// `change` mapped through `splices`, `None` once nothing of it is left. A clear follows every
-/// splice. A fill only moves its start (code highlighting spec, deviation 12), and lands nothing
-/// once a splice reaches it, as its marks are stale (S2b deviation 1).
-pub(super) fn follow_all<S>(change: Change<S>, splices: &[Splice]) -> Option<Change<S>> {
+/// `change`, computed at `at`, mapped through `splices`, `None` once nothing of it is left. A
+/// clear follows every splice. A fill only moves its start (code highlighting spec, deviation 12),
+/// and lands nothing once a splice reaches it, as its marks are stale (S2b deviation 1); only a
+/// fill that lands has its marks checked and becomes a chunk.
+pub(super) fn follow_all<S: Clone>(
+    change: Change<Published<S>>,
+    splices: &[Splice],
+    at: EditMark,
+) -> Option<Change<Chunk<S>>> {
     match change {
         Change::Clear(range) => splices
             .iter()
             .try_fold(range, |range, &splice| map_range(range, splice))
             .filter(|range| !range.is_empty())
             .map(Change::Clear),
-        Change::Fill(mut chunk) => {
+        Change::Fill((range, tag, marks)) => {
+            let len = range.end - range.start;
+            let mut start = range.start;
             for &splice in splices {
-                if reaches(&chunk, splice) {
+                if reaches(&(start..start + len), splice) {
                     return None;
                 }
-                pass(&mut chunk, splice);
+                start = pass(start, splice);
             }
-            (chunk.len != 0).then_some(Change::Fill(chunk))
+            (len != 0).then(|| {
+                check(&range, &marks);
+                let chunk = Chunk::new(range, at, Some(tag), marks);
+                Change::Fill(Chunk { start, ..chunk })
+            })
         }
     }
 }
