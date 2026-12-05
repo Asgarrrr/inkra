@@ -491,6 +491,10 @@ command's action is a unit action (`UnitAction::of`, checked at compile time), s
 `CommandDecl` keeps its fields private behind `const fn` getters, so the keys bind the action
 type the adapter listens to.
 
+Owner verdict 2026-12-05: a command's identity is its gpui action type, not its name. The pinned
+gpui fills its action registry at startup only, so a name adds no runtime extensibility ("What
+Zed does"). The question reopens with the WASM tier.
+
 A feature's actions are its own. A feature's namespace, `<feature id>::` (the first argument of
 gpui's `actions!`), holds exactly its manifest's actions: each command's action and each feature
 pane's move action lies in it, and no other action gpui registered does. `Registry::new` asserts
