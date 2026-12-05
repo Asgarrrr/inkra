@@ -13,7 +13,7 @@ use inkra_text::Buffer;
 use super::{at, dispatching, window_on};
 use crate::decorations::{self, LayerDecl, LayerId, MarkStyle};
 use crate::editor::EditorView;
-use crate::editor::layout::shape_count;
+use crate::editor::layout::{line_shape_count, shape_count};
 use crate::feature::FeatureId;
 use crate::feature::fakes::{self, TODO_DECL, TODO_FAKE, TODO_LAYER};
 use crate::theme::{self, ColorToken};
@@ -93,6 +93,21 @@ fn a_publish_colours_its_range(cx: &mut TestAppContext) {
 
     assert_eq!(warning_runs(window, cx), [(4, true), (5, false)]);
     assert_eq!(shape_count() - before, 1);
+}
+
+/// A recolour moves no glyph, so its line keeps its shape (incremental layout spec, D13).
+#[gpui::test]
+fn a_publish_hands_no_line_to_shape_text(cx: &mut TestAppContext) {
+    let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
+    let window = window_on(cx, buffer.clone());
+    cx.update(fakes::install_todo);
+    cx.run_until_parked();
+    let before = line_shape_count();
+
+    publish_warning(&buffer, 0..4, cx);
+
+    assert_eq!(warning_runs(window, cx), [(4, true), (5, false)]);
+    assert_eq!(line_shape_count() - before, 0);
 }
 
 /// The revision moves once per batch, as the redraw does: one per change would redraw each time.

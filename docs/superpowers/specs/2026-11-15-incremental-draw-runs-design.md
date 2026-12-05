@@ -417,8 +417,9 @@ walks both. Nothing else is dirtied, not even the lines of either selection.
   - `a_drag_rebuilds_only_its_moving_edge`
 
   The 13 existing `shapes.rs` tests stay green. Two of them move to the
-  one-buffer helper, as above. `a_composition_reshapes_only_its_line` keeps
-  its count of 1 only because the marked lines are dirty from S1a (D5.4).
+  one-buffer helper, as above. Since D13, `a_composition_reshapes_only_its_line`
+  is `a_composition_rebuilds_only_its_line_and_reshapes_none`: the marked line
+  is dirty (D5.4) and rebuilt, and its underline is paint, so it keeps its shape.
 
 ### D11. The bench
 
@@ -437,9 +438,10 @@ design audit of 2026-12-05 the one block was 300 KB, over `BLOCK_LIMIT`, so
 its coloured cases coloured nothing. Group `layout/quote` types `"`, then `x`,
 then `"` at the start of the code of a lone Rust block of 8 KiB or 64 KiB, with
 colours, and measures the frame after each key once its colours have landed.
-Each quote recolours every line below it, which reshapes them although no
-width changes. Group `layout/bind` lays out 7100 of the 1000-block note's
-sections, about 4.2 MB, from scratch with colours, as the first frame after a
+Each quote recolours every line below it, which rebuilds them. Until D13 it
+also reshaped them, although no width changes. Group `layout/bind` lays out
+7100 of the 1000-block note's sections, about 4.2 MB, from scratch with
+colours, as the first frame after a
 bind does. gpui shapes a repeated line once a frame, so its lines repeat no
 more than a real note's: each prose line ends with its number, and a code line
 ends with one space for each earlier pass over the fixture, which adds no
@@ -500,6 +502,44 @@ costs what it costs in a bind ("Alternative considered", the bind).
 
 No gpui type goes below `app`. Each new function in `text`, `markdown` and
 `editor` takes offsets and returns offsets.
+
+### D13. Colour is painted, never shaped
+
+Added by the design audit of 2026-12-05 (lane S-C). A line's glyphs depend on
+its text, fonts, size and wrap width. Its colour, underline and strikethrough
+do not, so they stay out of what is shaped.
+
+- `LineShape` holds the `Arc<WrappedLineLayout>`, the shown text, the size, the
+  wrap width and `fonts: Vec<FontRun>`: a length and a `Font` per run. No field
+  can hold a colour, and the shape is keyed on these fields alone.
+- `LineLayout.paint` holds the line's `DecorationRun`s: colour, underline,
+  strikethrough. `runs::apart` splits `line_runs`' output into both, each with
+  equal neighbours merged.
+- A colour-only change still dirties its lines (D5), and a dirty line is
+  rebuilt. Its shape is found among the candidates as before, and colour is
+  not part of its key, so the dirty set cannot cause a reshape on a colour
+  change. A theme change rebuilds every line and reshapes none.
+- gpui cuts a font run wherever colour, underline or strikethrough changes
+  (`gpui/src/text_system.rs:744-774`), and each run has a fixed cost ("Alternative
+  considered", the bind). `LineShape::new` gives every run the same colour, so a
+  colour boundary cuts no font run.
+- A `WrappedLine` keeps its decoration runs private, so it cannot be painted
+  in other colours. `LineShape::paint` cuts the glyphs at the wrap boundaries
+  into one `gpui::LineLayout` per row, at the first paint, and paints each
+  with the public `LineLayout::paint`, which takes the decoration runs. A row
+  keeps the line's byte indices, so the line's runs colour every row. A line
+  with no wrap paints its unwrapped layout, with no copy.
+- Which inline style falls on which side: bold, headings (weight), emphasis
+  (italic) and code (family) change the font; colour, links, quotes, markers,
+  strikethrough, a done task and the composition underline are paint. No
+  style sets a background.
+- Prefixes (`show`), list marks and block labels still shape with their
+  colour through `shape_line`. They are a few short runs per line, and gpui
+  holds them only for two frames.
+
+Kerning and ligatures across a colour boundary in one font now apply, as they
+would in plain text: a glyph after a link or a strikethrough can sit up to a
+pixel from where it sat.
 
 ## Slices
 
@@ -630,7 +670,8 @@ proportional to the screen (design audit 2026-12-05, R-S-A and S-J).
 1. *Keep `LineShape.runs`?* They are compared only for dirty lines now, but they
    stay resident: 14–15 MB at 100k runs. **Recommend** keeping them. The churn
    goes away with S1a, and residency belongs to the memory lead of the
-   2026-11-08 bench refresh.
+   2026-11-08 bench refresh. Since D13 they are `LineShape.fonts`, one per
+   font, and the colours sit in `LineLayout.paint`.
 2. *Typing a fence in a large note.* **Recommend** accepting today's cost. If a
    profile shows it, the answer is the viewport alternative above or Zed's
    background rewrap with an interpolated snapshot (`WrapMap::flush_edits`).

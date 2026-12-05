@@ -207,6 +207,7 @@ state needs a `GlobalElementId`, and ours already lives on the entity.
 | Shape one line | `WindowTextSystem::shape_line` | `gpui/src/text_system.rs:672` |
 | Shape multi-line, wrapped | `WindowTextSystem::shape_text` → `SmallVec<[WrappedLine; 1]>` | `gpui/src/text_system.rs:716` |
 | Paint run backgrounds (wrap-aware) | `ShapedLine`/`WrappedLine::paint_background` | `gpui/src/text_system/line.rs:160`, `:420` |
+| Paint glyphs in colours given at paint time (one row, no wraps) | `LineLayout::paint(.., decoration_runs, ..)` | `gpui/src/text_system/line.rs:391` |
 | Pixel position → byte index | `WrappedLineLayout::index_for_position`, `closest_index_for_position` | `gpui/src/text_system/line_layout.rs:368`, `:381` |
 | Byte index → pixel position | `WrappedLineLayout::position_for_index` | `gpui/src/text_system/line_layout.rs:448` |
 | Merge highlight ranges into runs | `StyledText::compute_runs` | `gpui/src/elements/text.rs:429` |
@@ -222,6 +223,12 @@ document into one `SharedString` per frame is correct but makes the cache
 useless across edits — one keystroke invalidates the single key covering
 everything. Splitting per logical line fixes this for free: unedited lines keep
 an identical key and skip platform shaping.
+
+`shape_text` cuts a font run wherever the colour, underline or strikethrough
+changes (`gpui/src/text_system.rs:744-774`), and each font run costs a CoreText
+font of its own. A `WrappedLine` keeps its decoration runs private, so its
+colours are fixed when it is shaped. The editor shapes with one colour and
+paints each row with `LineLayout::paint` (incremental layout spec, D13).
 
 No cursor blink primitive exists in gpui 0.2.2. Zed implements its own
 (`vendor/zed-reference/crates/editor/src/blink_manager.rs`).
