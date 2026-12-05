@@ -134,7 +134,7 @@ impl<S: Clone + PartialEq> Layer<S> {
         let last = first
             + self.chunks[first..]
                 .iter()
-                .take_while(|chunk| reaches(&(chunk.start..chunk.end()), splice))
+                .take_while(|chunk| reaches(chunk.start..chunk.end(), splice))
                 .count();
         let reached: Vec<_> = self
             .chunks
@@ -225,9 +225,7 @@ impl<S> Chunk<S> {
     fn end(&self) -> ByteOffset {
         self.start + self.len
     }
-}
 
-impl<S: Clone> Chunk<S> {
     fn new(
         range: Range<ByteOffset>,
         published: EditMark,
@@ -251,7 +249,9 @@ impl<S: Clone> Chunk<S> {
             marks,
         }
     }
+}
 
+impl<S: Clone> Chunk<S> {
     /// As `Layer::marks_in`, for a non-empty `range`.
     fn marks_in(&self, range: Range<ByteOffset>) -> impl Iterator<Item = (Range<ByteOffset>, &S)> {
         let first = self

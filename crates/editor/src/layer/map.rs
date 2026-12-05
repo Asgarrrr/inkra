@@ -40,9 +40,7 @@ fn map_range(range: Range<ByteOffset>, splice: Splice) -> Option<Range<ByteOffse
 /// the splice reaches it.
 pub(super) fn map_chunk<S: Clone>(chunk: Chunk<S>, splice: Splice) -> Option<Chunk<S>> {
     let start = chunk.start;
-    let tag = chunk
-        .tag
-        .filter(|_| !reaches(&(start..chunk.end()), splice));
+    let tag = chunk.tag.filter(|_| !reaches(start..chunk.end(), splice));
     let range = map_range(start..chunk.end(), splice)?;
     let marks = chunk.marks.into_iter().flat_map(|mark| {
         let (left, right) = map_mark(mark.range(start), splice);
@@ -55,7 +53,7 @@ pub(super) fn map_chunk<S: Clone>(chunk: Chunk<S>, splice: Splice) -> Option<Chu
 }
 
 /// Whether `splice` removes one of the range's bytes or inserts strictly inside it.
-pub(super) fn reaches(range: &Range<ByteOffset>, splice: Splice) -> bool {
+pub(super) fn reaches(range: Range<ByteOffset>, splice: Splice) -> bool {
     range.start < splice.at + splice.removed_len && splice.at < range.end
 }
 
@@ -72,7 +70,7 @@ pub(super) fn pass(start: ByteOffset, splice: Splice) -> ByteOffset {
 /// clear follows every splice. A fill only moves its start (code highlighting spec, deviation 12),
 /// and lands nothing once a splice reaches it, as its marks are stale (S2b deviation 1); only a
 /// fill that lands has its marks checked and becomes a chunk.
-pub(super) fn follow_all<S: Clone>(
+pub(super) fn follow_all<S>(
     change: Change<Published<S>>,
     splices: &[Splice],
     at: EditMark,
@@ -87,7 +85,7 @@ pub(super) fn follow_all<S: Clone>(
             let len = range.end - range.start;
             let mut start = range.start;
             for &splice in splices {
-                if reaches(&(start..start + len), splice) {
+                if reaches(start..start + len, splice) {
                     return None;
                 }
                 start = pass(start, splice);
