@@ -462,6 +462,25 @@ and allocates 1.02 MB. So the one-block cases meet 0.5 ms, the 1000-block note
 misses it by about 0.1 ms, and every case allocates slightly over 1 MB. Against
 the baseline table, the gain is about 16–21 ms and 128–237 MB per keystroke.
 
+These figures hold only while an edit's dirty set stays small. As built,
+`carry` (`layout/dirty.rs`) gives up, and every line is rebuilt, when:
+
+- there is no previous layout, or it was shaped from another buffer. An open
+  and a tab switch start from none: `bind` rebinds the group's editor, and
+  `TextInput::rebind` drops the layout, or it makes a new editor;
+- the style, the theme, the wrap width, `code_block_wrap` or the margin
+  changed (S1a deviation 4). The wrap width changes on a resize below the
+  column cap;
+- the splice log no longer reaches the previous layout's mark (256 entries);
+- the decoration log cannot answer: a lost layer, a switch or a seed logs
+  `Whole`, the log keeps 64 bumps, and a layer behind the buffer has no
+  revision (S1b deviation 4).
+
+A structure edit dirties most lines with no fallback. A fence, an unclosed
+`<!--` or a front matter opener changes how every later line parses, and
+`changed` dirties each line whose items differ (D6). Each of these costs a
+full shape of the note.
+
 ### D12. Crate ownership
 
 | Crate | Change |
@@ -555,18 +574,10 @@ Zed is close: it wraps unstyled text in the background
 (`element.rs`, `layout_lines`). Xi's rope science notes discuss the limits of
 incremental wrap (part 6; not read for this spec, see Unverified).
 
-What this design leaves as a full rebuild, at 28–157 ms on a 500 KB note:
-
-- opening a note;
-- a theme switch;
-- a style change;
-- a resize below the column cap, where the wrap width changes;
-- a margin change that a heading reads;
-- a `code_block_wrap` toggle;
-- typing a fence, or any structure change that dirties most lines;
-- a layer switch, a seed landing, or an overflowed splice log.
-
-Above the column cap a resize changes no wrap width, so it stays cheap.
+What this design leaves as a full rebuild is listed under D11, as built: a
+bind, a settings change, an overflowed log, a lost, switched or seeded layer,
+and a structure edit. Above the column cap a resize changes no wrap width, so
+it stays cheap.
 
 The viewport alternative bounds every one of these by the screen. It was not
 chosen now for three reasons:
