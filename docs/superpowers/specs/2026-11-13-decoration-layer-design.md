@@ -78,12 +78,12 @@ theme switch recolours every mark with no publish.
 A colour changes no width, so a publish never moves a row. A run's font comes
 from the markdown styles alone (`app/src/theme/markdown.rs`,
 `markdown_style`), and a mark sets only the run's colour
-(`app/src/editor/layout/runs.rs`, `RunStyles::run`).
-gpui still ends a font run at each colour change, and its macOS layer shapes
-each run apart, so a colour boundary could break a ligature or a kerning
-pair. Syntax colours fall in code blocks, set in Menlo, which is monospaced
-and has no code ligatures (design audit 2026-12-05, spike S-A). So work that
-wraps first and colours later lays out the same rows.
+(`app/src/editor/layout/runs.rs`, `RunStyles::run`). gpui still ends a font
+run at each colour change, and its macOS layer shapes each run apart, so a
+colour boundary could break a ligature or a kerning pair. Syntax colours fall
+in code blocks, set in Menlo, which is monospaced and has no code ligatures
+(design audit 2026-12-05, spike S-A). So work that wraps first and colours
+later lays out the same rows.
 
 More fields come later as more `Option`s, as in Zed's `HighlightStyle`
 (`gpui/src/style.rs:580`): weight, italic, background, underline. A publish

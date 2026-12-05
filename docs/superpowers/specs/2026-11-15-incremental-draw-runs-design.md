@@ -471,8 +471,8 @@ These figures hold only while an edit's dirty set stays small. As built,
 `carry` (`layout/dirty.rs`) gives up, and every line is rebuilt, when:
 
 - there is no previous layout, or it was shaped from another buffer. An open
-  and a tab switch start from none: `bind` rebinds the group's editor, and
-  `TextInput::rebind` drops the layout, or it makes a new editor;
+  and a tab switch start from none: `bind` makes a new editor or rebinds the
+  group's, and `TextInput::rebind` drops the layout;
 - the style, the theme, the wrap width, `code_block_wrap` or the margin
   changed (S1a deviation 4). The wrap width changes on a resize below the
   column cap;
@@ -483,8 +483,10 @@ These figures hold only while an edit's dirty set stays small. As built,
 
 A structure edit dirties most lines with no fallback. A fence, an unclosed
 `<!--` or a front matter opener changes how every later line parses, and
-`changed` dirties each line whose items differ (D6). Each of these costs what
-a bind costs ("Alternative considered", the bind).
+`changed` dirties each line whose items differ (D6). In each case a line
+shaped the frame before, with the same text, font runs and wrap width, hits
+gpui's line cache. Every other line costs what it costs in a bind
+("Alternative considered", the bind).
 
 ### D12. Crate ownership
 
@@ -564,9 +566,9 @@ marked lines follow.
 - **Old-to-new line mapping.** A clean new line at `s` maps to the old line at
   `s` minus the net delta before it. A debug assertion checks that both lines
   have the same length.
-- **Typing a fence.** It dirties every line after it, so it costs what a bind
-  costs ("Alternative considered", the bind). This is not a regression. See
-  the open questions.
+- **Typing a fence.** It restyles every line after it, so those lines cost
+  what they cost in a bind ("Alternative considered", the bind). This is not
+  a regression. See the open questions.
 - **`layer-compact-marks`.** That branch changes `layer.rs`. S3 rebases on it.
   This spec cites `layer.rs` by symbol for that reason.
 
