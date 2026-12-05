@@ -1,6 +1,6 @@
-//! One keystroke's or one caret move's `shape_document` on notes of 300 to 530 KB, and each key of
-//! a quoted `x` typed in a lone code block, and a bind of 4.2 MB, real text system (incremental
-//! layout spec, D11).
+//! One keystroke's or one caret move's `shape_document` on notes of 300 to 630 KB, and each key of
+//! a quoted `x` typed in a lone code block, and a bind of 4.2 MB, and a dense note's bind with its
+//! shapes cached, real text system (incremental layout spec, D11).
 //!
 //!   cargo bench -p inkra-app --features bench --bench layout -- --quick
 
@@ -14,6 +14,9 @@ use inkra_app::bench::Typing;
 const CODE: &str = include_str!("../../highlight/benches/fixtures/rust-5000.txt");
 
 const PROSE: &str = "## A section heading\n\nPlain prose with **strong**, *emphasis* and `code`, then a [link](https://example.com) and a [[Wiki Page|wikilink]].\nA second line of the same paragraph, long enough to wrap once at seventy columns or so.\n\n> A quote with *emphasis*.\n\n- a bullet with **bold**\n- [ ] a task\n\n";
+
+/// A quarter of a dense line: ten hidden ranges in about 100 B.
+const DENSE: &str = "Some **strong** and *em* with `code`, a [link](https://example.com) and [[Wiki Page|alias]] then ";
 
 struct Case {
     name: String,
@@ -124,6 +127,19 @@ fn prose() -> String {
     text
 }
 
+/// `lines` lines of four `DENSE` each, about 390 B and 40 hidden ranges, each ending with its number
+/// so that no two repeat.
+fn dense(lines: usize) -> String {
+    let line = DENSE.repeat(4);
+    let mut text = String::new();
+    for number in 0..lines {
+        text.push_str(&line);
+        text.push_str(&number.to_string());
+        text.push('\n');
+    }
+    text
+}
+
 fn cases() -> Vec<Case> {
     [true, false]
         .into_iter()
@@ -169,7 +185,14 @@ fn cases() -> Vec<Case> {
                 colours,
             )
             .jumping("Plain prose", 70);
-            [sections, caret].into_iter().chain(blocks)
+            let dense = Case::new(
+                "1600-dense-lines".to_owned(),
+                dense(1600),
+                "strong",
+                50,
+                colours,
+            );
+            [sections, caret, dense].into_iter().chain(blocks)
         })
         .collect()
 }
@@ -306,6 +329,27 @@ fn bound() -> Vec<Case> {
 /// A bind's first frame: the note laid out from scratch, as after opening it or switching to its tab.
 #[gpui::bench(inputs = bound(), input_name = "case", group = "layout/bind", sample_size = 10)]
 fn bind(case: &Case, cx: &mut BenchAppContext) {
+    rebind(case, cx, forget_shapes);
+}
+
+fn walked() -> Vec<Case> {
+    vec![Case::new(
+        "1600-dense-lines".to_owned(),
+        dense(1600),
+        "strong",
+        50,
+        true,
+    )]
+}
+
+/// A bind whose every shape hits gpui's line cache: the walk over the note without CoreText.
+#[gpui::bench(inputs = walked(), input_name = "case", group = "layout/walk", sample_size = 10)]
+fn walk(case: &Case, cx: &mut BenchAppContext) {
+    rebind(case, cx, |_, _| {});
+}
+
+/// Lays the note out from scratch on each iteration, after `forget` on the window.
+fn rebind(case: &Case, cx: &mut BenchAppContext, forget: fn(&mut Window, &mut App)) {
     let mut window = cx.add_empty_window();
     let typing =
         window.update(|window, _| Typing::new(case.text.clone(), case.caret, case.colours, window));
@@ -315,7 +359,7 @@ fn bind(case: &Case, cx: &mut BenchAppContext) {
             let (typing, mut window) = (Rc::clone(&typing), window.clone());
             move |_| {
                 typing.borrow_mut().unbind();
-                window.update(forget_shapes);
+                window.update(forget);
             }
         },
         move |(), _| {
@@ -325,5 +369,5 @@ fn bind(case: &Case, cx: &mut BenchAppContext) {
     );
 }
 
-gpui::bench_group!(benches, frame, quote, bind);
+gpui::bench_group!(benches, frame, quote, bind, walk);
 gpui::bench_main!(benches);

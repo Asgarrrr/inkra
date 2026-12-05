@@ -280,9 +280,16 @@ impl DisplayLine {
     pub fn new(line: Range<ByteOffset>, hidden: impl IntoIterator<Item = (Range<ByteOffset>, &'static str)>) -> Self;
     pub fn text<'a>(&self, line: &'a str) -> Cow<'a, str>;
     pub fn to_display(&self, offset: ByteOffset) -> DisplayOffset;
+    pub fn to_display_sorted(&self, offsets: impl IntoIterator<Item = ByteOffset>) -> impl Iterator<Item = DisplayOffset>;
     pub fn to_buffer(&self, index: DisplayOffset, bias: Bias) -> ByteOffset;
 }
 ```
+
+`to_display_sorted` maps offsets that never decrease in one pass over the
+line's segments, and `to_display` is it with one offset. `line_runs` maps its
+cuts through it, so a line's runs cost time linear in its cuts. Calling
+`to_display` once per cut scans the segments from the start each time, which
+made a line's walk quadratic in its markup (design audit 2026-12-05).
 
 `DisplayOffset` is a UTF-8 byte index into the display text — what gpui's
 `x_for_index` and `closest_index_for_x` take (`gpui/src/text_system/line_layout.rs:109`).

@@ -150,4 +150,18 @@ proptest! {
             }
         }
     }
+
+    #[test]
+    fn one_pass_maps_each_offset_as_alone((text, hidden) in line_and_hidden(), start in 0usize..50) {
+        let line = DisplayLine::new(
+            at(start)..at(start + text.len()),
+            hidden.iter().map(|&(a, b, bullet)| {
+                (at(start + a)..at(start + b), if bullet { "•" } else { "" })
+            }),
+        );
+        let offsets: Vec<ByteOffset> = (0..start + text.len() + 3).flat_map(|o| [at(o), at(o)]).collect();
+        let alone: Vec<DisplayOffset> = offsets.iter().map(|&o| line.to_display(o)).collect();
+        let sorted: Vec<DisplayOffset> = line.to_display_sorted(offsets.iter().copied()).collect();
+        prop_assert_eq!(sorted, alone);
+    }
 }
