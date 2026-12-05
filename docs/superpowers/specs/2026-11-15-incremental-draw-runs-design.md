@@ -484,8 +484,8 @@ These figures hold only while an edit's dirty set stays small. As built,
 A structure edit dirties most lines with no fallback. A fence, an unclosed
 `<!--` or a front matter opener changes how every later line parses, and
 `changed` dirties each line whose items differ (D6). In each case a line
-shaped the frame before, with the same text, font runs and wrap width, hits
-gpui's line cache. Every other line costs what it costs in a bind
+shaped the frame before, with the same text, font size, font runs and wrap
+width, hits gpui's line cache. Every other line costs what it costs in a bind
 ("Alternative considered", the bind).
 
 ### D12. Crate ownership
