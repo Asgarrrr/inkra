@@ -221,7 +221,7 @@ impl Build<'_, '_> {
         );
         let shown = display.text(text);
         let runs = line_runs(range, line_spans, marked, &display, &mut self.styles);
-        let (fonts, paint_runs) = apart(&runs);
+        let (fonts, paint_runs) = apart(runs);
         let wrap = line_wrap(wrap_width, block, code_block_wrap, prefix.as_ref());
         let near = candidates(self.previous, index, range.start, buffer.len());
         let shape =

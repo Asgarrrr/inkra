@@ -5,6 +5,7 @@ use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 
 use super::super::line::{LineLayout, Placed};
+use super::super::runs::same_paint;
 use super::super::{DocumentLayout, prefix};
 
 fn assert_line(carried: &Placed, fresh: &Placed) -> Result<(), TestCaseError> {
@@ -58,12 +59,13 @@ fn assert_line(carried: &Placed, fresh: &Placed) -> Result<(), TestCaseError> {
     let label = |line: &LineLayout| line.label.as_ref().map(|label| label.text.to_string());
     prop_assert_eq!(label(carried), label(fresh), "label at {}", at);
     prop_assert!(carried.shape.same_args(&fresh.shape), "shape at {}", at);
-    prop_assert_eq!(
-        format!("{:?}", carried.paint_runs),
-        format!("{:?}", fresh.paint_runs),
-        "paint at {}",
-        at
-    );
+    let (old, new) = (&carried.paint_runs, &fresh.paint_runs);
+    let alike = old.len() == new.len()
+        && old
+            .iter()
+            .zip(new.iter())
+            .all(|(a, b)| a.len == b.len && same_paint(a, b));
+    prop_assert!(alike, "paint at {}: {:?} vs {:?}", at, old, new);
     Ok(())
 }
 

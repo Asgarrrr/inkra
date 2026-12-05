@@ -144,43 +144,44 @@ pub(super) fn line_runs(
     runs
 }
 
-/// `runs` taken apart: the fonts shaping reads, and what paints over the glyphs, each with equal
-/// neighbours merged, so a colour boundary cuts no font run (incremental layout spec, D13).
-pub(super) fn apart(runs: &[TextRun]) -> (Vec<FontRun>, Box<[DecorationRun]>) {
+/// `runs` taken apart: the font runs shaping reads, and the paint runs over the glyphs, each with
+/// equal neighbours merged, so a colour boundary cuts no font run (incremental layout spec, D13).
+pub(super) fn apart(runs: Vec<TextRun>) -> (Vec<FontRun>, Box<[DecorationRun]>) {
     let mut fonts: Vec<FontRun> = Vec::with_capacity(runs.len());
     let mut paint: Vec<DecorationRun> = Vec::with_capacity(runs.len());
     for run in runs {
-        match fonts.last_mut() {
-            Some(last) if last.font == run.font => last.len += run.len,
-            _ => fonts.push(FontRun {
-                len: run.len,
-                font: run.font.clone(),
-            }),
-        }
         #[expect(
             clippy::cast_possible_truncation,
             reason = "a line is far shorter than 4 GiB"
         )]
-        let len = run.len as u32;
+        let next = DecorationRun {
+            len: run.len as u32,
+            color: run.color,
+            background_color: run.background_color,
+            underline: run.underline,
+            strikethrough: run.strikethrough,
+        };
         match paint.last_mut() {
-            Some(last)
-                if last.color == run.color
-                    && last.background_color == run.background_color
-                    && last.underline == run.underline
-                    && last.strikethrough == run.strikethrough =>
-            {
-                last.len += len;
-            }
-            _ => paint.push(DecorationRun {
-                len,
-                color: run.color,
-                background_color: run.background_color,
-                underline: run.underline,
-                strikethrough: run.strikethrough,
+            Some(last) if same_paint(last, &next) => last.len += next.len,
+            _ => paint.push(next),
+        }
+        match fonts.last_mut() {
+            Some(last) if last.font == run.font => last.len += run.len,
+            _ => fonts.push(FontRun {
+                len: run.len,
+                font: run.font,
             }),
         }
     }
     (fonts, paint.into_boxed_slice())
+}
+
+/// Whether two paint runs paint alike, whatever their lengths.
+pub(super) fn same_paint(a: &DecorationRun, b: &DecorationRun) -> bool {
+    a.color == b.color
+        && a.background_color == b.background_color
+        && a.underline == b.underline
+        && a.strikethrough == b.strikethrough
 }
 
 /// What a prefix shapes.
