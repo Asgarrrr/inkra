@@ -60,7 +60,7 @@ fn each_row_of_a_wrapped_line_paints_at_its_own_top(cx: &mut TestAppContext) {
         .update(&mut cx, |view, _, _| {
             let layout = view.input.last_layout().unwrap();
             assert!(layout.row_count() > 2, "{} rows", layout.row_count());
-            let painted: Vec<_> = rows.iter().map(|top| *top - rows[0]).collect();
+            let painted: Vec<_> = rows.iter().map(|row| row.y - rows[0].y).collect();
             let tops: Vec<_> = (0..layout.row_count())
                 .map(|row| layout.top_for_row(row) - layout.top_for_row(0))
                 .collect();

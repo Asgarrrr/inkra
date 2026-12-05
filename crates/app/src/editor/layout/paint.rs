@@ -22,7 +22,7 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     static PAINTED_TOPS: std::cell::RefCell<Vec<Pixels>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static PAINTED_ROWS: std::cell::RefCell<Vec<Pixels>> =
+    static PAINTED_ROWS: std::cell::RefCell<Vec<Point<Pixels>>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static PAINTED_BOXES: std::cell::RefCell<Vec<PaintedBox>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -69,9 +69,9 @@ pub(crate) fn painted_tops() -> Vec<Pixels> {
     PAINTED_TOPS.with(|painted| painted.borrow().clone())
 }
 
-/// The window y of each text row the last paint on this thread drew.
+/// The window origin of each text row the last paint on this thread drew.
 #[cfg(test)]
-pub(crate) fn painted_rows() -> Vec<Pixels> {
+pub(crate) fn painted_rows() -> Vec<Point<Pixels>> {
     PAINTED_ROWS.with(|painted| painted.borrow().clone())
 }
 
@@ -193,7 +193,7 @@ impl DocumentLayout {
                 let (mut at, runs) = (line_origin + point(x, px(0.)), &line.paint_runs);
                 for row in line.shape.row_layouts() {
                     #[cfg(test)]
-                    PAINTED_ROWS.with(|painted| painted.borrow_mut().push(at.y));
+                    PAINTED_ROWS.with(|painted| painted.borrow_mut().push(at));
                     row.paint(at, line.row_height, TextAlign::Left, None, runs, window, cx)?;
                     at.y += line.row_height;
                 }
