@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
-use gpui::{BenchAppContext, Task, Window};
+use gpui::{App, BenchAppContext, Task, Window};
 use inkra_app::bench::Typing;
 
 const CODE: &str = include_str!("../../highlight/benches/fixtures/rust-5000.txt");
@@ -157,6 +157,14 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
+/// Draws two empty frames, so gpui's line cache holds no shape: in the app, a line shaped two frames
+/// ago is gone from it, and else every iteration after the first would time cache hits.
+fn forget_shapes(window: &mut Window, cx: &mut App) {
+    for _ in 0..2 {
+        window.draw(cx).clear(cx);
+    }
+}
+
 #[gpui::bench(inputs = cases(), input_name = "case", group = "layout/frame", sample_size = 10)]
 fn frame(case: &Case, cx: &mut BenchAppContext) {
     let mut window = cx.add_empty_window();
@@ -166,13 +174,14 @@ fn frame(case: &Case, cx: &mut BenchAppContext) {
     let mut away = case.jump;
     cx.bench_batched_task(
         {
-            let typing = Rc::clone(&typing);
+            let (typing, mut window) = (Rc::clone(&typing), window.clone());
             move |_| {
                 let mut typing = typing.borrow_mut();
                 match away.as_mut() {
                     Some(away) => *away = typing.move_caret(*away),
                     None => typing.keystroke("x"),
                 }
+                window.update(forget_shapes);
             }
         },
         move |(), _| {
@@ -235,7 +244,13 @@ fn quote(case: &Quoted, cx: &mut BenchAppContext) {
     cx.bench_batched_task(
         {
             let mut window = window.clone();
-            move |_| window.update(|window, _| case.typed(window))
+            move |_| {
+                window.update(|window, cx| {
+                    let typing = case.typed(window);
+                    forget_shapes(window, cx);
+                    typing
+                })
+            }
         },
         move |typing, _| {
             window.update(|window, _| typing.shape(window));
@@ -244,11 +259,20 @@ fn quote(case: &Quoted, cx: &mut BenchAppContext) {
     );
 }
 
-/// About 4.2 MB, eight times the 1000 blocks.
+/// 7000 blocks, about 4.2 MB once each line but a blank or a fence ends with its number: gpui shapes
+/// a repeated line once a frame, and a real note repeats few.
 fn bound() -> Vec<Case> {
-    let text = many_blocks(8000);
+    let mut text = String::new();
+    for (number, line) in many_blocks(7000).lines().enumerate() {
+        text.push_str(line);
+        if !line.is_empty() && !line.starts_with("```") {
+            text.push(' ');
+            text.push_str(&number.to_string());
+        }
+        text.push('\n');
+    }
     vec![Case::new(
-        "8000-blocks".to_owned(),
+        "7000-blocks-numbered".to_owned(),
         text,
         "Plain prose",
         50,
@@ -265,8 +289,11 @@ fn bind(case: &Case, cx: &mut BenchAppContext) {
     let typing = Rc::new(RefCell::new(typing));
     cx.bench_batched_task(
         {
-            let typing = Rc::clone(&typing);
-            move |_| typing.borrow_mut().unbind()
+            let (typing, mut window) = (Rc::clone(&typing), window.clone());
+            move |_| {
+                typing.borrow_mut().unbind();
+                window.update(forget_shapes);
+            }
         },
         move |(), _| {
             window.update(|window, _| typing.borrow_mut().shape(window));
