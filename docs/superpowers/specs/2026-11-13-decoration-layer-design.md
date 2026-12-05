@@ -159,8 +159,12 @@ changes only that chunk's marks. One pass merges the splices against the
 chunks, both sorted by offset; the highlighting spec measured this at 83 ns for
 51 blocks (its D4, "Recognising an unchanged block").
 
-A publish of the whole note is one chunk that covers the note. A feature with
-no natural parts does that.
+A publish of the whole note is one chunk that covers the note. A keystroke
+inside the note reaches such a chunk, so it rebuilds all its marks
+(`map_chunk`), and a late publish of it lands nothing while the user types
+(D6, deviation 15). So a feature with no natural parts cuts its marks into
+chunks of a few KiB at line starts. Until the design audit of 2026-12-05
+(HL-PIPE-5), D5 told it to publish one chunk over the note.
 
 ### D6. A late publish lands mapped; a layer's own overflow asks for a recompute
 
