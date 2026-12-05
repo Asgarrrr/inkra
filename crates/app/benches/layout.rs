@@ -1,5 +1,6 @@
 //! One keystroke's or one caret move's `shape_document` on notes of 300 to 530 KB, and each key of
-//! a quoted `x` typed in a lone code block, real text system (incremental layout spec, D11).
+//! a quoted `x` typed in a lone code block, and a bind of 4.2 MB, real text system (incremental
+//! layout spec, D11).
 //!
 //!   cargo bench -p inkra-app --features bench --bench layout -- --quick
 
@@ -89,11 +90,11 @@ fn code(from: &mut usize, bytes: usize) -> String {
     out
 }
 
-/// A title, then 1000 × (a prose section, a Rust block): about 528 KB.
-fn many_blocks() -> String {
+/// A title, then `blocks` × (a prose section, a Rust block): about 528 B each.
+fn many_blocks(blocks: usize) -> String {
     let mut text = String::from("# Title\n\n");
     let mut from = 0;
-    for _ in 0..1000 {
+    for _ in 0..blocks {
         text.push_str(PROSE);
         text.push_str("```rust\n");
         text.push_str(&code(&mut from, 500 - PROSE.len() - 12));
@@ -146,7 +147,7 @@ fn cases() -> Vec<Case> {
             });
             let prose = Case::new(
                 "1000-blocks-prose".to_owned(),
-                many_blocks(),
+                many_blocks(1000),
                 "Plain prose",
                 50,
                 colours,
@@ -243,5 +244,36 @@ fn quote(case: &Quoted, cx: &mut BenchAppContext) {
     );
 }
 
-gpui::bench_group!(benches, frame, quote);
+/// About 4.2 MB, eight times the 1000 blocks.
+fn bound() -> Vec<Case> {
+    let text = many_blocks(8000);
+    vec![Case::new(
+        "8000-blocks".to_owned(),
+        text,
+        "Plain prose",
+        50,
+        true,
+    )]
+}
+
+/// A bind's first frame: the note laid out from scratch, as after opening it or switching to its tab.
+#[gpui::bench(inputs = bound(), input_name = "case", group = "layout/bind", sample_size = 10)]
+fn bind(case: &Case, cx: &mut BenchAppContext) {
+    let mut window = cx.add_empty_window();
+    let typing =
+        window.update(|window, _| Typing::new(case.text.clone(), case.caret, case.colours, window));
+    let typing = Rc::new(RefCell::new(typing));
+    cx.bench_batched_task(
+        {
+            let typing = Rc::clone(&typing);
+            move |_| typing.borrow_mut().unbind()
+        },
+        move |(), _| {
+            window.update(|window, _| typing.borrow_mut().shape(window));
+            Task::ready(())
+        },
+    );
+}
+
+gpui::bench_group!(benches, frame, quote, bind);
 gpui::bench_main!(benches);

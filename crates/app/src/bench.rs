@@ -26,7 +26,8 @@ pub struct Typing {
     scrolls: BlockScrolls,
     caret: ByteOffset,
     layout: Option<DocumentLayout>,
-    /// The layout the last `shape` replaced, dropped by the next `keystroke` or `move_caret`, outside the timing.
+    /// The layout the last `shape` replaced or `unbind` dropped, dropped by the next `keystroke`,
+    /// `move_caret` or `unbind`, outside the timing.
     retired: Option<DocumentLayout>,
 }
 
@@ -111,10 +112,18 @@ impl Typing {
         std::mem::replace(&mut self.caret, ByteOffset::new(caret)).get()
     }
 
-    /// Lays the note out from the previous layout, as a keystroke's frame does; from scratch at first.
+    /// Drops the layout, as binding the note to a view does, so the next `shape` starts from scratch.
+    pub fn unbind(&mut self) {
+        self.retired = self.layout.take();
+    }
+
+    /// Lays the note out from the previous layout, as a keystroke's frame does; from scratch at first
+    /// and after `unbind`.
     pub fn shape(&mut self, window: &mut Window) {
         let next = self.shape_from(self.layout.as_ref(), window);
-        self.retired = self.layout.replace(next);
+        if let Some(previous) = self.layout.replace(next) {
+            self.retired = Some(previous);
+        }
     }
 
     fn shape_from(&self, previous: Option<&DocumentLayout>, window: &mut Window) -> DocumentLayout {

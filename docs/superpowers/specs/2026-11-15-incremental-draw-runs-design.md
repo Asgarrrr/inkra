@@ -434,7 +434,9 @@ its coloured cases coloured nothing. Group `layout/quote` types `"`, then `x`,
 then `"` at the start of the code of a lone Rust block of 8 KiB or 64 KiB, with
 colours, and measures the frame after each key once its colours have landed.
 Each quote recolours every line below it, which reshapes them although no
-width changes. Run it with
+width changes. Group `layout/bind` lays out the 1000-block note's sections
+8000 times over, about 4.2 MB, from scratch with colours, as the first frame
+after a bind does. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after
