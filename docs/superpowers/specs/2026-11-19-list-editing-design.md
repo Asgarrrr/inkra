@@ -95,9 +95,9 @@ start**, **atom**, **fallback**. It adds:
 
 ## Context
 
-- `toggle_task` is the precedent (`actions.rs:174-183`). It reads the cached parse, passes it with
-  the text and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs:38-72`), and applies
-  the returned hunks as one `Diff` through `EditorState::apply_diff`. `inkra-markdown` computes the
+- `toggle_task` is the precedent (`actions.rs:172-184`). It reads the cached parse, passes it with
+  the text and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs:38-81`), and applies
+  the returned edit's hunks as one `Diff` through `EditorState::apply_diff`. `inkra-markdown` computes the
   edit from the parse, the app binds the key, and `inkra-editor` reads no markdown (task boxes
   spec, D6).
 - `Buffer::apply_diff` (`crates/text/src/diff.rs:179-190`) is one undo step that merges with no

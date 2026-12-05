@@ -98,8 +98,8 @@ fn a_skipped_ranges_end_is_included() {
     assert_eq!(selected("```\n\n", 4, 4), "```\n\n");
 }
 
-/// A flip lands as it stands, so a batch of flips runs no fallback and parses only its result,
-/// which the app seeds.
+/// A flip always lands, so a batch of flips runs no fallback and parses only its result, which
+/// the app seeds.
 #[test]
 fn a_batch_of_flips_parses_only_its_result() {
     let text = "- [ ] a\n1. [x] b\n> - [ ] c";

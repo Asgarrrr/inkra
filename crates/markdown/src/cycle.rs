@@ -19,8 +19,6 @@ const ROUNDS: usize = 3;
 /// One cycled line: its start, and the splices still to try, in order.
 struct Cycled {
     start: usize,
-    /// Its one candidate is its task's flip, which lands as it stands (D6).
-    flips: bool,
     candidates: vec::IntoIter<Hunk>,
 }
 
@@ -46,7 +44,6 @@ pub fn cycle_tasks(text: &str, markdown: &Markdown, selection: Range<ByteOffset>
         .into_iter()
         .map(|line| Cycled {
             start: line.start,
-            flips: at(&line).is_some(),
             candidates: candidates(text, markdown, line, checked).into_iter(),
         })
         .collect();
@@ -178,7 +175,7 @@ fn fallback(text: &str, line: &Range<usize>, lead: usize) -> Option<(usize, &'st
 /// `checked` as `parsed`, the parse of the copy they all make, reads it. An item or quote of
 /// `before`, the structure of the text, that no longer opens at its byte in the copy fails the
 /// nearest cycled line at or above it: a splice reaches its own line and those below. Every cycled
-/// line has a splice. A round of flips only lands as it stands, unchecked (D6).
+/// line has a splice.
 fn landed(
     before: &Structure,
     parsed: &Markdown,
@@ -186,9 +183,6 @@ fn landed(
     hunks: &[&Hunk],
     checked: bool,
 ) -> Vec<bool> {
-    if cycled.iter().all(|line| line.flips) {
-        return vec![true; cycled.len()];
-    }
     // A splice lies inside its line, so a line moves by the growth of the splices before it.
     let mut shift = 0;
     let mut landed: Vec<bool> = cycled
