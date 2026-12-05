@@ -75,13 +75,18 @@ impl Check<'_> {
         if opener(moved, is_before).is_some() {
             return true;
         }
-        // The lines of a removed item's marker line go where its other lines go.
-        let old = opener(line, was_before)
-            .or_else(|| line.holder_from(was_before.checked_sub(1)))
-            .map(Who::Old);
         let holder = moved
             .holder_from(is_before.checked_sub(1))
             .map(|at| assignment.who(at));
+        let opened = opener(line, was_before);
+        // A transient item that reads as no item leaves its line to its planned parent (D8).
+        if let Some(at) = opened.filter(|&at| self.plan.is_transient(at)) {
+            return holder == self.parent(Who::Old(at), moved.range.start);
+        }
+        // The lines of a removed item's marker line go where its other lines go.
+        let old = opened
+            .or_else(|| line.holder_from(was_before.checked_sub(1)))
+            .map(Who::Old);
         holder == self.intended(old, moved.range.start)
     }
 

@@ -940,8 +940,8 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
   can only make the judge refuse, never commit a wrong edit. P0b measures those refusals.
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
   `Line::holder` on both parses.
-- J2 adds `Plan::transient`: the planned items that may read as no item until text arrives (D8,
-  the exemption). Its one producer is `⇥` on an empty item (J1 amendment 7).
+- `Plan::transient` lists the planned items that may read as no item until text arrives (D8, the
+  exemption). Its one producer is `⇥` on an empty item (J1 amendment 7).
 
 ### The leaves
 
@@ -1158,9 +1158,11 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
   where `x` would turn into code, and `> para\n> * |\nlazy`, where `lazy` would leave the quote,
   refuse. A fallback line continues a paragraph, so only a setext heading changes its kind this
   way: the judge reads the fallback on the last line of a heading that spans two lines or more.
+  A transient item's marker line that opens no item in the result has the item's planned parent as
+  its intended holder: the parent holds that line until text arrives.
 - **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
   requires that the result reads a fallback item on its line. When the item opens, it is checked
-  as any other. Only `⇥` on an empty item marks one (D4), so `Plan::transient` comes with J2. `⇧⇥`
+  as any other. Only `⇥` on an empty item marks one (D4). `⇧⇥`
   and `↩` on a fallback item mark none: the item they make sits at its holder's marker column,
   where pulldown-cmark 0.13.6 opens it, since it continues no paragraph there
   (`firstpass.rs:2150-2156`; J1 amendment 7). Any other fallback line falls under R2: it may open

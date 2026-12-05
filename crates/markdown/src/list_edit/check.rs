@@ -38,6 +38,9 @@ pub(super) struct Plan {
     /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
     /// the lines below it (J1 amendment 1).
     pub(super) opened: Vec<ByteOffset>,
+    /// Old items the plan places that may read as no item until text arrives, sorted: `⇥` on an
+    /// empty item under a paragraph (D4, D8).
+    pub(super) transient: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -115,6 +118,10 @@ impl Plan {
             .changed
             .binary_search_by_key(&item, |changed| changed.item);
         at.ok().map(|at| &self.changed[at])
+    }
+
+    fn is_transient(&self, item: usize) -> bool {
+        self.transient.binary_search(&item).is_ok()
     }
 
     /// Where old item `item`, its marker at `marker`, opens in the result: at its planned marker,

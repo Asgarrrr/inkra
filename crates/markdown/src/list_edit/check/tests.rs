@@ -328,6 +328,29 @@ fn an_item_that_leaves_the_transient_reading_holds() {
     assert_eq!(enter.map(|edit| edit.hunks), Some(vec![edit(4..6, "")]));
 }
 
+/// `⇥` on `- p\n- |`: the item reads as no item and `p` as a heading until text arrives, so its
+/// line holds only with the transient mark, which hands it to the item's new parent (D8).
+#[test]
+fn an_item_that_enters_the_transient_reading_holds_when_marked() {
+    let text = "- p\n- ";
+    let hunks = || vec![edit(4..4, "  ")];
+    let place = Place {
+        parent: Some(Who::Old(0)),
+        previous: None,
+    };
+    let marked = Plan {
+        changed: vec![Changed::placed(1, place)],
+        transient: vec![1],
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
+    let unmarked = Plan {
+        changed: vec![Changed::placed(1, place)],
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), unmarked)), [3]);
+}
+
 /// The copies `↩` at `caret` parses.
 fn copies(text: &str, caret: usize) -> usize {
     COPIES.set(0);

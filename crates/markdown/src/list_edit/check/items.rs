@@ -92,7 +92,7 @@ impl Check<'_> {
     /// The parent the plan means for `who`, its marker on the result's line starting at `line`. An
     /// item the plan does not place has the parent its line's holder derives from: its old parent,
     /// or for an item it does not name, the old holder of the fallback line it opens on.
-    fn parent(&self, who: Who, line: usize) -> Option<Who> {
+    pub(super) fn parent(&self, who: Who, line: usize) -> Option<Who> {
         let old = &self.old.markdown.structure.items;
         let held = match who {
             Who::New(at) => return self.plan.added[at].place.parent,
