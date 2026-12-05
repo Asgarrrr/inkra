@@ -28,7 +28,7 @@ fn a_closed_nesting_leaves_the_default_state() {
 }
 
 #[test]
-fn a_closer_pops_only_its_own_opener() {
+fn a_closer_with_no_entry_it_matches_pops_nothing() {
     for line in ["(]", "[)", "{)", "(}", "#[)", "(>"] {
         assert_ne!(state_after(line), LineState::default(), "{line:?}");
     }

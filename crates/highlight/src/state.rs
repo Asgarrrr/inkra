@@ -35,6 +35,18 @@ impl LineState {
         }
     }
 
+    /// Pops down to and through the innermost stored entry `closes` accepts: that entry, or `None`
+    /// with nothing popped.
+    pub(crate) fn pop_to(&mut self, closes: impl Fn(Nest) -> bool) -> Option<Nest> {
+        let stored = self.stack.get(..usize::from(self.depth))?;
+        let at = stored.iter().rposition(|&nest| closes(nest))?;
+        let nest = stored[at];
+        while usize::from(self.depth) > at {
+            self.pop();
+        }
+        Some(nest)
+    }
+
     /// The innermost entry, known only at a depth of 1 to 16.
     pub(crate) fn top(&self) -> Option<Nest> {
         let at = usize::from(self.depth).checked_sub(1)?;
