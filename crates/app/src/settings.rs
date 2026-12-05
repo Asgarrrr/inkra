@@ -129,7 +129,7 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
-    /// Adds a notice for each switch `declared` refuses; the switch is kept, and turns nothing on.
+    /// Adds a notice for each switch `declared` refuses; the switch is kept, and switches nothing.
     pub(crate) fn tell_undeclared(&mut self, declared: impl Fn(&str) -> bool) {
         let Self { settings, notices } = self;
         for id in settings.features.0.keys().filter(|id| !declared(id)) {

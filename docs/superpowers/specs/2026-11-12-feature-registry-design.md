@@ -461,7 +461,7 @@ An entry that no manifest of the catalog declares, a typo or a core item such as
 see the catalog, so the shell adds the notice to the read's notices
 (`Loaded::tell_undeclared`) before `SettingsStore::adopt`. It then follows the
 themes spec's rule for a setting's faults: told once, and told again after a fix
-and a new typo (owner decision, audit 2026-12-03).
+and a new typo. Owner verdict 2026-12-05.
 
 ### D8. Commands and keys
 
