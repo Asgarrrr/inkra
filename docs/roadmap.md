@@ -370,8 +370,10 @@ each of these. Do not propose them again unchanged.
 
 ## Ordering
 
-No constraint is left. Soft wrap before virtualization was the last one, and
-soft wrap shipped.
+Two constraints hold, from the design audit of 2026-12-05. Spike S-A2 gates
+virtualization (Editor). Spike S-B gates highlighting segments, and segments
+come before per-language states (Markdown). Soft wrap before virtualization
+was an earlier one, and soft wrap shipped.
 
 Everything else is free. Spending three weeks on this list before the vault,
 links and search exist is a choice about what the application is, not a
