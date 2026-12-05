@@ -1192,7 +1192,8 @@ decision, as `⇥` on a first item or `⇧⇥` in `- - b`, builds no candidate a
 - **The seed.** `Parses` (`crates/app/src/editor/parses.rs`) gains a one-shot slot per buffer:
   `parses::seed(buffer, base, parsed, cx)`. `EditorView`, the host, fills it before `edit_buffer`:
   in `newline` and `move_items`, and, from L3', in `backspace_markup` when it returns
-  `Markup::Edit`.
+  `Markup::Edit`. `toggle_task` fills it too: `cycle_tasks` returns a `ListEdit` whose parse is its
+  last round's (task boxes spec, D6; design audit 2026-12-05, MD-LIST-5).
 - **The slot is taken inside `parses::parsed`**, not in `refresh`: the first caller after the edit
   takes it, whoever that is. `refresh` calls `decorations::sync` first (`mod.rs:136`), and the
   highlighting listener calls `parsed` from there, synchronously (`highlighting/mod.rs:70`). On a

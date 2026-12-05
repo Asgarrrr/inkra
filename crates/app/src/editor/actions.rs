@@ -1,6 +1,5 @@
 use gpui::{ClipboardItem, Context, Div, InteractiveElement, Window, actions};
 use inkra_editor::{Copied, LogicalMovement};
-use inkra_text::Diff;
 
 use super::motion::Vertical;
 use super::parses;
@@ -174,9 +173,10 @@ impl EditorView {
         let selected = self.input.state().selection().range();
         let markdown = parses::parsed(self.input.buffer(), cx);
         let buffer = self.input.buffer().read(cx);
-        let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, selected);
-        if !hunks.is_empty() {
-            let cycle = Diff::new(buffer.version(), hunks);
+        let version = buffer.version();
+        let edit = inkra_markdown::cycle_tasks(buffer.text(), &markdown, selected);
+        if !edit.hunks.is_empty() {
+            let cycle = self.seeded(version, edit, cx);
             self.edit_buffer(window, cx, |state, buffer, _| {
                 state.apply_diff(buffer, &cycle)
             });

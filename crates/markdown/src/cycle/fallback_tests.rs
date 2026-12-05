@@ -10,7 +10,7 @@ use crate::testing::apply;
 
 fn selected(text: &str, start: usize, end: usize) -> String {
     let range = ByteOffset::new(start)..ByteOffset::new(end);
-    apply(text, &cycle_tasks(text, &parse(text), range))
+    apply(text, &cycle_tasks(text, &parse(text), range).hunks)
 }
 
 /// The copy parses and fallback passes one `⌘L` runs.
@@ -98,11 +98,12 @@ fn a_skipped_ranges_end_is_included() {
     assert_eq!(selected("```\n\n", 4, 4), "```\n\n");
 }
 
-/// A flip lands as it stands, so a batch of flips only parses nothing.
+/// A flip lands as it stands, so a batch of flips runs no fallback and parses only its result,
+/// which the app seeds.
 #[test]
-fn a_batch_of_flips_runs_no_pass() {
+fn a_batch_of_flips_parses_only_its_result() {
     let text = "- [ ] a\n1. [x] b\n> - [ ] c";
-    assert_eq!(passes(text, 0, text.len()), (0, 0));
+    assert_eq!(passes(text, 0, text.len()), (1, 0));
     assert_eq!(
         selected(text, 0, text.len()),
         "- [x] a\n1. [x] b\n> - [x] c"

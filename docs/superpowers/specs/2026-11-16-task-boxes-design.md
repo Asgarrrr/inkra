@@ -670,9 +670,10 @@ The check icon is Lucide `check` in `crates/app/assets/icons/`, `IconName::Check
 The action `editor::ToggleTask` is bound to `cmd-l` in the editor context
 (`crates/app/src/keymap.rs:66`). The command palette lists it as "Toggle task" by its name; nothing
 else registers it. `toggle_task` (`crates/app/src/editor/actions.rs:173-183`) passes the cached
-parse and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs`). It applies the splices
-as one `Diff` through `EditorState::apply_diff`, the click's path. An empty batch takes no lease,
-since `as_mut` notifies and would schedule an autosave.
+parse and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs`), which returns a
+`ListEdit`. It seeds the edit's parse and applies the splices as one `Diff` through
+`EditorState::apply_diff`, the click's path, as the list commands do (list editing spec, D10, the
+seed). An empty batch takes no lease, since `as_mut` notifies and would schedule an autosave.
 
 **The lines.** The selection's first line, then every later line that starts before the
 selection's end. **(H)** So a selection that ends at column 0 of a later line drops that line, as
@@ -771,15 +772,15 @@ text, and parses the copy once.
   fails, and `- > a` edits nothing.
 - A line that lands keeps its splice. Any other line moves to its next candidate, or drops out
   after its last.
-- The first round in which every splice lands returns its batch. After three rounds the batch is
-  empty.
-- **A round of flips only parses nothing.** A flip rewrites one byte that pulldown-cmark reads
+- The first round in which every splice lands returns its batch, with that round's parse: the app
+  seeds it, so `refresh` parses nothing after `⌘L`. After three rounds the batch is empty.
+- **A round of flips only is not checked.** A flip rewrites one byte that pulldown-cmark reads
   inside the task marker in either state (`firstpass.rs:145-161`). `scan_task_list_marker` reads
   `[`, then `x`, `X` or a blank other than a line ending, then `]` and a whitespace byte
   (`pulldown-cmark-0.13.6/src/scanners.rs:378-413`, the blank at 387). A flip writes `x` or a
   space, both read there, and leaves the brackets and the byte after them. No block, opener or box moves,
-  and the line holds a task in the target state. So that round lands as it stands, and `⌘L` on
-  task lines alone runs no parse.
+  and the line holds a task in the target state. So that round lands as it stands. Its parse is
+  still made, as the seed: `⌘L` on task lines alone parses once, where `refresh` parsed before.
 
 The argument: a batch is returned only from a round whose own parse shows each of its lines a task
 in the target state, with every opener of the text still opening at its byte. Every splice lies
@@ -1630,6 +1631,10 @@ Newest last. Each entry says what changed and why.
   (T6d, the owner on the rendered scene). A number keeps the baseline. `Paint::Text` carries an
   `Align`, so the mark's kind, not its text, picks the rule. `LineLayout::text_metrics` adds the
   x-height, the largest of the line's fonts, as for the ascent.
+- **A round of flips only parses nothing** (T6a) became a round whose parse the app seeds (design
+  audit 2026-12-05, MD-LIST-5). `cycle_tasks` returned hunks and dropped its parse, so `refresh`
+  parsed the same text again: one more parse per `⌘L` off a flip, about 5 ms at 500 KB. Now
+  `cycle_tasks` returns a `ListEdit` and every `⌘L` parses its result once, flips included.
 
 **Superseded deviations.**
 

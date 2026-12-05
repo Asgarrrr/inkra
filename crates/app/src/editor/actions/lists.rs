@@ -107,7 +107,7 @@ impl EditorView {
     }
 
     /// `edit`'s diff at `parsed_at`, its parse seeded for the version the diff lands at (D10).
-    fn seeded(&self, parsed_at: Version, edit: ListEdit, cx: &mut App) -> Diff {
+    pub(super) fn seeded(&self, parsed_at: Version, edit: ListEdit, cx: &mut App) -> Diff {
         let buffer = self.input.buffer();
         let grown: isize = edit.hunks.iter().map(Hunk::growth).sum();
         let len = buffer.read(cx).text().len().saturating_add_signed(grown);
