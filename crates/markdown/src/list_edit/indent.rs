@@ -260,7 +260,13 @@ fn adopt(
     let items = &doc.markdown.structure.items;
     let mut sibling = Some(siblings.start);
     let mut next = None;
-    let mut previous = None;
+    let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
+    // The list `last`'s block ends with goes on into the adopted one when they share a kind (R1).
+    let mut previous = doc
+        .last_child(last)
+        .filter(|&child| doc.is_gutter_item(child) && ends_block(doc, child, last))
+        .filter(|&child| kind(child) == kind(siblings.start))
+        .map(Who::Old);
     for step in 0.. {
         let Some(at) = sibling.filter(|at| siblings.contains(at)) else {
             return;

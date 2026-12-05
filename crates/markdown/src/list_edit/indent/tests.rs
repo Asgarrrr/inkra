@@ -366,6 +366,16 @@ fn shift_tab_keeps_the_adopted_siblings_kind() {
     ]);
 }
 
+/// An adopted ordered run of the kind the outdented item's block ends with goes on that list,
+/// which the plan names as its previous sibling (R1).
+#[test]
+fn shift_tab_joins_the_adopted_run_to_the_list_its_block_ends_with() {
+    shift_tab(&[
+        ("- a\n  - b|\n    1. x\n  9. c", "- a\n- b|\n  1. x\n  1. c"),
+        ("- a\n  - b|\n    1) x\n  9) c", "- a\n- b|\n  1) x\n  1) c"),
+    ]);
+}
+
 /// A line already at the column it would move to takes no hunk, a quoted lazy line included.
 #[test]
 fn shift_tab_writes_no_hunk_that_changes_nothing() {
