@@ -22,14 +22,12 @@ pub fn indent_items(
     markdown: &Markdown,
     selection: Range<ByteOffset>,
 ) -> Option<ItemEdit> {
-    let doc = Doc { text, markdown };
-    let touched = Touched::read(doc, &selection)?;
-    let mut batch = Batch::default();
-    // An empty fallback item's marker already sits where a child's parses once text arrives (D8).
-    for run in touched.runs(doc) {
-        indent_run(doc, run, &mut batch);
-    }
-    Some(judged(doc, batch, selection.end))
+    judged(Doc { text, markdown }, selection, |doc, touched, batch| {
+        // An empty fallback item's marker already sits where a child's parses once text arrives (D8).
+        for run in touched.runs(doc) {
+            indent_run(doc, run, batch);
+        }
+    })
 }
 
 /// What `⇧⇥` does on the items `selection` touches, as `indent_items` returns it.
@@ -39,28 +37,34 @@ pub fn outdent_items(
     markdown: &Markdown,
     selection: Range<ByteOffset>,
 ) -> Option<ItemEdit> {
-    let doc = Doc { text, markdown };
-    let touched = Touched::read(doc, &selection)?;
-    let mut batch = Batch::default();
-    let mut beside = None;
-    for run in touched.runs(doc) {
-        beside = outdent_run(doc, run, &touched.items, beside, &mut batch);
-    }
-    for (line, empty) in &touched.fallbacks {
-        outdent_fallback(line, empty, &mut batch);
-    }
-    Some(judged(doc, batch, selection.end))
+    judged(Doc { text, markdown }, selection, |doc, touched, batch| {
+        let mut beside = None;
+        for run in touched.runs(doc) {
+            beside = outdent_run(doc, run, &touched.items, beside, batch);
+        }
+        for (line, empty) in &touched.fallbacks {
+            outdent_fallback(line, empty, batch);
+        }
+    })
 }
 
-/// The batch as one candidate: nothing when no item moves, which parses nothing, or when the judge
-/// refuses it, so no run moves alone (D4, D10).
-fn judged(doc: Doc<'_>, batch: Batch, caret: ByteOffset) -> ItemEdit {
+/// The batch `write` builds on what `selection` touches, as one candidate: nothing when no item
+/// moves, which parses nothing, or when the judge refuses it, so no run moves alone (D4, D10).
+fn judged<'a>(
+    doc: Doc<'a>,
+    selection: Range<ByteOffset>,
+    write: impl FnOnce(Doc<'a>, &Touched<'a>, &mut Batch),
+) -> Option<ItemEdit> {
+    let touched = Touched::read(doc, &selection)?;
+    let mut batch = Batch::default();
+    write(doc, &touched, &mut batch);
     let (hunks, plan) = batch.written(doc);
     if hunks.is_empty() {
-        return ItemEdit::Nothing;
+        return Some(ItemEdit::Nothing);
     }
+    let caret = selection.end;
     let candidate = Candidate { hunks, caret, plan };
-    first_holding(doc, [candidate]).map_or(ItemEdit::Nothing, ItemEdit::Edit)
+    Some(first_holding(doc, [candidate]).map_or(ItemEdit::Nothing, ItemEdit::Edit))
 }
 
 /// What the lines a selection touches give, by `⌘L`'s rule: each its caret item, or an empty
