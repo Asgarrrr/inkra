@@ -427,10 +427,12 @@ gpui's `bench-support` feature, with `gpui_platform::bench_text_system()`. A
 criterion `main` runs on the main thread, which the Mac platform needs. It
 builds the 1000-block note above and two one-block notes: about 200 KB of the
 same prose, then one Rust block of 100 KiB or 250 KiB, both under
-`BLOCK_LIMIT`. Group `layout/frame` measures one keystroke's or one caret
-move's `shape_document`: the 1000 blocks typing in prose, and each one-block
-note typing in prose, typing in the block, and moving the caret into and out
-of the block. Each case runs with and without colours. With colours, a
+`BLOCK_LIMIT`. It also builds a dense note: 1600 distinct lines of about
+390 B, each with 40 hidden ranges, 628 KB. Group `layout/frame` measures one
+keystroke's or one caret move's `shape_document`: the 1000 blocks typing in
+prose, the dense note typing inside a strong element, and each one-block note
+typing in prose, typing in the block, and moving the caret into and out of the
+block. Each case runs with and without colours. With colours, a
 keystroke lands every pending block before the frame, as if its background
 task had landed, and the setup panics on a block left uncoloured. Until the
 design audit of 2026-12-05 the one block was 300 KB, over `BLOCK_LIMIT`, so
@@ -444,10 +446,13 @@ bind does. gpui shapes a repeated line once a frame, so its lines repeat no
 more than a real note's: each prose line ends with its number, and a code line
 ends with one space for each earlier pass over the fixture, which adds no
 token. Within a pass, code lines repeat as code does. Every
-setup draws two empty frames, so gpui's line cache holds no shape when the
+setup but one draws two empty frames, so gpui's line cache holds no shape when the
 timing starts, as in the app, where a line shaped two frames ago is gone from
 it. Before 2026-12-05 the bench window never drew, so every iteration after
-the first could time cache hits for the lines it reshaped. Run it with
+the first could time cache hits for the lines it reshaped. Group `layout/walk`
+is that one: it lays the dense note out from scratch with colours while every
+shape hits gpui's line cache, so it times the walk around the shapes, which a
+bind's CoreText cost hides. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after
