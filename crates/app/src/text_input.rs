@@ -194,7 +194,7 @@ pub(crate) trait InputHost: Render + Sized {
     /// Where a caret may rest in the text as last parsed, for `EditorState`'s moves and deletions.
     fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static;
 
-    /// The only path that mutates the text, and the only input stamp: the executor clock, which
+    /// The only path that mutates the text, and the only edit stamp: the executor clock, which
     /// tests advance. The lease notifies the buffer's observers on drop; it is dropped before
     /// `after_edit`, which may read the buffer.
     fn edit_buffer<R>(
