@@ -396,7 +396,7 @@ struct EditState {
 }
 ```
 
-`Rejection` is `app`'s own type: a `NameProblem` from `vault`, or `Duplicate`,
+`NameRejection` is `app`'s own type: a `NameProblem` from `vault`, or `Duplicate`,
 which `check_name` cannot answer — it needs the live `Vault` snapshot, not a
 property of a path. `Vault::name_taken` in `inkra-vault` answers it from that
 snapshot, against the target parent's children, synchronously before the

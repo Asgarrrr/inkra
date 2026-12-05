@@ -32,7 +32,7 @@ enum Editing {
     Rename {
         target: EntryId,
         kind: Kind,
-        rejected: Option<Rejection>,
+        rejected: Option<NameRejection>,
     },
 }
 
@@ -61,13 +61,13 @@ impl EditState {
                 ..
             } => Some(rejection),
             Editing::Create { .. } => None,
-            Editing::Rename { rejected, .. } => rejected,
+            Editing::Rename { rejected, .. } => rejected.map(Rejection::Name),
         }
     }
 
-    fn reject(&mut self, rejection: Rejection) {
+    fn reject(&mut self, rejection: NameRejection) {
         match &mut self.editing {
-            Editing::Create { phase, .. } => *phase = Phase::Rejected(rejection),
+            Editing::Create { phase, .. } => *phase = Phase::Rejected(Rejection::Name(rejection)),
             Editing::Rename { rejected, .. } => *rejected = Some(rejection),
         }
     }
@@ -82,21 +82,31 @@ impl EditState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rejection {
-    Name(NameProblem),
-    Duplicate,
+    Name(NameRejection),
+    /// The store made no file; only a create meets it, a rename closes its field before it writes.
     Refused,
+}
+
+/// What `confirm` refuses before any write: all a rename can be refused for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NameRejection {
+    Invalid(NameProblem),
+    Duplicate,
 }
 
 impl Rejection {
     pub(super) fn message(self) -> &'static str {
+        use NameRejection::{Duplicate, Invalid};
         match self {
-            Self::Name(NameProblem::Empty) => "A name is required.",
-            Self::Name(NameProblem::Separator) => "A name cannot contain / or :.",
-            Self::Name(NameProblem::LeadingDot) => "A name cannot start with a dot.",
-            Self::Name(NameProblem::Reserved) => "That name is reserved.",
-            Self::Name(NameProblem::LinkSyntax) => "A name cannot contain #, |, ^, [ or ].",
-            Self::Name(NameProblem::TooLong) => "That name is too long.",
-            Self::Duplicate => "That name is already taken.",
+            Self::Name(Invalid(NameProblem::Empty)) => "A name is required.",
+            Self::Name(Invalid(NameProblem::Separator)) => "A name cannot contain / or :.",
+            Self::Name(Invalid(NameProblem::LeadingDot)) => "A name cannot start with a dot.",
+            Self::Name(Invalid(NameProblem::Reserved)) => "That name is reserved.",
+            Self::Name(Invalid(NameProblem::LinkSyntax)) => {
+                "A name cannot contain #, |, ^, [ or ]."
+            }
+            Self::Name(Invalid(NameProblem::TooLong)) => "That name is too long.",
+            Self::Name(Duplicate) => "That name is already taken.",
             Self::Refused => "The file could not be created.",
         }
     }
@@ -290,12 +300,12 @@ impl Sidebar {
         }
 
         let rejected = inkra_vault::check_name(name)
-            .map(Rejection::Name)
+            .map(NameRejection::Invalid)
             .or_else(|| {
                 self.vault
                     .read(cx)
                     .name_taken(parent, kind, name, target)
-                    .then_some(Rejection::Duplicate)
+                    .then_some(NameRejection::Duplicate)
             });
         if let Some(rejected) = rejected {
             if let Some(edit) = self.rows.edit_mut() {
@@ -348,7 +358,7 @@ impl Sidebar {
             Err(error) => {
                 log::warn!("create: {error}");
                 Err(if error.io_kind() == Some(ErrorKind::AlreadyExists) {
-                    Rejection::Duplicate
+                    Rejection::Name(NameRejection::Duplicate)
                 } else {
                     Rejection::Refused
                 })
@@ -368,7 +378,7 @@ impl Sidebar {
             }
             Err(rejection) => {
                 if let Some(edit) = self.creating_field(field) {
-                    edit.reject(rejection);
+                    edit.set_phase(Phase::Rejected(rejection));
                 }
             }
         }

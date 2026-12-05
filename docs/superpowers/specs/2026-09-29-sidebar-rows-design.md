@@ -286,10 +286,12 @@ One value now describes the edit, in `sidebar/edit.rs`:
 ```rust
 enum Editing {
     Create { new: New, phase: Phase },
-    Rename { target: EntryId, kind: Kind, rejected: Option<Rejection> },
+    Rename { target: EntryId, kind: Kind, rejected: Option<NameRejection> },
 }
 
 enum Phase { Typing, Rejected(Rejection), Creating }
+enum Rejection { Name(NameRejection), Refused }
+enum NameRejection { Invalid(NameProblem), Duplicate }
 ```
 
 - `Rows` asks the payload for its place through `Edit::place`, and `Slot`
@@ -298,7 +300,9 @@ enum Phase { Typing, Rejected(Rejection), Creating }
 - A create in flight holds no rejection: `Creating` and `Rejected` are two
   values of one field.
 - A rename keeps its own `rejected`: it has no in-flight phase, because it
-  closes the field when it starts.
+  closes the field when it starts. So it holds a `NameRejection`, which
+  cannot be `Refused`: only a create's write is refused by the store.
+  `Rejection::message` reads both.
 - `insert` and `replace` merge into `open`: with the place in the payload, a
   second method would only let a caller pass a rename to `insert`.
 - `confirm` matches `Editing` exhaustively.
