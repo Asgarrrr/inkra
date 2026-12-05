@@ -1989,10 +1989,10 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   code in two quotes and becomes a paragraph in one.
 - So the refusal guards what a command claims, not the note. The 80 docs refuse `↩` 123 times at
   line ends and 123 times at text starts. At each position 120 are table rows inside an item and
-  three are held lines (History, 2026-11-29, the simplification). At those line ends the plain `\n` and
-  the refused candidate parse alike: the new line holds only blanks, a blank line either way. At a
-  text start the plain `\n` can do more harm than the candidate: it leaves the indent above and puts
-  the text at column 0. In `- a\n\n  | x |\n  | - |\n  | 1 |` with the caret before `| 1 |`, the
+  three are held lines (History, 2026-11-29, the simplification). At those line ends the plain
+  `\n` and the refused candidate parse alike: the new line holds only blanks, a blank line either
+  way. At a text start the plain `\n` can do more harm than the candidate: it leaves the indent
+  above and puts the text at column 0. In `- a\n\n  | x |\n  | - |\n  | 1 |` with the caret before `| 1 |`, the
   candidate keeps the row in the item; the plain `\n` moves it out and ends the list. Whether the
   plain key stays the fallback at a text start is open (Open questions).
 

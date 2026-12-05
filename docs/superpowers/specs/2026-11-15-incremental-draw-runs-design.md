@@ -485,10 +485,9 @@ A structure edit dirties most lines with no fallback. A fence or an unclosed
 restyles each line up to the `---` that closes it, as front matter
 (`markdown/src/parse/open.rs`, `tag_styles`; the test
 `frontmatter_marks_its_fences`). `changed` dirties each line whose items
-differ (D6). In each case a line
-shaped the frame before, with the same text, font size, font runs and wrap
-width, hits gpui's line cache. Every other line costs what it costs in a bind
-("Alternative considered", the bind).
+differ (D6). In each case a line shaped the frame before, with the same text,
+font size, font runs and wrap width, hits gpui's line cache. Every other line
+costs what it costs in a bind ("Alternative considered", the bind).
 
 ### D12. Crate ownership
 
@@ -611,10 +610,10 @@ below the column cap, typing a fence)". The bind below meets it on real notes.
 `TextInput::rebind` drops the layout, and gpui's line cache keeps a line only
 until the frame after it was drawn. The repo's 73 specs, with colours and a
 700 px wrap, bind in 1.9–4.2 ms per KB. That is 18 ms at 5 KB, 70 ms at
-24 KB, 126 ms at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms for 518 KB of
-plain prose, 4.2 s for 709 KB of dense markdown and about 24 s at 4.2 MB. A
-tab switch pays it again. The 28–157 ms at 500 KB this spec quoted were low
-because their notes repeat their lines ("Measured baseline").
+24 KB, 126 ms at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms
+for 518 KB of plain prose, 4.2 s for 709 KB of dense markdown and about 24 s
+at 4.2 MB. A tab switch pays it again. The 28–157 ms at 500 KB this spec
+quoted were low because their notes repeat their lines ("Measured baseline").
 
 The cause is a fixed 37–58 µs per font run. gpui's macOS layer makes a new
 `CTFont` for every run (`gpui_apple/src/text_system.rs`, `layout_line`), and
