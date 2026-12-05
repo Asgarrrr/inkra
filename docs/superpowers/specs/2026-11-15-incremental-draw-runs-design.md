@@ -448,13 +448,15 @@ bind does. gpui shapes a repeated line once a frame, so its lines repeat no
 more than a real note's: each prose line ends with its number, and a code line
 ends with one space for each earlier pass over the fixture, which adds no
 token. Within a pass, code lines repeat as code does. Every
-setup but one draws two empty frames, so gpui's line cache holds no shape when the
-timing starts, as in the app, where a line shaped two frames ago is gone from
-it. Before 2026-12-05 the bench window never drew, so every iteration after
-the first could time cache hits for the lines it reshaped. Group `layout/walk`
-is that one: it lays the dense note out from scratch with colours while every
-shape hits gpui's line cache, so it times the walk around the shapes, which a
-bind's CoreText cost hides. Run it with
+setup but one draws two empty frames, so gpui's line cache holds no shape the
+note does not hold when the timing starts, as in the app: since gpui `0c0ff098`
+a layout stays cached while anything holds it, and a line shaped two frames ago
+that nothing holds is gone. A bind's setup drops the whole layout first, the
+one it replaced included, so a bind starts cold. Before 2026-12-05 the bench
+window never drew, so every iteration after the first could time cache hits
+for the lines it reshaped. Group `layout/walk` is that one: it lays the dense
+note out from scratch with colours while every shape hits gpui's line cache, so
+it times the walk around the shapes, which a bind's CoreText cost hides. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after

@@ -26,8 +26,8 @@ pub struct Typing {
     scrolls: BlockScrolls,
     caret: ByteOffset,
     layout: Option<DocumentLayout>,
-    /// The layout the last `shape` replaced or `unbind` dropped, dropped by the next `keystroke`,
-    /// `move_caret` or `unbind`, outside the timing.
+    /// The layout the last `shape` replaced, dropped by the next `keystroke`, `move_caret` or
+    /// `unbind`, outside the timing.
     retired: Option<DocumentLayout>,
 }
 
@@ -112,9 +112,10 @@ impl Typing {
         std::mem::replace(&mut self.caret, ByteOffset::new(caret)).get()
     }
 
-    /// Drops the layout, as binding the note to a view does, so the next `shape` starts from scratch.
+    /// Drops the layout and the one it replaced, as binding the note to a view does, so the next
+    /// `shape` starts from scratch: gpui keeps a shaped line cached while anything holds it.
     pub fn unbind(&mut self) {
-        self.retired = self.layout.take();
+        (self.layout, self.retired) = (None, None);
     }
 
     /// Lays the note out from the previous layout, as a keystroke's frame does; from scratch at first
