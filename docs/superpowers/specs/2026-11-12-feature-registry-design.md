@@ -655,11 +655,13 @@ table. The app's logger writes it to stderr as, for example,
   them: the layout bench shapes a note and renders no pane.
 - A pane's `focus`. It is a read, as `header` is, and two of its callers
   (`active_group`, `pane_focus`) hold only `&self`, where no `FeatureCx` can be
-  built.
+  built. Owner verdict 2026-12-05: it stays untimed, since timing it needs a timer
+  that builds no `FeatureCx`.
 - A feature's own subscriptions and tasks. The feature takes them in its entity's
   `Context`, which the door does not see. Backlinks rebuilds from two of them
   (`backlinks/mod.rs:127-128`), and highlighting lands its lexes from a task.
-  Routing them through the door is open question O6.
+  Owner verdict 2026-12-05 (O6): they stay outside the door. Construction cannot
+  enforce the routing, and it would rewire the tuned `Runs` path (D4).
 - A feature's `PickerDelegate` methods (`update_matches`, `apply_matches`,
   `confirm`, `render_row`, …). The `Picker` calls them in its own entity's
   `Context`, untimed, and the door makes none of those calls. Only the delegate's
@@ -838,10 +840,9 @@ and count tests.
 - **O4.** User tier: Rust compiled to WASM, or an embedded script runtime (Luau)
   for save-and-reload? The neutral audit found no trustworthy numbers; a short
   spike of each would settle it. Next spec.
-- **O6.** Should a feature's own subscriptions and tasks run through the door, so
-  the budget times them? Today a feature takes them in its entity's `Context`, and
-  they run untimed (D11).
 
+O6 (a feature's own subscriptions and tasks through the door) is settled 2026-12-05
+by owner verdict: they stay outside it, untimed (D11).
 O2 (highlighting as the second decoration producer) left with D9 of revision 1.
 O3 (switch scope) is settled: per vault.
 O1 (the core list) is settled in revision 4: as in D2, file tree included.
