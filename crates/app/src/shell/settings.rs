@@ -9,13 +9,16 @@ use crate::vault::{ConfigChanged, NoteStore};
 
 impl AppShell {
     /// Merges `loaded` into the adopted settings and hands each reader its value; an equal one changes
-    /// nothing, and only a fault the last read did not have shows a notice.
+    /// nothing, and only a fault the last read did not have shows a notice. A switch the catalog
+    /// does not declare is one more fault of the read: `settings` does not see the catalog.
     pub(crate) fn adopt_settings(
         &mut self,
-        loaded: Loaded,
+        mut loaded: Loaded,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let manifests = self.catalog.manifests();
+        loaded.tell_undeclared(|id| manifests.iter().any(|manifest| manifest.id.name() == id));
         let faults = self.settings.adopt(loaded);
         let adopted = self.settings.adopted().clone();
         self.apply_switches(&adopted.features, window, cx);

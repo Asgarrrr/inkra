@@ -128,6 +128,16 @@ pub(crate) struct Loaded {
     pub(crate) notices: Vec<String>,
 }
 
+impl Loaded {
+    /// Adds a notice for each switch `declared` refuses; the switch is kept, and switches nothing.
+    pub(crate) fn tell_undeclared(&mut self, declared: impl Fn(&str) -> bool) {
+        let Self { settings, notices } = self;
+        for id in settings.features.0.keys().filter(|id| !declared(id)) {
+            notices.push(format!("{}: \"features.{id}\" names no feature", label()));
+        }
+    }
+}
+
 /// Never fails: what does not read keeps `base`, with a notice; a missing file is `base`, silently.
 pub(crate) async fn load(fs: &dyn Fs, root: &Path, base: &Settings) -> Loaded {
     let mut notices = Vec::new();

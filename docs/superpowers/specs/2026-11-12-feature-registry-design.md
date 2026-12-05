@@ -465,6 +465,14 @@ A shell never builds a disabled feature, even for one frame.
 As built (audit 2026-12-03): `settings.rs` owns the file: the read, the rule, the
 write, the merge and the reload. `theme::store` no longer imports `settings`.
 
+An entry that no manifest of the catalog declares, a typo or a core item such as
+`files`, switches nothing and gets a notice:
+`.inkra/settings.json: "features.backlink" names no feature`. `settings` does not
+see the catalog, so the shell adds the notice to the read's notices
+(`Loaded::tell_undeclared`) before `SettingsStore::adopt`. It then follows the
+themes spec's rule for a setting's faults: told once, and told again after a fix
+and a new typo. Owner verdict 2026-12-05.
+
 ### D8. Commands and keys
 
 Keys: `key_bindings()` lists every built-in feature's bindings once, at launch, in
