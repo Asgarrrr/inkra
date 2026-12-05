@@ -1159,11 +1159,14 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
   where `x` would turn into code, and `> para\n> * |\nlazy`, where `lazy` would leave the quote,
   refuse. A fallback line continues a paragraph, so only a setext heading changes its kind this
   way: the judge reads the fallback on the last line of a heading that spans two lines or more.
-  A transient item's marker line that opens no item in the result has the item's planned parent as
-  its intended holder: the parent holds that line until text arrives.
+  A transient item the result reads as no item leaves its lines to its planned parent, its marker
+  line included: the parent holds them until text arrives. `1. a\n1. |\n   > q` with `⇥` gives
+  `1. a\n   1. |\n      > q`, where the quote is `a`'s until the item gets text.
 - **Condition 1.** An item the plan marks transient may be absent from the result. The judge then
-  requires that the result reads a fallback item on its line. When the item opens, it is checked
-  as any other. Only `⇥` on an empty item marks one (D4). `⇧⇥`
+  requires that the result reads a fallback item on its line, and its children's intended parent
+  is then its planned parent: `1. a\n1. |\n   - b` with `⇥` gives `1. a\n   1. |\n      - b`,
+  where `b` is `a`'s child until the item gets text. When the item opens, it is checked as any
+  other. Only `⇥` on an empty item marks one (D4). `⇧⇥`
   and `↩` on a fallback item mark none: the item they make sits at its holder's marker column,
   where pulldown-cmark 0.13.6 opens it, since it continues no paragraph there
   (`firstpass.rs:2150-2156`; J1 amendment 7). Any other fallback line falls under R2: it may open

@@ -294,7 +294,12 @@ fn an_empty_marker_the_parse_reads_as_no_item() {
 /// `⇥` on an empty item under a paragraph makes the transient heading, which its plan marks (D8).
 #[test]
 fn tab_on_an_empty_item_under_a_paragraph_enters_the_transient_reading() {
-    tab(&[("- a\n- |", "- a\n  - |"), ("1. a\n2. |", "1. a\n   1. |")]);
+    tab(&[
+        ("- a\n- |", "- a\n  - |"),
+        ("1. a\n2. |", "1. a\n   1. |"),
+        ("1. a\n1. |\n   - b", "1. a\n   1. |\n      - b"),
+        ("1. a\n1. |\n   > q", "1. a\n   1. |\n      > q"),
+    ]);
 }
 
 /// A marker inside an inner quote is no fallback item: the line takes the held-line rule, and its

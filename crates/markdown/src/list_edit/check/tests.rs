@@ -365,6 +365,23 @@ fn an_item_that_enters_the_transient_reading_holds_when_marked() {
     assert_eq!(fails(text, &candidate(hunks(), unmarked)), [3]);
 }
 
+/// A transient item that reads as no item hands its children to its planned parent (D8).
+#[test]
+fn a_transient_item_read_as_no_item_hands_its_children_to_its_planned_parent() {
+    let text = "1. a\n1. \n   - b";
+    let hunks = || vec![edit(5..5, "   "), edit(12..12, "   ")];
+    let place = Place {
+        parent: Some(Who::Old(0)),
+        previous: None,
+    };
+    let marked = Plan {
+        changed: vec![Changed::placed(1, place)],
+        transient: vec![1],
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
+}
+
 /// The copies `↩` at `caret` parses.
 fn copies(text: &str, caret: usize) -> usize {
     COPIES.set(0);

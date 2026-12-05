@@ -86,13 +86,31 @@ impl Check<'_> {
         let who = assignment.who(at);
         let line = line_start(self.new.text, item.marker.get());
         let parent = item.parent().map(|parent| assignment.who(parent));
-        parent == self.parent(who, line) && self.follows(assignment, who, at)
+        let meant = self.past_transient(assignment, self.parent(who, line), line);
+        parent == meant && self.follows(assignment, who, at)
+    }
+
+    /// `holder`, or past each transient item the result reads as no item, the parent the plan
+    /// means for it: such an item leaves its lines and children to that parent (D8).
+    pub(super) fn past_transient(
+        &self,
+        assignment: &Assignment,
+        mut holder: Option<Who>,
+        line: usize,
+    ) -> Option<Who> {
+        while let Some(Who::Old(at)) = holder
+            && self.plan.is_transient(at)
+            && !assignment.who.contains(&Who::Old(at))
+        {
+            holder = self.parent(Who::Old(at), line);
+        }
+        holder
     }
 
     /// The parent the plan means for `who`, its marker on the result's line starting at `line`. An
     /// item the plan does not place has the parent its line's holder derives from: its old parent,
     /// or for an item it does not name, the old holder of the fallback line it opens on.
-    pub(super) fn parent(&self, who: Who, line: usize) -> Option<Who> {
+    fn parent(&self, who: Who, line: usize) -> Option<Who> {
         let old = &self.old.markdown.structure.items;
         let held = match who {
             Who::New(at) => return self.plan.added[at].place.parent,
