@@ -333,8 +333,8 @@ listing, for the `open-failed` scene and its test.
   it and keeps it in `unwatched`. `AppShell::new` takes it once and opens with
   the notice "Inkra can't follow changes made outside the app: <reason>". The
   store is built before the shell, so an event would be missed.
-- **A create keeps its field open until it resolves.** `EditState.creating`
-  ignores a second Enter, so a second create cannot hit `AlreadyExists` on the
+- **A create keeps its field open until it resolves.** `Phase::Creating`
+  (was `EditState.creating`; sidebar-rows spec, 2026-12-05) ignores a second Enter, so a second create cannot hit `AlreadyExists` on the
   first. `NoteStore::create` returns `Fs::create`'s error. `AlreadyExists`
   shows the Duplicate message; any other error shows `Rejection::Refused`
   ("The file could not be created.") and a warning log. Escape during a create

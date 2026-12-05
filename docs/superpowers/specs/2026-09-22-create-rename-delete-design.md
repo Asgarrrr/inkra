@@ -382,21 +382,13 @@ because dispatch bubbles from the focused leaf up the whole ancestor chain.
 
 #### Edit state
 
-```rust
-struct EditState {
-    /// `None` while creating — nothing exists yet. `Some` is a rename.
-    target: Option<EntryId>,
-    parent: Option<EntryId>,
-    kind: Kind,
-    field: Entity<NameField>,
-    /// Set by a rejected `Confirm`, cleared by the next one. Not recomputed
-    /// per keystroke.
-    rejected: Option<Rejection>,
-    _confirmed: Subscription,
-}
-```
+> **Superseded.** The draft's `EditState { target, kind, rejected }` is gone.
+> One `Editing` value, a create or a rename, now describes the edit, with its
+> rejection: see the sidebar-rows spec
+> (`2026-09-29-sidebar-rows-design.md`, amendment 2026-12-05). A rejection is
+> set by a rejected `Confirm` and is not recomputed per keystroke.
 
-`Rejection` is `app`'s own type: a `NameProblem` from `vault`, or `Duplicate`,
+`NameRejection` is `app`'s own type: a `NameProblem` from `vault`, or `Duplicate`,
 which `check_name` cannot answer — it needs the live `Vault` snapshot, not a
 property of a path. `Vault::name_taken` in `inkra-vault` answers it from that
 snapshot, against the target parent's children, synchronously before the
