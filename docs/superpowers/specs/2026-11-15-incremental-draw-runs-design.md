@@ -996,6 +996,34 @@ Deviations after S4, from architecture run 5:
    measures caret moves too. Criterion baselines saved under
    `layout/keystroke` no longer compare.
 
+Bench baseline of the design audit, 2026-12-05, with cold shapes (D11):
+`cargo bench -p inkra-app --features bench --bench layout -- 'one-block|quote|bind'`,
+three runs on a machine shared with other builds (load 4–7). Each cell gives
+the median of the three runs, then low–high. A run marked * was far off the
+other two.
+
+| Case | Colours | No colours |
+|---|---|---|
+| 100 KiB block, type in prose | 335 us, 332–338 | 338 us, 335–626* |
+| 100 KiB block, type in the block | 272 us, 270–276 | 227 us, 225–268* |
+| 100 KiB block, caret into or out of it | 185 us, 185–186 | 185 us, 184–187 |
+| 250 KiB block, type in prose | 438 us, 432–476 | 426 us, 424–437 |
+| 250 KiB block, type in the block | 418 us, 394–654* | 319 us, 317–326 |
+| 250 KiB block, caret into or out of it | 272 us, 271–298 | 269 us, 269–273 |
+
+Group `layout/quote`, with colours:
+
+| Key | 8 KiB block | 64 KiB block |
+|---|---|---|
+| `"`, opens a string to the block's end | 1.55 ms, 1.54–1.57 | 7.96 ms, 7.90–8.02 |
+| `x`, inside it | 13.9 us, 13.8–14.0 | 65.0 us, 64.4–71.0 |
+| `"`, closes it | 5.21 ms, 5.17–5.25 | 33.6 ms, 33.4–33.6 |
+
+Group `layout/bind`, 4.2 MB with colours: 2.72 s, 2.71–2.75. While the bench
+window never drew, the same cases read 0.14–0.15 ms for the 8 KiB opening
+quote and 2.1–2.3 ms for the 64 KiB closing one. A bind of the 8000-block
+note, whose lines repeat, read 117–124 ms warm and 204–217 ms cold.
+
 ## Unverified
 
 - The cost of the placement pass's block and bar arithmetic, alone: the bench
