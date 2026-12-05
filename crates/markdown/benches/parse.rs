@@ -44,7 +44,10 @@ fn bench_cycle_flip(c: &mut Criterion) {
     for bytes in [50_000, 500_000] {
         let note = build_note(bytes);
         let markdown = parse(&note);
-        let task = ByteOffset::new(note.find("- [ ] ").expect("the note holds a task"));
+        let task = note
+            .find("- [ ] ")
+            .unwrap_or_else(|| panic!("no task in the {bytes} B note"));
+        let task = ByteOffset::new(task);
         group.throughput(Throughput::Bytes(note.len() as u64));
         group.bench_with_input(BenchmarkId::from_parameter(bytes), &note, |b, note| {
             b.iter(|| cycle_tasks(black_box(note), &markdown, task..task));
