@@ -351,22 +351,33 @@ shipped on 2026-11-07.
 
 ## Dropped by the design audit of 2026-12-05
 
-The audit's synthesis, "What died", gives the input or the figure that killed
-each of these. Do not propose them again unchanged.
+Each item gives the reason that killed it. Do not propose one again unchanged.
 
-- An own block parser that takes its inlines from `pulldown-cmark`.
+- An own block parser that takes its inlines from `pulldown-cmark`: the
+  library has no inline-only entry, so a leaf parsed alone is block-parsed
+  again, and `## 1. Intro` opens a list.
 - An editing dialect (no lazy lines, no setext, no indented code) with a line
-  parser and no judge.
-- Lezer-style block reuse by the list judge's window rule.
+  parser and no judge: the app's own paste writes lazy lines, and
+  `1. a\nwrapped\n2. b` collapses the list.
+- Lezer-style block reuse by the list judge's window rule: the window compares
+  the judge's fields between two full parses, and a definition changes uses
+  above the edit.
 - Reparsing a block range and splicing it in; a background parse behind a
-  stale display.
-- A refusal-count snapshot in place of P0b's predicates. One beside them is
-  still a candidate.
-- Prefix geometry that ignores the selection.
-- Inline reveal as paint only, as the audit's reveal design specified it.
-- Tokens first, then a second stage per line, in the lexers.
-- A byte-budget layout cache across tab switches.
-- A gpui-free display crate before a canvas view needs one.
+  stale display: `pulldown-cmark` cannot resume inside a container, and `↩`,
+  `⇥` and `⇧⇥` drop the key on a stale parse.
+- A refusal-count snapshot in place of P0b's predicates: equal counts accept
+  one refusal traded for another. One beside them is still a candidate.
+- Prefix geometry that ignores the selection: a revealed marker wider than its
+  slot is clipped at the pane edge, and a raw `- [ ] ` in a quote paints over
+  the bar.
+- Inline reveal as paint only: no gesture reaches a link target, and a search
+  hit inside a hidden target collapses to a caret.
+- Tokens first, then a second stage per line, in the lexers: Bash and
+  JavaScript cannot tokenise without the second stage's mode.
+- A byte-budget layout cache across tab switches: it never fits a 4 MB note,
+  and visible-only shaping makes it redundant.
+- A gpui-free display crate now: the model depends on the wrap width and the
+  view, so it stays a module until a canvas view needs it.
 
 ## Ordering
 
