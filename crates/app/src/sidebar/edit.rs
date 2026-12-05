@@ -71,6 +71,13 @@ impl EditState {
             Editing::Rename { rejected, .. } => *rejected = Some(rejection),
         }
     }
+
+    /// Only a create has a phase; the variant and the target stay what `open` was given.
+    fn set_phase(&mut self, to: Phase) {
+        if let Editing::Create { phase, .. } = &mut self.editing {
+            *phase = to;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,10 +311,7 @@ impl Sidebar {
                 let Some(edit) = self.rows.edit_mut() else {
                     return;
                 };
-                edit.editing = Editing::Create {
-                    new,
-                    phase: Phase::Creating,
-                };
+                edit.set_phase(Phase::Creating);
                 let field = edit.field.entity_id();
                 let created = self
                     .notes

@@ -107,7 +107,9 @@ Three index spaces exist. An **item** indexes the drawn list, as
    The place is the payload's answer, so a slot's place and its edit cannot
    disagree either.
 2. A rename's slot has `item < visible.len()` and
-   `visible.entry(item).id == target`.
+   `visible.entry(item).id == target`. The payload's place never changes
+   after `open`: a write through `edit_mut` sets a phase or a rejection
+   (`EditState::set_phase`, `reject`), never the variant or the target.
 3. A create's slot has `item <= visible.len()`.
 4. For `item in 0..item_count()`, `item(item)` is `Some`. The `Row(k)` values
    rise strictly and cover every row once, except a rename's own row. Exactly
