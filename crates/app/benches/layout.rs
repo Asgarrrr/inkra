@@ -1,5 +1,6 @@
-//! One keystroke's or one caret move's `shape_document` on a 500 KB note, real text system
-//! (incremental layout spec, D11).
+//! One keystroke's or one caret move's `shape_document` on notes of 300 to 530 KB, and each key of
+//! a quoted `x` typed in a lone code block, and a bind of 4.2 MB, real text system (incremental
+//! layout spec, D11).
 //!
 //!   cargo bench -p inkra-app --features bench --bench layout -- --quick
 
@@ -7,7 +8,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
-use gpui::{BenchAppContext, Task};
+use gpui::{App, BenchAppContext, Task, Window};
 use inkra_app::bench::Typing;
 
 const CODE: &str = include_str!("../../highlight/benches/fixtures/rust-5000.txt");
@@ -15,7 +16,7 @@ const CODE: &str = include_str!("../../highlight/benches/fixtures/rust-5000.txt"
 const PROSE: &str = "## A section heading\n\nPlain prose with **strong**, *emphasis* and `code`, then a [link](https://example.com) and a [[Wiki Page|wikilink]].\nA second line of the same paragraph, long enough to wrap once at seventy columns or so.\n\n> A quote with *emphasis*.\n\n- a bullet with **bold**\n- [ ] a task\n\n";
 
 struct Case {
-    name: &'static str,
+    name: String,
     text: String,
     caret: usize,
     colours: bool,
@@ -36,10 +37,10 @@ impl Case {
     /// # Panics
     ///
     /// If no `needle` follows that point.
-    fn new(name: &'static str, text: String, needle: &str, fraction: usize, colours: bool) -> Self {
+    fn new(name: String, text: String, needle: &str, fraction: usize, colours: bool) -> Self {
         Self {
+            caret: inside(&name, &text, needle, fraction),
             name,
-            caret: inside(name, &text, needle, fraction),
             text,
             colours,
             jump: None,
@@ -53,7 +54,7 @@ impl Case {
     /// If no `needle` follows that point.
     fn jumping(self, needle: &str, fraction: usize) -> Self {
         Self {
-            jump: Some(inside(self.name, &self.text, needle, fraction)),
+            jump: Some(inside(&self.name, &self.text, needle, fraction)),
             ..self
         }
     }
@@ -89,11 +90,11 @@ fn code(from: &mut usize, bytes: usize) -> String {
     out
 }
 
-/// A title, then 1000 × (a prose section, a Rust block): about 528 KB.
-fn many_blocks() -> String {
+/// A title, then `blocks` × (a prose section, a Rust block): about 528 B each.
+fn many_blocks(blocks: usize) -> String {
     let mut text = String::from("# Title\n\n");
     let mut from = 0;
-    for _ in 0..1000 {
+    for _ in 0..blocks {
         text.push_str(PROSE);
         text.push_str("```rust\n");
         text.push_str(&code(&mut from, 500 - PROSE.len() - 12));
@@ -102,14 +103,14 @@ fn many_blocks() -> String {
     text
 }
 
-/// About 200 KB of prose, then one 300 KB Rust block.
-fn one_block() -> String {
+/// About 200 KB of prose, then one Rust block of at least `kib` KiB of code, under `BLOCK_LIMIT`.
+fn one_block(kib: usize) -> String {
     let mut text = String::from("# Title\n\n");
     while text.len() < 200_000 {
         text.push_str(PROSE);
     }
     text.push_str("```rust\n");
-    text.push_str(&code(&mut 0, 300_000));
+    text.push_str(&code(&mut 0, kib << 10));
     text.push_str("```\n");
     text
 }
@@ -118,21 +119,50 @@ fn cases() -> Vec<Case> {
     [true, false]
         .into_iter()
         .flat_map(|colours| {
-            [
-                Case::new(
-                    "1000-blocks-prose",
-                    many_blocks(),
-                    "Plain prose",
-                    50,
-                    colours,
-                ),
-                Case::new("one-block-prose", one_block(), "Plain prose", 20, colours),
-                Case::new("one-block-code", one_block(), "fn ", 70, colours),
-                Case::new("one-block-caret", one_block(), "Plain prose", 20, colours)
+            let blocks = [100, 250].into_iter().flat_map(move |kib| {
+                [
+                    Case::new(
+                        format!("one-block-{kib}k-prose"),
+                        one_block(kib),
+                        "Plain prose",
+                        20,
+                        colours,
+                    ),
+                    Case::new(
+                        format!("one-block-{kib}k-code"),
+                        one_block(kib),
+                        "fn ",
+                        70,
+                        colours,
+                    ),
+                    Case::new(
+                        format!("one-block-{kib}k-caret"),
+                        one_block(kib),
+                        "Plain prose",
+                        20,
+                        colours,
+                    )
                     .jumping("fn ", 70),
-            ]
+                ]
+            });
+            let prose = Case::new(
+                "1000-blocks-prose".to_owned(),
+                many_blocks(1000),
+                "Plain prose",
+                50,
+                colours,
+            );
+            std::iter::once(prose).chain(blocks)
         })
         .collect()
+}
+
+/// Draws two empty frames, so gpui's line cache holds no shape: in the app, a line shaped two frames
+/// ago is gone from it, and else every iteration after the first would time cache hits.
+fn forget_shapes(window: &mut Window, cx: &mut App) {
+    for _ in 0..2 {
+        window.draw(cx).clear(cx);
+    }
 }
 
 #[gpui::bench(inputs = cases(), input_name = "case", group = "layout/frame", sample_size = 10)]
@@ -144,13 +174,14 @@ fn frame(case: &Case, cx: &mut BenchAppContext) {
     let mut away = case.jump;
     cx.bench_batched_task(
         {
-            let typing = Rc::clone(&typing);
+            let (typing, mut window) = (Rc::clone(&typing), window.clone());
             move |_| {
                 let mut typing = typing.borrow_mut();
                 match away.as_mut() {
                     Some(away) => *away = typing.move_caret(*away),
-                    None => typing.keystroke(),
+                    None => typing.keystroke("x"),
                 }
+                window.update(forget_shapes);
             }
         },
         move |(), _| {
@@ -160,5 +191,122 @@ fn frame(case: &Case, cx: &mut BenchAppContext) {
     );
 }
 
-gpui::bench_group!(benches, frame);
+/// The keys typed at the start of a lone block's code: a quote that opens a string to the block's
+/// end, a letter inside it, and the quote that closes it.
+const QUOTED: [(&str, &str); 3] = [("open", "\""), ("inside", "x"), ("close", "\"")];
+
+const LONE_HEAD: &str = "# Title\n\n```rust\n";
+
+/// The key at `step` of `QUOTED`, typed into a title and one Rust block of at least `kib` KiB.
+struct Quoted {
+    kib: usize,
+    step: usize,
+    text: String,
+}
+
+impl fmt::Display for Quoted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}k-block/{}", self.kib, QUOTED[self.step].0)
+    }
+}
+
+impl Quoted {
+    /// The note, coloured and shaped after the keys before `step`, with the key at `step` typed.
+    fn typed(&self, window: &mut Window) -> Typing {
+        let mut typing = Typing::new(self.text.clone(), LONE_HEAD.len(), true, window);
+        for (_, key) in &QUOTED[..self.step] {
+            typing.keystroke(key);
+            typing.shape(window);
+        }
+        typing.keystroke(QUOTED[self.step].1);
+        typing
+    }
+}
+
+fn quoted() -> Vec<Quoted> {
+    [8, 64]
+        .into_iter()
+        .flat_map(|kib| {
+            let text = format!("{LONE_HEAD}{}```\n", code(&mut 0, kib << 10));
+            (0..QUOTED.len()).map(move |step| Quoted {
+                kib,
+                step,
+                text: text.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The frame after one key whose colours have landed: the quotes recolour every line below them.
+#[gpui::bench(inputs = quoted(), input_name = "case", group = "layout/quote", sample_size = 10)]
+fn quote(case: &Quoted, cx: &mut BenchAppContext) {
+    let mut window = cx.add_empty_window();
+    cx.bench_batched_task(
+        {
+            let mut window = window.clone();
+            move |_| {
+                window.update(|window, cx| {
+                    let typing = case.typed(window);
+                    forget_shapes(window, cx);
+                    typing
+                })
+            }
+        },
+        move |typing, _| {
+            window.update(|window, _| typing.shape(window));
+            Task::ready(())
+        },
+    );
+}
+
+/// 7100 blocks, about 4.2 MB, whose lines repeat no more than a real note's: gpui shapes a repeated
+/// line once a frame. Each prose line ends with its number. A code line ends with one space for each
+/// earlier pass over the fixture, which adds no token; within a pass, lines repeat as code does.
+fn bound() -> Vec<Case> {
+    let (mut text, mut code, mut fenced) = (String::new(), 0, false);
+    for (number, line) in many_blocks(7100).lines().enumerate() {
+        text.push_str(line);
+        if line.starts_with("```") {
+            fenced = !fenced;
+        } else if fenced {
+            code += line.len() + 1;
+            text.extend(std::iter::repeat_n(' ', code / CODE.len()));
+        } else if !line.is_empty() {
+            text.push(' ');
+            text.push_str(&number.to_string());
+        }
+        text.push('\n');
+    }
+    vec![Case::new(
+        "7100-blocks-distinct".to_owned(),
+        text,
+        "Plain prose",
+        50,
+        true,
+    )]
+}
+
+/// A bind's first frame: the note laid out from scratch, as after opening it or switching to its tab.
+#[gpui::bench(inputs = bound(), input_name = "case", group = "layout/bind", sample_size = 10)]
+fn bind(case: &Case, cx: &mut BenchAppContext) {
+    let mut window = cx.add_empty_window();
+    let typing =
+        window.update(|window, _| Typing::new(case.text.clone(), case.caret, case.colours, window));
+    let typing = Rc::new(RefCell::new(typing));
+    cx.bench_batched_task(
+        {
+            let (typing, mut window) = (Rc::clone(&typing), window.clone());
+            move |_| {
+                typing.borrow_mut().unbind();
+                window.update(forget_shapes);
+            }
+        },
+        move |(), _| {
+            window.update(|window, _| typing.borrow_mut().shape(window));
+            Task::ready(())
+        },
+    );
+}
+
+gpui::bench_group!(benches, frame, quote, bind);
 gpui::bench_main!(benches);

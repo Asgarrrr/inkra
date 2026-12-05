@@ -675,6 +675,7 @@ light. The look is tuned after it ships, as for code blocks.
 | Keystroke outside a block | D7's merge; no lex | `app` planted-marks test |
 | One listener call | at most `MAIN_THREAD_BUDGET` bytes lexed and published, at most 0.5 ms by D10's definition; S1b: 64 KiB in 313.7 us (one block) and 366.8 us (many blocks) | `cargo bench -p inkra-highlight --bench listener`, D10 |
 | One landing's publish | at most 0.5 ms at `TASK_BYTES` with 200 splices since; at most 4 ms for one block at `BLOCK_LIMIT` | `cargo bench -p inkra-highlight --bench landing`, D10 |
+| A pending block of real Rust, typed into | baseline of the design audit, 2026-12-05, medians of three runs, low–high: at 100 KiB, the backlog's copy 41.4–44.6 us, the lex 502–509 us, the landing 209–215 us; at 250 KiB, 119–123 us, 1.27–1.29 ms and 465–496 us. The keystroke's shift of the block's marks, `Layer::catch_up` over one splice as `decorations::sync` runs it, measured in a later session: 187 us, 185–187, at 100 KiB and 452 us, 449–453, at 250 KiB. The shift, the copy and the landing run on the main thread | `cargo bench -p inkra-highlight --bench landing -- --quick pending_block` |
 | Opening a note | the lex shares decoration layer D8's 8 ms deadline | the open-time test; the launch figure |
 | Memory | marks only, no trees: about 3.4 times the block text (D10) | — |
 

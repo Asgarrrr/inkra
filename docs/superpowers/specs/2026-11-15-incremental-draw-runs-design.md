@@ -421,9 +421,29 @@ walks both. Nothing else is dirtied, not even the lines of either selection.
 `crates/app/benches/layout.rs` uses criterion (a workspace dependency) and
 gpui's `bench-support` feature, with `gpui_platform::bench_text_system()`. A
 criterion `main` runs on the main thread, which the Mac platform needs. It
-builds the two notes above and measures one keystroke's `shape_document` in
-three cases: the 1000 blocks typing in prose, and the one block typing in
-prose and in the block. Each case runs with and without colours. Run it with
+builds the 1000-block note above and two one-block notes: about 200 KB of the
+same prose, then one Rust block of 100 KiB or 250 KiB, both under
+`BLOCK_LIMIT`. Group `layout/frame` measures one keystroke's or one caret
+move's `shape_document`: the 1000 blocks typing in prose, and each one-block
+note typing in prose, typing in the block, and moving the caret into and out
+of the block. Each case runs with and without colours. With colours, a
+keystroke lands every pending block before the frame, as if its background
+task had landed, and the setup panics on a block left uncoloured. Until the
+design audit of 2026-12-05 the one block was 300 KB, over `BLOCK_LIMIT`, so
+its coloured cases coloured nothing. Group `layout/quote` types `"`, then `x`,
+then `"` at the start of the code of a lone Rust block of 8 KiB or 64 KiB, with
+colours, and measures the frame after each key once its colours have landed.
+Each quote recolours every line below it, which reshapes them although no
+width changes. Group `layout/bind` lays out 7100 of the 1000-block note's
+sections, about 4.2 MB, from scratch with colours, as the first frame after a
+bind does. gpui shapes a repeated line once a frame, so its lines repeat no
+more than a real note's: each prose line ends with its number, and a code line
+ends with one space for each earlier pass over the fixture, which adds no
+token. Within a pass, code lines repeat as code does. Every
+setup draws two empty frames, so gpui's line cache holds no shape when the
+timing starts, as in the app, where a line shaped two frames ago is gone from
+it. Before 2026-12-05 the bench window never drew, so every iteration after
+the first could time cache hits for the lines it reshaped. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after
@@ -977,6 +997,38 @@ Deviations after S4, from architecture run 5:
 2. The layout bench is `frame`, group `layout/frame`, not `keystroke`: it
    measures caret moves too. Criterion baselines saved under
    `layout/keystroke` no longer compare.
+
+Bench baseline of the design audit, 2026-12-05, with cold shapes (D11):
+`cargo bench -p inkra-app --features bench --bench layout -- 'one-block|quote|bind'`,
+three runs on a machine shared with other builds (load 4–7). Each cell gives
+the median of the three runs, then low–high. A run marked * was far off the
+other two.
+
+| Case | Colours | No colours |
+|---|---|---|
+| 100 KiB block, type in prose | 335 us, 332–338 | 338 us, 335–626* |
+| 100 KiB block, type in the block | 272 us, 270–276 | 227 us, 225–268* |
+| 100 KiB block, caret into or out of it | 185 us, 185–186 | 185 us, 184–187 |
+| 250 KiB block, type in prose | 438 us, 432–476 | 426 us, 424–437 |
+| 250 KiB block, type in the block | 418 us, 394–654* | 319 us, 317–326 |
+| 250 KiB block, caret into or out of it | 272 us, 271–298 | 269 us, 269–273 |
+
+Group `layout/quote`, with colours:
+
+| Key | 8 KiB block | 64 KiB block |
+|---|---|---|
+| `"`, opens a string to the block's end | 1.55 ms, 1.54–1.57 | 7.96 ms, 7.90–8.02 |
+| `x`, inside it | 13.9 us, 13.8–14.0 | 65.0 us, 64.4–71.0 |
+| `"`, closes it | 5.21 ms, 5.17–5.25 | 33.6 ms, 33.4–33.6 |
+
+Group `layout/bind`, 4.2 MB with colours, its code lines made distinct by
+trailing spaces: 2.71 s, 2.55–2.73. The same session measured the earlier
+note, with a number ending every line, code lines included, at 2.71 s,
+2.69–2.74: the number's token and run cost nothing measurable. While the bench
+window never drew, the same cases read 0.14–0.15 ms for the 8 KiB opening
+quote and 2.1–2.3 ms for the 64 KiB closing one. A bind of 8000 sections whose
+lines repeat read 117–124 ms warm, also with a window that never drew, and
+204–217 ms cold in a one-off measure no committed case reproduces.
 
 ## Unverified
 
