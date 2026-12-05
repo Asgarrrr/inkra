@@ -580,7 +580,7 @@ number.
 | line marks | a feature that styles whole lines (a highlighted search hit line) |
 | replace and block kinds | the floor-2 inline element of registry D12 and its layout slot |
 | weight, italic, background, underline | a feature that needs one; background also needs rectangles behind runs |
-| repaint without reshape | a measurement showing a publish's reshape costs a frame |
+| repaint without reshape | a measurement showing a publish's reshape costs a frame; met 2026-12-05, a closing quote in a 64 KiB code block costs 33.6 ms; in progress (roadmap) |
 | markdown as a layer | line or replace marks exist |
 | click and hover on a range | a feature that reacts to its marks (a link preview) |
 | writing through a layer | a feature that edits text it decorates; it goes through `transact_at` |

@@ -806,7 +806,7 @@ Each slice is vertical and ends green on `./scripts/check.sh`.
 |---|---|
 | TOML, YAML, Markdown, Go, SQL and more | Asked for, or a fence word the set lacks becomes common in a vault |
 | Languages described as data in the vault, for the user to add | The extensions tier asks for user-addable content |
-| A partial relex from the edited line, using the line state | S1b's bench sets `MAIN_THREAD_BUDGET` under 16 KiB, so common blocks colour from the background |
+| A partial relex from the edited line, using the line state | S1b's bench sets `MAIN_THREAD_BUDGET` under 16 KiB, so common blocks colour from the background; or spike S-B passes, as segments with a stored end state (roadmap, design audit 2026-12-05) |
 | A `Definition` class, distinct from `Function` and `Type` | Asked for; the lexer already knows a definition from its keyword |
 | tree-sitter for one language (D14) | A lexer proves too weak for that language |
 | Highlighting inline code and front matter | Asked for |
