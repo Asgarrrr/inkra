@@ -1,7 +1,6 @@
 //! Hidden blanks are an atom (task boxes spec, D2): no caret rests inside one, and every move,
 //! deletion and edit steps over it whole.
 
-use std::cell::RefCell;
 use std::ops::Range;
 
 use gpui::{
@@ -9,12 +8,11 @@ use gpui::{
     px,
 };
 use inkra_editor::Selection;
-use inkra_text::Bias;
-use proptest::prelude::*;
-use proptest::test_runner::{Config, TestCaseError, TestRunner};
 
-use super::{Handle, at, close, editor, state};
+use super::{Handle, at, editor, state};
 use crate::editor::ViewState;
+
+mod steps;
 
 /// A held line after a marker line: inside 4..6, edge 3, text start 6.
 const HELD: &str = "- a\n  b\n\nbody";
@@ -196,105 +194,5 @@ fn a_restored_selection_lands_off_an_atom(cx: &mut TestAppContext) {
                 "{text:?}"
             );
         }
-    }
-}
-
-const TOKENS: &[&str] = &[
-    "- ", "- [ ] ", "1. ", "> ", "  ", "    ", "\t", "a", "a  ", "\n", "\n- a", "\n\n", "```",
-];
-
-const KEYS: &[&str] = &[
-    "left",
-    "right",
-    "shift-left",
-    "shift-right",
-    "backspace",
-    "delete",
-    "home",
-    "end",
-    "ctrl-a",
-    "ctrl-e",
-    "up",
-    "down",
-    "shift-up",
-    "shift-down",
-    "cmd-up",
-    "cmd-down",
-    "enter",
-    "x",
-    "space",
-    "tab",
-    "cmd-v",
-    "cmd-z",
-    "cmd-shift-z",
-];
-
-/// What follows a key: a view saved or restored as a tab switch or back and forward do.
-#[derive(Clone, Copy, Debug)]
-enum Then {
-    Nothing,
-    Save,
-    Restore,
-}
-
-/// After every step, neither end of the selection lies inside an atom of the text as it stands.
-fn check(
-    cx: &mut TestAppContext,
-    text: &str,
-    caret: usize,
-    keys: &[&str],
-    thens: &[Then],
-) -> Result<(), TestCaseError> {
-    let (window, mut cx) = editor(cx, text, caret);
-    cx.write_to_clipboard(ClipboardItem::new_string("\n- c\n  ".to_owned()));
-    let mut saved = window
-        .update(&mut cx, |view, _, _| view.view_state())
-        .unwrap();
-    for (key, then) in keys.iter().zip(thens) {
-        cx.simulate_keystrokes(key);
-        window
-            .update(&mut cx, |view, _, cx| match then {
-                Then::Nothing => {}
-                Then::Save => saved = view.view_state(),
-                Then::Restore => view.restore(saved.clone(), cx),
-            })
-            .unwrap();
-        let (text, selection, _) = state(&window, &mut cx);
-        let markdown = inkra_markdown::parse(&text);
-        for end in [selection.start, selection.end] {
-            let rests = markdown.snap(at(end), Bias::Left) == at(end);
-            prop_assert!(rests, "{text:?}: {selection:?} after {key} then {then:?}");
-        }
-    }
-    close(&mut cx);
-    Ok(())
-}
-
-#[gpui::test]
-fn no_step_leaves_an_end_of_the_selection_inside_an_atom(cx: &mut TestAppContext) {
-    let cx = RefCell::new(cx);
-    let config = Config {
-        cases: 512,
-        source_file: Some(file!()),
-        ..Config::default()
-    };
-    let text = prop::collection::vec(prop::sample::select(TOKENS), 0..12)
-        .prop_map(|tokens| tokens.concat());
-    let keys = prop::collection::vec(prop::sample::select(KEYS), 1..10);
-    let then =
-        prop_oneof![4 => Just(Then::Nothing), 1 => Just(Then::Save), 1 => Just(Then::Restore)];
-    let thens = prop::collection::vec(then, 9);
-    let strategy = (text, any::<prop::sample::Index>(), keys, thens);
-    let result = TestRunner::new(config).run(&strategy, |(text, caret, keys, thens)| {
-        check(
-            &mut cx.borrow_mut(),
-            &text,
-            caret.index(text.len() + 1),
-            &keys,
-            &thens,
-        )
-    });
-    if let Err(failure) = result {
-        panic!("{failure}");
     }
 }
