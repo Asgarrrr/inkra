@@ -1,0 +1,52 @@
+# Owner decision 2026-12-04 (TESTS-02, EDV-06): input is stamped by the executor clock, which tests
+# advance; the wall clock bounds or measures CPU work only, in the files listed below.
+id: no-wall-clock-for-input
+language: Rust
+severity: error
+message: "a wall-clock read in `app`; stamp input with `cx.background_executor().now()` (`edit_buffer` hands it over), or list the file here if it bounds CPU work"
+files:
+  - crates/app/src/**/*.rs
+ignores:
+  - '**/tests.rs'
+  - '**/*_tests.rs'
+  - '**/test_support.rs'
+  - '**/tests/**'
+  # `#[cfg(test)] mod fakes`: the attribute sits in `feature/mod.rs`, out of this file's reach.
+  - crates/app/src/feature/fakes.rs
+  # CPU work: a deadline or a budget.
+  - crates/app/src/decorations/listen.rs
+  - crates/app/src/decorations/open.rs
+  - crates/app/src/highlighting/open.rs
+  - crates/app/src/index/loading.rs
+  - crates/app/src/shell/features/mod.rs
+  # CPU work: a measured duration, logged.
+  - crates/app/src/bootstrap.rs
+  - crates/app/src/index.rs
+  - crates/app/src/picker/runs.rs
+  - crates/app/src/quick_open/mod.rs
+  - crates/app/src/timeline.rs
+  - crates/app/src/vault_search/mod.rs
+rule:
+  all:
+    - any:
+        - kind: call_expression
+          has:
+            field: function
+            any:
+              - regex: '(^|::)\s*(Instant|SystemTime)\s*::\s*now$'
+              - kind: field_expression
+                has:
+                  field: field
+                  regex: '^elapsed$'
+        # Macro arguments stay unparsed tokens; match the innermost tree's text.
+        - kind: token_tree
+          regex: '\b(Instant|SystemTime)\s*::\s*now\b|\.\s*elapsed\s*\('
+          not:
+            has:
+              stopBy: end
+              kind: token_tree
+              regex: '\b(Instant|SystemTime)\s*::\s*now\b|\.\s*elapsed\s*\('
+    - not:
+        inside:
+          stopBy: end
+          matches: cfg-test-item

@@ -1,7 +1,5 @@
 //! The editing actions every host shares, bound once in `TextInput` (keymap.rs).
 
-use std::time::Instant;
-
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 use inkra_editor::{EditorState, LogicalMovement};
 
@@ -27,16 +25,16 @@ actions!(
 /// Every shared handler, on the host's root div. A host adds its own after.
 pub(crate) fn on_actions<V: InputHost>(div: Div, cx: &mut Context<V>) -> Div {
     div.on_action(cx.listener(|view: &mut V, _: &Backspace, window, cx| {
-        let now = Instant::now();
         let snap = view.snap();
-        view.edit_buffer(window, cx, |state, buffer| {
+        view.edit_buffer(window, cx, |state, buffer, now| {
             state.backspace(buffer, now, snap);
         });
     }))
     .on_action(cx.listener(|view: &mut V, _: &Delete, window, cx| {
-        let now = Instant::now();
         let snap = view.snap();
-        view.edit_buffer(window, cx, |state, buffer| state.delete(buffer, now, snap));
+        view.edit_buffer(window, cx, |state, buffer, now| {
+            state.delete(buffer, now, snap);
+        });
     }))
     .on_action(cx.listener(|view: &mut V, _: &Left, window, cx| {
         move_by(view, LogicalMovement::Left, false, window, cx);

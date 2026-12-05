@@ -1,5 +1,5 @@
 use gpui::{ClipboardItem, Context, Div, InteractiveElement, Window, actions};
-use inkra_editor::{Copied, EditorState, LogicalMovement};
+use inkra_editor::{Copied, LogicalMovement};
 use inkra_text::Diff;
 
 use super::motion::Vertical;
@@ -91,7 +91,7 @@ impl EditorView {
     }
 
     pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        let copied = self.edit_buffer(window, cx, EditorState::cut);
+        let copied = self.edit_buffer(window, cx, |state, buffer, _| state.cut(buffer));
         cx.write_to_clipboard(to_clipboard(copied));
     }
 
@@ -99,7 +99,7 @@ impl EditorView {
         let Some(copied) = cx.read_from_clipboard().as_ref().and_then(from_clipboard) else {
             return;
         };
-        self.edit_buffer(window, cx, |state, buffer| {
+        self.edit_buffer(window, cx, |state, buffer, _| {
             state.paste(buffer, &copied);
         });
     }
@@ -177,15 +177,17 @@ impl EditorView {
         let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, selected);
         if !hunks.is_empty() {
             let cycle = Diff::new(buffer.version(), hunks);
-            self.edit_buffer(window, cx, |state, buffer| state.apply_diff(buffer, &cycle));
+            self.edit_buffer(window, cx, |state, buffer, _| {
+                state.apply_diff(buffer, &cycle)
+            });
         }
     }
 
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_buffer(window, cx, inkra_editor::EditorState::undo);
+        self.edit_buffer(window, cx, |state, buffer, _| state.undo(buffer));
     }
 
     pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_buffer(window, cx, inkra_editor::EditorState::redo);
+        self.edit_buffer(window, cx, |state, buffer, _| state.redo(buffer));
     }
 }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use inkra_text::GROUP_INTERVAL;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
@@ -259,10 +260,13 @@ fn quitting_writes_the_session_the_throttle_has_not(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_write_does_not_split_the_undo_group(cx: &mut TestAppContext) {
     let (fs, window, mut cx, a, _b) = saving(cx);
+    let gap = GROUP_INTERVAL / 2;
     open(&window, &mut cx, a);
     select(&window, &mut cx, 5..5);
+    wait(&mut cx, THROTTLE.saturating_sub(gap));
+    assert_eq!(saved(&fs), None, "no write before the first key");
     cx.simulate_input("x");
-    wait(&mut cx, THROTTLE);
+    wait(&mut cx, gap);
     assert!(saved(&fs).is_some(), "the write happened between the keys");
     cx.simulate_input("y");
 

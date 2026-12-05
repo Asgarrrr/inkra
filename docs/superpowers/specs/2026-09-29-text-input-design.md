@@ -134,7 +134,7 @@ pub(crate) trait InputHost: Render + Sized {
 
     // Provided: the gates.
     fn edit_buffer<R>(&mut self, window: &mut Window, cx: &mut Context<Self>,
-        f: impl FnOnce(&mut EditorState, &mut Buffer) -> R) -> R;
+        f: impl FnOnce(&mut EditorState, &mut Buffer, Instant) -> R) -> R;
     fn move_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>,
         f: impl FnOnce(&mut EditorState, &Buffer));
 }
@@ -191,6 +191,10 @@ pub(crate) fn paint<V: InputHost>(view: &Entity<V>, layout: Rc<DocumentLayout>, 
   with `as_mut`, runs `f`, drops the lease, compares the version, notifies
   the host, then calls `after_edit`. The lease is dropped before the hook,
   so a hook that reads or reshapes the buffer cannot panic on a second lease.
+  It is also the one edit stamp (amended 2026-12-05, TESTS-02 and EDV-06): it reads
+  `cx.background_executor().now()` once and hands it to `f`. Tests advance that clock with
+  `advance_clock`, so `GROUP_INTERVAL` is testable in `app`. The wall clock only bounds or
+  measures CPU work; `.ast-grep/rules/no-wall-clock-for-input.yml` lists where.
 - **I2.** `move_cursor` reads the buffer, runs `f`, notifies, then calls
   `after_move` with the old range. It never leases, so no buffer observer
   (autosave) fires on a caret move.
