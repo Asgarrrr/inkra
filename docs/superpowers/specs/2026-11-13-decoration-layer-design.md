@@ -211,6 +211,10 @@ when the deadline passes and returns what it did. Every enabled layer with an
 open function lands what it finished, possibly nothing, and is never left out
 of the landing, even when an earlier function used the deadline up.
 
+`run_openers` takes the `ParsedText` and reads the clock for the deadline
+itself, so the deadline cannot start before the parse. Owner verdict
+2026-12-05 confirms this signature and this clock read.
+
 When the note lands, the core stores the marks at edit mark 0 and records that
 edit mark (`HeardLayer::land`). It calls the listener with
 `Opened { fresh: true }` if the text is still there and the layer was not lost
@@ -536,7 +540,10 @@ number.
     a `Buffer::new`, a renamed import or a type alias of `Buffer`, and
     `<Buffer>::new` elsewhere in `app` outside `NameField`, the bench and tests.
     A reload parses its new text beside its diff when the diff edits something;
-    `parses::set` keeps that parse at the version the apply makes. Zed also
+    `parses::set` keeps that parse at the version the apply makes. Its one
+    caller, `OpenNote::did_reload`, calls it only once the diff applied, and a
+    `debug_assert_eq!` checks the parse's text against the buffer's. No type
+    pairs a diff with its parse; owner verdict 2026-12-05 confirms this. Zed also
     builds its text buffer in the load task (`project/src/buffer_store.rs:710-719`),
     but parses after the buffer exists, keyed by version, with a 1 ms main-thread
     wait; we parse in the load task, because a first frame without the parse

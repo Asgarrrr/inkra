@@ -348,7 +348,8 @@ pane's own buttons, then those of every enabled feature's commands, in catalog o
 pane's header does so, core and feature alike, in `render_view_header`: a core header never names a
 feature action, so a feature's button reaches Files only this way. `Catalog::new` refuses a
 button whose pane is neither a core pane nor a pane of the catalog, since no header would draw
-it. A button runs its own command by construction. Deviation: not
+it. A button runs its own command by construction. Owner verdict 2026-12-05: a header button
+is declared on its command, not on `Manifest`. Deviation: not
 `window.is_action_available`. A core header that names a feature action is a
 core-to-feature dependency, and the call reads the previous frame's dispatch tree,
 so the button would lag a switch by one frame and the first frame would hit the
@@ -509,7 +510,7 @@ the namespace, so its label stays "Move backlinks to other dock"; no session or 
 holds an action name. Core names no feature action: this is a convention, which
 `no_feature_action_is_a_core_action` pins on the editor's dispatch path with every feature off.
 One case passes the assert: a feature that declared every action of a core namespace would share
-that core's listeners.
+that core's listeners. Owner verdict 2026-12-05 confirms this namespace rule.
 
 Tests: a cross-feature test that no two commands share a key in one context, with
 the list checked before deduplication. `simulate_keystrokes` for `⌘P` with quick
