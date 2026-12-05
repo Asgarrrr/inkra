@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use blocks::BlockLayout;
 use gpui::{Bounds, Pixels, Point, TextStyle, point, px, size};
-use inkra_markdown::{DisplayOffset, Markdown, touched};
+use inkra_markdown::{DisplayOffset, Markdown};
 use inkra_text::{Bias, Buffer, ByteOffset, EditMark, Version};
 use line::{LineLayout, Placed};
 use prefix::Prefix;
@@ -120,8 +120,11 @@ impl DocumentLayout {
             && (self.margin == inputs.margin
                 || !reads_margin(inputs.buffer, inputs.markdown, inputs.selection))
             && self.marked.as_ref() == inputs.marked
-            && touched(&inputs.markdown.conceals, &self.selection)
-                .eq(touched(&inputs.markdown.conceals, inputs.selection))
+            && inputs
+                .markdown
+                .conceals
+                .touched(&self.selection)
+                .eq(inputs.markdown.conceals.touched(inputs.selection))
     }
 
     fn same_settings(&self, inputs: &LayoutInputs<'_>) -> bool {

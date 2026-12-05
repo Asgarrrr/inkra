@@ -9,7 +9,7 @@ use crate::gutters::{cut, gutter_conceals};
 use crate::items::Items;
 use crate::spans::{backtick_runs, lines, push, to_offsets};
 use crate::structure::Collector;
-use crate::{Conceal, Gutter, Structure, Styles, WidthKey};
+use crate::{Conceal, Conceals, Gutter, Structure, Styles, WidthKey};
 use open::Open;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct Markdown {
     /// Sorted, non-overlapping, never empty, never across a `\n`.
     pub spans: Vec<Span>,
     /// Sorted by `marker.start`; markers never overlap, never empty, never across a `\n`.
-    pub conceals: Vec<Conceal>,
+    pub conceals: Conceals,
     /// In document order, never empty; a setext heading's underline is not part of it.
     pub headings: Vec<Heading>,
     /// Sorted by `range.start`; one per line inside a leading quote, lazy lines included, or held
@@ -198,11 +198,9 @@ fn parse_terminated(text: &str) -> Markdown {
     let mut conceals = out.conceals;
     conceals.append(&mut walked.bullets);
     conceals.extend(gutter_conceals(text, &walked.gutters));
-    // A few sorted runs: the stable sort merges them in near-linear time.
-    conceals.sort_by_key(|conceal| conceal.marker.start);
     Markdown {
         spans: out.spans,
-        conceals,
+        conceals: conceals.into(),
         headings,
         gutters: walked.gutters,
         width_keys: walked.width_keys,

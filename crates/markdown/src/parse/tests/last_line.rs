@@ -12,7 +12,7 @@ fn offsets(markdown: &Markdown) -> Vec<usize> {
         all.extend([range.start.get(), range.end.get()]);
     };
     markdown.spans.iter().for_each(|span| range(&span.range));
-    for conceal in &markdown.conceals {
+    for conceal in markdown.conceals.iter() {
         range(&conceal.element);
         range(&conceal.marker);
     }
