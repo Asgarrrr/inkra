@@ -367,59 +367,69 @@ when it is set, and `snap` takes a part without it that holds a blank as an atom
 never disagree. The conceal first trimmed the part's text instead, but `Markdown` holds no text, and
 an `edit_buffer` closure holds the buffer mutably, so it could not lend the text to the snap.
 
-The seam. `inkra-editor` reads no markdown, so it takes the snap as a function. `EditorState`'s
-moves and deletions take `snap: impl Fn(ByteOffset, Bias) -> ByteOffset`.
-`InputHost::snap` (`crates/app/src/text_input.rs:194-195`) hands out an owned closure, and each
-action captures it in its `move_cursor` or `edit_buffer` closure. So the gates keep their shape,
-and an action that needs no snap (typing, cut, undo, `⌘A`) does not name one. `EditorView`'s
-clones its parse's `Rc` (`crates/app/src/editor/mod.rs:366-369`); `NameField`'s is
-`inkra_editor::no_snap`, the identity. No trait is added: a function has one shape, and
-`NameField` needs no type to say "no atoms".
+The seam. `inkra-editor` reads no markdown, so it takes the snap as a function:
+`EditorState::set_snap(buffer, snap)` stores `snap: impl Fn(ByteOffset, Bias) -> ByteOffset` with
+the buffer's version. `EditorView::refresh` sets it after every parse, from a clone of its parse's
+`Rc`. No action names a snap, so the gates keep their shape. `NameField` sets none: its caret rests
+at every offset. No trait is added: a function has one shape.
 
-The invariant, "no caret rests inside an atom". One function, `Markdown::snap`, enforces it at three
-moments. Each moment exists for a reason the others cannot cover:
+The invariant, "no caret rests inside an atom". One owner enforces it: `Snapped`
+(`crates/editor/src/state/snapped.rs`) holds the selection and the snap, and no write reaches the
+selection past the snap. A move that forgets the rule cannot compile. The first design passed the
+snap at each action and snapped again in `refresh` and `swap_view`; a move given the identity
+compiled green (design audit 2026-12-05, R-D-REVEAL V3). The writes:
 
-- **When the selection moves.** `EditorState::place` (`crates/editor/src/state.rs:241-256`), which
-  every move reaches, snaps the head with the action's bias, then clips it. The action chooses the
+- **When the selection moves.** `Snapped::place`, which every move reaches, snaps the head with the
+  action's bias, then clips it. The action chooses the
   bias, not the direction of the move: Home moves left but lands at the text start.
   - `Bias::Left`: Left, `⇧←`, and Backspace's range start.
   - `Bias::Right`: Right, `⇧→`, Delete's range end, Home, `⌃A`, Up, Down, `⇧↑`, `⇧↓`, a click, a
     drag, and `select_range`.
   - End, `⌃E`, `⌘↑` and `⌘↓` never land inside an atom, which ends at a line's text start. They
     snap anyway, so no action needs a proof.
-  - `EditorState::remove` (`state.rs:165-185`) builds its range from the snapped grapheme step. So
+  - `EditorState::remove` builds its range from the snapped grapheme step. So
     Backspace and Delete remove the atom whole.
   - `move_` picks `Bias::Left` for `Left` alone; `move_to` and `move_vertically` pick
     `Bias::Right`.
-- **When the text changes.** `EditorView::refresh` (`crates/app/src/editor/mod.rs:135-161`) is the
-  one place where the parse changes. After it takes a new parse, it snaps the selection through
-  `EditorView::snap_selection` (`crates/app/src/editor/swap.rs:38-46`), which calls
-  `EditorState::snap` (`state.rs:258-271`): a caret with `Bias::Right`, a range's start with
-  `Bias::Left` and its end with `Bias::Right`. An edit places its caret before the new text is
-  parsed, so `place` cannot see the new atoms. This covers typing, paste, undo, redo, a reload, a
-  write from outside, and a pinned selection's reset.
-- **When a saved selection comes back.** `EditorView::swap_view` (`swap.rs:12-36`) is the one
-  sequence that resets the selection: `restore` and `open_buffer` both go through it. A saved
-  selection is clipped, never snapped, and the text may have changed since it was saved: the other
-  tab on the same note typed `- ` before its blanks, or back and forward reach a `Place::File`
-  saved before an edit. So `swap_view` snaps right after the swap, before the pin re-parks the
-  selection. It snaps only against the parse of the bound buffer's version: `open_buffer` clears
-  `parsed_at` before the swap, and its `refresh` snaps after the new parse. `restore` never parses,
-  so a write that bypassed the notify waits for the `refresh` that reads it.
+- **Every other write.** `Snapped::select` takes a whole selection: a caret with `Bias::Right`, a
+  range's start with `Bias::Left` and its end with `Bias::Right`. An edit, undo, redo,
+  `apply_diff`, `map_through`, `⌘A`, the platform's marked text and `EditorState::reset` write
+  through it.
+- **When the text changes.** The snap fits the text at the version it was set for, and moves
+  nothing on any other: an edit places its caret before the new text is parsed, where the old atoms
+  would read the new offsets wrong (list editing spec, D9). `EditorView::refresh` is the one place
+  where the parse changes; it sets the new parse's snap, and setting it snaps the selection. This
+  covers typing, paste, undo, redo, a reload, a write from outside, a list command's caret, and a
+  pinned selection's reset.
+- **When a saved selection comes back.** A saved selection is clipped, never snapped, and the text
+  may have changed since it was saved: the other tab on the same note typed `- ` before its blanks,
+  or back and forward reach a `Place::File` saved before an edit. `restore` writes it through
+  `EditorState::reset`, which keeps the snap, before the pin re-parks the selection. `open_buffer`
+  replaces the state, snap included, since versions are per buffer; its `refresh` sets the new
+  note's. A write that bypassed the notify leaves the snap stale, so it waits for the `refresh`
+  that reads it.
 
 The cost per keystroke. The parse adds nothing: the atoms are read from `gutters`, which the parse
-already builds. A move adds one binary search over `gutters`, and an edit one more after its parse.
-Neither allocates.
+already builds. A move adds one version compare and one binary search over `gutters`, and an edit
+one more after its parse. A move allocates nothing; each parse boxes one snap, a closure over the
+note's `Rc<Markdown>`.
+
+The proof. `state/snap_tests.rs` drives every public write of `EditorState` against a held-line
+snap, with a host that sets a snap on a new version only, so a move must land snapped by itself.
+`editor/tests/atoms/steps.rs` drives every key bound in the editor, clicks, drags, search landings,
+compositions, saves and restores against the real parse; a key bound later fails its coverage test
+until it joins the steps.
 
 The actions it touches: `Left`, `Right`, `SelectLeft`, `SelectRight`, `Backspace`, `Delete`, `Home`,
 `End`, `LineStart`, `LineEnd` (`text_input/actions.rs`); `Up`, `Down`, `SelectUp`, `SelectDown`,
 `DocStart`, `DocEnd` (`editor/actions.rs`, `motion.rs:37-64`); the click, the box's click and the
 drag (`editor/mouse.rs:48-85`, `98-114`); and `select_range` (`motion.rs:20-35`). The platform's
 marked text selection (`EditorState::mark_and_replace_in_range`) lands on text not yet parsed, so
-it passes `no_snap` and `refresh` snaps it. `character_index_for_point` takes no snap: it answers
+the stale snap moves nothing and `refresh` snaps it. `character_index_for_point` takes no snap: it answers
 the platform, and the hit test already gives a point over hidden blanks the text start. Word
 moves (`⌥←`, `⌥→`, `⌥⌫`) do not exist yet (word-wise editing spec, proposed). When they land, they
-go through `place` and `remove` with their direction's bias, so they need no rule of their own.
+go through `Snapped::place` and `remove` with their direction's bias, so they need no rule of their
+own.
 
 Zed's precedent.
 
@@ -453,8 +463,6 @@ Risks.
   markless item part, code lines included.
 - The quoted case (Open question 11) changes what Backspace removes on a held quoted line: the
   `\n`, the quote part and the blanks.
-- A selection set past the gates (`state_mut` in tests) can sit inside an atom until the next move
-  or edit. No user path does this.
 - `refresh` also runs inside `render`, where a snap changes the selection outside `move_cursor`,
   so no `after_move` runs. The layout still sees the snapped selection. `reshape` calls `refresh`
   before it shapes, and the element's measure reshapes when the conceals the selection touches
@@ -1149,8 +1157,9 @@ Only a marker line's item part has a conceal (D2), so a row whose line opens no 
 `inkra-editor`: `apply_diff` is one undo step, merges with no neighbour, maps the selection, and
 edits nothing from a stale base. With a fake snap over `- a\n  b` (`state/snap_tests.rs`), a step
 left lands at the run's start and any other at its end, Backspace and Delete take the run whole, a
-vertical move keeps its goal, and `EditorState::snap` moves a caret, widens a range and keeps a
-goal outside the run.
+vertical move keeps its goal, setting a snap moves a caret, widens a range and keeps a goal outside
+the run, and a snap set before an edit moves nothing after it. A proptest drives every public write
+against a held-line snap.
 
 `app`, headless `#[gpui::test]` against `MemFs`. The body is 18 px, a glyph is 10.8 px, and a
 standard slot is 26 px. Each `x` is compared with another line's measured `x` or with the slot's

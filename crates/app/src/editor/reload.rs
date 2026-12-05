@@ -19,7 +19,7 @@ impl EditorView {
         let diff = &event.0;
         // A pin's anchors already moved with the text.
         if self.pinned.is_none() {
-            self.input.map_through(diff);
+            self.input.map_through(diff, cx);
         }
         // The layout before any reshape: the top line is read in the old text.
         let layout = self.input.last_layout().map(Rc::as_ref);

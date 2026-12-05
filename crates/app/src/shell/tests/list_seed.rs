@@ -37,9 +37,8 @@ fn a_committed_list_command_parses_nothing_after_it(cx: &mut TestAppContext) {
     let (_, window, mut visual) = opened(cx, &CATALOG, note);
     let editor = editor(&window, &mut visual);
     editor.update_in(&mut visual, |view, window, cx| {
-        let snap = view.snap();
         view.move_cursor(window, cx, |state, buffer| {
-            state.move_to(buffer, at(note.len()), false, snap);
+            state.move_to(buffer, at(note.len()), false);
         });
     });
     let fence = "```rust\nlet x\n```\n\n";
@@ -60,9 +59,8 @@ fn a_refused_enter_parses_once(cx: &mut TestAppContext) {
     let (_, window, mut visual) = opened(cx, &CATALOG, note);
     let editor = editor(&window, &mut visual);
     editor.update_in(&mut visual, |view, window, cx| {
-        let snap = view.snap();
         view.move_cursor(window, cx, |state, buffer| {
-            state.move_to(buffer, at(8), false, snap);
+            state.move_to(buffer, at(8), false);
         });
     });
     let want = (1, true, "10. a\n\t#\n h\n\t9. a".to_owned());

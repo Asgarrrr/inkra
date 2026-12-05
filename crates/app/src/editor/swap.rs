@@ -13,15 +13,13 @@ impl EditorView {
         &mut self,
         top: Option<TopLine>,
         scrolls: &[(ByteOffset, Pixels)],
-        swap: impl FnOnce(&mut TextInput),
+        swap: impl FnOnce(&mut TextInput, &App),
         cx: &mut Context<Self>,
     ) {
         // Before the swap: the anchors resolve only in the buffer they were set in.
         let pinned = self.drop_pin(cx);
         self.forget_scrolls(cx);
-        swap(&mut self.input);
-        // A saved selection is clipped, never snapped: an atom may hold it now (task boxes spec, D2).
-        self.snap_selection(cx);
+        swap(&mut self.input, cx);
         if pinned {
             self.pinned = Some(self.park_selection(cx));
         }
@@ -33,15 +31,5 @@ impl EditorView {
             self.viewport.request(ScrollTo::Top(top));
         }
         cx.notify();
-    }
-
-    /// Lands the selection off every atom, against the parse of the bound buffer only.
-    pub(super) fn snap_selection(&mut self, cx: &App) {
-        // A stale parse is no guide: the refresh that reparses snaps.
-        if self.parsed_at != Some(self.input.buffer().read(cx).version()) {
-            return;
-        }
-        let markdown = &self.markdown;
-        self.input.snap(|offset, bias| markdown.snap(offset, bias));
     }
 }

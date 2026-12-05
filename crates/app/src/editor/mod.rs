@@ -117,7 +117,12 @@ impl EditorView {
         // Reset, not compared: versions are per buffer, so two notes can share one.
         self.parsed_at = None;
         // Clears the layout too: `reveal_cursor` would scroll by the old note's geometry.
-        self.swap_view(top, &scrolls, |input| input.rebind(buffer, selection), cx);
+        self.swap_view(
+            top,
+            &scrolls,
+            |input, _| input.rebind(buffer, selection),
+            cx,
+        );
         self.refresh(cx);
     }
 
@@ -139,15 +144,17 @@ impl EditorView {
         if self.parsed_at != Some(version) {
             self.markdown = parses::parsed(self.input.buffer(), cx);
             self.parsed_at = Some(version);
+            // An edit places its caret on text not yet parsed: this lands it (task boxes spec, D2).
+            let markdown = Rc::clone(&self.markdown);
+            self.input
+                .set_snap(move |offset, bias| markdown.snap(offset, bias), cx);
             if let Some(pinned) = &self.pinned {
                 let peeked = pinned.peek(self.input.buffer().read(cx));
                 // Unfocused, so no composition to lose.
                 if &peeked != self.input.state().selection() {
-                    self.input.reset_state(peeked);
+                    self.input.reset_state(peeked, cx);
                 }
             }
-            // An edit places its caret on text not yet parsed (task boxes spec, D2).
-            self.snap_selection(cx);
         }
         let dropped = self.scrolls.sync(self.input.buffer().read(cx), |offset| {
             self.is_block_start(offset)
@@ -242,7 +249,7 @@ impl EditorView {
         self.swap_view(
             Some(top),
             &scrolls,
-            |input| input.reset_state(selection),
+            |input, cx| input.reset_state(selection, cx),
             cx,
         );
     }

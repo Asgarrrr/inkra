@@ -1,11 +1,10 @@
 //! `EditorView` as the host of its `TextInput`: the hooks around every edit and move.
 
 use std::ops::Range;
-use std::rc::Rc;
 
 use gpui::{Context, Window};
 use inkra_markdown::touched;
-use inkra_text::{Bias, ByteOffset};
+use inkra_text::ByteOffset;
 
 use super::viewport::Reveal;
 use super::{EditorView, parses};
@@ -36,10 +35,5 @@ impl InputHost for EditorView {
             self.reshape(window, cx);
         }
         self.reveal_cursor(Reveal::Minimal, cx);
-    }
-
-    fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static {
-        let markdown = Rc::clone(&self.markdown);
-        move |offset, bias| markdown.snap(offset, bias)
     }
 }
