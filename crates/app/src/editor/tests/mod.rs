@@ -64,9 +64,8 @@ pub(super) fn editor(
     cx.run_until_parked();
     window
         .update(&mut cx, |view, window, cx| {
-            let snap = view.snap();
             view.move_cursor(window, cx, |state, buffer| {
-                state.move_to(buffer, at(caret), false, snap);
+                state.move_to(buffer, at(caret), false);
             });
         })
         .unwrap();

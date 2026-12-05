@@ -5,7 +5,7 @@ use std::ops::Range;
 use inkra_text::{Buffer, ByteOffset};
 
 use super::EditorState;
-use crate::selection::Goal;
+use crate::selection::Selection;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copied {
@@ -33,23 +33,23 @@ impl EditorState {
             return;
         }
 
-        if copied.whole_line && self.selection.is_empty() {
+        if copied.whole_line && self.selection().is_empty() {
             let caret = self.cursor();
             let start = self.line(buffer).start;
             self.edit_ungrouped(buffer, start..start, &copied.text);
             // The insertion sits before the caret, so it keeps its column; `edit_ungrouped` alone would reset it to line start.
             self.selection
-                .collapse_to(caret + copied.text.len(), Goal::None);
+                .select(buffer, Selection::at(caret + copied.text.len()));
         } else {
-            self.edit_ungrouped(buffer, self.selection.range(), &copied.text);
+            self.edit_ungrouped(buffer, self.selection().range(), &copied.text);
         }
     }
 
     /// On an unterminated last line, the text gains a `\n` the range doesn't cover, so a
     /// whole-line item is always a whole line, even pasted straight back.
     fn target(&self, buffer: &Buffer) -> (Range<ByteOffset>, Copied) {
-        if !self.selection.is_empty() {
-            let range = self.selection.range();
+        if !self.selection().is_empty() {
+            let range = self.selection().range();
             let text = buffer.slice(range.start..range.end).to_string();
             return (
                 range,

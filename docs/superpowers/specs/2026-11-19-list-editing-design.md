@@ -610,7 +610,7 @@ When no candidate holds, `⌫` takes the plain key. A removed ordered marker ren
 below it (D6).
 
 **The seam.** `backspace` binds once, in `TextInput`, and the field must keep the plain key. So the
-editor does not bind it a second time. `InputHost` gains one method beside `snap`:
+editor does not bind it a second time. `InputHost` gains one method:
 
 ```rust
 /// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed. A host that
@@ -630,7 +630,7 @@ pub(crate) enum Markup {
 ```
 
 The shared handler applies the hunks as a `Diff` at the returned version through `apply_diff`,
-then places the `ListEdit`'s caret as D9 does, with `no_snap`. It never touches `Parses`: the host
+then places the `ListEdit`'s caret as D9 does. It never touches `Parses`: the host
 fills the seed in `backspace_markup` and clears it in `after_edit` (D10). With `Plain`
 it calls `EditorState::backspace` as today. With `Stale` it returns before it takes a lease, so the
 key edits nothing, as `newline` does. `EditorView`'s returns `parsed_at` and `remove_markup`'s
@@ -749,11 +749,10 @@ write the new marker line after blank lines, below the caret. `⇥` and `⇧⇥`
 - `newline`: with an empty selection, no marked text and `parsed_at` equal to the buffer's version,
   it calls `continue_list` on `EditorView::markdown`. The hunks become a `Diff` at `parsed_at`.
   Inside one `edit_buffer`, `apply_diff` applies it and, when it lands, `EditorState::move_to`
-  collapses the selection at the mapped `caret` (`state.rs:220-229`). The parse is seeded (D10). It
-  passes `inkra_editor::no_snap`: the snap of the
-  parse before the edit would read the new offsets against old atoms, so `- a\n  b |\n  c` with `↩`
-  would land at 13. `refresh`'s `snap_selection` snaps the caret against the new parse, as it does
-  for marked text (task boxes spec, D2). `None` inserts `\n` through `EditorState::insert`, so a
+  collapses the selection at the mapped `caret`. The parse is seeded (D10). The state's snap is the
+  parse's before the edit, set for the version before it, so it moves nothing: read against the old
+  atoms, the new offsets of `- a\n  b |\n  c` with `↩` would land at 13. `refresh` sets the new
+  parse's snap, which snaps the caret, as it does for marked text (task boxes spec, D2). `None` inserts `\n` through `EditorState::insert`, so a
   plain `↩` still merges with typing.
 - `indent_item` and `outdent_item`: the same shape, with D4's keys off a list. An edit with no
   hunks takes no lease and seeds nothing, as `toggle_task`'s empty edit does.
@@ -1511,7 +1510,7 @@ are not built.
     per case, each tested. `ListEdit` makes the caret after a command explicit.
   - Rule 8 could end quoted code: a line in a code block never leaves its quote (D2, rules 2 and 8).
 - 2026-11-19: a final review of `5d3f0d62` found that a `ListEdit`'s caret snapped with the old
-  parse (now `no_snap`, then `refresh`, D9), that P1 failed on lazy lines (exception stated, P1),
+  parse (now a snap that moves nothing on the new version, then `refresh`, D9), that P1 failed on lazy lines (exception stated, P1),
   that `backspace_markup` returned a `Diff` (now a `ListEdit`, D5), that `⌫` left an ordered child
   list starting past `1` as text (renumbered, D5 rule 1), and that rule 8 had no source for a lazy
   line's `>`s (`Gutter::depth`, D2 rule 8).

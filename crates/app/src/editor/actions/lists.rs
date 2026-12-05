@@ -37,10 +37,9 @@ impl EditorView {
         });
         self.edit_buffer(window, cx, |state, buffer, now| match edit {
             Some((diff, caret)) => {
-                // The new parse snaps the caret in `refresh`; the old one would read old atoms.
                 if state.apply_diff(buffer, &diff) {
                     let caret = diff.map(caret, Bias::Right);
-                    state.move_to(buffer, caret, false, inkra_editor::no_snap);
+                    state.move_to(buffer, caret, false);
                 }
             }
             None => state.insert(buffer, now, "\n"),

@@ -96,8 +96,8 @@ impl TextInput {
     }
 
     /// `selection` fits the buffer: `restore` clips it, a pin's peek resolves it. A composition drops.
-    pub(crate) fn reset_state(&mut self, selection: Selection) {
-        self.state = EditorState::new(selection);
+    pub(crate) fn reset_state(&mut self, selection: Selection, cx: &App) {
+        self.state.reset(self.buffer.read(cx), selection);
     }
 
     pub(crate) fn buffer(&self) -> &Entity<Buffer> {
@@ -159,14 +159,18 @@ impl TextInput {
         self.last_layout = Some(layout);
     }
 
-    /// Moves the selection out of what `snap` forbids, after the text changed.
-    pub(crate) fn snap(&mut self, snap: impl Fn(ByteOffset, Bias) -> ByteOffset) {
-        self.state.snap(snap);
+    /// Where a caret may rest in the buffer as it stands, until its next version.
+    pub(crate) fn set_snap(
+        &mut self,
+        snap: impl Fn(ByteOffset, Bias) -> ByteOffset + 'static,
+        cx: &App,
+    ) {
+        self.state.set_snap(self.buffer.read(cx), snap);
     }
 
     /// A change from disk: the selection and the composition follow their text.
-    pub(crate) fn map_through(&mut self, diff: &Diff) {
-        self.state.map_through(diff);
+    pub(crate) fn map_through(&mut self, diff: &Diff, cx: &App) {
+        self.state.map_through(self.buffer.read(cx), diff);
     }
 
     /// `"TextInput <host>"`: the shared bindings match every host, a host's own only it.
@@ -191,8 +195,6 @@ pub(crate) trait InputHost: Render + Sized {
     fn after_edit(&mut self, edited: bool, window: &mut Window, cx: &mut Context<Self>);
     /// After every `move_cursor`; `old` is the selection before the move.
     fn after_move(&mut self, old: Range<ByteOffset>, window: &mut Window, cx: &mut Context<Self>);
-    /// Where a caret may rest in the text as last parsed, for `EditorState`'s moves and deletions.
-    fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static;
 
     /// The only path that mutates the text, and the only edit stamp: the executor clock, which
     /// tests advance. The lease notifies the buffer's observers on drop; it is dropped before
