@@ -1,4 +1,4 @@
-//! What the oracle compares: every line's placement, rows, display, prefix, marks and label, and
+//! What the oracle compares: every line's placement, rows, display, prefix, marks, label and paint, and
 //! the document's rows, bars and code blocks (incremental layout spec, D10).
 
 use proptest::prelude::*;
@@ -58,6 +58,12 @@ fn assert_line(carried: &Placed, fresh: &Placed) -> Result<(), TestCaseError> {
     let label = |line: &LineLayout| line.label.as_ref().map(|label| label.text.to_string());
     prop_assert_eq!(label(carried), label(fresh), "label at {}", at);
     prop_assert!(carried.shape.same_args(&fresh.shape), "shape at {}", at);
+    prop_assert_eq!(
+        format!("{:?}", carried.paint),
+        format!("{:?}", fresh.paint),
+        "paint at {}",
+        at
+    );
     Ok(())
 }
 

@@ -35,8 +35,8 @@ fn a_toggle_restyles_the_items_continuation_and_lazy_lines(cx: &mut TestAppConte
         let carried = inputs.layout(&buffer, Some(&before), window, cx);
         assert_same(&carried, &inputs.layout(&buffer, None, window, cx)).unwrap();
         let struck = carried.lines.iter().map(|placed| {
-            let runs = &placed.line.shape.runs;
-            runs.iter().any(|run| run.strikethrough.is_some())
+            let paint = &placed.line.paint;
+            paint.iter().any(|run| run.strikethrough.is_some())
         });
         assert_eq!(struck.collect::<Vec<_>>(), [true, true, true, false, false]);
     });

@@ -127,7 +127,7 @@ impl Blocks {
         }
         if let Some(open) = &mut self.open {
             let line = &line.line;
-            open.widest = open.widest.max(line.indent() + line.shape.wrapped.width());
+            open.widest = open.widest.max(line.indent() + line.shape.layout.width());
             open.bottom = bottom;
         }
     }

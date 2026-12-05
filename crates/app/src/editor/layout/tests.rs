@@ -15,6 +15,7 @@ use super::{BlockScrolls, DocumentLayout, LayoutInputs, line_build_count, shape_
 use crate::decorations;
 use crate::theme::{Appearance, Theme, builtin};
 
+mod colour;
 mod layer;
 mod list_width;
 mod same;

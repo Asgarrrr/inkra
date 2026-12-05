@@ -146,14 +146,16 @@ impl DocumentLayout {
     /// The text line `line` was shaped from.
     #[cfg(test)]
     pub(crate) fn shown(&self, line: usize) -> &str {
-        &self.lines[line].line.shape.wrapped.text
+        &self.lines[line].line.shape.text
     }
 
-    /// Each run of line `line`: its length in shown bytes and its colour.
+    /// Each paint run of line `line`: its length in shown bytes and its colour.
     #[cfg(test)]
     pub(crate) fn run_colors(&self, line: usize) -> Vec<(usize, gpui::Hsla)> {
-        let runs = &self.lines[line].line.shape.runs;
-        runs.iter().map(|run| (run.len, run.color)).collect()
+        let runs = &self.lines[line].line.paint;
+        runs.iter()
+            .map(|run| (run.len as usize, run.color))
+            .collect()
     }
 
     /// Each line's index in `code_blocks`.
@@ -266,7 +268,7 @@ impl DocumentLayout {
             return x;
         }
         let index = line.display.to_display(ByteOffset::new(offset)).get();
-        line.indent() + line.shape.wrapped.unwrapped_layout.x_for_index(index)
+        line.indent() + line.shape.layout.unwrapped_layout.x_for_index(index)
             - line.rows[within].start_x
     }
 
@@ -337,7 +339,7 @@ impl DocumentLayout {
         if let Some(prefix) = prefix.filter(|prefix| x < prefix.indent()) {
             return placed.start + prefix.offset_for_x(x).clamp(target.start, target.caret_end);
         }
-        let layout = &line.shape.wrapped.unwrapped_layout;
+        let layout = &line.shape.layout.unwrapped_layout;
         let scroll = placed
             .block
             .map_or(px(0.), |block| self.block_scroll(block));

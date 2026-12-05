@@ -179,11 +179,10 @@ impl DocumentLayout {
                 });
             }
             let painted = window.with_content_mask(mask, |window| {
-                line.shape.wrapped.paint(
+                line.shape.paint(
                     line_origin + point(x, px(0.)),
                     line.row_height,
-                    TextAlign::Left,
-                    None,
+                    &line.paint,
                     window,
                     cx,
                 )

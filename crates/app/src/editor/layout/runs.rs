@@ -2,12 +2,13 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{
-    HighlightStyle, Pixels, ShapedLine, SharedString, TextRun, TextStyle, UnderlineStyle, Window,
-    px,
+    DecorationRun, HighlightStyle, Pixels, ShapedLine, SharedString, TextRun, TextStyle,
+    UnderlineStyle, Window, px,
 };
 use inkra_markdown::{DisplayLine, Span, Styles};
 use inkra_text::ByteOffset;
 
+use super::line::FontRun;
 use crate::decorations::Drawn;
 use crate::theme::{self, ColorToken, Theme};
 
@@ -138,6 +139,45 @@ pub(super) fn line_runs(
         runs.push(styles.run(RunStyles::key(Styles::NONE, false, None), 0));
     }
     runs
+}
+
+/// `runs` taken apart: the fonts shaping reads, and what paints over the glyphs, each with equal
+/// neighbours merged, so a colour boundary cuts no font run (incremental layout spec, D13).
+pub(super) fn apart(runs: &[TextRun]) -> (Vec<FontRun>, Box<[DecorationRun]>) {
+    let mut fonts: Vec<FontRun> = Vec::with_capacity(runs.len());
+    let mut paint: Vec<DecorationRun> = Vec::with_capacity(runs.len());
+    for run in runs {
+        match fonts.last_mut() {
+            Some(last) if last.font == run.font => last.len += run.len,
+            _ => fonts.push(FontRun {
+                len: run.len,
+                font: run.font.clone(),
+            }),
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a line is far shorter than 4 GiB"
+        )]
+        let len = run.len as u32;
+        match paint.last_mut() {
+            Some(last)
+                if last.color == run.color
+                    && last.background_color == run.background_color
+                    && last.underline == run.underline
+                    && last.strikethrough == run.strikethrough =>
+            {
+                last.len += len;
+            }
+            _ => paint.push(DecorationRun {
+                len,
+                color: run.color,
+                background_color: run.background_color,
+                underline: run.underline,
+                strikethrough: run.strikethrough,
+            }),
+        }
+    }
+    (fonts, paint.into_boxed_slice())
 }
 
 /// What a prefix shapes.

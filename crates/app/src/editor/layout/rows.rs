@@ -1,4 +1,4 @@
-use gpui::{WrappedLine, px};
+use gpui::{WrappedLineLayout, px};
 use inkra_markdown::{DisplayLine, DisplayOffset};
 use inkra_text::{Bias, clip_grapheme, previous_grapheme};
 
@@ -9,7 +9,7 @@ use super::line::Row;
 /// `len` is the line's, and `display` is over `0..len`.
 pub(super) fn rows(
     shown: &str,
-    wrapped: &WrappedLine,
+    wrapped: &WrappedLineLayout,
     len: usize,
     display: &DisplayLine,
 ) -> Vec<Row> {
