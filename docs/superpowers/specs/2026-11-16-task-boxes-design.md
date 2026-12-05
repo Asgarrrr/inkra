@@ -1636,7 +1636,9 @@ Newest last. Each entry says what changed and why.
 - **A round of flips only parses nothing** (T6a) became a round whose parse the app seeds (design
   audit 2026-12-05, MD-LIST-5). `cycle_tasks` returned hunks and dropped its parse, so `refresh`
   parsed the same text again: one more parse per `⌘L` off a flip, about 5 ms at 500 KB. Now
-  `cycle_tasks` returns a `ListEdit` and every `⌘L` parses its result once, flips included.
+  `cycle_tasks` returns a `ListEdit` and every `⌘L` parses its result once, flips included. With
+  the parse paid, a round of flips only lost its exemption from the check: one rule judges every
+  round, for about 0.04 ms on a flip at 500 KB (`cycle_tasks_flip`, against `markdown_parse`).
 
 **Superseded deviations.**
 
