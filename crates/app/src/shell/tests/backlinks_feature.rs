@@ -181,7 +181,10 @@ fn reenabled_backlinks_alone_on_its_side_returns_in_a_new_group(cx: &mut TestApp
             .unwrap()
     };
     switch(&fs, "backlinks", false, &mut cx);
-    assert!(right_groups(&mut cx).is_empty());
+    assert_eq!(
+        right_groups(&mut cx),
+        Vec::<Vec<inkra_layout::ViewId>>::new()
+    );
 
     switch(&fs, "backlinks", true, &mut cx);
 

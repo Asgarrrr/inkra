@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::NoteSet;
 use crate::test_support::{entries, vault};
 
@@ -35,7 +37,7 @@ fn a_snapshot_splits_into_ranges_over_its_notes() {
     assert!(!names.is_empty());
     assert_eq!(names.chunks(3), [0..3, 3..6, 6..10]);
     let empty = NoteSet::build(Vec::<(_, String, _, _)>::new()).names;
-    assert!(empty.chunks(4).is_empty());
+    assert_eq!(empty.chunks(4), Vec::<Range<usize>>::new());
     assert!(empty.is_empty());
 }
 

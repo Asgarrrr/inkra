@@ -149,7 +149,7 @@ fn a_view_dragged_onto_a_centre_strip_shows_there(cx: &mut TestAppContext) {
     let left = window
         .update(&mut cx, |shell, _, _| shell.layout.dock_groups(Side::Left))
         .unwrap();
-    assert!(left.is_empty());
+    assert_eq!(left, []);
     assert_eq!(tabs_in(&window, &mut cx, 0), [Some(a), None]);
     assert_eq!(shown_view(&window, &mut cx, 0), Some(FILES));
     assert!(cx.debug_bounds("panel-header-files").is_some());

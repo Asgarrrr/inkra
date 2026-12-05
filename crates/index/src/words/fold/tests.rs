@@ -9,8 +9,8 @@ use super::{
     DIACRITICS, cap, fold, is_diacritic, is_word, orbit_representative, representative, word_spans,
 };
 
-/// Uppercase letters std lowercases and `regex-syntax` 0.8.11 finds caseless (Unicode 17).
-const SKEW: usize = 28;
+/// Uppercase letters std lowercases and `regex-syntax` 0.8.11 finds caseless (std at Unicode 18).
+const SKEW: usize = 48;
 
 /// Chars `fold` drops as diacritics under `regex-syntax` 0.8.11's Unicode 16 tables.
 const DIACRITIC_COUNT: usize = 705;

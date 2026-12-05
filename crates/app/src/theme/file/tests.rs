@@ -44,7 +44,7 @@ fn a_partial_file_inherits_the_base_of_its_appearance() {
     };
     assert_eq!(parsed.theme.appearance, Appearance::Light);
     assert_eq!(parsed.theme.colors, expected);
-    assert!(parsed.skipped.is_empty());
+    assert_eq!(parsed.skipped, Vec::<String>::new());
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn colors_that_are_not_an_object_are_skipped_and_the_base_applies() {
 #[test]
 fn null_colors_read_as_none() {
     let parsed = parse(r#"{"appearance":"dark","colors":null}"#).unwrap();
-    assert!(parsed.skipped.is_empty());
+    assert_eq!(parsed.skipped, Vec::<String>::new());
     assert_eq!(parsed.theme.colors, builtin::of(Appearance::Dark).colors);
 }
 

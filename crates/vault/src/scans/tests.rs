@@ -204,7 +204,7 @@ fn a_batch_after_a_failed_initial_scan_reads_the_whole_vault() {
     let (_, full) = root_pass(&mut scans, &mut live, &fs);
     let (_, next) = run(&mut scans, &mut live, full, &fs);
     assert!(next.is_none());
-    assert!(paths(&live).is_empty());
+    assert_eq!(paths(&live), Vec::<String>::new());
 
     fs.make_readable(ROOT);
     fs.insert_file("/vault/f/d.md", "");

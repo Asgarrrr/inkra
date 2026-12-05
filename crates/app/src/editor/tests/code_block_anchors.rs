@@ -94,7 +94,7 @@ fn a_fence_typed_above_drops_the_entry(cx: &mut TestAppContext) {
 
     insert_above(window, &mut cx, "```\n");
 
-    assert!(anchors(window, &mut cx).is_empty());
+    assert_eq!(anchors(window, &mut cx), []);
     let buffer = buffer_of(window, &mut cx);
     assert!(!is_live(&buffer, old, &mut cx));
     window
@@ -117,7 +117,7 @@ fn zero_and_back_reuses_the_anchor(cx: &mut TestAppContext) {
     window
         .update(&mut cx, |view, _, cx| {
             assert_x(view.block_x(0), 0.);
-            assert!(view.view_state(cx).scrolls.is_empty());
+            assert_eq!(view.view_state(cx).scrolls, []);
         })
         .unwrap();
 
@@ -164,7 +164,7 @@ fn open_buffer_forgets_the_old_anchors(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert!(!is_live(&first, old, &mut cx));
-    assert!(anchors(window, &mut cx).is_empty());
+    assert_eq!(anchors(window, &mut cx), []);
     window
         .update(&mut cx, |view, _, _| assert_x(view.block_x(0), 0.))
         .unwrap();
@@ -218,7 +218,7 @@ fn restore_clips_a_start_past_the_end(cx: &mut TestAppContext) {
         })
         .unwrap();
 
-    assert!(anchors(window, &mut cx).is_empty());
+    assert_eq!(anchors(window, &mut cx), []);
 }
 
 #[gpui::test]
@@ -281,5 +281,5 @@ fn a_saved_view_drops_scrolls() {
 
     let back = ViewState::from(SavedView::from(&view));
 
-    assert!(back.scrolls.is_empty());
+    assert_eq!(back.scrolls, []);
 }

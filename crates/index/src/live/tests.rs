@@ -750,7 +750,10 @@ fn an_asset_gives_no_name_no_word_and_no_load() {
     assert_eq!(h.loads("photo.png"), 0);
     let snapshot = h.live.index().snapshot();
     for query in ["photo", "png"] {
-        assert!(find_all(&snapshot, &NoteQuery::new(query, None, &[]), 10).is_empty());
+        assert_eq!(
+            find_all(&snapshot, &NoteQuery::new(query, None, &[]), 10),
+            []
+        );
     }
     assert_eq!(
         find_all(&snapshot, &NoteQuery::new("alpha", None, &[]), 10).len(),

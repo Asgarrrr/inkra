@@ -132,11 +132,12 @@ about 1–2 ms on first use; a test checks the table against the orbit rule over
 every char. Greek and Cyrillic fold at about 35 ns per char with the table,
 against 160 ns with a class per char.
 
-**Known skew.** The Rust standard library's case tables are Unicode 17;
-`regex-syntax` 0.8.11's are older. For 28 uppercase letters added in Unicode 17
-(U+A7CE–U+A7D5, U+16EA0–U+16EB8), `to_lowercase` joins a case pair that `(?i)`
-keeps apart, so quick open finds a match D4 search does not. A test pins the
-count; a bump of either crate that changes it fails with a message.
+**Known skew.** The Rust standard library's case tables are Unicode 18 (Rust
+1.100); `regex-syntax` 0.8.11's are older. For 48 uppercase letters added in
+Unicode 17 and 18 (in U+A7CE–U+A7E2, U+AB6C–U+AB6D, U+16EA0–U+16EB8 and
+U+1DF40–U+1DF7E), `to_lowercase` joins a case pair that `(?i)` keeps apart, so
+quick open finds a match D4 search does not. A test pins the count; a bump of
+either crate that changes it fails with a message.
 
 **Built in slice 7 (split, then fold).** The query is split by the same
 function as the text before folding, so a word copied from a note always finds

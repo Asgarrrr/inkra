@@ -274,7 +274,7 @@ fn the_launch_installs_the_vault_theme_and_wrap_before_any_window(cx: &mut TestA
     let loaded = cx.update(|cx| install_settings(&fs, &launched, cx));
 
     assert!(loaded.is_some());
-    assert!(cx.windows().is_empty());
+    assert_eq!(cx.windows(), []);
     cx.update(|cx| {
         assert!(Arc::ptr_eq(
             theme::current(cx),

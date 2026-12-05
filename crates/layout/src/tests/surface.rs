@@ -113,9 +113,9 @@ fn removing_a_docks_last_group_empties_it_and_keeps_shown() {
     assert_eq!(layout.remove(lower), None);
 
     assert_eq!(layout.dock(Side::Left), None);
-    assert!(layout.dock_groups(Side::Left).is_empty());
-    assert!(layout.rects(Surface::Dock(Side::Left)).is_empty());
-    assert!(layout.top_groups(Surface::Dock(Side::Left)).is_empty());
+    assert_eq!(layout.dock_groups(Side::Left), []);
+    assert_eq!(layout.rects(Surface::Dock(Side::Left)), []);
+    assert_eq!(layout.top_groups(Surface::Dock(Side::Left)), []);
     assert!(!layout.is_shown(Side::Left));
     layout.toggle(Side::Left);
     assert!(layout.is_shown(Side::Left));

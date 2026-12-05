@@ -135,7 +135,7 @@ fn a_range_ending_on_the_last_slash_lights_the_folder_only() {
     let path = PathText::new("ab/plan", &[Range { start: 0, end: 3 }]);
 
     assert_eq!(path.folder.ranges(), [Range { start: 0, end: 2 }]);
-    assert!(path.name.ranges().is_empty());
+    assert_eq!(path.name.ranges(), Vec::<Range<usize>>::new());
 }
 
 #[test]

@@ -511,7 +511,10 @@ fn a_reload_held_at_encode_writes_the_stamp_of_the_words() {
     let snapshot = h.live.index().snapshot();
     let bravo = find_all(&snapshot, &NoteQuery::new("bravo", None, &[]), 10);
     assert_eq!(bravo.len(), 1);
-    assert!(find_all(&snapshot, &NoteQuery::new("alpha", None, &[]), 10).is_empty());
+    assert_eq!(
+        find_all(&snapshot, &NoteQuery::new("alpha", None, &[]), 10),
+        []
+    );
 }
 
 #[test]

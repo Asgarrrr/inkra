@@ -117,7 +117,7 @@ fn scrolling_asks_for_the_rows_it_shows(cx: &mut TestAppContext) {
     assert!(list.is_some(), "the list is drawn");
 
     opened.visual.simulate_event(ScrollEvent {
-        position: list.map(|list| list.center()).unwrap_or_default(),
+        position: list.map_or_default(|list| list.center()),
         delta: ScrollDelta::Pixels(point(px(0.), -(theme::UI_LINE_HEIGHT * 2. * 20.))),
         modifiers: Modifiers::none(),
         ..ScrollEvent::default()

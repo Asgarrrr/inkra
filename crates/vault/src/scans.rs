@@ -184,8 +184,7 @@ impl Scans {
         let base = self
             .running
             .as_mut()
-            .map(|session| std::mem::take(&mut session.base))
-            .unwrap_or_default();
+            .map_or_default(|session| std::mem::take(&mut session.base));
         let (swapped, seed) = match (base, listed.result) {
             (Base::Stale, _) => (DROPPED, None),
             (Base::Current(rekeys), Ok((next, listing))) => {

@@ -204,7 +204,7 @@ fn any_core_count_lists_the_same_notes(cx: &mut TestAppContext) {
         search(&mut opened, "n o t e space 1");
         lists.push(listed(&mut opened));
     }
-    assert!(!lists[0].is_empty());
+    assert_ne!(lists[0], Vec::<String>::new());
     assert_eq!(lists[0], lists[1]);
     assert_eq!(lists[0], lists[2]);
 }
