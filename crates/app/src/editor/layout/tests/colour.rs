@@ -48,6 +48,18 @@ fn a_colour_boundary_cuts_no_font_run(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn a_font_boundary_cuts_no_paint_run(cx: &mut TestAppContext) {
+    let cx = cx.add_empty_window();
+    cx.update(|window, cx| {
+        let layout = layout_at("a **b** c\nend", None, window, cx);
+        let line = &layout.lines[0].line;
+        assert_eq!(line.shape.text.as_ref(), "a b c");
+        assert_eq!(line.shape.fonts.len(), 3, "bold between two plain runs");
+        assert_eq!(line.paint.len(), 1, "one colour, though the font changes");
+    });
+}
+
 /// The row a glyph paints on is the one `rows` puts its byte on, at the same `x`.
 #[gpui::test]
 fn each_painted_row_holds_its_rows_glyphs(cx: &mut TestAppContext) {
