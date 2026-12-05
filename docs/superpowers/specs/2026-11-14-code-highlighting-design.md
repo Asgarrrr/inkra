@@ -115,7 +115,8 @@ list, a template or a JSX element can span lines. It holds:
   list, a template's `${`, a JSX element, an embedded language (HTML), a Bash
   conditional and its regex.
 
-A nesting deeper than 16 stops pushing, and its closers stop popping. Past
+A nesting deeper than 16 stores no entry: an opener there only counts, and a
+closer only counts back, matching nothing. Past
 that depth the colours degrade; the lexer never panics. An unclosed entry
 keeps its context to the block's end: after a Bash `[[` with no `]]`, or a
 regex paren with no `)`, the block's last lines stay operands. The next block

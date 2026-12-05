@@ -266,7 +266,8 @@ What does not change:
 
 - `>`: generic lists keep their three disciplines (SYNTHESIS.md section E; S4 deviations 16
   to 20);
-- a nesting past depth 16, which pushes nothing and pops nothing (code highlighting D2);
+- a nesting past depth 16: an opener there stores no entry, and a closer pops one unknown entry,
+  matching nothing (code highlighting D2);
 - Python, JSON, Bash, CSS and HTML: their closers are unchanged. Their convergence is unmeasured.
 
 What changes, on malformed code only. In Rust, an attribute whose `(` is not closed:
@@ -304,9 +305,11 @@ included, take the `Attribute` colour to the block's end (`rust/nesting.rs`, `cl
 next line colours as usual. A plain unclosed `foo(` followed by `}` changes the line state but,
 by reading the Rust lexer, no colour: Rust reads the stack's top only for generic lists and
 attributes. This reading comes from the code. G1 checked it on one sample only (Slices, G1, As
-built); no test pins it. So G1 alone buys one visible fix,
-for one typo shape. The segments decision does not cover it: it opens as its own small lane only
-on the lead's or the owner's word.
+built); no test pins it. As built, a second shape recovers too: a closer that pops past an open
+attribute ends it. In `{ #[a( }` the `}` ends the attribute, and so does the `}` after a
+multi-line `#[cfg_attr(` with a typo inside it; `fn` on the next line is a `Keyword` again. So G1
+alone buys two visible fixes, both for an attribute left open. The segments decision does not
+cover it: it opens as its own small lane only on the lead's or the owner's word.
 
 **The TypeScript freeze.** TypeScript and TSX run JavaScript's lexer (code highlighting D15).
 The JavaScript rule therefore changes TypeScript's output on malformed code. D15 forbids that
