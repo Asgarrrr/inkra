@@ -2,7 +2,7 @@
 //! (feature registry spec, D6).
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::Fs;
@@ -10,7 +10,7 @@ use inkra_vault::mem_fs::MemFs;
 
 use super::features::{SETTINGS, bind, focus_root, open_b};
 use super::{open_vault_with, vault_switches};
-use crate::feature::{BUILTIN, Catalog, Registry, fakes};
+use crate::feature::{BUILTIN, Catalog, FeatureId, Manifest, Registry, fakes};
 use crate::settings::Switches;
 use crate::shell::AppShell;
 use crate::timeline::Timeline;
@@ -59,6 +59,34 @@ fn the_launch_line_names_the_feature_it_activated(cx: &mut TestAppContext) {
 
     let line = visual.update(|_, cx| cx.global::<Timeline>().line());
     assert!(line.contains("activated eager_fake "), "{line}");
+}
+
+/// The launch turn runs every due activation at once, so the launch budget's figure covers it.
+#[gpui::test]
+fn the_launch_turn_counts_in_the_longest_turn(cx: &mut TestAppContext) {
+    // Far above a one-note vault's index turns, which count in the same figure.
+    const WORK: Duration = Duration::from_millis(10);
+    static SLOW_EAGER_FAKE: Manifest = Manifest {
+        id: FeatureId::new("slow_eager_fake"),
+        default_on: true,
+        after_first_frame: true,
+        commands: &[],
+        panes: &[],
+        layers: &[],
+        activate: |_| std::thread::sleep(WORK),
+    };
+    static SLOW_EAGER: Catalog = Catalog::new(&[&SLOW_EAGER_FAKE]);
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha");
+    let features = Registry::new(&SLOW_EAGER, &Switches::default());
+    let (window, _sidebar, _notes) = open_vault_with(cx, fs as Arc<dyn Fs>, features);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.update(|_, cx| cx.set_global(Timeline::new(Instant::now())));
+
+    visual.run_until_parked();
+
+    let longest = visual.update(|_, cx| cx.global::<Timeline>().longest_turn());
+    assert!(longest >= WORK, "longest turn {longest:?}");
 }
 
 /// Registry spec, D11's first gate, on the built-in catalog: its panes and its `after_first_frame`

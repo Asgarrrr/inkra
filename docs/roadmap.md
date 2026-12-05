@@ -230,6 +230,11 @@ here, so the two cannot drift.
   the rows past them show their name only. Fix with a virtual list that reads
   the sources of the rows it draws. **Trigger:** a note with more than 1,000
   backlinks.
+- The launch runs every due feature activation in one foreground turn, so a
+  present cannot slip in between two
+  (`superpowers/specs/2026-11-12-feature-registry-design.md`, D6). The turn
+  counts in the launch line's `longest turn`. Fix: one due activation per
+  foreground turn. **Trigger:** the feature count grows.
 
 ### File kinds
 

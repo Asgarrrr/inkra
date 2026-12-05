@@ -409,6 +409,15 @@ question. Tests drain the task with `run_until_parked`; the shot stage drains it
 reload lands. `Timeline` marks `registry` when the task runs and `activated` per
 feature; the launch line prints once, so an activation after it is not in it.
 
+The task runs the launch in one foreground turn: every visible pane's wake, then every due
+activation, with no yield between them. `start_launch` runs that turn through `timeline::timed`,
+so it counts in the launch line's `longest turn`, as the index's and the scan's turns do.
+Known limit: a present cannot slip in between two activations, so the turn grows with the
+features due at launch. The 2026-11-13 run measured it under 0.1 ms, before highlighting landed
+(`docs/benchmarks.md`, "Feature registry and switches"). Of the 4 features today, 2 can be due
+at launch: backlinks, when its pane shows, and highlighting. Trigger: the feature count grows;
+then one due activation per foreground turn.
+
 A feature that owns a pane stops work when the pane is hidden. Backlinks marks
 itself stale on `NotesChanged` and on a build applying while hidden, and rebuilds once when shown.
 
@@ -681,10 +690,15 @@ table. The app's logger writes it to stderr as, for example,
 | a feature without layers adds no work to the keystroke path (decoration layer spec, D4); a layer's listener hears each edit and is timed by the decoration layer | `a_feature_without_layers_tracks_no_buffer` (`shell/tests/decorations.rs`) pins the first half; the decoration layer spec's D11 gates the second |
 | a call past the budget logs one line naming its call | `an_activation_and_a_command_past_the_budget_each_log_a_line_naming_it`, `a_subscription_a_pick_and_a_note_shown_past_the_budget_each_log_a_line_naming_it`, `a_pane_hidden_then_shown_past_the_budget_logs_a_line_naming_each` (`shell/tests/feature_budget.rs`) |
 | a call under the budget logs nothing | `a_call_under_the_budget_logs_nothing` (same file) |
+| the launch turn counts in `longest turn` (D6) | `the_launch_turn_counts_in_the_longest_turn` (`shell/tests/feature_launch.rs`) |
 
 The budget tests read the line through a test logger. The logger keeps each line
 on the thread that logged it. The tests fail with a message when another logger
 was installed first. The `Timeline` marks of D6 show in `bench-compare.sh`.
+
+The launch turn is timed whole, around the calls it makes (D6). Its time goes only to
+`longest turn`, and each call inside it is still timed on its own against `BUDGET`, so no line
+counts a call twice.
 
 **Deviation from Zed.** Zed runs a WASM extension's call under wasmtime's epoch
 interruption, with a deadline every 100 ms
@@ -848,6 +862,8 @@ O3 (switch scope) is settled: per vault.
 O1 (the core list) is settled in revision 4: as in D2, file tree included.
 O6 (a feature's own subscriptions and tasks through the door) is settled 2026-12-05
 by owner verdict: they stay outside it, untimed (D11).
+The launch turn (plugin audit 2026-12-03, PLG-FWD-01) is settled by the owner on 2026-12-05: it
+is timed now, and one due activation per turn waits for its trigger (D6).
 
 O5 (floor 2) is settled in revision 4. Floor 2 is not a contract. Built-in
 features live in `app`, `pub(crate)`, and use gpui through `FeatureCx` and their

@@ -3,14 +3,14 @@
 
 use std::time::Instant;
 
-use gpui::{App, Context, EventEmitter, Window};
+use gpui::{App, AppContext, Context, EventEmitter, Window};
 use inkra_layout::ViewId;
 use inkra_vault::EntryId;
 
 use super::AppShell;
 use crate::feature::{BUDGET, Begun, FeatureIx, Registry, over_budget};
 use crate::pane::{PaneEntry, UnitAction};
-use crate::timeline::{Step, Timeline};
+use crate::timeline::{Step, Timeline, timed};
 
 mod activation;
 mod cx;
@@ -66,7 +66,13 @@ impl AppShell {
     /// A task cannot run before the turn that opens the window ends, so it lands after the first draw.
     pub(super) fn start_launch(window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |shell, cx| {
-            shell.update_in(cx, Self::launch_features).ok();
+            let handle = cx.window_handle();
+            timed(cx, |cx| {
+                cx.update_window(handle, |_, window, cx| {
+                    shell.update(cx, |shell, cx| shell.launch_features(window, cx))
+                })
+            })
+            .ok();
         })
         .detach();
     }
