@@ -13,7 +13,7 @@ use crate::editor::layout::{BlockScrolls, DocumentLayout, LayoutInputs, shape_do
 use crate::highlighting::styled;
 use crate::theme::builtin;
 
-/// A note with its layout shaped, its code blocks coloured or not, and a caret that types `x` or moves.
+/// A note with its layout shaped, its code blocks coloured or not, and a caret that types or moves.
 pub struct Typing {
     buffer: Buffer,
     markdown: Rc<Markdown>,
@@ -35,7 +35,8 @@ impl Typing {
     ///
     /// # Panics
     ///
-    /// If `caret` is past the end of `text` or not on a char boundary.
+    /// If `caret` is past the end of `text` or not on a char boundary, or with `colours`, if a code
+    /// block gets no colour, as one over `BLOCK_LIMIT` does: its cases would measure nothing.
     #[must_use]
     pub fn new(text: String, caret: usize, colours: bool, window: &mut Window) -> Self {
         let buffer = Buffer::new(text);
@@ -47,6 +48,14 @@ impl Typing {
             } = batch(buffer.text(), &markdown, &[], None);
             lexed.extend(lex_pending(buffer.text(), &markdown, &pending));
             syntax[0].land(&buffer, lexed.into_iter().map(styled).collect());
+            for block in &markdown.code_blocks {
+                let mut marks = syntax[0].layer().marks_in(block.range.clone());
+                assert!(
+                    marks.next().is_some(),
+                    "no colour in block {:?}",
+                    block.range
+                );
+            }
         }
         let mut typing = Self {
             buffer,
@@ -64,13 +73,14 @@ impl Typing {
         typing
     }
 
-    /// Types `x` at the caret, then parses, and recolours when `colours` as the syntax listener does
-    /// on the main thread; a pending block waits for a background task this never runs.
-    pub fn keystroke(&mut self) {
+    /// Types `key` at the caret, then parses, and recolours when `colours` as the syntax listener does
+    /// on the main thread, with each pending block lexed and landed in the same publish, as if its
+    /// background task had landed before the frame.
+    pub fn keystroke(&mut self, key: &str) {
         self.retired = None;
         let caret = self.caret;
-        self.buffer.transact(|txn| txn.insert(caret, "x"));
-        self.caret = caret + 1;
+        self.buffer.transact(|txn| txn.insert(caret, key));
+        self.caret = caret + key.len();
         self.markdown = Rc::new(parse(self.buffer.text()));
         if !self.colours {
             return;
@@ -80,8 +90,13 @@ impl Typing {
             self.log.bump(self.log.revision() + 1, moved);
         }
         let held: Vec<_> = syntax.layer().chunks().collect();
-        let (text, dirty) = (self.buffer.text(), Some(caret..caret + 1));
-        let Batch { clear, lexed, .. } = batch(text, &self.markdown, &held, dirty);
+        let (text, dirty) = (self.buffer.text(), Some(caret..self.caret));
+        let Batch {
+            clear,
+            mut lexed,
+            pending,
+        } = batch(text, &self.markdown, &held, dirty);
+        lexed.extend(lex_pending(text, &self.markdown, &pending));
         let lexed: Vec<_> = lexed.into_iter().map(styled).collect();
         let at = self.buffer.edit_mark();
         if let Some(moved) = syntax.publish(&self.buffer, clear, lexed, at) {

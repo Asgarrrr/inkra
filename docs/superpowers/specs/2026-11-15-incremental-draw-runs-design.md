@@ -421,9 +421,16 @@ walks both. Nothing else is dirtied, not even the lines of either selection.
 `crates/app/benches/layout.rs` uses criterion (a workspace dependency) and
 gpui's `bench-support` feature, with `gpui_platform::bench_text_system()`. A
 criterion `main` runs on the main thread, which the Mac platform needs. It
-builds the two notes above and measures one keystroke's `shape_document` in
-three cases: the 1000 blocks typing in prose, and the one block typing in
-prose and in the block. Each case runs with and without colours. Run it with
+builds the 1000-block note above and two one-block notes: about 200 KB of the
+same prose, then one Rust block of 100 KiB or 250 KiB, both under
+`BLOCK_LIMIT`. Group `layout/frame` measures one keystroke's or one caret
+move's `shape_document`: the 1000 blocks typing in prose, and each one-block
+note typing in prose, typing in the block, and moving the caret into and out
+of the block. Each case runs with and without colours. With colours, a
+keystroke lands every pending block before the frame, as if its background
+task had landed, and the setup panics on a block left uncoloured. Until the
+design audit of 2026-12-05 the one block was 300 KB, over `BLOCK_LIMIT`, so
+its coloured cases coloured nothing. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after

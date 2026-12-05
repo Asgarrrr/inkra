@@ -15,7 +15,7 @@ const CODE: &str = include_str!("../../highlight/benches/fixtures/rust-5000.txt"
 const PROSE: &str = "## A section heading\n\nPlain prose with **strong**, *emphasis* and `code`, then a [link](https://example.com) and a [[Wiki Page|wikilink]].\nA second line of the same paragraph, long enough to wrap once at seventy columns or so.\n\n> A quote with *emphasis*.\n\n- a bullet with **bold**\n- [ ] a task\n\n";
 
 struct Case {
-    name: &'static str,
+    name: String,
     text: String,
     caret: usize,
     colours: bool,
@@ -36,10 +36,10 @@ impl Case {
     /// # Panics
     ///
     /// If no `needle` follows that point.
-    fn new(name: &'static str, text: String, needle: &str, fraction: usize, colours: bool) -> Self {
+    fn new(name: String, text: String, needle: &str, fraction: usize, colours: bool) -> Self {
         Self {
+            caret: inside(&name, &text, needle, fraction),
             name,
-            caret: inside(name, &text, needle, fraction),
             text,
             colours,
             jump: None,
@@ -53,7 +53,7 @@ impl Case {
     /// If no `needle` follows that point.
     fn jumping(self, needle: &str, fraction: usize) -> Self {
         Self {
-            jump: Some(inside(self.name, &self.text, needle, fraction)),
+            jump: Some(inside(&self.name, &self.text, needle, fraction)),
             ..self
         }
     }
@@ -102,14 +102,14 @@ fn many_blocks() -> String {
     text
 }
 
-/// About 200 KB of prose, then one 300 KB Rust block.
-fn one_block() -> String {
+/// About 200 KB of prose, then one Rust block of at least `kib` KiB of code, under `BLOCK_LIMIT`.
+fn one_block(kib: usize) -> String {
     let mut text = String::from("# Title\n\n");
     while text.len() < 200_000 {
         text.push_str(PROSE);
     }
     text.push_str("```rust\n");
-    text.push_str(&code(&mut 0, 300_000));
+    text.push_str(&code(&mut 0, kib << 10));
     text.push_str("```\n");
     text
 }
@@ -118,19 +118,40 @@ fn cases() -> Vec<Case> {
     [true, false]
         .into_iter()
         .flat_map(|colours| {
-            [
-                Case::new(
-                    "1000-blocks-prose",
-                    many_blocks(),
-                    "Plain prose",
-                    50,
-                    colours,
-                ),
-                Case::new("one-block-prose", one_block(), "Plain prose", 20, colours),
-                Case::new("one-block-code", one_block(), "fn ", 70, colours),
-                Case::new("one-block-caret", one_block(), "Plain prose", 20, colours)
+            let blocks = [100, 250].into_iter().flat_map(move |kib| {
+                [
+                    Case::new(
+                        format!("one-block-{kib}k-prose"),
+                        one_block(kib),
+                        "Plain prose",
+                        20,
+                        colours,
+                    ),
+                    Case::new(
+                        format!("one-block-{kib}k-code"),
+                        one_block(kib),
+                        "fn ",
+                        70,
+                        colours,
+                    ),
+                    Case::new(
+                        format!("one-block-{kib}k-caret"),
+                        one_block(kib),
+                        "Plain prose",
+                        20,
+                        colours,
+                    )
                     .jumping("fn ", 70),
-            ]
+                ]
+            });
+            let prose = Case::new(
+                "1000-blocks-prose".to_owned(),
+                many_blocks(),
+                "Plain prose",
+                50,
+                colours,
+            );
+            std::iter::once(prose).chain(blocks)
         })
         .collect()
 }
@@ -149,7 +170,7 @@ fn frame(case: &Case, cx: &mut BenchAppContext) {
                 let mut typing = typing.borrow_mut();
                 match away.as_mut() {
                     Some(away) => *away = typing.move_caret(*away),
-                    None => typing.keystroke(),
+                    None => typing.keystroke("x"),
                 }
             }
         },
