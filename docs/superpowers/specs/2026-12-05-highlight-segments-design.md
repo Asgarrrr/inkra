@@ -1,9 +1,23 @@
 # Highlight segments: relex a block from a stored line state
 
-Status: **proposed 2026-12-05, not built.** The owner decides first whether to build it at all (open
-question 1). The recommendation is not now: no keystroke a user feels gets faster. Builds on code
-highlighting (`2026-11-14-code-highlighting-design.md`, D2, D6 to D10, deviations 6 and 7) and the
-decoration layer (`2026-11-13-decoration-layer-design.md`, D3 and D6). Read them first.
+Status: **Not built. Decision of 2026-12-05, the owner's to reverse.** The lead took this spec's
+recommendation as the default while the owner was away. The spec stays as the record.
+
+Why: no keystroke a user feels gets faster. A plain key in a code block costs under one frame of
+highlight work today, at every measured size. A typed opener relexes and recolours to the block's
+end with or without segments; colour painted apart from glyph shape removes that cost instead.
+Segments change only two things a user sees, both in blocks over 64 KiB: the typed byte's
+colour arrives one frame earlier, and blocks over 256 KiB get colours (What this buys).
+
+Trigger to reopen: one of these.
+
+- A note in a vault the owner uses holds a code block over 64 KiB, and the uncoloured frame of a
+  typed byte is seen there.
+- The owner wants a block over 256 KiB in colour.
+
+Builds on code highlighting (`2026-11-14-code-highlighting-design.md`, D2, D6 to D10, deviations 6
+and 7) and the decoration layer (`2026-11-13-decoration-layer-design.md`, D3 and D6). Read them
+first.
 
 ## Why
 
@@ -281,9 +295,16 @@ template, a JSX element. The test pins the state, not a colour.
 On well-formed code nothing changes. S-B found 0 token differences on both unedited fixtures (Rust
 0 of 30,064, JavaScript 0 of 36,569), and the crate's 292 tests passed with recovery on.
 
-**Does it stand alone?** Yes. It changes tokens on malformed code only, and needs no segment. Its
-user-visible gain alone is the example above: one typo no longer colours the rest of a block.
-Without segments it does nothing for speed.
+**Does it stand alone?** It needs no segment, and it changes no speed. Alone, in Rust, a user
+sees one change, on malformed code only: an attribute whose bracket is closed while a `(` inside
+it is open. The example above is that case. Today `fn` and every identifier below it, keywords
+included, take the `Attribute` colour to the block's end (`rust/nesting.rs`, `close`;
+`rust.rs`, `identifier`, which tests the open attribute before the keyword list). With G1 the
+next line colours as usual. A plain unclosed `foo(` followed by `}` changes the line state but,
+by reading the Rust lexer, no colour: Rust reads the stack's top only for generic lists and
+attributes. This reading comes from the code; no test ran it. So G1 alone buys one visible fix,
+for one typo shape. The segments decision does not cover it: it opens as its own small lane only
+on the lead's or the owner's word.
 
 **The TypeScript freeze.** TypeScript and TSX run JavaScript's lexer (code highlighting D15).
 The JavaScript rule therefore changes TypeScript's output on malformed code. D15 forbids that
@@ -407,7 +428,7 @@ Building this overturns, in the code highlighting spec:
 
 Each slice is vertical and ends green on `./scripts/check.sh`. Mutants run on each slice's diff,
 by the commands of `CLAUDE.md` for `inkra-highlight` and `inkra-editor`. No slice starts before
-the owner answers open question 1. G1 can be built alone.
+the owner answers open question 1. G1 can be built alone (D7, "Does it stand alone?").
 
 1. **G1, recovering closers, Rust.** D7's rule in `rust/nesting.rs`, and `LineState::pop_to`.
    - Red first: `#[derive(Debug]` then `fn f() {}` on the next line: `fn` is a `Keyword`. It fails
