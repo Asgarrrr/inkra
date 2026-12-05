@@ -52,8 +52,8 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   `*_tests.rs`, `test_support.rs`, `tests/`, `benches/` and `examples/`. The shared utility in
   `.ast-grep/utils/cfg-test-item.yml` skips items under `#[test]`, `#[cfg(test)]` or
   `#[cfg(any(test, ...))]`.
-  Macro arguments are unparsed tokens, so the fs rule also matches the innermost token tree's
-  text. ast-grep reads syntax, not names or types: what needs them is clippy's, below.
+  Macro arguments are unparsed tokens, so the fs and clock rules also match the innermost token
+  tree's text. ast-grep reads syntax, not names or types: what needs them is clippy's, below.
   `check.sh` fails any `ast-grep-ignore` comment: a rule that is wrong for a
   site gets a narrower `ignores`, which review sees.
 - **Clippy's `disallowed-methods`, for what needs a type.** Clippy resolves names, so an alias
@@ -66,7 +66,8 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   In `app`, `no-wall-clock-for-input` fails `Instant::now`, `SystemTime::now` and `.elapsed()` outside
   the files it lists, which bound or measure CPU work; input reads the executor clock. It is ast-grep's,
   not clippy's: an `#[expect]` at a listed site would go unfulfilled in the main clippy pass, and
-  `app`'s tests read the wall clock. So an alias, or a new read in a listed file, still passes.
+  `app`'s tests read the wall clock. It sees macro arguments, but an alias of `Instant`, a new read in a
+  listed file, an uncalled `Instant::now` and `<Instant>::now()` still pass.
   `file-wide-expect` fails a `#![expect]`, or a `#[expect]` on a `mod`, `impl` or `trait`, of a
   denied lint: either covers every later line. `no-print-below-app` bans `print!`, `eprint!` and their `ln` forms and `process::exit`
   outside `app` and build scripts; `app` prints on purpose (`timeline`, `vault_search`) and exits at launch.

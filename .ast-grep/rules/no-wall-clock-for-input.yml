@@ -28,15 +28,24 @@ ignores:
   - crates/app/src/vault_search/mod.rs
 rule:
   all:
-    - kind: call_expression
-      has:
-        field: function
-        any:
-          - regex: '(^|::)\s*(Instant|SystemTime)\s*::\s*now$'
-          - kind: field_expression
+    - any:
+        - kind: call_expression
+          has:
+            field: function
+            any:
+              - regex: '(^|::)\s*(Instant|SystemTime)\s*::\s*now$'
+              - kind: field_expression
+                has:
+                  field: field
+                  regex: '^elapsed$'
+        # Macro arguments stay unparsed tokens; match the innermost tree's text.
+        - kind: token_tree
+          regex: '\b(Instant|SystemTime)\s*::\s*now\b|\.\s*elapsed\s*\('
+          not:
             has:
-              field: field
-              regex: '^elapsed$'
+              stopBy: end
+              kind: token_tree
+              regex: '\b(Instant|SystemTime)\s*::\s*now\b|\.\s*elapsed\s*\('
     - not:
         inside:
           stopBy: end
