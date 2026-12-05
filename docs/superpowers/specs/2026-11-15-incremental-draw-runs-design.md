@@ -201,7 +201,6 @@ Any source that cannot answer makes the whole note dirty:
 
 - the splice log no longer reaches the mark (256 entries);
 - the previous layout was shaped from another buffer;
-- the parse diff answers `None`;
 - the decoration log cannot answer (D8).
 
 The existing `is_shaped_from` clauses still force a full rebuild on a style,
@@ -218,7 +217,7 @@ second fallback above.
 ### D6. The parse diff compares what the layout reads, mapped through the splices
 
 `changed` lives in `inkra-markdown`, which owns `Markdown`. It returns byte
-ranges in the new text, or `None` to fall back. It scans each vector by common
+ranges in the new text. It scans each vector by common
 prefix, then by common suffix shifted by the net delta. The layout reads this
 projection:
 
