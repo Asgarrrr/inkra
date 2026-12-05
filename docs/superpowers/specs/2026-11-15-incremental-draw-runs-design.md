@@ -610,8 +610,8 @@ below the column cap, typing a fence)". The bind below meets it on real notes.
 **The bind, measured cold on 2026-12-05.** A bind shapes every distinct line:
 `TextInput::rebind` drops the layout, and gpui's line cache keeps a line only
 until the frame after it was drawn. The repo's 73 specs, with colours and a
-700 px wrap, bind in 1.9–4.2 ms per KB: 18 ms at 5 KB, 70 ms at 24 KB, 126 ms
-at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms for 518 KB of
+700 px wrap, bind in 1.9–4.2 ms per KB. That is 18 ms at 5 KB, 70 ms at
+24 KB, 126 ms at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms for 518 KB of
 plain prose, 4.2 s for 709 KB of dense markdown and about 24 s at 4.2 MB. A
 tab switch pays it again. The 28–157 ms at 500 KB this spec quoted were low
 because their notes repeat their lines ("Measured baseline").

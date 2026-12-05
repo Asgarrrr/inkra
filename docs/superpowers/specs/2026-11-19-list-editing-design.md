@@ -1988,8 +1988,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   caret can leave its quotes or its code: `>>     -|\t> a` gives `>>     -\n\t> a`, where `a` was
   code in two quotes and becomes a paragraph in one.
 - So the refusal guards what a command claims, not the note. The 80 docs refuse `↩` 123 times at
-  line ends and 123 times at text starts: 120 table rows inside an item and three held lines at
-  each position (History, 2026-11-29, the simplification). At those line ends the plain `\n` and
+  line ends and 123 times at text starts. At each position 120 are table rows inside an item and
+  three are held lines (History, 2026-11-29, the simplification). At those line ends the plain `\n` and
   the refused candidate parse alike: the new line holds only blanks, a blank line either way. At a
   text start the plain `\n` can do more harm than the candidate: it leaves the indent above and puts
   the text at column 0. In `- a\n\n  | x |\n  | - |\n  | 1 |` with the caret before `| 1 |`, the
