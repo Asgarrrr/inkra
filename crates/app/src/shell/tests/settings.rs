@@ -10,6 +10,7 @@ use super::notices::notice;
 use super::session_writes::wait;
 use super::tab_bar::click;
 use super::{ab_focused, open};
+use crate::feature::fakes::late::LATE_CATALOG;
 use crate::feature::{Registry, fakes};
 use crate::settings::{self, Switches};
 use crate::shell::AppShell;
@@ -161,4 +162,81 @@ fn a_fault_fixed_then_broken_again_speaks_again(cx: &mut TestAppContext) {
     visual.run_until_parked();
 
     assert_eq!(notice(&window, &mut visual), Some(fault));
+}
+
+/// A typo reads as a boolean, so only the catalog can tell it names nothing (feature registry spec, D7).
+#[gpui::test]
+fn a_switch_that_names_no_feature_is_told(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"features":{"ping_fak":false}}"#);
+    visual.run_until_parked();
+
+    let told = notice(&window, &mut visual).expect("a notice");
+    assert!(told.contains(r#""features.ping_fak""#), "{told}");
+    assert!(adopted(window, &mut visual).0, "ping keeps its default");
+}
+
+#[gpui::test]
+fn a_switch_on_a_core_item_is_told(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) = shell_with(cx, Registry::default());
+    fs.insert_file(SETTINGS, r#"{"features":{"files":false}}"#);
+    visual.run_until_parked();
+
+    let told = notice(&window, &mut visual).expect("a notice");
+    assert!(told.contains(r#""features.files""#), "{told}");
+}
+
+#[gpui::test]
+fn an_unknown_switch_read_again_is_told_once(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"features":{"ping_fak":false}}"#);
+    visual.run_until_parked();
+    assert!(notice(&window, &mut visual).is_some());
+    click(&mut visual, "notice-dismiss");
+
+    fs.insert_file(
+        SETTINGS,
+        r#"{"features":{"ping_fak":false},"code_block_wrap":true}"#,
+    );
+    visual.run_until_parked();
+    assert!(adopted(window, &mut visual).2, "the reload landed");
+    fs.insert_file(
+        SETTINGS,
+        r#"{"features":{"ping_fak":false},"code_block_wrap":false}"#,
+    );
+    visual.run_until_parked();
+
+    assert!(!adopted(window, &mut visual).2, "the reload landed");
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
+#[gpui::test]
+fn an_unknown_switch_fixed_then_typed_again_speaks_again(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"features":{"ping_fak":false}}"#);
+    visual.run_until_parked();
+    let fault = notice(&window, &mut visual).expect("a notice");
+    click(&mut visual, "notice-dismiss");
+    fs.insert_file(SETTINGS, r#"{"features":{"ping_fake":false}}"#);
+    visual.run_until_parked();
+
+    fs.insert_file(SETTINGS, r#"{"features":{"ping_fak":false}}"#);
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), Some(fault));
+}
+
+/// `late_fake` is off by default: the catalog, not what is on, decides what a switch may name.
+#[gpui::test]
+fn a_switch_on_a_declared_feature_is_not_told(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&LATE_CATALOG, &Switches::default()));
+    for on in [true, false] {
+        fs.insert_file(SETTINGS, format!(r#"{{"features":{{"late_fake":{on}}}}}"#));
+        visual.run_until_parked();
+        assert_eq!(notice(&window, &mut visual), None, "late_fake: {on}");
+    }
 }
