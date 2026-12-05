@@ -481,9 +481,12 @@ These figures hold only while an edit's dirty set stays small. As built,
   `Whole`, the log keeps 64 bumps, and a layer behind the buffer has no
   revision (S1b deviation 4).
 
-A structure edit dirties most lines with no fallback. A fence, an unclosed
-`<!--` or a front matter opener changes how every later line parses, and
-`changed` dirties each line whose items differ (D6). In each case a line
+A structure edit dirties most lines with no fallback. A fence or an unclosed
+`<!--` changes how every later line parses. A front matter opener on line one
+restyles each line up to the `---` that closes it, as front matter
+(`markdown/src/parse/open.rs`, `tag_styles`; the test
+`frontmatter_marks_its_fences`). `changed` dirties each line whose items
+differ (D6). In each case a line
 shaped the frame before, with the same text, font size, font runs and wrap
 width, hits gpui's line cache. Every other line costs what it costs in a bind
 ("Alternative considered", the bind).
