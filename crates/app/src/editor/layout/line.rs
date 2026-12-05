@@ -19,12 +19,20 @@ use crate::theme::TASK_BOX_SIZE;
 #[cfg(test)]
 thread_local! {
     static LINES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static PAINTED_ROWS: std::cell::RefCell<Vec<Pixels>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Lines handed to `shape_text` so far on this thread.
 #[cfg(test)]
 pub(crate) fn line_shape_count() -> usize {
     LINES.with(std::cell::Cell::get)
+}
+
+/// The window y of each text row the last paint on this thread drew.
+#[cfg(test)]
+pub(crate) fn painted_rows() -> Vec<Pixels> {
+    PAINTED_ROWS.with(|painted| painted.borrow().clone())
 }
 
 /// One font over `len` bytes: all of a run's style its glyphs depend on.
@@ -135,6 +143,8 @@ impl LineShape {
     ) -> gpui::Result<()> {
         let mut origin = origin;
         for row in self.rows() {
+            #[cfg(test)]
+            PAINTED_ROWS.with(|painted| painted.borrow_mut().push(origin.y));
             row.paint(
                 origin,
                 line_height,

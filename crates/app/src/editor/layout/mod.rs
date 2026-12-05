@@ -15,7 +15,7 @@ mod shape;
 #[cfg(test)]
 pub(crate) use blocks::label_shape_count;
 #[cfg(test)]
-pub(crate) use line::line_shape_count;
+pub(crate) use line::{line_shape_count, painted_rows};
 #[cfg(test)]
 pub(crate) use paint::{
     painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_tops,

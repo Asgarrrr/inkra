@@ -128,7 +128,7 @@ impl DocumentLayout {
         }
     }
 
-    /// One `WrappedLine::paint` per line in the content mask; gpui steps rows down at each wrap. A
+    /// One `LineShape::paint` per line in the content mask; it steps rows down at each wrap. A
     /// failed line is skipped and logged, not fatal, so one bad glyph run doesn't blank the page.
     pub(crate) fn paint(&self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let mask = window.content_mask().bounds;
@@ -140,6 +140,8 @@ impl DocumentLayout {
         PAINTED_CLIPS.with(|painted| painted.borrow_mut().clear());
         #[cfg(test)]
         PAINTED_TOPS.with(|painted| painted.borrow_mut().clear());
+        #[cfg(test)]
+        super::line::PAINTED_ROWS.with(|painted| painted.borrow_mut().clear());
         #[cfg(test)]
         PAINTED_BOXES.with(|painted| painted.borrow_mut().clear());
         #[cfg(test)]

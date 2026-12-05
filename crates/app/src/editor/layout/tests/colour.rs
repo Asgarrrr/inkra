@@ -56,7 +56,8 @@ fn a_font_boundary_cuts_no_paint_run(cx: &mut TestAppContext) {
         let line = &layout.lines[0].line;
         assert_eq!(line.shape.text.as_ref(), "a b c");
         assert_eq!(line.shape.fonts.len(), 3, "bold between two plain runs");
-        assert_eq!(line.paint.len(), 1, "one colour, though the font changes");
+        let lens: Vec<_> = line.paint.iter().map(|run| run.len).collect();
+        assert_eq!(lens, [5], "one colour, though the font changes");
     });
 }
 

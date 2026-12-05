@@ -3,7 +3,7 @@
 use gpui::{TestAppContext, px};
 
 use super::{TALL, at, dispatching, tall_document};
-use crate::editor::layout::{painted, painted_tops};
+use crate::editor::layout::{painted, painted_rows, painted_tops};
 use crate::text_input::painted_selection;
 
 #[gpui::test]
@@ -45,6 +45,26 @@ fn each_line_paints_at_its_own_top(cx: &mut TestAppContext) {
         .update(&mut cx, |view, _, _| {
             let painted: Vec<_> = tops.iter().map(|top| *top - tops[0]).collect();
             assert_eq!(painted, view.input.last_layout().unwrap().line_tops());
+        })
+        .unwrap();
+}
+
+/// A wrapped line paints each row one row below the last (incremental layout spec, D13).
+#[gpui::test]
+fn each_row_of_a_wrapped_line_paints_at_its_own_top(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &"word ".repeat(200));
+    cx.run_until_parked();
+
+    let rows = painted_rows();
+    window
+        .update(&mut cx, |view, _, _| {
+            let layout = view.input.last_layout().unwrap();
+            assert!(layout.row_count() > 2, "{} rows", layout.row_count());
+            let painted: Vec<_> = rows.iter().map(|top| *top - rows[0]).collect();
+            let tops: Vec<_> = (0..layout.row_count())
+                .map(|row| layout.top_for_row(row) - layout.top_for_row(0))
+                .collect();
+            assert_eq!(painted, tops);
         })
         .unwrap();
 }
