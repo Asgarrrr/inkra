@@ -413,8 +413,9 @@ activation, with no yield between them. `start_launch` runs that turn through `t
 so it counts in the launch line's `longest turn`, as the index's and the scan's turns do.
 Known limit: a present cannot slip in between two activations, so the turn grows with the
 features due at launch. The 2026-11-13 run measured it under 0.1 ms, before highlighting landed
-(`docs/benchmarks.md`, "Feature registry and switches"); 4 features exist today. Trigger: the
-feature count grows; then one due activation per foreground turn.
+(`docs/benchmarks.md`, "Feature registry and switches"). Of the 4 features today, 2 can be due
+at launch: backlinks, when its pane shows, and highlighting. Trigger: the feature count grows;
+then one due activation per foreground turn.
 
 A feature that owns a pane stops work when the pane is hidden. Backlinks marks
 itself stale on `NotesChanged` and on a build applying while hidden, and rebuilds once when shown.
