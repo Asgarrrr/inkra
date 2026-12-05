@@ -1032,9 +1032,10 @@ Code cites these as "S2b deviation N".
    splice. A fill holds the published range, tag and marks until it lands:
    only then are its marks checked and built into a chunk, so a dropped fill
    reads none of them, and a fill no newer chunk cuts moves into the list
-   whole, with no copy (design audit 2026-12-05, HL-PIPE-2). It is not one walk merged over the changes and the splices: that walk
-   needs sorted, disjoint changes, and `publish` accepts overlapping ones, so
-   it would be a second path. Per change the cost is one comparison per
+   whole, with no copy (design audit 2026-12-05, HL-PIPE-2). It is not one
+   walk merged over the changes and the splices: that walk needs sorted,
+   disjoint changes, and `publish` accepts overlapping ones, so it would be a
+   second path. Per change the cost is one comparison per
    splice, with no allocation and no mark rebuilt for a splice that does not
    reach it. A reference `proptest` (`layer/cursor/tests.rs`) checks a publish
    against the list-wide `replace` with `map_chunk` folded over every splice:
