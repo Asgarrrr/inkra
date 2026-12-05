@@ -115,6 +115,15 @@ fn one_block(kib: usize) -> String {
     text
 }
 
+/// About 500 KB of prose alone: about 30,000 conceals, none in a block.
+fn prose() -> String {
+    let mut text = String::from("# Title\n\n");
+    while text.len() < 500_000 {
+        text.push_str(PROSE);
+    }
+    text
+}
+
 fn cases() -> Vec<Case> {
     [true, false]
         .into_iter()
@@ -145,14 +154,22 @@ fn cases() -> Vec<Case> {
                     .jumping("fn ", 70),
                 ]
             });
-            let prose = Case::new(
+            let sections = Case::new(
                 "1000-blocks-prose".to_owned(),
                 many_blocks(1000),
                 "Plain prose",
                 50,
                 colours,
             );
-            std::iter::once(prose).chain(blocks)
+            let caret = Case::new(
+                "prose-caret".to_owned(),
+                prose(),
+                "Plain prose",
+                20,
+                colours,
+            )
+            .jumping("Plain prose", 70);
+            [sections, caret].into_iter().chain(blocks)
         })
         .collect()
 }

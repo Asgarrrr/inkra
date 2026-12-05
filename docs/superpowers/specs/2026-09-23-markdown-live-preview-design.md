@@ -244,9 +244,24 @@ are on its line. A proptest holds this: every `marker` lies in one line.
 
 ```rust
 pub fn is_active(conceal: &Conceal, selection: &Range<ByteOffset>) -> bool;
-pub fn touched<'a>(conceals: &'a [Conceal], selection: &'a Range<ByteOffset>)
-    -> impl Iterator<Item = &'a Range<ByteOffset>>;
+impl Conceals {
+    pub fn touched<'a>(&'a self, selection: &'a Range<ByteOffset>)
+        -> impl Iterator<Item = &'a Conceal>;
+}
 ```
+
+`Markdown.conceals` is a `Conceals`: the list sorted by `marker.start`, built
+once per parse with two monotone arrays beside it. `max_end[i]` is the
+furthest `element.end` up to `i`; `min_start[i]` the earliest `element.start`
+from `i` on. `touched` binary-searches the first for the first candidate and
+the second for the last, then filters between them with `is_active`. Both are
+needed: elements nest, and a closing marker can follow a selection its
+element holds (a fence, `[[p|a]]`), so neither end of an element is sorted.
+The cost is O(log n) plus the conceals between the two bounds. Those are the
+touched ones and the markers inside a touched element that crosses an end of
+the selection: one inline element's, or a fenced block's quote and item
+markers. A proptest pins `touched` to the scan of every conceal on every
+selection.
 
 A conceal is active when its `element` does not intersect the closed interval
 `[selection.start, selection.end]`. So the invariant, held by a proptest:
@@ -339,8 +354,8 @@ goes through `edit_buffer`, which reshapes anyway. `reshape` needs the
 `Window`, so `move_cursor` gains a `window` parameter; its callers are action
 handlers and mouse listeners, which have one. They compare the element
 ranges that contain or touch the old and the new selection, through
-`touched`. `touched` scans every conceal, so a caret move costs O(conceals),
-twice. A move inside one element, or across plain text, reshapes nothing.
+`touched`, which searches the conceals rather than scanning them (D4). A move
+inside one element, or across plain text, reshapes nothing.
 
 ### D8. Headings are taller: rows get their own height
 
@@ -433,7 +448,7 @@ mis-sizes every line it still covers.
 |---|---|---|
 | `styles.rs` | `Styles`, the tag bitset | nothing |
 | `parse.rs` | `parse`: pulldown-cmark events → `Markdown` (D1–D3) | `styles` |
-| `reveal.rs` | `Conceal`, `is_active`, `touched`: the reveal rule (D4) | ranges only |
+| `reveal.rs` | `Conceal`, `is_active`, `Conceals::touched`: the reveal rule (D4) | ranges only |
 | `display.rs` | `DisplayLine`: display text and both offset maps (D5) | ranges only |
 
 pulldown-cmark stays inside `parse.rs`; no type of it crosses the crate
@@ -664,7 +679,8 @@ Rejected:
 - Nesting and containers: `***x***`, a link inside strong, strong inside a
   heading, `> a\n> b`, `> - a\n> - b`, a fence inside a quote.
 - `is_active` and `touched`: caret before, inside, after, and at each end of an element; a
-  selection across two elements; nested elements.
+  selection across two elements; nested elements. A proptest: on generated markdown and every
+  selection, `touched` returns what the scan of every conceal returns.
 - `display_line`: `to_display(to_buffer(d)) == d` for every display grapheme
   boundary `d`; both maps are monotonic; `to_buffer` biases left at abutting
   markers (`**a***b*`); `to_display` clamps inside a marker; a bullet maps
