@@ -66,6 +66,11 @@ Parts, measured alone on the final state of each note:
 | Parse diff, common prefix and shifted suffix over the five vectors | 44–75 µs | — |
 | Opening from scratch, `shape_document(None)` | 105–157 ms | 28–29 ms |
 
+The two opening figures are low because both notes repeat their lines. gpui's
+line cache returns a line already shaped in the same frame, so most lines were
+never shaped. A bind of a real note costs far more ("Alternative considered",
+the bind).
+
 Runs per note: 50,400 → 99,412 with colours (1000 blocks), 36,473 → 102,103
 (one block). Sizes: `TextRun` 144 B, `LineLayout` 3144 B, `Option<Prefix>`
 3024 B, `ShapedLine` 2984 B, `DisplayLine` 40 B, `Row` 24 B. `ShapedLine`
@@ -196,7 +201,6 @@ Any source that cannot answer makes the whole note dirty:
 
 - the splice log no longer reaches the mark (256 entries);
 - the previous layout was shaped from another buffer;
-- the parse diff answers `None`;
 - the decoration log cannot answer (D8).
 
 The existing `is_shaped_from` clauses still force a full rebuild on a style,
@@ -213,7 +217,7 @@ second fallback above.
 ### D6. The parse diff compares what the layout reads, mapped through the splices
 
 `changed` lives in `inkra-markdown`, which owns `Markdown`. It returns byte
-ranges in the new text, or `None` to fall back. It scans each vector by common
+ranges in the new text. It scans each vector by common
 prefix, then by common suffix shifted by the net delta. The layout reads this
 projection:
 
@@ -462,6 +466,29 @@ and allocates 1.02 MB. So the one-block cases meet 0.5 ms, the 1000-block note
 misses it by about 0.1 ms, and every case allocates slightly over 1 MB. Against
 the baseline table, the gain is about 16–21 ms and 128–237 MB per keystroke.
 
+These figures hold only while an edit's dirty set stays small. As built,
+`carry` (`layout/dirty.rs`) gives up, and every line is rebuilt, when:
+
+- there is no previous layout, or it was shaped from another buffer. An open
+  and a tab switch start from none: `bind` makes a new editor or rebinds the
+  group's, and `TextInput::rebind` drops the layout;
+- the style, the theme, the wrap width, `code_block_wrap` or the margin
+  changed (S1a deviation 4). The wrap width changes on a resize below the
+  column cap;
+- the splice log no longer reaches the previous layout's mark (256 entries);
+- the decoration log cannot answer: a lost layer, a switch or a seed logs
+  `Whole`, the log keeps 64 bumps, and a layer behind the buffer has no
+  revision (S1b deviation 4).
+
+A structure edit dirties most lines with no fallback. A fence or an unclosed
+`<!--` changes how every later line parses. A front matter opener on line one
+restyles each line up to the `---` that closes it, as front matter
+(`markdown/src/parse/open.rs`, `tag_styles`; the test
+`frontmatter_marks_its_fences`). `changed` dirties each line whose items
+differ (D6). In each case a line shaped the frame before, with the same text,
+font size, font runs and wrap width, hits gpui's line cache. Every other line
+costs what it costs in a bind ("Alternative considered", the bind).
+
 ### D12. Crate ownership
 
 | Crate | Change |
@@ -540,9 +567,9 @@ marked lines follow.
 - **Old-to-new line mapping.** A clean new line at `s` maps to the old line at
   `s` minus the net delta before it. A debug assertion checks that both lines
   have the same length.
-- **Typing a fence.** It dirties every line after it, so it costs what a full
-  shape costs today: 28–157 ms at 500 KB from scratch. This is not a
-  regression. See the open questions and "Alternative considered".
+- **Typing a fence.** It restyles every line after it, so those lines cost
+  what they cost in a bind ("Alternative considered", the bind). This is not
+  a regression. See the open questions.
 - **`layer-compact-marks`.** That branch changes `layer.rs`. S3 rebases on it.
   This spec cites `layer.rs` by symbol for that reason.
 
@@ -555,39 +582,48 @@ Zed is close: it wraps unstyled text in the background
 (`element.rs`, `layout_lines`). Xi's rope science notes discuss the limits of
 incremental wrap (part 6; not read for this spec, see Unverified).
 
-What this design leaves as a full rebuild, at 28–157 ms on a 500 KB note:
-
-- opening a note;
-- a theme switch;
-- a style change;
-- a resize below the column cap, where the wrap width changes;
-- a margin change that a heading reads;
-- a `code_block_wrap` toggle;
-- typing a fence, or any structure change that dirties most lines;
-- a layer switch, a seed landing, or an overflowed splice log.
-
-Above the column cap a resize changes no wrap width, so it stays cheap.
+What this design leaves as a full rebuild is listed under D11, as built: a
+bind, a settings change such as a resize below the column cap, an overflowed
+log, a lost, switched or seeded layer, and a structure edit. Above the column
+cap a resize changes no wrap width, so it stays cheap.
 
 The viewport alternative bounds every one of these by the screen. It was not
 chosen now for three reasons:
 
 - Our row heights depend on styled runs: heading sizes, bold widths and
-  conceals. An estimate is wrong for most unmeasured lines, so the scroll bar,
-  `row_for_y`, reveals and link landing (`Reveal::Top`) would jump as lines
-  get measured.
+  conceals. An estimate is wrong for most unmeasured lines, so the element's
+  height, `row_for_y`, reveals and link landing (`Reveal::Top`) would jump as
+  lines get measured. The editor has no scroll bar; only a code block has one.
 - It needs the element to own its vertical scroll. That is the roadmap's
   `TextElement` scroll-anchor row, not built yet.
 - It does not remove this design's need: a viewport layout still needs to know
   which visible lines an edit changed. The dirty set carries over unchanged.
 
 It would win when full rebuilds, not keystrokes, are what a user feels. The
-roadmap's Virtualization row (2–3 d) is this alternative. Its trigger today
-is "a profile on a real note showing per-frame shaping costs anything". S4
-replaces it with this: "after incremental layout ships, a profile on a real
-note shows a full rebuild above 16 ms on a common gesture (open, theme switch,
-resize below the column cap, typing a fence)". The measured open already
-exceeds that at 500 KB, so the trigger turns on real notes and real gestures,
-not on the synthetic one.
+roadmap's Virtualization row is this alternative. Its trigger today is "a
+profile on a real note showing per-frame shaping costs anything". S4 replaces
+it with this: "after incremental layout ships, a profile on a real note shows
+a full rebuild above 16 ms on a common gesture (open, theme switch, resize
+below the column cap, typing a fence)". The bind below meets it on real notes.
+
+**The bind, measured cold on 2026-12-05.** A bind shapes every distinct line:
+`TextInput::rebind` drops the layout, and gpui's line cache keeps a line only
+until the frame after it was drawn. The repo's 73 specs, with colours and a
+700 px wrap, bind in 1.9–4.2 ms per KB. That is 18 ms at 5 KB, 70 ms at
+24 KB, 126 ms at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms
+for 518 KB of plain prose, 4.2 s for 709 KB of dense markdown and about 24 s
+at 4.2 MB. A tab switch pays it again. The 28–157 ms at 500 KB this spec
+quoted were low because their notes repeat their lines ("Measured baseline").
+
+The cause is a fixed 37–58 µs per font run. gpui's macOS layer makes a new
+`CTFont` for every run (`gpui_apple/src/text_system.rs`, `layout_line`), and
+CoreText rebuilds that font's shaping data each time: 52–56 % of a bind. gpui
+ends a font run at each colour change, so 21–26 % of runs split on colour
+alone. Upstream reuses the sized fonts since 2026-12-02 (`0c0ff0988182`); our
+pin, `a1f2e21c`, is 375 commits before it. Spike S-J carried the same change:
+the specs' bind fell by 71–91 %, 151 KB to 38 ms, with identical glyphs.
+Neither that fix nor colour kept apart from glyph shape makes a bind
+proportional to the screen (design audit 2026-12-05, R-S-A and S-J).
 
 ## Open questions
 
