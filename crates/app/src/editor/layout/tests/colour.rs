@@ -53,6 +53,27 @@ fn a_font_boundary_cuts_no_paint_run(cx: &mut TestAppContext) {
     });
 }
 
+/// The composition underline is paint: the marked text keeps its colour and gains the underline.
+#[gpui::test]
+fn a_composition_underlines_only_its_paint_run(cx: &mut TestAppContext) {
+    let cx = cx.add_empty_window();
+    cx.update(|window, cx| {
+        let text = "see here now\nend";
+        let inputs = Inputs {
+            marked: Some(ByteOffset::new(4)..ByteOffset::new(8)),
+            ..Inputs::at_end(text, None)
+        };
+        let layout = layout_of(&inputs, text, window, cx);
+        let runs = &layout.lines[0].line.paint_runs;
+        let underlined: Vec<_> = runs
+            .iter()
+            .map(|run| (run.len, run.underline.is_some()))
+            .collect();
+        assert_eq!(underlined, [(4, false), (4, true), (4, false)]);
+        assert!(runs.iter().all(|run| run.color == runs[0].color));
+    });
+}
+
 /// The row a glyph paints on is the one `rows` puts its byte on, at the same `x`.
 #[gpui::test]
 fn each_painted_row_holds_its_rows_glyphs(cx: &mut TestAppContext) {
