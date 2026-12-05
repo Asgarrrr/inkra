@@ -1,5 +1,4 @@
 use std::ops::Range;
-use std::rc::Rc;
 use std::time::Instant;
 
 use inkra_text::{Bias, Buffer, ByteOffset, Diff, Utf16Offset};
@@ -29,7 +28,6 @@ enum Direction {
 }
 
 /// With no snap set, a caret may rest at every offset.
-#[derive(Clone)]
 pub struct EditorState {
     selection: Snapped,
     marked_range: Option<Range<ByteOffset>>,
@@ -62,7 +60,7 @@ impl EditorState {
         buffer: &Buffer,
         snap: impl Fn(ByteOffset, Bias) -> ByteOffset + 'static,
     ) {
-        self.selection.set_snap(buffer, Rc::new(snap));
+        self.selection.set_snap(buffer, Box::new(snap));
     }
 
     /// Another selection on the same text, as a restored view: the composition drops, the snap stays.

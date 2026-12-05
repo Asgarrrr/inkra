@@ -411,7 +411,8 @@ compiled green (design audit 2026-12-05, R-D-REVEAL V3). The writes:
 
 The cost per keystroke. The parse adds nothing: the atoms are read from `gutters`, which the parse
 already builds. A move adds one version compare and one binary search over `gutters`, and an edit
-one more after its parse. Neither allocates.
+one more after its parse. A move allocates nothing; each parse boxes one snap, a closure over the
+note's `Rc<Markdown>`.
 
 The proof. `state/snap_tests.rs` drives every public write of `EditorState` against a held-line
 snap, with a host that sets a snap on a new version only, so a move must land snapped by itself.
@@ -462,8 +463,6 @@ Risks.
   markless item part, code lines included.
 - The quoted case (Open question 11) changes what Backspace removes on a held quoted line: the
   `\n`, the quote part and the blanks.
-- A selection set past the gates (`state_mut` in tests) can sit inside an atom until the next move
-  or edit. No user path does this.
 - `refresh` also runs inside `render`, where a snap changes the selection outside `move_cursor`,
   so no `after_move` runs. The layout still sees the snapped selection. `reshape` calls `refresh`
   before it shapes, and the element's measure reshapes when the conceals the selection touches

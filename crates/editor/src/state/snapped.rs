@@ -1,14 +1,11 @@
 //! The selection and the snap it obeys: no write reaches the selection past the snap.
 
-use std::rc::Rc;
-
 use inkra_text::{Bias, Buffer, ByteOffset, Version};
 
 use crate::selection::{Goal, Selection};
 
-type Snap = Rc<dyn Fn(ByteOffset, Bias) -> ByteOffset>;
+type Snap = Box<dyn Fn(ByteOffset, Bias) -> ByteOffset>;
 
-#[derive(Clone)]
 pub(super) struct Snapped {
     selection: Selection,
     /// Fits the text at its version alone: on any other it moves nothing, and the next one snaps.
