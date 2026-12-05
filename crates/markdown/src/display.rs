@@ -86,19 +86,37 @@ impl DisplayLine {
         Cow::Owned(shown)
     }
 
-    /// An offset strictly inside a hidden range clamps to that range's display start.
+    /// One offset alone; map several with `to_display_sorted`, in one pass.
     #[must_use]
     pub fn to_display(&self, offset: ByteOffset) -> DisplayOffset {
-        let offset = offset
-            .get()
-            .clamp(self.line.start.get(), self.line.end.get());
-        let index = match self.segments().find(|s| offset <= s.buffer.end) {
-            Some(s) if s.replacement.is_none() => s.display.start + (offset - s.buffer.start),
-            Some(s) if offset == s.buffer.end => s.display.end,
-            Some(s) => s.display.start,
-            None => 0,
-        };
-        DisplayOffset(index)
+        self.to_display_sorted([offset]).next().unwrap_or_default()
+    }
+
+    /// Each of `offsets`, which never decrease, in one pass over the segments. An offset strictly
+    /// inside a hidden range clamps to that range's display start.
+    pub fn to_display_sorted(
+        &self,
+        offsets: impl IntoIterator<Item = ByteOffset>,
+    ) -> impl Iterator<Item = DisplayOffset> {
+        let line = self.line.start.get()..self.line.end.get();
+        let mut segments = self.segments().peekable();
+        let mut previous = ByteOffset::default();
+        offsets.into_iter().map(move |offset| {
+            debug_assert!(
+                previous <= offset,
+                "offsets decrease: {offset} after {previous}"
+            );
+            previous = offset;
+            let offset = offset.get().clamp(line.start, line.end);
+            while segments.next_if(|s| offset > s.buffer.end).is_some() {}
+            let index = match segments.peek() {
+                Some(s) if s.replacement.is_none() => s.display.start + (offset - s.buffer.start),
+                Some(s) if offset == s.buffer.end => s.display.end,
+                Some(s) => s.display.start,
+                None => 0,
+            };
+            DisplayOffset(index)
+        })
     }
 
     /// The smallest (`Left`) or largest (`Right`) offset that maps to `index`

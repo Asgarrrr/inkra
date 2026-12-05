@@ -111,17 +111,20 @@ pub(super) fn line_runs(
         colors[first..last].fill(Some(token));
     }
 
+    let mut shown =
+        display.to_display_sorted(cuts.iter().map(|&cut| ByteOffset::new(cut - line.start)));
+    let mut from = shown.next().unwrap_or_default();
     let mut spans = spans.iter().peekable();
     let mut runs: Vec<TextRun> = Vec::with_capacity(cuts.len());
     let mut last = None;
-    for (ix, pair) in cuts.windows(2).enumerate() {
-        let color = colors.get(ix).copied().flatten();
-        let (start, end) = (pair[0], pair[1]);
-        let shown = |offset: ByteOffset| display.to_display(ByteOffset::new(offset - line.start));
-        let len = shown(end).get() - shown(start).get();
+    // `shown` is one ahead of `cuts`: each segment pairs its start with its end's display offset.
+    for (ix, (&start, to)) in cuts.iter().zip(shown).enumerate() {
+        let len = to.get() - from.get();
+        from = to;
         if len == 0 {
             continue;
         }
+        let color = colors.get(ix).copied().flatten();
         while spans.next_if(|span| span.range.end <= start).is_some() {}
         let span_styles = spans
             .peek()

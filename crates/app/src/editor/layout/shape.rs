@@ -250,8 +250,7 @@ pub(super) fn reads_margin(
     let text = buffer.text().as_bytes();
     markdown
         .conceals
-        .iter()
-        .filter(|conceal| !is_active(conceal, selection))
+        .touched(selection)
         .filter(|conceal| {
             let start = conceal.marker.start.get();
             start == 0 || text[start - 1] == b'\n'

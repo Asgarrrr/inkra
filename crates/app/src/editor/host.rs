@@ -3,7 +3,6 @@
 use std::ops::Range;
 
 use gpui::{Context, Window};
-use inkra_markdown::touched;
 use inkra_text::ByteOffset;
 
 use super::viewport::Reveal;
@@ -31,7 +30,7 @@ impl InputHost for EditorView {
     fn after_move(&mut self, old: Range<ByteOffset>, window: &mut Window, cx: &mut Context<Self>) {
         let new = self.input.state().selection().range();
         let conceals = &self.markdown.conceals;
-        if !touched(conceals, &old).eq(touched(conceals, &new)) {
+        if !conceals.touched(&old).eq(conceals.touched(&new)) {
             self.reshape(window, cx);
         }
         self.reveal_cursor(Reveal::Minimal, cx);
