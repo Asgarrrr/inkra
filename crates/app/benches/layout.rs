@@ -1,5 +1,5 @@
-//! One keystroke's or one caret move's `shape_document` on a 500 KB note, real text system
-//! (incremental layout spec, D11).
+//! One keystroke's or one caret move's `shape_document` on notes of 300 to 530 KB, and each key of
+//! a quoted `x` typed in a lone code block, real text system (incremental layout spec, D11).
 //!
 //!   cargo bench -p inkra-app --features bench --bench layout -- --quick
 
@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
-use gpui::{BenchAppContext, Task};
+use gpui::{BenchAppContext, Task, Window};
 use inkra_app::bench::Typing;
 
 const CODE: &str = include_str!("../../highlight/benches/fixtures/rust-5000.txt");
@@ -181,5 +181,67 @@ fn frame(case: &Case, cx: &mut BenchAppContext) {
     );
 }
 
-gpui::bench_group!(benches, frame);
+/// The keys typed at the start of a lone block's code: a quote that opens a string to the block's
+/// end, a letter inside it, and the quote that closes it.
+const QUOTED: [(&str, &str); 3] = [("open", "\""), ("inside", "x"), ("close", "\"")];
+
+const LONE_HEAD: &str = "# Title\n\n```rust\n";
+
+/// The key at `step` of `QUOTED`, typed into a title and one Rust block of at least `kib` KiB.
+struct Quoted {
+    kib: usize,
+    step: usize,
+    text: String,
+}
+
+impl fmt::Display for Quoted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}k-block/{}", self.kib, QUOTED[self.step].0)
+    }
+}
+
+impl Quoted {
+    /// The note, coloured and shaped after the keys before `step`, with the key at `step` typed.
+    fn typed(&self, window: &mut Window) -> Typing {
+        let mut typing = Typing::new(self.text.clone(), LONE_HEAD.len(), true, window);
+        for (_, key) in &QUOTED[..self.step] {
+            typing.keystroke(key);
+            typing.shape(window);
+        }
+        typing.keystroke(QUOTED[self.step].1);
+        typing
+    }
+}
+
+fn quoted() -> Vec<Quoted> {
+    [8, 64]
+        .into_iter()
+        .flat_map(|kib| {
+            let text = format!("{LONE_HEAD}{}```\n", code(&mut 0, kib << 10));
+            (0..QUOTED.len()).map(move |step| Quoted {
+                kib,
+                step,
+                text: text.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The frame after one key whose colours have landed: the quotes recolour every line below them.
+#[gpui::bench(inputs = quoted(), input_name = "case", group = "layout/quote", sample_size = 10)]
+fn quote(case: &Quoted, cx: &mut BenchAppContext) {
+    let mut window = cx.add_empty_window();
+    cx.bench_batched_task(
+        {
+            let mut window = window.clone();
+            move |_| window.update(|window, _| case.typed(window))
+        },
+        move |typing, _| {
+            window.update(|window, _| typing.shape(window));
+            Task::ready(())
+        },
+    );
+}
+
+gpui::bench_group!(benches, frame, quote);
 gpui::bench_main!(benches);

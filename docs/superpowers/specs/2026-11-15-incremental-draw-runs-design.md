@@ -430,7 +430,11 @@ of the block. Each case runs with and without colours. With colours, a
 keystroke lands every pending block before the frame, as if its background
 task had landed, and the setup panics on a block left uncoloured. Until the
 design audit of 2026-12-05 the one block was 300 KB, over `BLOCK_LIMIT`, so
-its coloured cases coloured nothing. Run it with
+its coloured cases coloured nothing. Group `layout/quote` types `"`, then `x`,
+then `"` at the start of the code of a lone Rust block of 8 KiB or 64 KiB, with
+colours, and measures the frame after each key once its colours have landed.
+Each quote recolours every line below it, which reshapes them although no
+width changes. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after
