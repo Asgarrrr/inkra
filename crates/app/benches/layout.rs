@@ -259,20 +259,26 @@ fn quote(case: &Quoted, cx: &mut BenchAppContext) {
     );
 }
 
-/// 7000 blocks, about 4.2 MB once each line but a blank or a fence ends with its number: gpui shapes
-/// a repeated line once a frame, and a real note repeats few.
+/// 7100 blocks, about 4.2 MB, whose lines repeat no more than a real note's: gpui shapes a repeated
+/// line once a frame. Each prose line ends with its number. A code line ends with one space for each
+/// earlier pass over the fixture, which adds no token; within a pass, lines repeat as code does.
 fn bound() -> Vec<Case> {
-    let mut text = String::new();
-    for (number, line) in many_blocks(7000).lines().enumerate() {
+    let (mut text, mut code, mut fenced) = (String::new(), 0, false);
+    for (number, line) in many_blocks(7100).lines().enumerate() {
         text.push_str(line);
-        if !line.is_empty() && !line.starts_with("```") {
+        if line.starts_with("```") {
+            fenced = !fenced;
+        } else if fenced {
+            code += line.len() + 1;
+            text.extend(std::iter::repeat_n(' ', code / CODE.len()));
+        } else if !line.is_empty() {
             text.push(' ');
             text.push_str(&number.to_string());
         }
         text.push('\n');
     }
     vec![Case::new(
-        "7000-blocks-numbered".to_owned(),
+        "7100-blocks-distinct".to_owned(),
         text,
         "Plain prose",
         50,

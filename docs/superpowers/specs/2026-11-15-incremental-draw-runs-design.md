@@ -434,10 +434,12 @@ its coloured cases coloured nothing. Group `layout/quote` types `"`, then `x`,
 then `"` at the start of the code of a lone Rust block of 8 KiB or 64 KiB, with
 colours, and measures the frame after each key once its colours have landed.
 Each quote recolours every line below it, which reshapes them although no
-width changes. Group `layout/bind` lays out 7000 of the 1000-block note's
+width changes. Group `layout/bind` lays out 7100 of the 1000-block note's
 sections, about 4.2 MB, from scratch with colours, as the first frame after a
-bind does. Each of its lines but a blank or a fence ends with its number:
-gpui shapes a repeated line once a frame, and a real note repeats few. Every
+bind does. gpui shapes a repeated line once a frame, so its lines repeat no
+more than a real note's: each prose line ends with its number, and a code line
+ends with one space for each earlier pass over the fixture, which adds no
+token. Within a pass, code lines repeat as code does. Every
 setup draws two empty frames, so gpui's line cache holds no shape when the
 timing starts, as in the app, where a line shaped two frames ago is gone from
 it. Before 2026-12-05 the bench window never drew, so every iteration after
