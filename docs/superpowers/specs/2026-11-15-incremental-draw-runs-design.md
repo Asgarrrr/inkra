@@ -66,7 +66,7 @@ Parts, measured alone on the final state of each note:
 | Parse diff, common prefix and shifted suffix over the five vectors | 44–75 µs | — |
 | Opening from scratch, `shape_document(None)` | 105–157 ms | 28–29 ms |
 
-The two opening figures are warm. Both notes repeat their lines, and gpui's
+The two opening figures are low because both notes repeat their lines. gpui's
 line cache returns a line already shaped in the same frame, so most lines were
 never shaped. A bind of a real note costs far more ("Alternative considered",
 the bind).
@@ -611,8 +611,8 @@ until the frame after it was drawn. The repo's 73 specs, with colours and a
 700 px wrap, bind in 1.9–4.2 ms per KB: 18 ms at 5 KB, 70 ms at 24 KB, 126 ms
 at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms for 518 KB of
 plain prose, 4.2 s for 709 KB of dense markdown and about 24 s at 4.2 MB. A
-tab switch pays it again. The 28–157 ms at 500 KB this spec quoted were warm
-("Measured baseline").
+tab switch pays it again. The 28–157 ms at 500 KB this spec quoted were low
+because their notes repeat their lines ("Measured baseline").
 
 The cause is a fixed 37–58 µs per font run. gpui's macOS layer makes a new
 `CTFont` for every run (`gpui_apple/src/text_system.rs`, `layout_line`), and
