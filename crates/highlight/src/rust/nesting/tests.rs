@@ -7,6 +7,8 @@ use crate::rust::lex;
 use crate::rust::tests::{Token, check, tokens};
 use crate::state::LineState;
 
+mod recovery;
+
 fn state_after(line: &str) -> LineState {
     lex(
         LineState::default(),
