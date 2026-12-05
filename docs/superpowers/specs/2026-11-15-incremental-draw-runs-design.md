@@ -585,9 +585,9 @@ Zed is close: it wraps unstyled text in the background
 incremental wrap (part 6; not read for this spec, see Unverified).
 
 What this design leaves as a full rebuild is listed under D11, as built: a
-bind, a settings change, an overflowed log, a lost, switched or seeded layer,
-and a structure edit. Above the column cap a resize changes no wrap width, so
-it stays cheap.
+bind, a settings change such as a resize below the column cap, an overflowed
+log, a lost, switched or seeded layer, and a structure edit. Above the column
+cap a resize changes no wrap width, so it stays cheap.
 
 The viewport alternative bounds every one of these by the screen. It was not
 chosen now for three reasons:
