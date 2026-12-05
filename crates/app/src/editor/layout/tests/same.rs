@@ -1,5 +1,5 @@
-//! What the oracle compares: every line's placement, rows, display, prefix, marks, label and paint, and
-//! the document's rows, bars and code blocks (incremental layout spec, D10).
+//! What the oracle compares: every line's placement, rows, display, prefix, marks, label and paint
+//! runs, and the document's rows, bars and code blocks (incremental layout spec, D10).
 
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -59,8 +59,8 @@ fn assert_line(carried: &Placed, fresh: &Placed) -> Result<(), TestCaseError> {
     prop_assert_eq!(label(carried), label(fresh), "label at {}", at);
     prop_assert!(carried.shape.same_args(&fresh.shape), "shape at {}", at);
     prop_assert_eq!(
-        format!("{:?}", carried.paint),
-        format!("{:?}", fresh.paint),
+        format!("{:?}", carried.paint_runs),
+        format!("{:?}", fresh.paint_runs),
         "paint at {}",
         at
     );

@@ -44,7 +44,7 @@ fn a_colour_boundary_cuts_no_font_run(cx: &mut TestAppContext) {
             1,
             "one font, though the link is coloured"
         );
-        assert_eq!(line.paint.len(), 3);
+        assert_eq!(line.paint_runs.len(), 3);
     });
 }
 
@@ -56,7 +56,7 @@ fn a_font_boundary_cuts_no_paint_run(cx: &mut TestAppContext) {
         let line = &layout.lines[0].line;
         assert_eq!(line.shape.text.as_ref(), "a b c");
         assert_eq!(line.shape.fonts.len(), 3, "bold between two plain runs");
-        let lens: Vec<_> = line.paint.iter().map(|run| run.len).collect();
+        let lens: Vec<_> = line.paint_runs.iter().map(|run| run.len).collect();
         assert_eq!(lens, [5], "one colour, though the font changes");
     });
 }
@@ -74,12 +74,12 @@ fn each_painted_row_holds_its_rows_glyphs(cx: &mut TestAppContext) {
         let layout = layout_at(&text, Some(160.), window, cx);
         let line = &layout.lines[0].line;
         let shape = &line.shape;
-        let painted = shape.rows();
+        let painted = shape.row_layouts();
         assert!(line.rows.len() > 2, "{} rows", line.rows.len());
         assert_eq!(painted.len(), line.rows.len());
 
         let display: &DisplayLine = &line.display;
-        let unwrapped = &shape.layout.unwrapped_layout;
+        let unwrapped = &shape.wrapped.unwrapped_layout;
         let glyphs = |layout: &gpui::LineLayout| {
             let runs = layout.runs.iter();
             runs.flat_map(|run| {

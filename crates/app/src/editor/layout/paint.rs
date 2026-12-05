@@ -184,7 +184,7 @@ impl DocumentLayout {
                 line.shape.paint(
                     line_origin + point(x, px(0.)),
                     line.row_height,
-                    &line.paint,
+                    &line.paint_runs,
                     window,
                     cx,
                 )

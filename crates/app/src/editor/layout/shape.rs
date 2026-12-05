@@ -221,15 +221,16 @@ impl Build<'_, '_> {
         );
         let shown = display.text(text);
         let runs = line_runs(range, line_spans, marked, &display, &mut self.styles);
-        let (fonts, paint) = apart(&runs);
+        let (fonts, paint_runs) = apart(&runs);
         let wrap = line_wrap(wrap_width, block, code_block_wrap, prefix.as_ref());
         let near = candidates(self.previous, index, range.start, buffer.len());
-        let shape = LineShape::carried(near, &shown, font_size, fonts, wrap, range.start, window);
+        let shape =
+            LineShape::carry_or_shape(near, &shown, font_size, fonts, wrap, range.start, window);
         let len = range.end - range.start;
-        let rows = rows(&shown, &shape.layout, len, &display);
+        let rows = rows(&shown, &shape.wrapped, len, &display);
         LineLayout {
             shape,
-            paint,
+            paint_runs,
             len,
             display,
             rows,
