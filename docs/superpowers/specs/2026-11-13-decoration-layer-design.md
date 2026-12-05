@@ -473,9 +473,12 @@ number.
     draws something else once it catches up, so the revision moves. An undo
     can otherwise bring back a version the layout shaped with older marks (D9).
 14. **A late publish is bounds-checked after the mapping.** A reversed chunk
-    and unsorted, overlapping or outside marks panic at once. The end of the
-    text and the char boundaries are checked on the mapped chunk, against the
-    current text: the text the publish was computed on is gone (D5, D6).
+    panics at once. Unsorted, overlapping or outside marks panic once the
+    chunk is found to land: a chunk a splice since reached lands nothing, and
+    its marks are never read, so a stale result costs the reach check alone
+    (design audit 2026-12-05, HL-PIPE-2). The end of the text and the char
+    boundaries are checked on the mapped chunk, against the current text: the
+    text the publish was computed on is gone (D5, D6).
 15. **A late publish fills around newer chunks.** Each chunk keeps the edit
     mark it was computed at. A publish leaves every chunk computed after it in
     place and lands only around them, so a byte shows the newest result that

@@ -512,7 +512,12 @@ measured size within 4 ms, and this paragraph records it. A block that a
 splice since reached lands nothing (S2b deviation 1), so the bound is measured
 with no splice reaching the block: 200 splices in a prose paragraph above it,
 or none (S2b deviation 10). One block landed in 3.31 ms at 256 KiB and in
-6.35 ms at 512 KiB, so `BLOCK_LIMIT` dropped to 256 KiB.
+6.35 ms at 512 KiB, so `BLOCK_LIMIT` dropped to 256 KiB. After the publish
+fast path (design audit 2026-12-05, HL-PIPE-2) it lands in 2.59–2.61 ms at
+256 KiB and 5.78–5.90 ms at 512 KiB, medians of five runs above and none, so
+512 KiB still fails and the limit stays. The rule reads the landing alone: the
+keystroke's shift of the block's marks and the backlog's copy, also on the
+main thread, are outside it (Cost table).
 
 **`BLOCK_LIMIT`.** A block over 262,144 bytes (256 KiB) is not lexed; it gets
 an empty block chunk (D6). The 2026-11-11 spec's bound, 512 KiB, which Zed's
@@ -675,7 +680,7 @@ light. The look is tuned after it ships, as for code blocks.
 | Keystroke outside a block | D7's merge; no lex | `app` planted-marks test |
 | One listener call | at most `MAIN_THREAD_BUDGET` bytes lexed and published, at most 0.5 ms by D10's definition; S1b: 64 KiB in 313.7 us (one block) and 366.8 us (many blocks) | `cargo bench -p inkra-highlight --bench listener`, D10 |
 | One landing's publish | at most 0.5 ms at `TASK_BYTES` with 200 splices since; at most 4 ms for one block at `BLOCK_LIMIT` | `cargo bench -p inkra-highlight --bench landing`, D10 |
-| A pending block of real Rust, typed into | baseline of the design audit, 2026-12-05, medians of three runs, low–high: at 100 KiB, the backlog's copy 41.4–44.6 us, the lex 502–509 us, the landing 209–215 us; at 250 KiB, 119–123 us, 1.27–1.29 ms and 465–496 us. The keystroke's shift of the block's marks, `Layer::catch_up` over one splice as `decorations::sync` runs it, measured in a later session: 187 us, 185–187, at 100 KiB and 452 us, 449–453, at 250 KiB. The shift, the copy and the landing run on the main thread | `cargo bench -p inkra-highlight --bench landing -- --quick pending_block` |
+| A pending block of real Rust, typed into | baseline of the design audit, 2026-12-05, medians of three runs, low–high: at 100 KiB, the backlog's copy 41.4–44.6 us, the lex 502–509 us, the landing 209–215 us; at 250 KiB, 119–123 us, 1.27–1.29 ms and 465–496 us. The keystroke's shift of the block's marks, `Layer::catch_up` over one splice as `decorations::sync` runs it, measured in a later session: 187 us, 185–187, at 100 KiB and 452 us, 449–453, at 250 KiB. The shift, the copy and the landing run on the main thread. After the publish fast path (HL-PIPE-2), medians of five runs beside the code before it, low–high: the landing 163 us, 159–164, at 100 KiB and 353 us, 344–368, at 250 KiB, against 200 us and 445 us before; a stale landing, after a second keystroke during the flight, 0.17 us and 0.16 us, against 52 us and 125 us before | `cargo bench -p inkra-highlight --bench landing -- --quick pending_block` |
 | Opening a note | the lex shares decoration layer D8's 8 ms deadline | the open-time test; the launch figure |
 | Memory | marks only, no trees: about 3.4 times the block text (D10) | — |
 
@@ -1024,9 +1029,13 @@ Code cites these as "S2b deviation N".
    publish, each chunk moves a bounded number of times. `follow_all` maps one
    change: a fill moves only its start until the first splice that reaches it,
    and is dropped there (deviation 1); a clear maps its range through every
-   splice. It is not one walk merged over the changes and the splices: that walk
-   needs sorted, disjoint changes, and `publish` accepts overlapping ones, so
-   it would be a second path. Per change the cost is one comparison per
+   splice. A fill holds the published range, tag and marks until it lands:
+   only then are its marks checked and built into a chunk, so a dropped fill
+   reads none of them, and a fill no newer chunk cuts moves into the list
+   whole, with no copy (design audit 2026-12-05, HL-PIPE-2). It is not one
+   walk merged over the changes and the splices: that walk needs sorted,
+   disjoint changes, and `publish` accepts overlapping ones, so it would be a
+   second path. Per change the cost is one comparison per
    splice, with no allocation and no mark rebuilt for a splice that does not
    reach it. A reference `proptest` (`layer/cursor/tests.rs`) checks a publish
    against the list-wide `replace` with `map_chunk` folded over every splice:

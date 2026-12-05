@@ -1,7 +1,7 @@
 //! One landing's publish: a backlog's chunks at an older edit mark, with 200 splices since,
 //! scattered over the note or in a prose paragraph above its blocks, or with none; it sets
 //! `TASK_BYTES` and `BLOCK_LIMIT` (code highlighting spec, D10, S2b deviation 10). Then a
-//! pending block of real code end to end: its copy, its lex and its landing.
+//! pending block of real code end to end: its copy, its lex and its landing, fresh or stale.
 
 #![expect(
     clippy::expect_used,
@@ -254,6 +254,24 @@ fn bench_pending_block(c: &mut Criterion) {
                     layer
                         .publish(&buffer, Vec::new(), landed, buffer.edit_mark())
                         .expect("the landing lands");
+                    layer
+                },
+                BatchSize::LargeInput,
+            );
+        });
+        // A second keystroke during the flight reaches the block, so the landing lands nothing.
+        let lexed_at = buffer.edit_mark();
+        buffer.transact(|t| t.insert(at, "x"));
+        let mut layer = held(&base, &buffer, &before);
+        let published = layer.publish(&buffer, Vec::new(), landed.clone(), lexed_at);
+        assert_eq!(published, Ok(None), "a stale landing lands nothing");
+        group.bench_function(BenchmarkId::new("stale", kib), |b| {
+            b.iter_batched(
+                || (held(&base, &buffer, &before), landed.clone()),
+                |(mut layer, landed)| {
+                    layer
+                        .publish(&buffer, Vec::new(), landed, lexed_at)
+                        .expect("the layer catches up");
                     layer
                 },
                 BatchSize::LargeInput,
