@@ -349,6 +349,25 @@ shipped on 2026-11-07.
 | Cold-cache figures | Each spec gate that names a warm page cache. `launch-figure.sh --cold` needs root for `purge`, so the user takes them. After a reboot the first `⌘⇧F` reads from a cold page cache; measure it there before calling the gate met | The user runs `--cold`, 5 runs at 50,000 notes, and adds the lines to `benchmarks.md` |
 | Stream `⌘⇧F` answers | The slice-0 gate fails: `⌘⇧F` over its reads more than 50 ms past the resident figure. Slice 2d measured 14.31 ms against 57.72 ms, warm | Land hits as reads finish; needs both picker specs amended |
 
+## Dropped by the design audit of 2026-12-05
+
+The audit's synthesis, "What died", gives the input or the figure that killed
+each of these. Do not propose them again unchanged.
+
+- An own block parser that takes its inlines from `pulldown-cmark`.
+- An editing dialect (no lazy lines, no setext, no indented code) with a line
+  parser and no judge.
+- Lezer-style block reuse by the list judge's window rule.
+- Reparsing a block range and splicing it in; a background parse behind a
+  stale display.
+- A refusal-count snapshot in place of P0b's predicates. One beside them is
+  still a candidate.
+- Prefix geometry that ignores the selection.
+- Inline reveal as paint only, as the audit's reveal design specified it.
+- Tokens first, then a second stage per line, in the lexers.
+- A byte-budget layout cache across tab switches.
+- A gpui-free display crate before a canvas view needs one.
+
 ## Ordering
 
 No constraint is left. Soft wrap before virtualization was the last one, and
