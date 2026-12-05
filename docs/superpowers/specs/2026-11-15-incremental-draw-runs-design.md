@@ -1021,10 +1021,14 @@ Group `layout/quote`, with colours:
 | `x`, inside it | 13.9 us, 13.8–14.0 | 65.0 us, 64.4–71.0 |
 | `"`, closes it | 5.21 ms, 5.17–5.25 | 33.6 ms, 33.4–33.6 |
 
-Group `layout/bind`, 4.2 MB with colours: 2.72 s, 2.71–2.75. While the bench
+Group `layout/bind`, 4.2 MB with colours, its code lines made distinct by
+trailing spaces: 2.71 s, 2.55–2.73. The same session measured the earlier
+note, with a number ending every line, code lines included, at 2.71 s,
+2.69–2.74: the number's token and run cost nothing measurable. While the bench
 window never drew, the same cases read 0.14–0.15 ms for the 8 KiB opening
-quote and 2.1–2.3 ms for the 64 KiB closing one. A bind of the 8000-block
-note, whose lines repeat, read 117–124 ms warm and 204–217 ms cold.
+quote and 2.1–2.3 ms for the 64 KiB closing one. A bind of 8000 sections whose
+lines repeat read 117–124 ms warm, also with a window that never drew, and
+204–217 ms cold in a one-off measure no committed case reproduces.
 
 ## Unverified
 
