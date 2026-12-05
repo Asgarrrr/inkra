@@ -195,7 +195,11 @@ per language would only redo tree-sitter.
 
 **Malformed code.** A lexer is local: an error mis-colours its own token only.
 An unclosed string or block comment colours the rest of the block, as it does
-in tree-sitter and in every editor.
+in tree-sitter and in every editor. A Rust `)`, `]` or `}` recovers: it pops
+down to and through the innermost entry it matches, and pops nothing without
+one. So in `#[derive(Debug]` the `]` closes the attribute, and the next line
+colours as usual (`2026-12-05-highlight-segments-design.md`, D7, built as G1).
+The other lexers keep their closers.
 
 ### D5. Eleven classes, eleven theme tokens
 
