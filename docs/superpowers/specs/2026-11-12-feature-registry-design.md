@@ -702,13 +702,17 @@ From the engine demos. Listed so D3 and D4 leave room; none is built here.
 
 ### D13. Constraints that keep the WASM tier possible
 
-- Manifests are plain data with no gpui type. Contributed header buttons
-  (`PaneButton`) are data too.
+Owner verdict 2026-12-05: the WASM target stays (B2).
+
+- A manifest's floor-1 fields (the list below) are plain data with no gpui type. A
+  contributed header button (`PaneButton`) is data too. A command, a pane's move
+  action and `activate` hold gpui types, so they are floor 2 ("As built" below).
 - Shell calls (D4) take and return values; events carry ids and values.
 - A feature never holds a host borrow across a call.
-- Floor-2 calls (`index()`, `vault()`, `toggle_picker`, `Pane`) are the ones the WIT
-  spec must replace: the index by a value API with revisions and cancellation, the
-  picker and panes by declarative equivalents.
+- The WIT spec must replace every floor-2 item, that is everything outside the floor-1
+  list below: commands, pane move actions and `activate` ("As built" below), `index()`,
+  `vault()`, `toggle_picker` and `Pane`, among others. It replaces the index by a value
+  API with revisions and cancellation, the picker and panes by declarative equivalents.
 
 As built (plugin audit 2026-12-03), commands, pane move actions and `activate` are native, at
 floor 2:
