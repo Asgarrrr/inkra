@@ -1,5 +1,5 @@
-//! A committed list command hands its parse to `Parses`: with highlighting on, no caller parses
-//! after it (list editing spec, D10, the seed).
+//! A committed list command or `⌘L` hands its parse to `Parses`: with highlighting on, no caller
+//! parses after it (list editing spec, D10, the seed).
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
@@ -46,6 +46,8 @@ fn a_committed_list_command_parses_nothing_after_it(cx: &mut TestAppContext) {
         ("enter", "- a\n- "),
         ("tab", "- a\n  - "),
         ("shift-tab", "- a\n- "),
+        ("cmd-l", "- a\n- [ ] "),
+        ("cmd-l", "- a\n- [x] "),
     ] {
         let want = (0, true, format!("{fence}{want}"));
         assert_eq!(after(window, &mut visual, keys), want, "{keys:?}");

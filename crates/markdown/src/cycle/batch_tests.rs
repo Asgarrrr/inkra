@@ -19,7 +19,7 @@ fn at(offset: usize) -> ByteOffset {
 fn selected(text: &str, range: Range<usize>) -> String {
     apply(
         text,
-        &cycle_tasks(text, &parse(text), at(range.start)..at(range.end)),
+        &cycle_tasks(text, &parse(text), at(range.start)..at(range.end)).hunks,
     )
 }
 
@@ -154,7 +154,7 @@ fn an_opener_traded_for_another_on_its_line_is_lost() {
         ),
         ("9 \n\n+\t>\n\t2.\tX\n*-", 6..11, "9 \n\n+\t>\n\t2.\tX\n*-"),
     ] {
-        let hunks = cycle_tasks(text, &parse(text), at(range.start)..at(range.end));
+        let hunks = cycle_tasks(text, &parse(text), at(range.start)..at(range.end)).hunks;
         assert!(
             keeps_markup(text, &hunks),
             "{text:?} became {:?}",
@@ -202,7 +202,8 @@ fn starts(text: &str) -> Vec<usize> {
 
 proptest! {
     /// Every changed line reparses as a task in the first cycled line's next state, every other
-    /// line is byte-identical, and the mapped selection touches the same lines.
+    /// line is byte-identical, the mapped selection touches the same lines, and the edit carries
+    /// its result's parse.
     #[test]
     fn a_batch_lands_every_changed_line(
         lines in prop::collection::vec(free_line(), 1..8),
@@ -213,7 +214,8 @@ proptest! {
         let points: Vec<usize> = (0..=text.len()).filter(|&at| text.is_char_boundary(at)).collect();
         let [a, b] = [ends.0, ends.1].map(|end| points[end.index(points.len())]);
         let (start, end) = (a.min(b), a.max(b));
-        let hunks = cycle_tasks(&text, &parse(&text), at(start)..at(end));
+        let edit = cycle_tasks(&text, &parse(&text), at(start)..at(end));
+        let hunks = edit.hunks;
         let diff = Diff::new(Version::default(), hunks.clone());
 
         let starts = starts(&text);
@@ -233,6 +235,7 @@ proptest! {
 
         let after = apply(&text, &hunks);
         prop_assert!(keeps_markup(&text, &hunks), "{:?} became {:?}", text, after);
+        prop_assert!(hunks.is_empty() || edit.parsed == parse(&after), "{:?}: a parse of another text", text);
         let mut changed = vec![false; starts.len()];
         for hunk in &hunks {
             let index = text[..hunk.range.start.get()].matches('\n').count();

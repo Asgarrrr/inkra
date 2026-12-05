@@ -677,10 +677,11 @@ The check icon is Lucide `check` in `crates/app/assets/icons/`, `IconName::Check
 
 The action `editor::ToggleTask` is bound to `cmd-l` in the editor context
 (`crates/app/src/keymap.rs:66`). The command palette lists it as "Toggle task" by its name; nothing
-else registers it. `toggle_task` (`crates/app/src/editor/actions.rs:173-183`) passes the cached
-parse and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs`). It applies the splices
-as one `Diff` through `EditorState::apply_diff`, the click's path. An empty batch takes no lease,
-since `as_mut` notifies and would schedule an autosave.
+else registers it. `toggle_task` (`crates/app/src/editor/actions.rs:172-184`) passes the cached
+parse and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs`), which returns a
+`ListEdit`. It seeds the edit's parse and applies the splices as one `Diff` through
+`EditorState::apply_diff`, the click's path, as the list commands do (list editing spec, D10, the
+seed). An empty batch takes no lease, since `as_mut` notifies and would schedule an autosave.
 
 **The lines.** The selection's first line, then every later line that starts before the
 selection's end. **(H)** So a selection that ends at column 0 of a later line drops that line, as
@@ -742,7 +743,7 @@ takes it, mapped back by the prefix's length (Open question 5, decided).
   well. So `a\n -\t  ` gives `a\n -\t  [ ] `, as on `main`. In the line the tab spans two
   columns, so the blanks span four. Without the pad the tab would span three, the blanks five, and
   the checkbox would go past the tab alone.
-- The candidates are built once, before the first round (`cycle.rs:44-51`). So the fallback costs
+- The candidates are built once, before the first round (`cycle.rs:43-49`). So the fallback costs
   one pass of O(line) per cycled line where no item opens, once per `⌘L`.
 - It reads the innermost item, as candidate 2 does. After a paragraph line, `2. 3. b` tries
   `2. 3. [ ] b`, which fails, since a lazy `2.` is text. The line then lands `- [ ] 2. 3. b`, as on
@@ -779,15 +780,16 @@ text, and parses the copy once.
   fails, and `- > a` edits nothing.
 - A line that lands keeps its splice. Any other line moves to its next candidate, or drops out
   after its last.
-- The first round in which every splice lands returns its batch. After three rounds the batch is
-  empty.
-- **A round of flips only parses nothing.** A flip rewrites one byte that pulldown-cmark reads
+- The first round in which every splice lands returns its batch, with that round's parse: the app
+  seeds it, so `refresh` parses nothing after `⌘L`. After three rounds the batch is empty.
+- **A flip always lands.** A flip rewrites one byte that pulldown-cmark reads
   inside the task marker in either state (`firstpass.rs:145-161`). `scan_task_list_marker` reads
   `[`, then `x`, `X` or a blank other than a line ending, then `]` and a whitespace byte
   (`pulldown-cmark-0.13.6/src/scanners.rs:378-413`, the blank at 387). A flip writes `x` or a
   space, both read there, and leaves the brackets and the byte after them. No block, opener or box moves,
-  and the line holds a task in the target state. So that round lands as it stands, and `⌘L` on
-  task lines alone runs no parse.
+  and the line holds a task in the target state. So a round of flips only is judged as any other
+  and lands in one round: `⌘L` on task lines alone parses once, the seed, where `refresh` parsed
+  before.
 
 The argument: a batch is returned only from a round whose own parse shows each of its lines a task
 in the target state, with every opener of the text still opening at its byte. Every splice lies
@@ -800,10 +802,10 @@ So D1 and D6 stay one predicate, and the batch is judged whole: `a\n    b` selec
 lines, `b` nesting under the new item, though `b` alone cannot be a task.
 
 **Its cost.** A `⌘L` costs the cached parse, one fallback pass per cycled line where no item opens,
-then at most three parses of a spliced copy, each one pulldown-cmark pass. A batch of flips only
-costs none. Before T6a it also ran one pass for its
-skipped lines and one more per round for the copy's openers: up to seven passes, three of them for
-a single flip.
+then at most three parses of a spliced copy, each one pulldown-cmark pass. The last parse is the
+seed, so `refresh` runs none after it; a batch of flips only costs that one. Before T6a it also
+ran one pass for its skipped lines and one more per round for the copy's openers: up to seven
+passes, three of them for a single flip.
 
 ## D7. The struck text
 
@@ -1131,7 +1133,8 @@ Only a marker line's item part has a conceal (D2), so a row whose line opens no 
   `main`. No current test holds any of these lines (`crates/markdown/src/cycle/tests.rs`,
   `batch_tests.rs`).
 - The content start (T6a): `> -\t  ` gives `> -\t  [ ] `, its blanks counted from the line's start.
-- The cycle's passes (T6a), counted under `cfg(test)`: a batch of flips only runs none; `⌘A ⌘L` on
+- The cycle's passes (T6a), counted under `cfg(test)`: a batch of flips only runs one parse of the
+  copy and no fallback pass; `⌘A ⌘L` on
   `a\nb` runs one parse of the copy and one fallback pass per line; on `- a\n- b` it runs one parse
   and no fallback pass.
 
@@ -1639,6 +1642,12 @@ Newest last. Each entry says what changed and why.
   (T6d, the owner on the rendered scene). A number keeps the baseline. `Paint::Text` carries an
   `Align`, so the mark's kind, not its text, picks the rule. `LineLayout::text_metrics` adds the
   x-height, the largest of the line's fonts, as for the ascent.
+- **A round of flips only parses nothing** (T6a) became a round whose parse the app seeds (design
+  audit 2026-12-05, MD-LIST-5). `cycle_tasks` returned hunks and dropped its parse, so `refresh`
+  parsed the same text again: one more parse per `⌘L` off a flip, about 5 ms at 500 KB. Now
+  `cycle_tasks` returns a `ListEdit` and every `⌘L` parses its result once, flips included. With
+  the parse paid, a round of flips only lost its exemption from the check: one rule judges every
+  round, for about 0.04 ms on a flip at 500 KB (`cycle_tasks_flip`, against `markdown_parse`).
 
 **Superseded deviations.**
 

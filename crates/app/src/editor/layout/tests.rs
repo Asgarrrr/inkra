@@ -223,7 +223,7 @@ impl Inputs {
                 let [a, b] = [*a, *b].map(|at| point(buffer, at));
                 let (start, end) = (a.min(b), a.max(b));
                 let markdown = inkra_markdown::parse(buffer.text());
-                let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, start..end);
+                let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, start..end).hunks;
                 let cycle = Diff::new(buffer.version(), hunks);
                 assert!(buffer.apply_diff(&cycle));
                 let start = cycle.map(start, Bias::Right);

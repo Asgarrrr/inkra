@@ -17,7 +17,7 @@ use inner::Inner;
 pub use indent::{indent_items, outdent_items};
 pub use newline::continue_list;
 
-/// A list command's edit.
+/// A list command's edit, or `⌘L`'s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListEdit {
     /// In order and disjoint, as `Diff::new` asserts.
@@ -25,8 +25,8 @@ pub struct ListEdit {
     /// Where the caret lands, as an offset in the text before the edit: the hunks move it as an
     /// anchor biased right, `Diff::map(caret, Bias::Right)`.
     pub caret: ByteOffset,
-    /// The parse of the text the hunks make, which the judge read (D10); empty when there are no
-    /// hunks, since the text then keeps the parse the caller holds.
+    /// The parse of the text the hunks make, which the judge or `⌘L` read (D10); empty when there
+    /// are no hunks, since the text then keeps the parse the caller holds.
     pub parsed: Markdown,
 }
 

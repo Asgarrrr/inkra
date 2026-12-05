@@ -12,7 +12,7 @@ use crate::testing::apply;
 /// `text` after `⌘L` with the caret at `caret`.
 fn cycled(text: &str, caret: usize) -> String {
     let at = ByteOffset::new(caret);
-    apply(text, &cycle_tasks(text, &parse(text), at..at))
+    apply(text, &cycle_tasks(text, &parse(text), at..at).hunks)
 }
 
 /// `text`'s one line cycled, the same from a caret at its start as at its end.
@@ -123,7 +123,7 @@ fn a_task_with_no_box_is_skipped() {
     let text = "a\n- > - [ ] b";
     let all = ByteOffset::new(0)..ByteOffset::new(text.len());
     assert_eq!(
-        apply(text, &cycle_tasks(text, &parse(text), all)),
+        apply(text, &cycle_tasks(text, &parse(text), all).hunks),
         "- [ ] a\n- > - [ ] b"
     );
 }
@@ -323,7 +323,7 @@ fn cycle_checked(
     end: usize,
     caret: ByteOffset,
 ) -> Result<Vec<Hunk>, TestCaseError> {
-    let hunks = cycle_tasks(text, &parse(text), caret..caret);
+    let hunks = cycle_tasks(text, &parse(text), caret..caret).hunks;
     prop_assert!(hunks.len() <= 1);
     let before = task_at(text, start);
     if let [hunk] = hunks.as_slice() {
