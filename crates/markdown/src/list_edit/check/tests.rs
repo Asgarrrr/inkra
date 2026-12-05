@@ -222,11 +222,18 @@ fn a_line_whose_text_start_a_hunk_replaces_is_no_kept_line() {
 fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
     let text = "- p\n  - \n\npara\n- [a]: /u";
     let markdown = parse(text);
-    let mut plan = plans::outdented_fallback(doc(text, &markdown), 0, ByteOffset::new(4));
-    plan.removed.push(Removed {
-        item: 1,
-        heir: None,
-    });
+    let plan = Plan {
+        removed: vec![Removed {
+            item: 1,
+            heir: None,
+        }],
+        added: vec![plans::outdented_fallback(
+            doc(text, &markdown),
+            0,
+            ByteOffset::new(4),
+        )],
+        ..Plan::default()
+    };
     let hunks = vec![edit(4..6, ""), edit(15..17, "")];
     assert_eq!(failed(doc(text, &markdown), &candidate(hunks, plan)), [3]);
 }
@@ -321,7 +328,14 @@ fn a_renumbering_that_grows_a_digit_needs_its_marker_in_the_plan() {
 fn an_item_that_leaves_the_transient_reading_holds() {
     let text = "- p\n  - ";
     let markdown = parse(text);
-    let plan = plans::outdented_fallback(doc(text, &markdown), 0, ByteOffset::new(4));
+    let plan = Plan {
+        added: vec![plans::outdented_fallback(
+            doc(text, &markdown),
+            0,
+            ByteOffset::new(4),
+        )],
+        ..Plan::default()
+    };
     let outdent = candidate(vec![edit(4..6, "")], plan);
     assert_eq!(failed(doc(text, &markdown), &outdent), Vec::<u8>::new());
     let enter = continue_list(text, &markdown, ByteOffset::new(8));

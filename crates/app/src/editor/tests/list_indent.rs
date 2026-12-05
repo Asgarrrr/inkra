@@ -119,11 +119,17 @@ fn keys_in_a_row_nest_and_unnest_a_new_item(cx: &mut TestAppContext) {
 }
 
 /// A lease notifies the buffer's observers, which would schedule an autosave for an edit that
-/// writes nothing.
+/// writes nothing. A batch the judge refuses writes nothing either, not even the plain `\t` (D10).
 #[gpui::test]
 fn a_key_that_moves_nothing_notifies_no_observer(cx: &mut TestAppContext) {
-    for (note, keys) in [("- a", "tab"), ("- a", "shift-tab"), ("ab", "shift-tab")] {
-        let (window, mut cx) = editor(cx, note, note.len());
+    for (note, caret, keys) in [
+        ("- a", 3, "tab"),
+        ("- a", 3, "shift-tab"),
+        ("ab", 2, "shift-tab"),
+        ("1. a\n10. a\n   >    > - a", 5, "tab"),
+        ("- a\n  - x\n  - \n\n  - c", 14, "shift-tab"),
+    ] {
+        let (window, mut cx) = editor(cx, note, caret);
         let notified = Rc::new(Cell::new(0));
         let count = Rc::clone(&notified);
         let _guard = window

@@ -30,6 +30,19 @@ pub struct ListEdit {
     pub parsed: Markdown,
 }
 
+/// What `⇥` or `⇧⇥` does on a selection that touches an item (D4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one value per key, matched at once: a box would cost an allocation per committed key"
+)]
+pub enum ItemEdit {
+    /// The batch, which the judge holds.
+    Edit(ListEdit),
+    /// No item can move, or the judge refuses the batch: nothing is written.
+    Nothing,
+}
+
 fn hunk(range: Range<usize>, text: String) -> Hunk {
     Hunk {
         range: to_offsets(range),

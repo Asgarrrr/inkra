@@ -4,6 +4,7 @@
 use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Added, Changed, Place, Plan, Removed, Who};
+use super::shift::Moves;
 use super::{Doc, Line};
 use crate::splice::Map;
 
@@ -26,13 +27,6 @@ fn place(doc: Doc<'_>, at: usize) -> Place {
         parent: doc.markdown.structure.items[at].parent().map(Who::Old),
         previous: doc.previous_sibling(at).map(Who::Old),
     }
-}
-
-/// Item `at`'s children, in document order.
-fn children(doc: Doc<'_>, at: usize) -> impl Iterator<Item = usize> + '_ {
-    let items = &doc.markdown.structure.items;
-    let end = items.partition_point(|item| item.marker < items[at].end);
-    (at + 1..end).filter(move |&child| items[child].parent() == Some(at))
 }
 
 /// `↩` rule 6: a sibling right after `item`, its marker at `marker` in the result, takes its
@@ -79,61 +73,89 @@ pub(super) fn removed(item: usize) -> Plan {
     }
 }
 
-/// `item` outdented as `⇧⇥` moves it: after its parent, under its grandparent, its parent's
-/// children past its block becoming its own (D3 nested, D4).
-pub(super) fn outdented(doc: Doc<'_>, item: usize, hunks: &[Hunk]) -> Plan {
-    let items = &doc.markdown.structure.items;
-    let Some(parent) = items[item].parent() else {
-        return Plan::default();
-    };
-    let mut changed = vec![Changed {
-        item,
-        marker: rewritten(doc, hunks, item),
-        place: Some(Place {
-            parent: items[parent].parent().map(Who::Old),
-            previous: Some(Who::Old(parent)),
-        }),
-        takes: Some(Who::Old(parent)),
-    }];
-    // A renumbered sibling restarts its list or follows the item; the judge reads the others' lists
-    // nowhere (R1).
-    let rest = children(doc, parent).filter(|&child| items[child].marker >= items[item].end);
-    changed.extend(rest.filter_map(|child| {
-        let marker = rewritten(doc, hunks, child)?;
-        Some(Changed {
-            item: child,
-            marker: Some(marker),
-            place: Some(Place {
-                parent: Some(Who::Old(item)),
-                previous: doc
-                    .previous_sibling(child)
-                    .filter(|&above| above != item)
-                    .map(Who::Old),
-            }),
-            takes: None,
-        })
-    }));
-    Plan {
-        changed,
-        ..Plan::default()
-    }
-}
-
-/// `↩` on a fallback item under `holder`: an item at `marker` in the result, after its holder,
-/// which takes the rest of the holder's block. At its holder's marker column it continues no
-/// paragraph, so it opens (D3, D8; J1 amendment 7).
-pub(super) fn outdented_fallback(doc: Doc<'_>, holder: usize, marker: ByteOffset) -> Plan {
-    let added = Added {
+/// `↩` or `⇧⇥` on a fallback item under `holder`: an item at `marker` in the result, after its
+/// holder, which takes the rest of the holder's block. At its holder's marker column it continues
+/// no paragraph, so it opens (D3, D8; J1 amendment 7).
+pub(super) fn outdented_fallback(doc: Doc<'_>, holder: usize, marker: ByteOffset) -> Added {
+    Added {
         marker,
         place: Place {
             parent: doc.markdown.structure.items[holder].parent().map(Who::Old),
             previous: Some(Who::Old(holder)),
         },
         takes: Some(Who::Old(holder)),
-    };
-    Plan {
-        added: vec![added],
-        ..Plan::default()
+    }
+}
+
+/// The moves a `⇥` or `⇧⇥` batch makes, and the plan they mean as the batch builds them (D4, D10).
+#[derive(Default)]
+pub(super) struct Batch {
+    pub(super) moves: Moves,
+    /// The items it places, each marker left for the hunks to give.
+    placed: Vec<Changed>,
+    /// The adopted siblings it renumbers and where each goes.
+    renumbered: Vec<(usize, Place)>,
+    transient: Vec<usize>,
+    /// Each outdented fallback item's holder and old marker.
+    fallbacks: Vec<(usize, usize)>,
+}
+
+impl Batch {
+    /// Item `item` moved to `place`, taking `takes`'s lines below its marker.
+    pub(super) fn place(&mut self, item: usize, place: Place, takes: Option<Who>) {
+        self.placed.push(Changed {
+            takes,
+            ..Changed::placed(item, place)
+        });
+    }
+
+    /// Item `item`, adopted, at `place` when a hunk rewrites its number: it restarts its list or
+    /// follows the one before it, and the judge reads the others' lists nowhere (R1).
+    pub(super) fn renumber(&mut self, item: usize, place: Place) {
+        self.renumbered.push((item, place));
+    }
+
+    /// Item `item`, placed, may read as no item until text arrives (D8).
+    pub(super) fn transient(&mut self, item: usize) {
+        self.transient.push(item);
+    }
+
+    /// The fallback item at `marker` outdented beside `holder` (D8).
+    pub(super) fn fallback(&mut self, holder: usize, marker: usize) {
+        self.fallbacks.push((holder, marker));
+    }
+
+    /// The item the batch moves item `item` under, when it places it there.
+    pub(super) fn parent_of(&self, item: usize) -> Option<Who> {
+        let placed = self.placed.iter().rfind(|placed| placed.item == item)?;
+        placed.place?.parent
+    }
+
+    /// Its hunks and their plan.
+    pub(super) fn written(self, doc: Doc<'_>) -> (Vec<Hunk>, Plan) {
+        let hunks = self.moves.hunks(doc);
+        let mut changed = self.placed;
+        for placed in &mut changed {
+            placed.marker = rewritten(doc, &hunks, placed.item);
+        }
+        changed.extend(self.renumbered.into_iter().filter_map(|(item, place)| {
+            Some(Changed {
+                marker: Some(rewritten(doc, &hunks, item)?),
+                ..Changed::placed(item, place)
+            })
+        }));
+        changed.sort_unstable_by_key(|placed| placed.item);
+        let added = self
+            .fallbacks
+            .iter()
+            .map(|&(holder, marker)| outdented_fallback(doc, holder, landing(&hunks, marker)));
+        let plan = Plan {
+            changed,
+            added: added.collect(),
+            transient: self.transient,
+            ..Plan::default()
+        };
+        (hunks, plan)
     }
 }
 

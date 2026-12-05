@@ -8,9 +8,9 @@ use inkra_text::ByteOffset;
 use super::{indent_items, outdent_items};
 use crate::structure::FALLBACKS;
 use crate::testing::edited;
-use crate::{ListEdit, Markdown, parse};
+use crate::{ItemEdit, Markdown, parse};
 
-type Command = fn(&str, &Markdown, Range<ByteOffset>) -> Option<ListEdit>;
+pub(super) type Command = fn(&str, &Markdown, Range<ByteOffset>) -> Option<ItemEdit>;
 
 /// `case`'s text after `command`, with `|` at a caret's landing; `None` when no item is touched.
 fn run(command: Command, case: &str) -> Option<String> {
@@ -18,15 +18,17 @@ fn run(command: Command, case: &str) -> Option<String> {
     let text = case.replacen('|', "", 1);
     let end = text.find('|').unwrap_or(start);
     let text = text.replacen('|', "", 1);
-    let edit = command(&text, &parse(&text), at(start)..at(end))?;
-    let (mut out, caret) = edited(&text, &edit);
+    let (mut out, caret) = match command(&text, &parse(&text), at(start)..at(end))? {
+        ItemEdit::Edit(edit) => edited(&text, &edit),
+        ItemEdit::Nothing => (text, start),
+    };
     if start == end {
         out.insert(caret, '|');
     }
     Some(out)
 }
 
-fn at(offset: usize) -> ByteOffset {
+pub(super) fn at(offset: usize) -> ByteOffset {
     ByteOffset::new(offset)
 }
 
@@ -289,6 +291,12 @@ fn an_empty_marker_the_parse_reads_as_no_item() {
     );
 }
 
+/// `⇥` on an empty item under a paragraph makes the transient heading, which its plan marks (D8).
+#[test]
+fn tab_on_an_empty_item_under_a_paragraph_enters_the_transient_reading() {
+    tab(&[("- a\n- |", "- a\n  - |"), ("1. a\n2. |", "1. a\n   1. |")]);
+}
+
 /// A marker inside an inner quote is no fallback item: the line takes the held-line rule, and its
 /// top-level holder does not move (D8).
 #[test]
@@ -314,21 +322,16 @@ fn shift_tab_leaves_a_list_inside_an_inner_quote_in_the_block() {
     shift_tab(&[("- a\n  - |b\n  > 1. c", "- a\n- |b\n  > 1. c")]);
 }
 
-/// A nested marker the pass reads past the item part's first marker stays a fallback item
-/// (decision D8-N).
-#[test]
-fn shift_tab_outdents_the_innermost_of_nested_fallback_markers() {
-    shift_tab(&[("- a\n  2. - |", "- a\n2. - |")]);
-}
-
-/// No command parses the note; the fallback reads each touched line once at most.
+/// No command parses the note, and the fallback reads each touched line once at most; the judge
+/// reads each line of a leaf where a kept line changes kind once more, here the two lines of
+/// `p`'s heading (J1 amendment 5).
 #[test]
 fn tab_and_shift_tab_run_one_fallback_pass_per_line_at_most() {
-    for case in ["- p\n  - |", "- a\n- b|", "para|"] {
-        for command in [indent_items as Command, outdent_items] {
+    for (case, tab, shift_tab) in [("- p\n  - |", 1, 3), ("- a\n- b|", 1, 1), ("para|", 1, 1)] {
+        for (command, passes) in [(indent_items as Command, tab), (outdent_items, shift_tab)] {
             FALLBACKS.set(0);
             run(command, case);
-            assert!(FALLBACKS.get() <= 1, "{case:?}");
+            assert!(FALLBACKS.get() <= passes, "{case:?}");
         }
     }
 }
@@ -367,7 +370,10 @@ fn shift_tab_keeps_the_adopted_siblings_kind() {
 #[test]
 fn shift_tab_writes_no_hunk_that_changes_nothing() {
     for (text, caret) in [("- a\n  - b\nlazy", 9), ("> - a\n>   - b\n> lazy", 13)] {
-        let edit = outdent_items(text, &parse(text), at(caret)..at(caret)).expect("an item");
+        let Some(ItemEdit::Edit(edit)) = outdent_items(text, &parse(text), at(caret)..at(caret))
+        else {
+            panic!("{text:?} committed nothing");
+        };
         assert!(
             edit.hunks
                 .iter()

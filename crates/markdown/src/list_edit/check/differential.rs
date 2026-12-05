@@ -12,7 +12,7 @@ use super::{
 };
 use crate::list_edit::{Doc, continue_list, hunk, indent_items, notes, outdent_items};
 use crate::splice::Map;
-use crate::{Markdown, parse};
+use crate::{ItemEdit, Markdown, parse};
 
 /// Panics where the narrowed judge and the whole one fail different conditions on `candidate`.
 pub(super) fn same_verdict(old: Doc<'_>, new: Doc<'_>, candidate: &Candidate) {
@@ -114,7 +114,8 @@ fn read_plan(old: Doc<'_>, new: Doc<'_>, hunks: &[Hunk]) -> Plan {
     plan
 }
 
-/// `⇥` and `⇧⇥` at `at`, judged with no plan and with the plan their result reads.
+/// `⇥` and `⇧⇥` at `at`, each candidate checked whole too; an edit they commit judged again with
+/// no plan and with the plan its result reads.
 fn moves(text: &str, at: usize) -> Result<(), TestCaseError> {
     let markdown = parse(text);
     let old = Doc {
@@ -123,7 +124,10 @@ fn moves(text: &str, at: usize) -> Result<(), TestCaseError> {
     };
     let caret = ByteOffset::new(at)..ByteOffset::new(at);
     for command in [indent_items, outdent_items] {
-        let Some(edit) = command(text, &markdown, caret.clone()) else {
+        let on = Differential::on();
+        let edit = command(text, &markdown, caret.clone());
+        drop(on);
+        let Some(ItemEdit::Edit(edit)) = edit else {
             continue;
         };
         let (copy, len) = copy_for_parse(text, &edit.hunks);

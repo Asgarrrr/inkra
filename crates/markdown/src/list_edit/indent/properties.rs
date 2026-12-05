@@ -14,7 +14,7 @@ use crate::list_edit::oracle::{
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited};
-use crate::{ListEdit, parse};
+use crate::{ItemEdit, ListEdit, parse};
 
 fn caret(at: usize) -> Range<ByteOffset> {
     ByteOffset::new(at)..ByteOffset::new(at)
@@ -23,10 +23,10 @@ fn caret(at: usize) -> Range<ByteOffset> {
 /// A command's edit, the oracle's items, and the caret item among them.
 type Touched = (ListEdit, Vec<Read>, Option<usize>);
 
-/// The command's edit and the caret item the oracle reads; `None` when the command touches no
-/// item.
+/// The edit the command commits and the caret item the oracle reads; `None` when it writes
+/// nothing, a refusal included.
 fn touched(
-    command: fn(&str, &crate::Markdown, Range<ByteOffset>) -> Option<ListEdit>,
+    command: fn(&str, &crate::Markdown, Range<ByteOffset>) -> Option<ItemEdit>,
     text: &str,
     at: usize,
 ) -> Result<Option<Touched>, TestCaseError> {
@@ -37,7 +37,7 @@ fn touched(
             .trim_matches([' ', '\t', '>'])
             .is_empty()
     );
-    let Some(edit) = command(text, &parse(text), caret(at)) else {
+    let Some(ItemEdit::Edit(edit)) = command(text, &parse(text), caret(at)) else {
         return Ok(None);
     };
     let (items, _) = oracle(text);
@@ -156,17 +156,18 @@ fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
     {
         return Ok(());
     }
-    let Some(edit) =
-        indent_items(text, &parse(text), caret(at)).filter(|edit| !edit.hunks.is_empty())
-    else {
+    let Some(ItemEdit::Edit(edit)) = indent_items(text, &parse(text), caret(at)) else {
         return Ok(());
     };
     // An empty first child reads as no item until typed (Risks), so `⇧⇥` leaves its block behind.
     let item = caret_item(text, &items, line_start(text, at));
     prop_assume!(!item.is_some_and(|item| is_empty_item(text, &items, item)));
     let (indented, landed) = edited(text, &edit);
-    let back = outdent_items(&indented, &parse(&indented), caret(landed));
-    let back = back.map(|back| apply(&indented, &back.hunks));
+    let back = match outdent_items(&indented, &parse(&indented), caret(landed)) {
+        Some(ItemEdit::Edit(back)) => Some(apply(&indented, &back.hunks)),
+        Some(ItemEdit::Nothing) => Some(indented.clone()),
+        None => None,
+    };
     prop_assert_eq!(
         back.as_deref(),
         Some(text),
