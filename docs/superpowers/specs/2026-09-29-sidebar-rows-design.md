@@ -250,7 +250,7 @@ Each step ends green on `./scripts/check.sh`.
   from `open`'s caller and the return of `rewalk`, never from a getter.
 - `open_edit` became `edit_state`, which builds the `EditState`, and
   `show_field`, which scrolls and notifies. `open_create` and `open_rename`
-  call both around `insert` and `replace`.
+  call both around `open`.
 - `open_rename` finds its row once, with `index_of`, for the name, depth and
   parent; `open` takes that row (2026-12-05; it found the row twice before).
 - `Visible::is_empty` is gone: `step` was its only caller, and
