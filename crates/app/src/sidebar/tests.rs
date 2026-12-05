@@ -2,7 +2,6 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
 
 use futures::FutureExt;
 use gpui::{
@@ -515,8 +514,8 @@ async fn an_edited_note_is_marked_in_the_tree_until_it_is_saved(cx: &mut TestApp
         "opening a note changes nothing about it"
     );
 
-    buffer.update(cx, |buffer, _| {
-        buffer.transact_at(Instant::now(), |buffer| {
+    buffer.update(cx, |buffer, cx| {
+        buffer.transact_at(cx.background_executor().now(), |buffer| {
             buffer.insert(ByteOffset::new(0), "X");
         });
     });

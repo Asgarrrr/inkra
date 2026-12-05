@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use futures::FutureExt as _;
 use futures::channel::oneshot;
@@ -72,7 +72,7 @@ pub(super) async fn saved_edit(
         .await
         .expect("the note opens");
     buffer.update(cx, |buffer, cx| {
-        buffer.transact_at(Instant::now(), |buffer| {
+        buffer.transact_at(cx.background_executor().now(), |buffer| {
             let all = ByteOffset::new(0)..buffer.len();
             buffer.replace(all, text);
         });

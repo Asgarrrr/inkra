@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 use futures::executor::block_on;
 use gpui::{Entity, Subscription, TestAppContext, prelude::*};
@@ -159,7 +158,7 @@ pub(crate) fn failures(
 /// Inserts `text` at the start; only the notify fires the autosave observer.
 pub(crate) fn edit(buffer: &Entity<Buffer>, cx: &mut TestAppContext, text: &str) {
     buffer.update(cx, |buffer, cx| {
-        buffer.transact_at(Instant::now(), |buffer| {
+        buffer.transact_at(cx.background_executor().now(), |buffer| {
             buffer.insert(ByteOffset::new(0), text);
         });
         cx.notify();
