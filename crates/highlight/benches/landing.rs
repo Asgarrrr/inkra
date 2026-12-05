@@ -175,8 +175,8 @@ fn rust_block(len: usize) -> String {
 }
 
 /// One Rust block over `MAIN_THREAD_BUDGET` and within `BLOCK_LIMIT`, typed into: the listener
-/// leaves it pending. Its backlog's copy and the landing run on the main thread, the lex on the
-/// background executor.
+/// leaves it pending. The keystroke's shift of its marks, its backlog's copy and the landing run on
+/// the main thread, the lex on the background executor.
 fn bench_pending_block(c: &mut Criterion) {
     let mut group = c.benchmark_group("pending_block");
     for kib in [100, 250] {
@@ -207,6 +207,36 @@ fn bench_pending_block(c: &mut Criterion) {
             [(range.clone(), Some(*shape))]
         );
         assert!(layer.marks_in(range.clone()).next().is_some(), "coloured");
+        // As `decorations::sync` holds it before the keystroke: exact, at the twin's edit mark.
+        let exact = || {
+            let mut layer = Layer::new(base.edit_mark());
+            layer
+                .publish(&base, Vec::new(), before.clone(), base.edit_mark())
+                .expect("the blocks land");
+            layer
+        };
+        let mut shifted = exact();
+        shifted
+            .catch_up(&buffer)
+            .expect("the log holds the keystroke");
+        let (block, _, _) = &before[0];
+        assert_eq!(
+            shifted.chunks().collect::<Vec<_>>(),
+            [(block.start..block.end + 1, None)],
+            "the keystroke reaches the block"
+        );
+        group.bench_function(BenchmarkId::new("shift", kib), |b| {
+            b.iter_batched(
+                exact,
+                |mut layer| {
+                    layer
+                        .catch_up(&buffer)
+                        .expect("the log holds the keystroke");
+                    layer
+                },
+                BatchSize::LargeInput,
+            );
+        });
         group.bench_function(BenchmarkId::new("copy", kib), |b| {
             b.iter(|| backlog(text, &markdown, &pending));
         });
