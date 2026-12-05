@@ -1107,6 +1107,21 @@ quote and 2.1–2.3 ms for the 64 KiB closing one. A bind of 8000 sections whose
 lines repeat read 117–124 ms warm, also with a window that never drew, and
 204–217 ms cold in a one-off measure no committed case reproduces.
 
+D13, 2026-12-05: the base and D13 bench binaries run in turn, three times each,
+under load 4–28 from other builds. Each cell gives the median, then low–high.
+
+| Case | Base | D13 |
+|---|---|---|
+| 8 KiB block, `"` opens | 2.37 ms, 2.36–2.38 | 178 us, 176–180 |
+| 8 KiB block, `"` closes | 8.01 ms, 7.97–8.02 | 305 us, 304–306 |
+| 64 KiB block, `"` opens | 12.09 ms, 12.07–12.22 | 1.28 ms, 1.27–1.29 |
+| 64 KiB block, `"` closes | 51.63 ms, 51.32–52.85 | 2.38 ms, 2.33–2.82 |
+| bind, 4.2 MB with colours | 3.88 s, 3.87–3.89 | 2.49 s, 2.46–2.80 |
+
+In a second round of `layout/frame`, every D13 median but one sits 7–25 %
+below its base median. Typing in the 100 KiB block without colours reads 3 %
+slower, inside its 10 % spread, and read 4 % faster in the first round.
+
 ## Unverified
 
 - The cost of the placement pass's block and bar arithmetic, alone: the bench
