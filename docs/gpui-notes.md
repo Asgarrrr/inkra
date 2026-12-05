@@ -226,9 +226,10 @@ an identical key and skip platform shaping.
 
 `shape_text` cuts a font run wherever the colour, underline or strikethrough
 changes (`gpui/src/text_system.rs:744-774`), and each font run costs a CoreText
-font of its own. A `WrappedLine` keeps its decoration runs private, so its
+font of its own. A `WrappedLine` keeps gpui's decoration runs private, so its
 colours are fixed when it is shaped. The editor shapes with one colour and
-paints each row with `LineLayout::paint` (incremental layout spec, D13).
+paints each row with `LineLayout::paint` over the line's own paint runs
+(incremental layout spec, D13).
 
 No cursor blink primitive exists in gpui 0.2.2. Zed implements its own
 (`vendor/zed-reference/crates/editor/src/blink_manager.rs`).

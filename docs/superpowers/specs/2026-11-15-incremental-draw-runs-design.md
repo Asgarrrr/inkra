@@ -514,12 +514,14 @@ Added by the design audit of 2026-12-05 (lane S-C). A line's glyphs depend on
 its text, fonts, size and wrap width. Its colour, underline and strikethrough
 do not, so they stay out of what is shaped.
 
-- `LineShape` holds the `Arc<WrappedLineLayout>`, the shown text, the size, the
-  wrap width and `fonts: Vec<FontRun>`: a length and a `Font` per run. No field
-  can hold a colour, and the shape is keyed on these fields alone.
-- `LineLayout.paint` holds the line's `DecorationRun`s: colour, underline,
-  strikethrough. `runs::apart` splits `line_runs`' output into both, each with
-  equal neighbours merged.
+- `LineShape` holds `wrapped: Arc<WrappedLineLayout>`, the shown text, the
+  size, the wrap width and `fonts: Vec<FontRun>`: a length and a `Font` per
+  run. No field can hold a colour, and the shape is keyed on these fields
+  alone. `LineShape::carry_or_shape` returns a candidate's shape with these
+  arguments, else shapes a new one.
+- `LineLayout.paint_runs` holds the line's paint runs, gpui `DecorationRun`s:
+  colour, underline, strikethrough. `runs::apart` splits `line_runs`' output
+  into font runs and paint runs, each with equal neighbours merged.
 - A colour-only change still dirties its lines (D5), and a dirty line is
   rebuilt. Its shape is found among the candidates as before, and colour is
   not part of its key, so the dirty set cannot cause a reshape on a colour
@@ -528,12 +530,17 @@ do not, so they stay out of what is shaped.
   (`gpui/src/text_system.rs:744-774`), and each run has a fixed cost ("Alternative
   considered", the bind). `LineShape::new` gives every run the same colour, so a
   colour boundary cuts no font run.
-- A `WrappedLine` keeps its decoration runs private, so it cannot be painted
-  in other colours. `LineShape::paint` cuts the glyphs at the wrap boundaries
-  into one `gpui::LineLayout` per row, at the first paint, and paints each
-  with the public `LineLayout::paint`, which takes the decoration runs. A row
-  keeps the line's byte indices, so the line's runs colour every row. A line
-  with no wrap paints its unwrapped layout, with no copy.
+- A `WrappedLine` keeps gpui's decoration runs private, so it cannot be
+  painted in other colours. At a line's first paint, `rows::cut` cuts its
+  glyphs at the wrap boundaries into one `gpui::LineLayout` per row, held in
+  `LineShape::row_layouts`. `DocumentLayout::paint` paints each row one row
+  below the last with the public `LineLayout::paint`, which takes the paint
+  runs. A row keeps the line's byte indices, so the line's paint runs colour
+  every row. A line with no wrap paints its unwrapped layout, with no copy.
+- After its first paint, a wrapped line holds its glyphs twice: in
+  `wrapped.unwrapped_layout`, and copied into its row layouts. Hit testing and
+  `rows` read the first; paint reads the second. The copy lives as long as the
+  shape.
 - Which inline style falls on which side: bold, headings (weight), emphasis
   (italic) and code (family) change the font; colour, links, quotes, markers,
   strikethrough, a done task and the composition underline are paint. No
@@ -545,6 +552,22 @@ do not, so they stay out of what is shaped.
 Kerning and ligatures across a colour boundary in one font now apply, as they
 would in plain text: a glyph after a link or a strikethrough can sit up to a
 pixel from where it sat.
+
+Known limit: a ligature across a paint boundary paints in one style. In
+`[f](x)ire` with a font that joins `fi`, the link's `f` and the plain `i` would
+shape into one glyph at the `f`'s index. gpui's `paint_line` skips a paint run
+that starts inside a glyph (`gpui/src/text_system/line.rs:646-656`), so the
+ligature takes the `f`'s colour, and a paint run on the `i` alone paints
+neither its colour nor its underline. Before D13 the colour boundary cut the
+font run, and gpui's own `shape_line` does the same (`text_system.rs:871-905`:
+a font run ends at any colour, underline or strikethrough change), so the two
+letters shaped apart and no ligature formed. The limit is latent today. On
+2026-12-05 a probe shaped `afib`, `affb`, `aflb`, `affib`, `a->b`, `a=>b`,
+`a!=b`, `a==b` and `awwwb` through CoreText at 18 px, in `.SystemUIFont` and
+in Menlo, the body and code fonts. Every case gave one glyph per byte, with the
+same glyph ids whether the text was one colour or two
+(`target/audit/2026-12-05/colour-apart/ligatures.txt`). A font with default
+ligatures, such as a coding font a later setting picks, would show it.
 
 ## Slices
 
@@ -687,7 +710,7 @@ segments from the start.
    stay resident: 14–15 MB at 100k runs. **Recommend** keeping them. The churn
    goes away with S1a, and residency belongs to the memory lead of the
    2026-11-08 bench refresh. Since D13 they are `LineShape.fonts`, one per
-   font, and the colours sit in `LineLayout.paint`.
+   font, and the colours sit in `LineLayout.paint_runs`.
 2. *Typing a fence in a large note.* **Recommend** accepting today's cost. If a
    profile shows it, the answer is the viewport alternative above or Zed's
    background rewrap with an interpolated snapshot (`WrapMap::flush_edits`).
