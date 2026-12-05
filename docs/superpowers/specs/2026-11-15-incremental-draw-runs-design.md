@@ -66,6 +66,11 @@ Parts, measured alone on the final state of each note:
 | Parse diff, common prefix and shifted suffix over the five vectors | 44–75 µs | — |
 | Opening from scratch, `shape_document(None)` | 105–157 ms | 28–29 ms |
 
+The two opening figures are warm. Both notes repeat their lines, and gpui's
+line cache returns a line already shaped in the same frame, so most lines were
+never shaped. A bind of a real note costs far more ("Alternative considered",
+the bind).
+
 Runs per note: 50,400 → 99,412 with colours (1000 blocks), 36,473 → 102,103
 (one block). Sizes: `TextRun` 144 B, `LineLayout` 3144 B, `Option<Prefix>`
 3024 B, `ShapedLine` 2984 B, `DisplayLine` 40 B, `Row` 24 B. `ShapedLine`
@@ -478,8 +483,8 @@ These figures hold only while an edit's dirty set stays small. As built,
 
 A structure edit dirties most lines with no fallback. A fence, an unclosed
 `<!--` or a front matter opener changes how every later line parses, and
-`changed` dirties each line whose items differ (D6). Each of these costs a
-full shape of the note.
+`changed` dirties each line whose items differ (D6). Each of these costs what
+a bind costs ("Alternative considered", the bind).
 
 ### D12. Crate ownership
 
@@ -559,9 +564,9 @@ marked lines follow.
 - **Old-to-new line mapping.** A clean new line at `s` maps to the old line at
   `s` minus the net delta before it. A debug assertion checks that both lines
   have the same length.
-- **Typing a fence.** It dirties every line after it, so it costs what a full
-  shape costs today: 28–157 ms at 500 KB from scratch. This is not a
-  regression. See the open questions and "Alternative considered".
+- **Typing a fence.** It dirties every line after it, so it costs what a bind
+  costs ("Alternative considered", the bind). This is not a regression. See
+  the open questions.
 - **`layer-compact-marks`.** That branch changes `layer.rs`. S3 rebases on it.
   This spec cites `layer.rs` by symbol for that reason.
 
@@ -592,13 +597,30 @@ chosen now for three reasons:
   which visible lines an edit changed. The dirty set carries over unchanged.
 
 It would win when full rebuilds, not keystrokes, are what a user feels. The
-roadmap's Virtualization row (2–3 d) is this alternative. Its trigger today
-is "a profile on a real note showing per-frame shaping costs anything". S4
-replaces it with this: "after incremental layout ships, a profile on a real
-note shows a full rebuild above 16 ms on a common gesture (open, theme switch,
-resize below the column cap, typing a fence)". The measured open already
-exceeds that at 500 KB, so the trigger turns on real notes and real gestures,
-not on the synthetic one.
+roadmap's Virtualization row is this alternative. Its trigger today is "a
+profile on a real note showing per-frame shaping costs anything". S4 replaces
+it with this: "after incremental layout ships, a profile on a real note shows
+a full rebuild above 16 ms on a common gesture (open, theme switch, resize
+below the column cap, typing a fence)". The bind below meets it on real notes.
+
+**The bind, measured cold on 2026-12-05.** A bind shapes every distinct line:
+`TextInput::rebind` drops the layout, and gpui's line cache keeps a line only
+until the frame after it was drawn. The repo's 73 specs, with colours and a
+700 px wrap, bind in 1.9–4.2 ms per KB: 18 ms at 5 KB, 70 ms at 24 KB, 126 ms
+at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms for 518 KB of
+plain prose, 4.2 s for 709 KB of dense markdown and about 24 s at 4.2 MB. A
+tab switch pays it again. The 28–157 ms at 500 KB this spec quoted were warm
+("Measured baseline").
+
+The cause is a fixed 37–58 µs per font run. gpui's macOS layer makes a new
+`CTFont` for every run (`gpui_apple/src/text_system.rs`, `layout_line`), and
+CoreText rebuilds that font's shaping data each time: 52–56 % of a bind. gpui
+ends a font run at each colour change, so 21–26 % of runs split on colour
+alone. Upstream reuses the sized fonts since 2026-12-02 (`0c0ff0988182`); our
+pin, `a1f2e21c`, is 375 commits before it. Spike S-J carried the same change:
+the specs' bind fell by 71–91 %, 151 KB to 38 ms, with identical glyphs.
+Neither that fix nor colour kept apart from glyph shape makes a bind
+proportional to the screen (design audit 2026-12-05, R-S-A and S-J).
 
 ## Open questions
 
