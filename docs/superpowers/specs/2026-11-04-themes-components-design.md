@@ -211,7 +211,10 @@ its cause, so equal text is the same fault read again. No notice holds two fault
 has a fault the last did not, the banner shows the read's first fault not told yet. The others
 wait. The next one shows when the banner closes: dismissed, cleared by a landed save, or
 fixed by a reload. A fixed fault with none waiting closes the banner; a settings read never
-closes a banner from elsewhere.
+closes a banner from elsewhere. One read tells its faults in this order: the named theme file's
+skipped keys, the `features` entries of the wrong type, the unknown top-level keys in file order,
+the declared keys' faults (`theme`, `code_block_wrap`, `features`), then the undeclared
+`features` entries by id.
 A waiting fault that a reload fixes never shows. At launch and ⌘O the last read is none, so every fault
 speaks, one after another. A fault that goes away and comes back speaks again. A dismissed
 notice stays dismissed, and another notice stays, while the files under `.inkra/` keep changing.
