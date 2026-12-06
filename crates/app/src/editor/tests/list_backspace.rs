@@ -5,6 +5,7 @@ use gpui::TestAppContext;
 
 use super::{at, dispatching, editor, state};
 use crate::editor::parses;
+use crate::text_input::InputHost;
 use crate::text_input::actions::backspace;
 
 #[gpui::test]
@@ -97,6 +98,23 @@ fn backspace_on_a_selection_deletes_it(cx: &mut TestAppContext) {
     let (window, mut cx) = editor(cx, "- a\n- b", 4);
     cx.simulate_keystrokes("shift-right shift-right backspace");
     assert_eq!(state(&window, &mut cx), ("- a\nb".to_owned(), 4..4, false));
+}
+
+/// Marked text at the text start belongs to the input method: `⌫` takes the plain key (D5).
+#[gpui::test]
+fn backspace_under_marked_text_takes_the_plain_key(cx: &mut TestAppContext) {
+    let (window, mut cx) = editor(cx, "- a\n- ", 6);
+    window
+        .update(&mut cx, |view, window, cx| {
+            view.replace_and_mark_text_in_range(None, "か", Some(0..0), window, cx);
+        })
+        .unwrap();
+    assert_eq!(
+        state(&window, &mut cx),
+        ("- a\n- か".to_owned(), 6..6, false)
+    );
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(state(&window, &mut cx).0, "- a\n-か");
 }
 
 /// `enter` then `backspace` gives the note back, each reading the last edit's parse.
