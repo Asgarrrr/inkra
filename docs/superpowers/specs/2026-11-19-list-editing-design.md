@@ -573,7 +573,8 @@ starts past `1` renumbers from `1`, as D4 does for adopted siblings: it cannot i
 paragraph now above it. An empty first child keeps its number, since it reads as text there anyway
 (D8), so `↩` then `⌫` on `- a|\n  9. ` gives it back (L3'). The removed item's empty descendants are
 transient, as `⇥`'s moved empty items are, so `- a\n- |\n  - \na` gives `- a|\n  - \na`, where
-the `- ` reads as `a`'s setext underline (L3').
+the `- ` reads as `a`'s setext underline (L3'). An empty fallback item's line marks the empty items
+below it transient too, up to its holder's block end, so `- a\n  - |\n  - ` gives `- a|\n  - `.
 
 The renumbering deviates from that sentence in two ways (L3'). Where no paragraph stands above the
 list, nothing renumbers: rule 1's first candidate after a blank line, its second candidate, and an
@@ -950,7 +951,7 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
   a plan's removals, changes and transient items by construction; debug builds assert that it
   names no item twice.
 - **A line's intended holder is derived**, never listed. Start from its old chain: the items that
-  hold it or open on it, outermost first, and the quotes between them. Read each removed item as
+  hold it and the first item that opens on it, outermost first, and the quotes between them. Read each removed item as
   its `heir`, or drop it when it has none. The holder is the deepest item left that no quote below
   a kept item takes out of the gutter (L3'; D1). So `- |a\n  > - b\n  >   c` gives `c` to `b`,
   whose quote leads once `a` goes. Then, when an added or changed item `takes` that holder and
@@ -1437,22 +1438,28 @@ frozen L3 branch's `notes.rs`, extended).
   `⌫` takes the same shape (L3', amended slice 3): P0b runs on fallback notes with and without
   code, at the text start of the generated caret's line, and `known_limit` reads `Key::Backspace`
   (`oracle/limits/backspace.rs`). A census of `⌫` at every line's text start of 2,000 notes per
-  generator, seven generators, seed 11, finds 44 refusals of a candidate P0a accepts, each named:
+  generator, seven generators, seed 11, finds 44 refusals of a candidate P0a accepts, each named;
+  the soak names a fifth cause:
   - `Limit::EmptyUnderParagraph`, 30: the removed item has no previous sibling, and the first item
     past its block, a bare marker at its depth, lies right under a paragraph line of the removed
     item's, as `- |b\n- ` and `> 9. |a\n> 1. `;
-  - `Limit::OpenBlockAbove`, 7: the first non-blank line past the removed item's block, in its
-    parent's, would go on with a block the item ends with, as `- |~~~\n```\nx\n```` and
-    `- |a\n  <div>\n<div>`;
-  - `Limit::TextAroundFallback`, 1: a fallback line between a paragraph line, or the heading text
-    it underlines, and a paragraph line right below, which join once it goes, as
-    `- p\n  - |\n    c` and `>\t- a\n>\t  - |\n>\t    c`;
-  - `Limit::UnjudgedLine`, 6: from the line below the caret's to the first non-blank line past the
-    removed item's block, a line P0a does not judge: blanks and `>`s alone with a tab among them,
-    or past its `>`s a bare marker on a line no item opens on, as `> - |a\n>   >\t  >`.
+  - `Limit::OpenBlockAbove`, 7: the removed item has no previous sibling, and the first non-blank
+    line past its block, in its parent's, would go on with a block the item ends with, as
+    `- |~~~\n```\nx\n```` and `- |a\n  <div>\n<div>`;
+  - `Limit::TextAroundFallback`, 1: a fallback line under text, with a paragraph line or a setext
+    heading's text right below it, in its quotes, that no item opens on: the two join once it
+    goes, as `- p\n  - |\n    c`, `>\t- a\n>\t  - |\n>\t    c` and `z\n- |\n  a\n- `;
+  - `Limit::UnjudgedLine`, 6: where rule 3 shifts the removed item's lines, a line from below the
+    caret's to the first non-blank line past its block, or with none to its parent's end, that P0a
+    does not judge: blanks and `>`s alone with a tab among them, or past its `>`s a bare marker on
+    a line no item opens on, as `> - |a\n>   >\t  >`;
+  - `Limit::IndentedCodeJoins`, none on the census: the removed item ends with indented code, and
+    the first non-blank line past its block is indented code, so the two read as one block, as
+    `123) |    x\n    x`. P0a does not compare block identity.
 
-  The predicates are broad: on the same census they also name 303 of 13,701 commits, 190 of them
-  `UnjudgedLine`'s. The other `⌫` Known
+  The predicates are broad: on the same census they also name 258 of 13,701 commits, 168 of them
+  `UnjudgedLine`'s. On a commit, `⌫`'s P0b runs P0a too, so the quoted items and indented code the
+  refusal generators write reach P0a's check. The other `⌫` Known
   limits are refusals whose every candidate P0a rejects, each pinned in `backspace/refusals.rs`:
   `- \n\n- |\n  c`, `1. |a\n2. b` until L4, and `- |<div>\n- b`. P0a rejects `starts_past_one`'s
   candidate, since `2. b` turns into text, so it needs no variant.
@@ -1488,7 +1495,8 @@ frozen L3 branch's `notes.rs`, extended).
   at, plus the blank lines `↩` put the item past, since rule 1 puts the caret at the end of the
   line above the removed item, blank or not, and a second `⌫` removes that blank line (L3'; Open
   question 22). Pinned by `enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line`.
-  P0a judges both `⌫` edits, and `newline::properties` the `↩` edits. P1 runs on `fallback_case`,
+  P0a judges both `⌫` edits, not P1's `↩` edits: `newline::properties` runs P0a on notes of its
+  own. P1 runs on `fallback_case`,
   which writes no block forms, no varied forms, no tables and no indented code, and fences only
   held in an item. P1 reads only the end of a marker line with text. On seed 11, round 1 rejects
   102 of 2,000 cases, 16 of 256, and 5,210 of 100,000; about three cases in four are no such line
@@ -2103,6 +2111,13 @@ the `list-backspace-hands-over` scene. L4 is not built.
   changes. P0b takes J2's shape for `⌫`, with four `Limit` variants from a census (Tests, P0b).
   The red team's older gap, a line that leaves an item in a nested quote, is pinned as a known
   hole (Open question 25).
+- 2026-12-06: L3', the re-check's fixes. The soak of 1,000 runs of 2,000 cases per property found
+  two refusal classes on `⌫`. An empty fallback item's line now marks the empty items below it
+  transient, as an item's removal marks its empty descendants (D5, D8), so the judge commits
+  where the empty item below turns into the underline. Indented code that joins indented code
+  past the item is a new cause, `Limit::IndentedCodeJoins`. `UnjudgedLine`, `OpenBlockAbove` and
+  `TextAroundFallback` read narrower causes, each with a negative pin, and P0b for `⌫` runs P0a on
+  its commits. The no-heir and parent-heir forms of Open question 25 are pinned.
 
 ## Deviations
 
@@ -2220,21 +2235,35 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   descendants are transient, so `- |b\n- ` and `> 9. |a\n> 1. ` take the plain key, and P0a accepts
   the candidates refused there (`Limit::EmptyUnderParagraph`). It is the most frequent `⌫` limit
   on the generators, 30 of 44 refusals of a candidate P0a accepts (Tests, P0b).
-- From L3': `⌫` on a fallback line between a paragraph line, or the heading text it underlines,
-  and a paragraph line below joins the two paragraphs: `- p\n  - |\n    c` and
-  `>\t- a\n>\t  - |\n>\t    c` would give `- p\n    c` (`Limit::TextAroundFallback`).
-- From L3': a block the removed item ends would take the lines below once the item goes: an open
-  fence, as `- |~~~\n```\nx\n````, or an HTML block, as `- |a\n  <div>\n<div>`
-  (`Limit::OpenBlockAbove`). Code or HTML stays code or HTML, so P0a accepts these candidates;
-  condition 4 sees the blocks merge.
+- From L3': `⌫` on a fallback line under text joins that text with the line right below, a
+  paragraph line or a setext heading's text in its quotes that no item opens on:
+  `- p\n  - |\n    c` and `>\t- a\n>\t  - |\n>\t    c` would give `- p\n    c`, and
+  `z\n- |\n  a\n- ` would put `a` in `z`'s heading (`Limit::TextAroundFallback`).
+- From L3': a block the removed item ends would take the lines below once the item goes, where no
+  previous sibling takes the block and ends where the item did: an open fence, as
+  `- |~~~\n```\nx\n````, or an HTML block, as `- |a\n  <div>\n<div>` (`Limit::OpenBlockAbove`).
+  Code or HTML stays code or HTML, so P0a accepts these candidates; condition 4 sees the blocks
+  merge.
+- From L3': indented code the removed item ends with joins indented code past its block, as
+  `123) |    x\n    x` would give one block (`Limit::IndentedCodeJoins`). Condition 4 sees the
+  second block go. Indented code above the removed item joins too, and the judge commits that:
+  `    x\n-     |x` gives `    x\n|    x`, since condition 4 starts past the removed item.
 - From L3': on a line of blanks and `>`s alone, with a tab among them, the removal's shift reads
   the tab anew, so the line can change its quotes or its kind, as `> - |a\n>   >\t  >` would. P0a
   judges no such line, and none that turns into a fallback line, as `  >     - ` below
-  `>123) |b c\n>      > r` does (`Limit::UnjudgedLine`).
+  `>123) |b c\n>      > r` does (`Limit::UnjudgedLine`). Only the lines the shift moves, and those
+  up to the first non-blank line past the item's block that its moved lines can take in, count; a
+  shift of no column reads none anew.
 - From L3': P0a and condition 3 count gutter items alone, so a line that leaves an item inside a
-  nested quote goes unseen. Where the removed item has a sibling heir, the judge can commit it: in
-  `> \t1. \n \t> 2. |a\n>   \t> - c\n>\t\t> \t> q`, `q` leaves `c` as the tabs before its `>`s
-  shift (`known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote`; Open question 25).
+  nested quote goes unseen. The judge can commit it whatever takes the removed item's lines: a
+  sibling heir, a parent heir, or none. In `> \t1. \n \t> 2. |a\n>   \t> - c\n>\t\t> \t> q`, `q`
+  leaves `c` as the tabs before its `>`s shift (`known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote`).
+  With no heir, `- |a\n  > - b\n  >   > - c\n  >   >   - d\n  >   >\n  >   >\t  x` moves `x` from `c`
+  to `d`; with a parent heir, `- p\n  - |a\n    > - b\n    >   > - c\n    >   >   - d\n    >   >\n    >   >\t  x`
+  moves it from `d` to `c`
+  (`known_hole_backspace_with_no_sibling_heir_takes_a_line_out_of_an_item_in_a_nested_quote`).
+  The no-heir case came with the old-chain rule (`89017a85`), which refused it before; the parent
+  heir committed it before L3'. Open question 25.
   The red team's `- a\n- |b\n  > - c\n  >\n  >   x` keeps `x` in `c`: `a` and `b` share a
   content column, so no line moves. Over every `⌫` commit P0a accepts at each line's text start,
   2,000 notes per generator and the 60,000 xdiff notes, that input is the one commit that keeps
@@ -2475,6 +2504,11 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     plant) and the xdiff comparison per lane. No hand-written predicate comes back. A refusal that
     judged no candidate is not checked either (`Some(Nothing) | None => {}` in `commits`). `↩` at 5
     in `- > q\n  >\n  > r` builds no candidate, so P0b passes it and P1 rejects the case. Open.
+    The refusal generators write no headings, `===`/`---` texts, `***`, link definitions, `> q`
+    as item text or `<span>`; no multi-byte text, escapes or irregular quote prefixes; no tab or
+    two blanks after a marker, nor a bare marker with no blank; no `+`, `0.` or zero-padded
+    marker; no tab indents inside quotes; no nested quote that holds items; and no lazy lines but
+    `z` and `y x`.
 21. **Irregular quote prefixes** (for the owner). On a quote prefix with a tab, or uneven spaces
     before or between `>`s, a form P0b's generators do not write, the judge refuses sound edits: 310 rows
     over 12 notes in the fourth review's sample (`j2/rev4/accept-prev.tsv`). It also commits
@@ -2494,7 +2528,7 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     key would leave `para\n|`, the blank line rule 1's second candidate leaves, and rule 1 tries
     its first candidate before it.
 25. **A line that leaves an item inside a nested quote** (the red team's older gap). P0a and
-    condition 3 count gutter items alone, so they do not see it, and `⌫` with a sibling heir
-    commits it where tabs shift columns (Known limits,
-    `known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote`). Counting every item that
+    condition 3 count gutter items alone, so they do not see it, and `⌫` commits it where tabs
+    shift columns, with a sibling heir, a parent heir or none (Known limits, both `known_hole_`
+    pins in `backspace/tests.rs`). Counting every item that
     holds a kept line, gutter or not, would probably close it in both. Open: the next lane's.

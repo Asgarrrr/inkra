@@ -310,3 +310,20 @@ fn known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote() {
         "> \t1. \n \t>     |a\n>   \t > - c\n>\t\t > \t> q",
     )]);
 }
+
+/// The same hole with no heir and with a parent heir (Open question 25): the cut columns change how
+/// far the tab after the inner `>` reaches, so `x` leaves `c` for `d`, or `d` for `c`. Pinned as it
+/// is today.
+#[test]
+fn known_hole_backspace_with_no_sibling_heir_takes_a_line_out_of_an_item_in_a_nested_quote() {
+    check(&[
+        (
+            "- |a\n  > - b\n  >   > - c\n  >   >   - d\n  >   >\n  >   >\t  x",
+            "|a\n> - b\n>   > - c\n>   >   - d\n>   >\n>   >\t  x",
+        ),
+        (
+            "- p\n  - |a\n    > - b\n    >   > - c\n    >   >   - d\n    >   >\n    >   >\t  x",
+            "- p\n  |a\n  > - b\n  >   > - c\n  >   >   - d\n  >   >\n  >   >\t  x",
+        ),
+    ]);
+}
