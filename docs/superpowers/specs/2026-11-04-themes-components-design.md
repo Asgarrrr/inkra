@@ -201,7 +201,8 @@ an outside save landing between the read and the rename (milliseconds) is replac
 | a `features` entry names no feature of the catalog (a typo, a core item such as `files`) | the entry switches nothing; one notice per entry, `.inkra/settings.json: "features.backlink" names no feature`. The shell, which holds the catalog, adds it to the read's notices before `SettingsStore` adopts them |
 | a top-level key no setting declares (such as `code_wrap`, for `code_block_wrap`) | the key changes nothing; one notice per key, `.inkra/settings.json: "code_wrap" names no setting`. The declared keys are the ones `settings::parse` takes out of the file's object: no second list. Open question O7 of the feature registry spec |
 
-A notice quotes a key escaped, so a line break in it stays on the banner's one line. The key is
+A notice quotes a key, a theme name and a skipped colour key escaped, so a line break in one
+stays on the banner's one line. The key is
 never clipped: two keys that share a start are two faults. A long key's tail, with the cause,
 is cut by the banner's ellipsis, as for every notice.
 
@@ -210,8 +211,8 @@ shows only the notices the last read did not have. A notice's text names its fil
 its cause, so equal text is the same fault read again. No notice holds two faults: when a read
 has a fault the last did not, the banner shows the read's first fault not told yet. The others
 wait. The next one shows when the banner closes: dismissed, cleared by a landed save, or
-fixed by a reload. A fixed fault with none waiting closes the banner; a settings read never
-closes a banner from elsewhere. One read tells its faults in this order: the named theme file's
+fixed by a reload. A fixed fault with none waiting closes the banner. A banner from elsewhere
+gives way only to a new fault; a fixed fault never closes it. One read tells its faults in this order: the named theme file's
 skipped keys, the `features` entries of the wrong type, the unknown top-level keys in file order,
 the declared keys' faults (`theme`, `code_block_wrap`, `features`), then the undeclared
 `features` entries by id.
