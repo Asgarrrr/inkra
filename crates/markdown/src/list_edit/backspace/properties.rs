@@ -108,10 +108,13 @@ fn committed(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError
 }
 
 /// P0b: `⌫` that judges a candidate commits one, but where P0a rejects every candidate it judged
-/// or a known limit names the refusal.
+/// or a known limit names the refusal; P0a judges the edit it commits.
 fn commits(text: &str, at: usize) -> Result<(), TestCaseError> {
     let (edit, judged) = judging(|| backspace_at(text, at));
-    if edit.is_none() && !judged.is_empty() {
+    if let Some(edit) = &edit {
+        return committed(text, at, edit);
+    }
+    if !judged.is_empty() {
         let rejects =
             |edit: &ListEdit| matches!(committed(text, at, edit), Err(TestCaseError::Fail(_)));
         prop_assert!(
