@@ -571,7 +571,10 @@ an item gives its held lines, children included, to the item its text joins, wit
 to that item's content column (D7). An item's content column is one past its marker when its
 marker line is blank past it (`CommonMark` 5.2). A child list right below the marker line that
 starts past `1` renumbers from `1`, as D4 does for adopted siblings: it cannot interrupt the
-paragraph now above it.
+paragraph now above it. An empty first child keeps its number, since it reads as text there anyway
+(D8), so `↩` then `⌫` on `- a|\n  9. ` gives it back (L3'). The removed item's empty descendants are
+transient, as `⇥`'s moved empty items are, so `- a\n- |\n  - \na` gives `- a|\n  - \na`, where
+the `- ` reads as `a`'s setext underline (L3').
 
 1. **An empty marker line**, whether its item holds other lines or not (`- |`, `1. |`, `- [ ] |`,
    and the `- |` of `- a\n- |\n  - c`). Its held lines go to the item above: its previous sibling,
@@ -1379,7 +1382,9 @@ frozen L3 branch's `notes.rs`, extended).
   a block it ends reads as a paragraph. P0a does not judge the kind of a line a hunk writes a line
   break on past its start: a line the edit splits, and a caret line whose break lands in its
   lead of blanks and `>`s, whose text then moves whole (Known limits, Remaining). Nor does it judge
-  the two lines a removed line break joins, as `⌫` on an empty marker line removes one. P0a also
+  the two lines a removed line break joins, as `⌫` on an empty marker line removes one. For `⌫`,
+  P0a judges the caret's text, which the key keeps past the markup it removes: its leaf kind, its
+  quotes, and its holder, the removed item's heir (L3'). P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.

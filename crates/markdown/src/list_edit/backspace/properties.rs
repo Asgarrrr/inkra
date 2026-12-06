@@ -170,6 +170,22 @@ fn a_held_line_under_a_deeper_paragraph_takes_the_blank_line() {
     committed(text, 12, &edit).unwrap();
 }
 
+/// P0a judges the caret's text, which `⌫` keeps: `b c` may not turn into a lazy line of `1.`, and
+/// `a` may not turn into a table row.
+#[test]
+fn p0a_judges_the_caret_text_by_its_heir_and_its_kind() {
+    for (text, at, marker) in [("1. a\n* b c", 7, 5..7), ("| a |\n| - |\n9. a", 15, 12..15)] {
+        let hunks = vec![hunk(marker, String::new())];
+        let new = apply(text, &hunks);
+        let edit = ListEdit {
+            hunks,
+            caret: ByteOffset::new(at),
+            parsed: parse(&new),
+        };
+        assert!(committed(text, at, &edit).is_err(), "{text:?}");
+    }
+}
+
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
     remove_markup(text, &parse(text), ByteOffset::new(at))
 }
