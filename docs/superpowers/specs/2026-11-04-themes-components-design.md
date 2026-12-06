@@ -207,9 +207,10 @@ is cut by the banner's ellipsis, as for every notice.
 
 A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
 shows only the notices the last read did not have. A notice's text names its file, its key and
-its cause, so equal text is the same fault read again. No notice holds two faults: the banner
-shows one fault, the first of those the last read did not have. The read's other faults wait.
-The next one shows when the banner is dismissed, or when a reload fixes the fault it shows.
+its cause, so equal text is the same fault read again. No notice holds two faults: when a read
+has a fault the last did not, the banner shows the read's first fault not told yet. The others
+wait. The next one shows when the banner closes: dismissed, cleared by a landed save, or
+fixed by a reload.
 A waiting fault that a reload fixes never shows. At launch and ⌘O the last read is none, so every fault
 speaks, one after another. A fault that goes away and comes back speaks again. A dismissed
 notice stays dismissed, and another notice stays, while the files under `.inkra/` keep changing.

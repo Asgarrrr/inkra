@@ -181,10 +181,9 @@ pub(crate) struct SettingsStore {
     file: Settings,
     /// `file`, plus a pick the file has not echoed yet.
     adopted: Settings,
-    /// The last read's notices; a notice's text names its file, key and cause, so equal text is the same fault.
-    faults: Vec<String>,
-    /// The last read's faults not shown yet, next first: the banner holds one at a time.
-    untold: Vec<String>,
+    /// The last read's notices, each with whether the banner, which holds one at a time, has told
+    /// it; a notice's text names its file, key and cause, so equal text is the same fault.
+    faults: Vec<(String, bool)>,
     /// Held: a newer reload drops it, so a stale one never lands.
     reload: Option<Task<()>>,
     /// The last write of the theme; the next one awaits it, so two picks land in order.
@@ -232,23 +231,22 @@ impl SettingsStore {
         );
         merge(&mut self.adopted.features, &self.file.features, features);
         self.file = read;
+        let told = |text: &str| {
+            let fault = self.faults.iter().find(|(fault, _)| fault == text);
+            fault.map(|&(_, told)| told)
+        };
         let fixed = shown.is_some_and(|shown| {
-            self.faults.iter().any(|fault| fault == shown)
-                && !notices.iter().any(|notice| notice == shown)
+            told(shown).is_some() && !notices.iter().any(|notice| notice == shown)
         });
-        let mut untold: Vec<String> = notices
-            .iter()
-            .filter(|notice| !self.faults.contains(notice))
-            .cloned()
+        let new = notices.iter().any(|notice| told(notice).is_none());
+        let faults = notices
+            .into_iter()
+            .map(|notice| {
+                let told = told(&notice).unwrap_or(false);
+                (notice, told)
+            })
             .collect();
-        let new = !untold.is_empty();
-        untold.extend(
-            self.untold
-                .drain(..)
-                .filter(|fault| notices.contains(fault)),
-        );
-        self.untold = untold;
-        self.faults = notices;
+        self.faults = faults;
         if new || fixed {
             self.next_fault()
         } else {
@@ -256,9 +254,11 @@ impl SettingsStore {
         }
     }
 
-    /// The next fault of the last read not shown yet, now shown.
+    /// The last read's first fault not told yet, now told.
     pub(crate) fn next_fault(&mut self) -> Option<String> {
-        (!self.untold.is_empty()).then(|| self.untold.remove(0))
+        let (fault, told) = self.faults.iter_mut().find(|(_, told)| !*told)?;
+        *told = true;
+        Some(fault.clone())
     }
 
     /// Adopts `chosen`, and writes it to `vault` after the previous write.

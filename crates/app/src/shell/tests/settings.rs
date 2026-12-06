@@ -1,5 +1,6 @@
 //! `settings.json` read under one rule: what does not read keeps what was adopted (themes spec, Data flow).
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -242,6 +243,24 @@ fn a_save_failure_stays_over_a_waiting_fault_when_config_changes(cx: &mut TestAp
     visual.run_until_parked();
 
     assert_eq!(notice(&window, &mut visual), Some(failed));
+}
+
+#[gpui::test]
+fn a_waiting_fault_shows_when_a_landed_save_clears_the_banner(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    fs.fail_next_saves("/vault/a.md", 1, ErrorKind::PermissionDenied);
+    open(&window, &mut visual, a);
+    visual.simulate_input("x");
+    wait(&mut visual, AUTOSAVE_DELAY);
+    let failed = notice(&window, &mut visual).expect("a notice");
+    assert!(failed.starts_with("Couldn't save"), "{failed}");
+
+    visual.simulate_input("y");
+    wait(&mut visual, AUTOSAVE_DELAY);
+
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(WRAP_FAULT));
 }
 
 /// Two keys that share a long start are two faults: equal text is the same fault (themes spec, Errors).

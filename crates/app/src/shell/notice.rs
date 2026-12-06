@@ -56,11 +56,19 @@ impl AppShell {
                 .as_ref()
                 .is_some_and(|notice| notice.cleared_by_save == Some(event.id))
             {
-                shell.notice = None;
-                cx.notify();
+                shell.clear_notice(cx);
             }
         })
         .detach();
+    }
+
+    /// Every clear goes through here, so a settings fault still waiting is never stranded.
+    pub(super) fn clear_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        if let Some(fault) = self.settings.next_fault() {
+            self.show_notice(fault, None, cx);
+        }
+        cx.notify();
     }
 
     pub(crate) fn show_notice(
@@ -108,13 +116,7 @@ impl AppShell {
                 .child(
                     IconButton::new("notice-dismiss", IconName::X, "Dismiss")
                         .debug_selector(|| "notice-dismiss".into())
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.notice = None;
-                            if let Some(fault) = shell.settings.next_fault() {
-                                shell.show_notice(fault, None, cx);
-                            }
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(|shell, _, _, cx| shell.clear_notice(cx))),
                 ),
         )
     }
