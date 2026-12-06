@@ -42,15 +42,22 @@ check() {
     fi
   done < "$table"
 
-  listed=$(cut -f1 "$table")
-  while IFS= read -r path; do
-    lines=$(lines_of "$path")
-    # A here-string, not a pipe: see the gpui isolation check in docs/tooling.md.
-    if [ "$lines" -gt "$limit" ] && ! grep -qxF "$path" <<< "$listed"; then
-      echo "ERROR: $path has $lines lines, past $limit and not in $table — split it by concern" >&2
-      failed=1
-    fi
-  done < <(source_files)
+  # One `wc` and one `awk` for every file: a fork per file took ~4 s.
+  local over
+  over=$(source_files | tr '\n' '\0' | xargs -0 wc -l |
+    awk -v limit="$limit" '
+      NR == FNR { listed[$0]; next }
+      {
+        lines = $1
+        path = $0
+        sub(/^ *[0-9]+ /, "", path)
+        if (path != "total" && lines > limit && !(path in listed)) print lines "\t" path
+      }' <(cut -f1 "$table") -)
+  while IFS=$'\t' read -r lines path; do
+    [ -n "$path" ] || continue
+    echo "ERROR: $path has $lines lines, past $limit and not in $table — split it by concern" >&2
+    failed=1
+  done <<< "$over"
 
   return "$failed"
 }
