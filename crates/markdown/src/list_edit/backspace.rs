@@ -45,12 +45,11 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     }
     // Rule 3: the text joins the previous sibling at its content column, or with none stays at
     // the marker's column, under the parent.
-    let above = doc.previous_sibling(item);
-    let heir = above.or_else(|| items[item].parent());
-    let to = above.map_or_else(
-        || doc.marker_indent(item),
-        |above| doc.content_indent(above),
-    );
+    let heir = heir(doc, item);
+    let to = match heir {
+        Some(Heir::Sibling(above)) => doc.content_indent(above),
+        Some(Heir::Parent(_)) | None => doc.marker_indent(item),
+    };
     let mut spaces = Written::past_lead(line.gutter, text, marker);
     spaces.pad_to(to);
     let mut batch = hand_over(&line, item, (heir, to));
@@ -72,13 +71,16 @@ fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<List
         // The parent's marker line is left blank past its marker, so its content starts one past.
         let kind = (Kind::at(doc.text, items[parent].marker.get()), 0);
         let to = line.content_at(doc.marker_indent(parent), kind, " ");
-        let mut batch = hand_over(line, item, (Some(parent), to));
+        let mut batch = hand_over(line, item, (Some(Heir::Parent(parent)), to));
         batch.hunk(hunk(marker..line.range.end, String::new()));
         let (hunks, plan) = batch.written(doc);
         return first_holding(doc, [candidate(hunks, marker, plan)]);
     }
-    let heir = doc.previous_sibling(item).or(parent);
-    let to = heir.map_or_else(|| doc.marker_indent(item), |heir| doc.content_indent(heir));
+    let heir = heir(doc, item);
+    let to = heir.map_or_else(
+        || doc.marker_indent(item),
+        |heir| doc.content_indent(heir.item()),
+    );
     let first = line.range.start == 0;
     let goes = std::iter::once_with(|| {
         // On a note's first line its held lines take no shift.
@@ -121,13 +123,40 @@ fn line_above_is_blank(line: &Line<'_>) -> bool {
         .is_none_or(|end| line.doc.line_at(end).is_blank())
 }
 
+/// Who takes a removed item's lines (D5).
+#[derive(Clone, Copy)]
+enum Heir {
+    Sibling(usize),
+    Parent(usize),
+}
+
+impl Heir {
+    fn item(self) -> usize {
+        match self {
+            Self::Sibling(at) | Self::Parent(at) => at,
+        }
+    }
+}
+
+/// `item`'s previous sibling, else its parent.
+fn heir(doc: Doc<'_>, item: usize) -> Option<Heir> {
+    let parent = || {
+        doc.markdown.structure.items[item]
+            .parent()
+            .map(Heir::Parent)
+    };
+    doc.previous_sibling(item)
+        .map(Heir::Sibling)
+        .or_else(parent)
+}
+
 /// Item `item` removed, `heir` taking its held lines at the indent `to`, its empty descendants
 /// transient (D5, D7, D8).
-fn hand_over(line: &Line<'_>, item: usize, (heir, to): (Option<usize>, Indent)) -> Batch {
+fn hand_over(line: &Line<'_>, item: usize, (heir, to): (Option<Heir>, Indent)) -> Batch {
     let doc = line.doc;
     let items = &doc.markdown.structure.items;
     let mut batch = Batch::default();
-    batch.remove(item, heir);
+    batch.remove(item, heir.map(Heir::item));
     batch.lines(line.held(item), to - doc.content_indent(item));
     let block = items.partition_point(|at| at.marker < items[item].end);
     mark_empty(doc, item + 1..block, &mut batch);
@@ -140,7 +169,7 @@ fn hand_over(line: &Line<'_>, item: usize, (heir, to): (Option<usize>, Indent)) 
 fn restart_child_list(
     line: &Line<'_>,
     item: usize,
-    (heir, to): (Option<usize>, Indent),
+    (heir, to): (Option<Heir>, Indent),
     batch: &mut Batch,
 ) {
     let doc = line.doc;
@@ -156,15 +185,21 @@ fn restart_child_list(
     if right_below && !joins_heirs_list(doc, heir, item, child) {
         let block = items.partition_point(|at| at.marker < items[item].end);
         let by = to - doc.content_indent(item);
-        adopt(doc, child..block, (heir, None), (to, by), batch);
+        adopt(
+            doc,
+            child..block,
+            (heir.map(Heir::item), None),
+            (to, by),
+            batch,
+        );
     }
 }
 
 /// Whether the child list starting at `child` goes on the list the heir's block ends with: the
 /// previous sibling's last child list, of one kind, with only blank lines between.
-fn joins_heirs_list(doc: Doc<'_>, heir: Option<usize>, item: usize, child: usize) -> bool {
+fn joins_heirs_list(doc: Doc<'_>, heir: Option<Heir>, item: usize, child: usize) -> bool {
     let items = &doc.markdown.structure.items;
-    let Some(heir) = heir.filter(|&heir| items[item].parent() != Some(heir)) else {
+    let Some(Heir::Sibling(heir)) = heir else {
         return false;
     };
     let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
