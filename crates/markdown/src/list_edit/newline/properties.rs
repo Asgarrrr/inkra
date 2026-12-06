@@ -8,11 +8,11 @@ use inkra_text::{ByteOffset, Hunk};
 use proptest::prelude::*;
 
 use super::continue_list;
-use crate::list_edit::check::COPIES;
+use crate::list_edit::check::judging;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Key, Limit, blocks, caret_item, containers, is_fallback_line, kinds_kept, known_limit,
-    opens_fallback, oracle, outdented, quotes_kept, relaxed, required,
+    blocks, caret_item, containers, is_fallback_line, kinds_kept, opens_fallback, oracle,
+    outdented, quotes_kept, relaxed, required,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
@@ -217,29 +217,32 @@ fn committed(
     Ok(new)
 }
 
-/// P0b and P1's continue half: `↩` refuses only on a Known limit, and at a marker line's end
-/// past text it commits rule 6, whose new item P4 checks.
+/// P0b and P1's continue half: `↩` refuses only where P0a rejects every candidate or a Known
+/// limit's predicate names the refusal, and at a marker line's end past text it commits rule 6,
+/// whose new item P4 checks.
 fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     let markdown = parse(text);
-    COPIES.set(0);
-    let edit = continue_list(text, &markdown, ByteOffset::new(caret));
+    let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
     let past_text = past_text_at_end(text, &markdown, caret);
     let Some(edit) = edit else {
-        let limit = known_limit(text, caret, Key::Enter);
-        // A fallback item above a blank line is an empty item above one too.
-        let known = splits_opener(text, caret)
+        let unsound = judged.iter().all(|edit| {
+            matches!(
+                committed(text, &markdown, caret, edit),
+                Err(TestCaseError::Fail(_))
+            )
+        });
+        let known = unsound
+            || splits_opener(text, caret)
             || splits_fence(text, &markdown, caret)
             || blank_under_empty_marker(text, &markdown, caret)
-            || unheld_quoted_code(text, &markdown, caret)
-            || limit == Some(Limit::EmptyAboveBlank);
+            || unheld_quoted_code(text, &markdown, caret);
         // Where `↩` leaves an empty marker line above a fallback line or its paragraph; P1 holds
         // elsewhere.
         let opens_below = fallback_opens_above_held(text, &markdown, caret)
-            || limit == Some(Limit::ParagraphBelowFallback)
             || code_below(text, &markdown, caret)
             || splits_unread_box(text, &markdown, caret);
         prop_assert!(
-            COPIES.get() == 0 || known && !past_text || opens_below,
+            judged.is_empty() || known && !past_text || opens_below,
             "{:?} at {} refused",
             text,
             caret

@@ -21,7 +21,6 @@ fn command(key: Key) -> Command {
 #[test]
 fn each_known_limit_refuses_with_its_cause_named() {
     for (key, text, caret, limit) in [
-        (Key::Tab, "- b\n- \n\n  c", 6, Limit::EmptyAboveBlank),
         (Key::Tab, "1. a\n2. \nz", 8, Limit::EmptyUnderParagraph),
         (
             Key::ShiftTab,
@@ -69,12 +68,6 @@ fn each_known_limit_refuses_with_its_cause_named() {
             9,
             Limit::LineBelowJoins,
         ),
-        (
-            Key::ShiftTab,
-            "1. p\n   - a\n   123)     x\n       x",
-            10,
-            Limit::MarkerNarrows,
-        ),
     ] {
         COPIES.set(0);
         let edit = command(key)(text, &parse(text), at(caret)..at(caret));
@@ -82,21 +75,36 @@ fn each_known_limit_refuses_with_its_cause_named() {
         assert_eq!(COPIES.get(), 1, "{text:?}: judged no candidate");
         assert_eq!(known_limit(text, caret, key), Some(limit), "{text:?}");
     }
-    for (text, caret, limit) in [
-        ("para\n* \n    x", 7, Limit::ParagraphBelowFallback),
-        ("- a\n  * \nlazy", 7, Limit::ParagraphBelowFallback),
-        // D3 ends the top-level empty item, so the fence past the blank line goes into `a`.
-        (
-            "- a\n- a\n- \n\n  ```\n  x\n  ```",
-            10,
-            Limit::EmptyAboveBlank,
-        ),
+}
+
+/// The Known limits whose predicate P0b dropped, P0a rejecting every candidate they refuse, each on
+/// its example: the key judges a candidate and writes nothing.
+#[test]
+fn each_known_limit_without_a_predicate_refuses() {
+    // An empty item above a blank line; a marker `⇧⇥` narrows.
+    for (key, text, caret) in [
+        (Key::Tab, "- b\n- \n\n  c", 6),
+        (Key::ShiftTab, "1. p\n   - a\n   123)     x\n       x", 10),
     ] {
+        COPIES.set(0);
+        let edit = command(key)(text, &parse(text), at(caret)..at(caret));
+        assert_eq!(edit, Some(ItemEdit::Nothing), "{text:?}");
+        assert_eq!(COPIES.get(), 1, "{text:?}: judged no candidate");
+    }
+    // A fallback item whose paragraph goes on; D3 ends the top-level empty item, so the fence past
+    // the blank line goes into `a`.
+    for (text, caret) in [
+        ("para\n* \n    x", 7),
+        ("- a\n  * \nlazy", 8),
+        ("- a\n- a\n- \n\n  ```\n  x\n  ```", 10),
+    ] {
+        COPIES.set(0);
         assert_eq!(
-            known_limit(text, caret, Key::Enter),
-            Some(limit),
+            continue_list(text, &parse(text), at(caret)),
+            None,
             "{text:?}"
         );
+        assert!(COPIES.get() > 0, "{text:?}: judged no candidate");
     }
 }
 
@@ -139,7 +147,6 @@ fn a_known_limit_holds_only_where_its_cause_does() {
             continue_list(text, &parse(text), at(caret)).is_some(),
             "{text:?}"
         );
-        assert_eq!(known_limit(text, caret, Key::Enter), None, "{text:?}");
     }
 }
 

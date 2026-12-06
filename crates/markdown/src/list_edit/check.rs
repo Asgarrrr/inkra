@@ -205,6 +205,16 @@ pub(super) fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown> {
         markdown: &parsed,
     };
     #[cfg(test)]
+    JUDGED.with_borrow_mut(|judged| {
+        if let Some(judged) = judged {
+            judged.push(ListEdit {
+                hunks: candidate.hunks.clone(),
+                caret: candidate.caret,
+                parsed: parsed.clone(),
+            });
+        }
+    });
+    #[cfg(test)]
     if DIFFERENTIAL.get() {
         differential::same_verdict(doc, new, candidate);
     }
@@ -332,6 +342,18 @@ thread_local! {
     /// The old span of each window the judge read, for the tests that bound it.
     pub(super) static WINDOWS: std::cell::RefCell<Vec<std::ops::Range<usize>>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// Each candidate the judge read, as the edit it makes, while `judging` collects them.
+    static JUDGED: std::cell::RefCell<Option<Vec<ListEdit>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// What `press` returns, and each candidate the judge read on the way, so P0b can ask P0a about a
+/// refused one.
+#[cfg(test)]
+pub(super) fn judging<T>(press: impl FnOnce() -> T) -> (T, Vec<ListEdit>) {
+    JUDGED.set(Some(Vec::new()));
+    let pressed = press();
+    (pressed, JUDGED.take().unwrap_or_default())
 }
 
 #[cfg(test)]

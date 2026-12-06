@@ -7,7 +7,7 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 
 use super::{indent_items, outdent_items};
-use crate::list_edit::check::COPIES;
+use crate::list_edit::check::judging;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Key, Read, blocks, caret_item, containers, empty_above_blank, indented, is_fallback_line,
@@ -208,21 +208,37 @@ fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError>
     structure(text, at, edit, want)
 }
 
-/// P0b: a key that builds a candidate commits it with one parse, but on a known limit.
+/// Whether P0a fails a candidate `key` makes at `at`. P0a reads no blank caret line, whose holder
+/// it may read other than D1's.
+fn rejects(key: Key, text: &str, at: usize, edit: &ListEdit) -> bool {
+    if is_blank(text, line_start(text, at)) {
+        return false;
+    }
+    let means = if key == Key::Tab {
+        indents(text, at, edit)
+    } else {
+        outdents(text, at, edit)
+    };
+    matches!(means, Err(TestCaseError::Fail(_)))
+}
+
+/// P0b: a key that builds a candidate commits it with one parse, but where P0a rejects the
+/// candidate or a known limit names the refusal.
 fn commits(key: Key, text: &str, at: usize) -> Result<(), TestCaseError> {
     let command = if key == Key::Tab {
         indent_items
     } else {
         outdent_items
     };
-    COPIES.set(0);
-    match command(text, &parse(text), caret(at)) {
+    let (edit, judged) = judging(|| command(text, &parse(text), caret(at)));
+    match edit {
         Some(ItemEdit::Edit(_)) => {
-            prop_assert_eq!(COPIES.get(), 1, "{:?} at {}", text, at);
+            prop_assert_eq!(judged.len(), 1, "{:?} at {}", text, at);
         }
-        Some(ItemEdit::Nothing) if COPIES.get() > 0 => {
+        Some(ItemEdit::Nothing) if !judged.is_empty() => {
             prop_assert!(
-                known_limit(text, at, key).is_some(),
+                judged.iter().all(|edit| rejects(key, text, at, edit))
+                    || known_limit(text, at, key).is_some(),
                 "{:?} at {} refused",
                 text,
                 at
@@ -285,6 +301,29 @@ fn a_refusal_on_a_held_line_is_known_by_its_items_marker_line() {
             Some(ItemEdit::Nothing)
         );
         commits(Key::Tab, text, at).unwrap();
+    }
+}
+
+/// A refusal whose candidate P0a rejects is right with no known limit named (the 2026-12-06
+/// re-review's seeds, which no limit's predicate reads).
+#[test]
+fn a_refusal_whose_candidate_p0a_rejects_needs_no_limit() {
+    for (text, at) in [
+        (
+            "9. [x] \n   1. [ ] b c\n   10. \n\t   b c\n   99. [x] a\n\t   b c",
+            19,
+        ),
+        ("- a\n  - a\n  a\n  - \n    a\n  9. a", 4),
+        ("- a\n  - a\n  a\n  * \n  9. a", 4),
+        ("* a\n* \n| a |\n| - |", 4),
+        ("1. a\n1. \n   - \n\n     a\n   a\n- > q\n  >\n  > r", 5),
+        (
+            "- > q\n  >\n  > r\n  - > q\n    >\n    > r\n    - a\n    * \n| a |\n| - |",
+            38,
+        ),
+    ] {
+        commits(Key::Tab, text, at).unwrap();
+        commits(Key::ShiftTab, text, at).unwrap();
     }
 }
 

@@ -1,5 +1,6 @@
-//! The known limits where `⇥`, `⇧⇥` and `↩` refuse, each as the oracle reads its cause (list
-//! editing spec, Known limits): P0b lets a key refuse only on one of them.
+//! The known limits where `⇥` and `⇧⇥` refuse a candidate P0a cannot judge wrong, each as the
+//! oracle reads its cause (list editing spec, Known limits): P0b lets a key refuse such a
+//! candidate only on one of them.
 
 use std::ops::Range;
 
@@ -7,8 +8,8 @@ use pulldown_cmark::{Event, Parser, Tag};
 
 use super::leaves::{Block, blocks, last_byte, line_kind};
 use super::{
-    Read, caret_item, containers, empty_above_blank, empty_line_above_blank, is_empty_item,
-    is_fallback_line, line_end, line_start, oracle, parent, previous_sibling, subtree,
+    Read, caret_item, containers, is_fallback_line, line_end, line_start, oracle, parent,
+    previous_sibling, subtree,
 };
 use crate::cmark::options;
 
@@ -17,14 +18,12 @@ use crate::cmark::options;
 pub(in crate::list_edit) enum Key {
     Tab,
     ShiftTab,
-    Enter,
 }
 
-/// A refusal the spec's Known limits name, one variant per entry.
+/// A Known limit with a predicate: one that names refusals of candidates P0a accepts, or on blank
+/// caret lines, which P0a does not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::list_edit) enum Limit {
-    /// An empty item above a blank line holds nothing past it, since the parse ends it there.
-    EmptyAboveBlank,
     /// An empty item a move leaves right under a paragraph reads as its text, so the line below
     /// goes on with that paragraph, or turns into text.
     EmptyUnderParagraph,
@@ -39,9 +38,6 @@ pub(in crate::list_edit) enum Limit {
     /// The first line below the moved block keeps its column, which the moved block reaches once
     /// moved: it goes into the new parent, or into the block's last item or indented code.
     LineBelowJoins,
-    /// A marker `⇧⇥` rewrites narrower moves its item's content column left, so the line below its
-    /// block goes into the item.
-    MarkerNarrows,
 }
 
 /// The known limit `key` at byte `at` of `text` meets, when it meets one.
@@ -49,42 +45,12 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
     let (items, quotes) = oracle(text);
     let blocks = blocks(text);
     let line = line_start(text, at);
-    let fallback = is_fallback_line(text, &items, &blocks, line);
-    if key == Key::Enter {
-        // D3's `↩` on a nested empty item, a fallback item's included, moves it as `⇧⇥` does: the
-        // item would take the lines past the blank line. On a top-level one it ends the item, so
-        // the line past the blank line goes into the item above.
-        let opening = items
-            .iter()
-            .rposition(|item| line_start(text, item.marker) == line);
-        let takes = opening.is_some_and(|at| {
-            empty_above_blank(text, &items, at)
-                && match parent(&items, at) {
-                    Some(_) => rest(text, &items, at).is_some(),
-                    None => joins_above(text, &items, line),
-                }
-        });
-        return [
-            (
-                Limit::EmptyAboveBlank,
-                takes
-                    || opening.is_none()
-                        && caret_item(text, &items, line).is_some()
-                        && fallback_above_blank(text, &items, line),
-            ),
-            (
-                Limit::ParagraphBelowFallback,
-                fallback && goes_on(text, &blocks, line),
-            ),
-        ]
-        .into_iter()
-        .find_map(|(limit, holds)| holds.then_some(limit));
-    }
     // On a blank line the key moves the line's holder (D1): the limit is the one met at its marker.
     if is_blank(&text[line..line_end(text, line)]) {
         return caret_item(text, &items, line)
             .and_then(|holder| known_limit(text, items[holder].marker, key));
     }
+    let fallback = is_fallback_line(text, &items, &blocks, line);
     let outdent = key == Key::ShiftTab;
     // The item that moves: a fallback item on its own line, else the caret item.
     let item = caret_item(text, &items, line).filter(|_| !fallback);
@@ -93,18 +59,6 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
     let adopted = item
         .filter(|_| outdent)
         .and_then(|item| adopted(&items, item));
-    let above_blank = match (key, item) {
-        // The line past the blank line goes into the new parent.
-        (Key::Tab, Some(item)) => {
-            empty_line_above_blank(text, &items, marker_line)
-                && line_below_joins(text, &items, &blocks, key, item)
-        }
-        // The item would take the lines past the blank line in its parent.
-        (_, Some(item)) => {
-            empty_line_above_blank(text, &items, marker_line) && rest(text, &items, item).is_some()
-        }
-        (_, None) => fallback_above_blank(text, &items, line),
-    };
     let owner = |item: usize| previous_sibling(&items, item);
     let under_paragraph = match (key, item) {
         (Key::Tab, Some(item)) => owner(item).is_some_and(|owner| {
@@ -124,7 +78,6 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
         _ => false,
     };
     [
-        (Limit::EmptyAboveBlank, above_blank),
         (Limit::EmptyUnderParagraph, under_paragraph),
         (
             Limit::ParagraphBelowFallback,
@@ -139,47 +92,9 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
             Limit::LineBelowJoins,
             item.is_some_and(|item| line_below_joins(text, &items, &blocks, key, item)),
         ),
-        (
-            Limit::MarkerNarrows,
-            outdent && item.is_some_and(|item| narrows(text, &items, item)),
-        ),
     ]
     .into_iter()
     .find_map(|(limit, holds)| holds.then_some(limit))
-}
-
-/// Whether the line starting at `line` is a fallback item above a blank line with a line past the
-/// blank lines in its holder, which the item, once it opens, cannot hold.
-fn fallback_above_blank(text: &str, items: &[Read], line: usize) -> bool {
-    let holder = |line: usize| {
-        items.iter().rposition(|item| {
-            item.gutter && line_start(text, item.marker) < line && line < item.end
-        })
-    };
-    empty_line_above_blank(text, items, line)
-        && first_line_from(text, line_end(text, line) + 1)
-            .is_some_and(|next| holder(next) == holder(line))
-}
-
-/// Whether the first non-blank line past the line starting at `line` would go into the top-level
-/// item whose block holds the last non-blank line above, were `line` blank: it stands at that
-/// item's content column or past it, and that item does not hold it.
-fn joins_above(text: &str, items: &[Read], line: usize) -> bool {
-    let root = last_line_before(text, line).and_then(|above| {
-        items.iter().position(|item| {
-            item.depth == 0 && line_start(text, item.marker) <= above && above < item.end
-        })
-    });
-    // An empty item whose block is its marker line alone ends at a blank line too.
-    let root = root.filter(|&root| {
-        !is_empty_item(text, items, root)
-            || items[root].end > line_end(text, items[root].marker) + 1
-    });
-    let next = first_line_from(text, line_end(text, line) + 1);
-    root.zip(next).is_some_and(|(root, next)| {
-        column(text, lead_end(text, next)) >= content_column(text, &items[root])
-            && next >= items[root].end
-    })
 }
 
 /// The sibling right below item `at`'s block, which `⇧⇥` on `at` makes its first child.
@@ -412,42 +327,6 @@ fn line_below_joins(
             .and_then(|byte| blocks.iter().find(|(range, _)| range.contains(&byte)))
             .is_some_and(|(range, _)| fenced(text, range));
     holder == Some(parent) && column > content_column(text, &items[parent]) && (deeper || code)
-}
-
-/// Whether `⇧⇥` on item `at` rewrites a marker, its own or an adopted sibling's, that the line
-/// right past its block stands under: left of its content column, but no further left than the
-/// marker can narrow, to one character before its delimiter.
-fn narrows(text: &str, items: &[Read], at: usize) -> bool {
-    let Some(parent) = items[..at]
-        .iter()
-        .rposition(|item| item.depth + 1 == items[at].depth)
-    else {
-        return false;
-    };
-    let siblings = (at..items.len())
-        .take_while(|&item| items[item].depth >= items[at].depth)
-        .filter(|&item| items[item].depth == items[at].depth);
-    siblings.into_iter().any(|sibling| {
-        let block = subtree(items, sibling);
-        let end = block.fold(0, |far, item| far.max(items[item].end));
-        let next = first_line_from(text, line_start(text, end.min(text.len())))
-            .filter(|&next| next < items[parent].end.min(text.len()));
-        let marker = &text[items[sibling].marker..line_end(text, items[sibling].marker)];
-        let width = marker.find([' ', '\t']).unwrap_or(marker.len());
-        let content = content_column(text, &items[sibling]);
-        next.is_some_and(|next| {
-            let quotes = text[line_start(text, items[sibling].marker)..items[sibling].marker]
-                .matches('>')
-                .count();
-            let column = text_column(text, next, quotes);
-            column < content && column + width > content
-        })
-    })
-}
-
-/// The column of the first non-blank byte of the line starting at `line` past `quotes` `>`s.
-fn text_column(text: &str, line: usize, quotes: usize) -> usize {
-    column(text, quoted_rest(text, line, quotes))
 }
 
 /// The first non-blank byte of the line starting at `line` past `quotes` `>`s.
