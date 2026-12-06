@@ -576,6 +576,14 @@ paragraph now above it. An empty first child keeps its number, since it reads as
 transient, as `⇥`'s moved empty items are, so `- a\n- |\n  - \na` gives `- a|\n  - \na`, where
 the `- ` reads as `a`'s setext underline (L3').
 
+The renumbering deviates from that sentence in two ways (L3'). Where no paragraph stands above the
+list, nothing renumbers: rule 1's first candidate after a blank line, its second candidate, and an
+empty item on its parent's marker line. So `- a\n\n- |\n  3. c` gives `- a\n|\n  3. c`. And the
+list renumbers below any text the edit leaves, not only a paragraph: `- a\n- |# h\n  3. c` gives
+`- a\n  # h\n  1. c`, where `3.` could stay under the heading (Open question 23). A list that goes
+on the heir's last list of its kind keeps its numbers: `- a\n  1. x\n- |\n  3. c` gives
+`- a\n  1. x|\n  3. c` (R1).
+
 1. **An empty marker line**, whether its item holds other lines or not (`- |`, `1. |`, `- [ ] |`,
    and the `- |` of `- a\n- |\n  - c`). Its held lines go to the item above: its previous sibling,
    else its parent, else the removed marker's column.
@@ -2049,7 +2057,10 @@ are not built.
 - 2026-12-06: L3', `⌫` on the judge. Two of L3's Known limits commit now. `uninterruptible_below`
   with an empty item below commits through D8's exemption: the text reads as a setext heading over
   the bare marker until that item gets text. `lazy_under_deeper` takes rule 1's second candidate,
-  which keeps the line blank.
+  which keeps the line blank. Condition 4 now starts past the lines of removed items
+  (`bounds.rs`, `.chain(removed)`). That reaches `↩` too: D3's exit names its item in
+  `Plan::removed` (`plans::removed`). The xdiff of shape A covered both changes together: 2 `↩` rows
+  changed, both now commits P0a accepts.
 
 ## Deviations
 
@@ -2162,7 +2173,10 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
 - From L3, gone on L3': D5's rule 3 leaves text that an empty item below cannot interrupt, as
   `- |b\n  - \n  - c`, which gives `|b\n- \n- c`. The parse reads `b` over the bare `- ` as a
   setext heading, as D8's first reading says, until the item gets text; the judge's one exemption
-  accepts it, and so does P0a (`text_over_an_empty_item_commits_through_the_d8_exemption`).
+  accepts it, and so does P0a (`text_over_an_empty_item_commits_through_the_d8_exemption`). That
+  holds for an empty child only. An empty next sibling still refuses: only the removed item's
+  descendants are transient, so `- |b\n- ` and `> 9. |a\n> 1. ` take the plain key, and P0a accepts
+  the candidates refused there. Their class is decided with the other refusals.
 - From L3, gone on L3': a held line D5's rule 1 moves under a deeper paragraph would continue it
   lazily. Rule 1's second candidate keeps the line blank, so `- a\n  - b\n- |\n  c` gives
   `- a\n  - b\n|\n  c` (`a_held_line_under_a_deeper_paragraph_takes_the_blank_line`).
@@ -2274,6 +2288,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
 - A tab right after a moved descendant's marker can count fewer columns once its block shifts:
   only the markers a command rewrites read their blanks anew (L2 amendment 6). Where that changes
   the structure, the judge refuses the edit; elsewhere the text only moves.
+- `⌫` rule 2 can bring a box back: `- [x] |[ ] b` gives `- [ ] b`, where the literal `[ ] ` turns
+  into a box. The judge does not compare boxes. The edit is the one rule 2 specifies.
 
 ## Deferred
 
@@ -2405,3 +2421,12 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     lines, `⌫` on it leaves the caret at the end of the last blank line, not at the text `↩` was
     pressed after. The default is no travel across blank lines: a second `⌫` removes the blank
     line. Open: whether `⌫` should bring the caret back to that text.
+23. **`⌫` renumbers a child list under text that is no paragraph** (for L4). The list right below
+    the removed marker line restarts at `1` under any text the edit leaves: `- a\n- |# h\n  3. c`
+    gives `- a\n  # h\n  1. c`, though `3.` could stay under the heading (D5). L4 owns the numbers
+    and decides. The behaviour stays until then.
+24. **`⌫` on a bare marker** (for the owner). On `para\n-|` and `- a\n-|`, the text start is the
+    line's end, so the line goes with the `\n` before it (D5 rule 1, D8). A user who just typed `-`
+    may expect one byte to go. Recommendation: keep D5 as written, the same as for `- |`. The plain
+    key would leave `para\n|`, the blank line rule 1's second candidate leaves, and rule 1 tries
+    its first candidate before it.
