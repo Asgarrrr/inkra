@@ -185,7 +185,7 @@ fn anchor(line: &Line<'_>) -> usize {
 
 /// How many quotes hold `line`'s text: those its gutter counts, and those inside its innermost
 /// item, the one its own text opens included.
-fn quotes(line: &Line<'_>) -> usize {
+pub(super) fn quotes(line: &Line<'_>) -> usize {
     line.gutter.map_or(0, |gutter| gutter.depth) + line.text_quotes()
 }
 

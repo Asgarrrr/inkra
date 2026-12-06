@@ -226,12 +226,12 @@ fn one_item(marker: usize) -> Plan {
     }
 }
 
-/// The quote keeps its opener's offset but moves into the item: no leading `>` nests it now. One
-/// quote still holds `a`'s text, the one the item's text opens, so the lines hold.
+/// The added item wraps the quote: one quote still holds `a`'s text, so condition 2 holds; the
+/// order of the containers is no condition's, and `a`'s holder is the item the plan adds.
 #[test]
-fn a_quote_that_loses_its_nesting_fails_the_quotes_alone() {
+fn a_quote_an_added_item_wraps_keeps_its_nesting() {
     let wrapped = candidate(vec![edit(0..0, "- ")], one_item(0));
-    assert_eq!(fails("> a", &wrapped), [2]);
+    assert_eq!(fails("> a", &wrapped), Vec::<u8>::new());
 }
 
 #[test]

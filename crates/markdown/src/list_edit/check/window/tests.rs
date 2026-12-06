@@ -111,8 +111,8 @@ fn a_line_in_another_quote_depth_does_not_end_it() {
     assert_eq!(agreed(text, vec![edit(14..14, "> ")], plan), [2, 3, 4]);
 }
 
-/// `b` leaves the removed item, so the quote below it opens at the top level; `c` stays in one
-/// quote.
+/// `b` leaves the removed item, so the quote below it opens at the top level, as the plan means;
+/// `c` stays in one quote, so the result holds.
 #[test]
 fn a_line_another_item_holds_does_not_end_it() {
     let removed = Removed {
@@ -125,7 +125,7 @@ fn a_line_another_item_holds_does_not_end_it() {
     };
     assert_eq!(
         agreed("- a\n\n  b\n\n  > c", vec![edit(0..2, "")], plan),
-        [2]
+        Vec::<u8>::new()
     );
 }
 
@@ -139,7 +139,8 @@ fn a_line_a_quote_in_its_item_holds_does_not_end_it() {
     );
 }
 
-/// The added `p` holds `x`, so the quote below lands in `p`, not at the top level.
+/// The added `p` holds `x`, so the quote below lands in `p`, not at the top level: its line's
+/// holder changes.
 #[test]
 fn a_line_under_more_items_does_not_end_it() {
     let added = Added {
@@ -160,7 +161,7 @@ fn a_line_under_more_items_does_not_end_it() {
         ..Plan::default()
     };
     let text = "  - x\n\n    e\n\n  > q";
-    assert_eq!(agreed(text, vec![edit(0..0, "- p\n")], plan), [2, 3]);
+    assert_eq!(agreed(text, vec![edit(0..0, "- p\n")], plan), [3]);
 }
 
 /// The added `p` takes `e` and `z` from `x`, which the plan does not say.
@@ -182,11 +183,12 @@ fn a_line_another_item_of_one_width_holds_does_not_end_it() {
     assert_eq!(agreed(text, vec![edit(5..7, "- ")], plan), [1]);
 }
 
-/// The wider marker leaves `> c` out of the item, so it opens at the top level.
+/// The wider marker leaves `> c` out of the item, so it opens at the top level: its line's holder
+/// changes.
 #[test]
 fn a_line_in_an_item_of_another_width_does_not_end_it() {
     let text = "- a\n\n    b\n\n  > c";
-    assert_eq!(agreed(text, vec![edit(1..1, " ")], Plan::default()), [2, 3]);
+    assert_eq!(agreed(text, vec![edit(1..1, " ")], Plan::default()), [3]);
 }
 
 /// The item's content starts at column 5 in both, but 3 columns past its quote part's end in the

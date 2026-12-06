@@ -1041,7 +1041,12 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    line to its containers and its leaf kind, the lines below a fallback line included.
 2. **The quotes.** The result's quote openers are the old ones mapped, less those whose opener a
    hunk replaces, and the ones the plan opens (`Plan::opened`). Each old one is nested as deep as
-   before (`Structure::quotes`); a planned one's nesting is not compared (J1 amendment 1).
+   before (`Structure::quotes`); a planned one's nesting is not compared (J1 amendment 1). A
+   quote's nesting counts every quote that holds its line's text, leading or opened in an item's
+   text, less those opening past it on its line (L3'), so `⌫` on `- |> q` gives `> q`. The order
+   of a line's containers is no condition's: condition 3 catches a quote that leaves or enters an
+   item, by the line's holder. A swap of `> - a` for `- > a` passes condition 2; no command was
+   found to build one (Open question, L3').
 3. **The lines.** Every kept line keeps its leaf kind and the quotes that hold it: the ones its
    gutter counts (`Gutter::depth`), and the ones that open inside its innermost item, which no
    gutter counts (D2, the inner quote part). On a marker line that item is the one opening there,

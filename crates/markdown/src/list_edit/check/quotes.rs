@@ -5,10 +5,10 @@ use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
-use super::Check;
 use super::cursors::{Below, span};
-use crate::list_edit::Doc;
-use crate::spans::line_start;
+use super::{Check, lines};
+use crate::list_edit::{Doc, Line};
+use crate::spans::{line_end, line_start};
 use crate::splice::Map;
 
 impl Check<'_> {
@@ -71,14 +71,21 @@ impl<'a> Nesting<'a> {
         }
     }
 
-    /// A quote's nesting: its `>`'s place among its line's leading `>`s, counted from 1; 0 for a
-    /// quote that is no leading one.
+    /// A quote's nesting: the quotes that hold its line's text, leading or opened in an item's
+    /// text, less those that open past it on its line.
     fn of(&mut self, quote: usize) -> usize {
-        let line = line_start(self.doc.text, quote);
-        self.gutters
-            .first_from(line)
-            .filter(|gutter| gutter.range.start.get() == line)
-            .and_then(|gutter| gutter.quotes.iter().position(|&at| at.get() == quote))
-            .map_or(0, |at| at + 1)
+        let text = self.doc.text;
+        let range = line_start(text, quote)..line_end(text, quote);
+        let gutter = self
+            .gutters
+            .first_from(range.start)
+            .filter(|gutter| gutter.range.start.get() == range.start);
+        let quotes = &self.doc.markdown.structure.quotes;
+        let past = quotes.partition_point(|at| at.start.get() <= quote);
+        let later = quotes[past..]
+            .iter()
+            .take_while(|at| at.start.get() < range.end)
+            .count();
+        lines::quotes(&Line::new(self.doc, range, gutter)).saturating_sub(later)
     }
 }
