@@ -42,11 +42,14 @@ const MARKERS: [&str; 8] = ["-", "*", "1.", "9.", "10.", "99.", "1)", "123)"];
 const FENCE: &str = "```";
 
 /// The texts that open a block of their own, or under a text line change it (`===` and `---` are
-/// setext underlines there), written with no box, and multi-byte text; with `Row::Table`, the block
+/// setext underlines there), and multi-byte text; with `Row::Table` and `BOXED_MARKER`, the block
 /// forms.
 const BLOCKS: [&str; 10] = [
     "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x", "ça é",
 ];
+
+/// An item text, always after a box, that opens a list once the box is gone.
+const BOXED_MARKER: &str = "- b";
 
 /// The block forms a moved line can land in or end: an HTML block, a closed and an open fence, and
 /// indented code; with `Row::Table`, tables.
@@ -87,6 +90,9 @@ fn row(markers: &[&'static str], forms: Forms) -> impl Strategy<Value = Row> {
     let mut lines = texts.clone();
     texts.extend(blocks);
     lines.extend(blocks);
+    if !blocks.is_empty() {
+        texts.push(BOXED_MARKER);
+    }
     let text = prop::sample::select(texts);
     let marker = prop::sample::select(markers.to_vec());
     let task = prop::sample::select(vec!["", "", "[ ] ", "[x] "]);
@@ -95,8 +101,8 @@ fn row(markers: &[&'static str], forms: Forms) -> impl Strategy<Value = Row> {
     prop_oneof![
         u32::from(forms.quoted_items) => (0..4usize, marker.clone(), quote.clone())
             .prop_map(|(level, marker, lines)| Row::QuotedItem(level, marker, lines)),
-        4 => (0..4usize, marker, task, text).prop_map(move |(level, marker, task, text)| {
-            let task = if blocks.contains(&text) { "" } else { task };
+        4 => (0..4usize, marker, task, text).prop_map(|(level, marker, task, text)| {
+            let task = if text == BOXED_MARKER && task.is_empty() { "[ ] " } else { task };
             Row::Item(level, marker, task, text)
         }),
         2 => (1..4usize, prop::sample::select(lines.clone()))

@@ -63,7 +63,7 @@ fn meant(text: &str, at: usize) -> Option<Vec<Read>> {
 }
 
 /// The caret's text, where the edit keeps it, keeps its quotes and goes to the removed item's heir:
-/// its previous sibling, else its parent (D5).
+/// its previous sibling, else its parent (D5). With no item removed it keeps its holders.
 fn text_held(text: &str, at: usize, edit: &ListEdit, new: &str) -> Result<(), TestCaseError> {
     let rest = &text[at..line_end(text, at)];
     let Some(last) = rest.rfind(|c: char| !c.is_whitespace()).map(|len| at + len) else {
@@ -71,20 +71,23 @@ fn text_held(text: &str, at: usize, edit: &ListEdit, new: &str) -> Result<(), Te
     };
     let gone =
         |hunk: &inkra_text::Hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last);
-    let (items, _) = oracle(text);
-    let Ok(Some(item)) = removed(text, &items, at) else {
-        return Ok(());
-    };
     if edit.hunks.iter().any(gone) {
         return Ok(());
     }
-    let heir = previous_sibling(&items, item).or_else(|| parent(&items, item));
-    let meant = heir.map_or(0, |heir| items[heir].depth + 1);
-    let (quotes, _) = containers(text, line_start(text, at));
+    let (items, _) = oracle(text);
+    let held = containers(text, line_start(text, at));
+    let meant = match removed(text, &items, at) {
+        Ok(Some(item)) => {
+            let heir = previous_sibling(&items, item).or_else(|| parent(&items, item));
+            (held.0, heir.map_or(0, |heir| items[heir].depth + 1))
+        }
+        Ok(None) => held,
+        Err(()) => return Ok(()),
+    };
     let to = line_start(new, landing(edit, last));
     prop_assert_eq!(
         containers(new, to),
-        (quotes, meant),
+        meant,
         "the caret's text of {:?} at {} gave {:?}",
         text,
         at,
@@ -184,6 +187,31 @@ fn p0a_judges_the_caret_text_by_its_heir_and_its_kind() {
         };
         assert!(committed(text, at, &edit).is_err(), "{text:?}");
     }
+}
+
+/// Rule 2 keeps the item, so P0a judges the caret's text by its own quotes and holder: removing
+/// the box may not turn `> q` into a quote.
+#[test]
+fn p0a_judges_the_text_past_a_removed_box() {
+    let text = "- [x] > q";
+    let hunks = vec![hunk(2..6, String::new())];
+    let new = apply(text, &hunks);
+    let edit = ListEdit {
+        hunks,
+        caret: ByteOffset::new(2),
+        parsed: parse(&new),
+    };
+    assert!(committed(text, 6, &edit).is_err(), "{new:?}");
+}
+
+/// A hole of the present oracle, outside L3': `holders_kept` counts the item that opens in the
+/// quote the removed item held, so it rejects the commit. The adopted oracle's rule settles it.
+#[test]
+fn known_hole_an_item_in_a_quote_the_removed_item_held() {
+    let text = "99. \\[x]\n    ===\n \t>- ça é";
+    let edit = backspace_at(text, 4).expect("a commit");
+    assert_eq!(edited(text, &edit).0, "\\[x]\n===\n>- ça é");
+    assert!(committed(text, 4, &edit).is_err());
 }
 
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
