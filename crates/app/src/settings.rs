@@ -210,9 +210,9 @@ impl SettingsStore {
     }
 
     /// A three-way merge: a value changes only where the file changed since its last read. Returns
-    /// the fault to show, if this read has one the last did not, or fixed `shown`, the fault on the
-    /// banner; a fault read again is not told twice.
-    pub(crate) fn adopt(&mut self, loaded: Loaded, shown: Option<&str>) -> Option<String> {
+    /// whether the banner moves on: this read has a fault the last did not, or it fixed `shown`, the
+    /// banner's fault; a fault read again is not told twice.
+    pub(crate) fn adopt(&mut self, loaded: Loaded, shown: Option<&str>) -> bool {
         let Loaded {
             settings: read,
             notices,
@@ -247,11 +247,7 @@ impl SettingsStore {
             })
             .collect();
         self.faults = faults;
-        if new || fixed {
-            self.next_fault()
-        } else {
-            None
-        }
+        new || fixed
     }
 
     /// The last read's first fault not told yet, now told.

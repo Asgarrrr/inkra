@@ -263,6 +263,20 @@ fn a_waiting_fault_shows_when_a_landed_save_clears_the_banner(cx: &mut TestAppCo
     assert_eq!(notice(&window, &mut visual).as_deref(), Some(WRAP_FAULT));
 }
 
+#[gpui::test]
+fn a_fixed_fault_with_none_waiting_closes_its_banner(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"theme":3}"#);
+    visual.run_until_parked();
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(THEME_FAULT));
+
+    fs.insert_file(SETTINGS, "{}");
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
 /// Two keys that share a long start are two faults: equal text is the same fault (themes spec, Errors).
 #[gpui::test]
 fn a_long_switch_typed_after_another_with_its_start_is_told(cx: &mut TestAppContext) {

@@ -210,7 +210,8 @@ shows only the notices the last read did not have. A notice's text names its fil
 its cause, so equal text is the same fault read again. No notice holds two faults: when a read
 has a fault the last did not, the banner shows the read's first fault not told yet. The others
 wait. The next one shows when the banner closes: dismissed, cleared by a landed save, or
-fixed by a reload.
+fixed by a reload. A fixed fault with none waiting closes the banner; a settings read never
+closes a banner from elsewhere.
 A waiting fault that a reload fixes never shows. At launch and ⌘O the last read is none, so every fault
 speaks, one after another. A fault that goes away and comes back speaks again. A dismissed
 notice stays dismissed, and another notice stays, while the files under `.inkra/` keep changing.
