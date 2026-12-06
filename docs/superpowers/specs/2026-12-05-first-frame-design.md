@@ -932,6 +932,13 @@ Criteria: `a_narrowed_window_keeps_the_top_row_s_text_on_top` and
 `a_thousand_scrolls_take_no_anchor_slot` fails when a scroll takes a new anchor (1002 slots
 against 1). Evidence: the main checkout's `target/audit/2026-12-05/f1/`.
 
+Gates: `./scripts/verify` green. Shots: 204 byte-identical, none changed. `layout/frame` and
+`layout/bind`: instructions per iteration move −0.04 % to −0.31 % over six alternated runs;
+wall clock swung about 33 % between runs on both sides alike, on a shared machine. Mutants on
+the diff: text 6 caught, 1 unviable; app 46 caught, 26 unviable, none missed, after three tests
+written for the first run's three misses (a no-op `forget`, the padding's sign in `reveal`, a
+notify on a zero page delta).
+
 Deviations:
 
 1. **`reloaded` stays, reduced to mapping a waiting `Top` through the diff.** The anchor follows
