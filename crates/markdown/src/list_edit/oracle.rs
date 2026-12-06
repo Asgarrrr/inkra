@@ -17,7 +17,7 @@ pub(super) use leaves::{
     blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
 };
 pub(super) use limits::{Key, Limit, known_limit};
-pub(super) use relaxed::{holders_kept, opens_fallback, read_in, relaxed, required};
+pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {

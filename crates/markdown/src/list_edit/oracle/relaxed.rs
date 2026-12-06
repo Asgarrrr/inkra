@@ -6,8 +6,8 @@ use inkra_text::Hunk;
 
 use super::leaves::kept_lines;
 use super::{
-    Container, Read, blocks, containers, containers_in, is_fallback_line, line_start, oracle,
-    placed, previous_sibling, text_starts,
+    Container, Read, blocks, containers, containers_in, is_fallback_line, line_end, line_start,
+    oracle, placed, previous_sibling, text_starts,
 };
 use crate::ListEdit;
 use crate::testing::landing;
@@ -177,6 +177,20 @@ pub(in crate::list_edit) fn holders_kept(
     Ok(())
 }
 
+/// How many gutter items are meant to hold the line starting at `start` once `edit` applies, as
+/// `holders_kept` reads a kept line.
+pub(in crate::list_edit) fn meant_held(
+    text: &str,
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+    start: usize,
+) -> usize {
+    let (items, _) = oracle(text);
+    let read = read_in(edit, new, want);
+    meant_holders(text, &items, (want, &read), &containers_in(text), start)
+}
+
 /// How many gutter items are meant to hold the line starting at `start`. Its old containers,
 /// outermost first, each item `want` lacks replaced by its previous sibling or else dropped with its
 /// list, are read by the gutter rule `oracle` uses. The deepest gutter item left counts its meant
@@ -192,9 +206,11 @@ fn meant_holders(
     // The flags above the last list, which a dropped item's lines skip with it.
     let (mut parent, mut above_list) = (None, None);
     let mut deepest = None;
+    // pulldown-cmark may end a list past the next line's lead, holding none of that line's text.
+    let lead = lead_end(&text[..line_end(text, start)], start);
     let holding = chains
         .iter()
-        .filter(|&&(_, from, end)| line_start(text, from) <= start && start < end);
+        .filter(|&&(_, from, end)| line_start(text, from) <= start && lead < end);
     for &(kind, from, _) in holding {
         let mut at = Some(from);
         if kind == Container::Item {

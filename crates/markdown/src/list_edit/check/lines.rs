@@ -78,12 +78,54 @@ impl Check<'_> {
         let holder = moved
             .holder_from(is_before.checked_sub(1))
             .map(|at| assignment.who(at));
-        // The lines of a removed item's marker line go where its other lines go.
-        let old = opener(line, was_before)
-            .or_else(|| line.holder_from(was_before.checked_sub(1)))
-            .map(Who::Old);
         let start = moved.range.start;
+        let old = self.chain_holder(line, was_before);
         holder == self.past_transient(assignment, self.intended(old, start), start)
+    }
+
+    /// The gutter item meant to hold `line`, `before` items opening above it. Its old chain, the
+    /// items that hold it or open on it and the quotes between them, outermost first, is read with
+    /// each removed item replaced by its heir, or dropped when it has none. An item is in the
+    /// gutter while no quote stands below a kept item above it (D1, D5).
+    fn chain_holder(&self, line: &Line<'_>, before: usize) -> Option<Who> {
+        let old = self.old.markdown;
+        let items = &old.structure.items;
+        let start = line.range.start;
+        // The lines of a removed item's marker line go where its other lines go.
+        let innermost = opener(line, before).or_else(|| {
+            let mut at = before.checked_sub(1)?;
+            while items[at].end.get() <= start {
+                at = items[at].parent()?;
+            }
+            Some(at)
+        })?;
+        let marker = items[innermost].marker;
+        let mut chain: Vec<usize> =
+            std::iter::successors(Some(innermost), |&at| items[at].parent()).collect();
+        chain.reverse();
+        let mut quotes = (old.structure.quotes.iter())
+            .filter(|quote| quote.start <= marker && marker < quote.end)
+            .peekable();
+        let (mut gutter, mut kept, mut deepest) = (true, false, None);
+        for at in chain {
+            let item_marker = items[at].marker;
+            while quotes.next_if(|quote| quote.start < item_marker).is_some() {
+                gutter &= !kept;
+            }
+            let mut who = Some(Who::Old(at));
+            while let Some(Who::Old(removed)) = who
+                && let Some(removal) = self.plan.removal(removed)
+            {
+                who = removal.heir;
+            }
+            if let Some(who) = who {
+                kept = true;
+                if gutter {
+                    deepest = Some(who);
+                }
+            }
+        }
+        deepest
     }
 
     /// The holder the plan means for a line starting at `start` in the result, once held by

@@ -8,8 +8,8 @@ use super::remove_markup;
 use crate::list_edit::check::{Candidate, Plan, Removed, first_holding};
 use crate::list_edit::oracle::{
     Read, blocks, caret_item, caret_text, containers, holders_kept, is_empty_item,
-    is_fallback_line, kinds_kept, oracle, parent, previous_sibling, quotes_kept, relaxed, subtree,
-    text_kind_kept, text_starts,
+    is_fallback_line, kinds_kept, meant_held, oracle, previous_sibling, quotes_kept, relaxed,
+    subtree, text_kind_kept, text_starts,
 };
 use crate::list_edit::{Doc, continue_list, hunk, notes};
 use crate::spans::{line_end, line_start};
@@ -77,18 +77,22 @@ fn meant(text: &str, at: usize) -> Option<Vec<Read>> {
 }
 
 /// The caret's text, where the edit keeps it, keeps its quotes and goes to the removed item's heir:
-/// its previous sibling, else its parent (D5). With no item removed it keeps its holders.
-fn text_held(text: &str, at: usize, edit: &ListEdit, new: &str) -> Result<(), TestCaseError> {
+/// its previous sibling, else its parent, read as a kept line's holders are (D5). With no item
+/// removed it keeps its holders.
+fn text_held(
+    text: &str,
+    at: usize,
+    edit: &ListEdit,
+    (new, want): (&str, &[Read]),
+) -> Result<(), TestCaseError> {
     let Some(last) = caret_text(text, at, edit) else {
         return Ok(());
     };
     let (items, _) = oracle(text);
-    let held = containers(text, line_start(text, at));
+    let line = line_start(text, at);
+    let held = containers(text, line);
     let meant = match removed(text, &items, at) {
-        Removes::Item(item) => {
-            let heir = previous_sibling(&items, item).or_else(|| parent(&items, item));
-            (held.0, heir.map_or(0, |heir| items[heir].depth + 1))
-        }
+        Removes::Item(_) => (held.0, meant_held(text, edit, new, want, line)),
         Removes::Markup => held,
         Removes::NoItem => return Ok(()),
     };
@@ -124,7 +128,7 @@ fn committed(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError
         )));
     };
     let new = apply(text, &edit.hunks);
-    text_held(text, at, edit, &new)?;
+    text_held(text, at, edit, (&new, &want))?;
     relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
     quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
     holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
@@ -310,6 +314,39 @@ fn p0a_rejects_a_line_that_leaves_a_holder_the_edit_keeps() {
     let new = apply(text, &edit.hunks);
     let want = meant(text, 2).expect("an item");
     assert!(holders_kept(text, 2, &edit, &new, &want).is_err());
+}
+
+/// A removed item whose text holds a quote with items: those items lead once it goes, and the
+/// judge reads each line's holder through the removal as P0a does.
+#[test]
+fn backspace_commits_over_a_quote_whose_items_lead_once_their_holder_goes() {
+    for case in [
+        "- |a\n  > - b\n  >   c",
+        "- |a\n  > - b\nz",
+        "> - |a\n>   > - b\n> - c",
+        "1. |a\n   - x\n   > - b\n2. y",
+        "- |\n  > - b\n  > 2. c",
+    ] {
+        let at = case.find('|').expect("a caret");
+        let text = case.replacen('|', "", 1);
+        let edit = backspace_at(&text, at).unwrap_or_else(|| panic!("{case:?} refused"));
+        committed(&text, at, &edit).unwrap();
+    }
+}
+
+/// pulldown-cmark ends `* a`'s list past the `> ` of `10.`'s line: P0a reads no holder from it, so
+/// the quote in `10.`'s text leads once `10.` goes, and `- b` is a gutter item.
+#[test]
+fn p0a_reads_no_holder_from_a_list_that_ends_in_a_lines_lead() {
+    for case in [
+        "> * a\n> 10. |> - b",
+        "> > * a\n> > 10. |> - b\n> >     >   c\n> >     > - d\n>",
+    ] {
+        let at = case.find('|').expect("a caret");
+        let text = case.replacen('|', "", 1);
+        let edit = backspace_at(&text, at).unwrap_or_else(|| panic!("{case:?} refused"));
+        committed(&text, at, &edit).unwrap();
+    }
 }
 
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
