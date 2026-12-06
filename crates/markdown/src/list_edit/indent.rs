@@ -316,8 +316,8 @@ fn adopt(
 }
 
 /// `⇧⇥` on an empty fallback item: it outdents to its holder's marker indent, with its holder's
-/// kind, and the rest of its holder's block takes the move of its content, a lazy line to its
-/// content column; with no holder, it stays (D7, D8).
+/// kind, and the rest of its holder's block takes the move of its content; with no holder, it
+/// stays (D7, D8).
 pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch) {
     let doc = line.doc;
     let Some(holder) = line.holder() else {
