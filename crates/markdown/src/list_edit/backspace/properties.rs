@@ -204,6 +204,21 @@ fn p0a_judges_the_text_past_a_removed_box() {
     assert!(committed(text, 6, &edit).is_err(), "{new:?}");
 }
 
+/// P0a judges the holders of the lines the edit keeps: `c` stays `y`'s, which `⌫` on `a` keeps,
+/// though the items, the kinds and the caret's text read as meant.
+#[test]
+fn p0a_judges_the_holder_of_a_kept_line() {
+    let text = "- y\n  - a\n\n  c";
+    let hunks = vec![hunk(6..8, String::new()), hunk(11..13, String::new())];
+    let new = apply(text, &hunks);
+    let edit = ListEdit {
+        hunks,
+        caret: ByteOffset::new(6),
+        parsed: parse(&new),
+    };
+    assert!(committed(text, 8, &edit).is_err(), "{new:?}");
+}
+
 /// A hole of the present oracle, outside L3': `holders_kept` counts the item that opens in the
 /// quote the removed item held, so it rejects the commit. The adopted oracle's rule settles it.
 #[test]
