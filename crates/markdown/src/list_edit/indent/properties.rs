@@ -10,9 +10,9 @@ use super::{indent_items, outdent_items};
 use crate::list_edit::check::judging;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Key, Read, blocks, caret_item, containers, empty_above_blank, indented, is_fallback_line,
-    kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, read_in,
-    relaxed, text_starts,
+    Key, Read, blocks, caret_item, empty_above_blank, holders_kept, indented, is_fallback_line,
+    kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, relaxed,
+    text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
@@ -78,60 +78,6 @@ fn structure(
     relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
     quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
     holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
-}
-
-/// Every kept non-blank line but the caret's keeps its quotes, and is held by as many items as its
-/// innermost holder is meant deep, plus one; a fallback line in either text may open an item or
-/// not, and an item meant on a line that reads a fallback in `new` holds nothing (R2, D8).
-fn holders_kept(
-    text: &str,
-    at: usize,
-    edit: &ListEdit,
-    new: &str,
-    want: &[Read],
-) -> Result<(), String> {
-    let (items, _) = oracle(text);
-    let (new_items, _) = oracle(new);
-    let (old_blocks, new_blocks) = (blocks(text), blocks(new));
-    let (old_texts, new_texts) = (text_starts(text), text_starts(new));
-    let read = read_in(edit, new, want);
-    let caret_line = line_start(text, at);
-    let mut start = 0;
-    while start < text.len() {
-        let end = line_end(text, start);
-        let lead = start + text[start..end].len()
-            - text[start..end].trim_start_matches([' ', '\t', '>']).len();
-        let touched = edit.hunks.iter().any(|hunk| {
-            let (from, to) = (hunk.range.start.get(), hunk.range.end.get());
-            !(to < start || from > end || (from >= start && to <= lead))
-        });
-        let to = line_start(new, landing(edit, lead));
-        let fallback = is_fallback_line(text, &items, (&old_blocks, &old_texts), start)
-            || is_fallback_line(new, &new_items, (&new_blocks, &new_texts), to);
-        if start != caret_line && lead < end && !touched && !fallback {
-            let holder = items
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| {
-                    item.gutter && line_start(text, item.marker) <= start && start < item.end
-                })
-                .max_by_key(|(_, item)| item.depth);
-            let meant = holder.map_or(0, |(_, item)| {
-                let at = want.iter().rposition(|meant| meant.marker == item.marker);
-                at.map_or(item.depth + 1, |at| read[at].0 + usize::from(!read[at].1))
-            });
-            let (quotes, _) = containers(text, start);
-            let got = containers(new, to);
-            if got != (quotes, meant) {
-                return Err(format!(
-                    "line {start} of {text:?} at {at} gave {new:?}: held {got:?}, meant {:?}",
-                    (quotes, meant)
-                ));
-            }
-        }
-        start = end + 1;
-    }
-    Ok(())
 }
 
 /// `⇥` makes the caret item a child of its previous sibling, with its descendants.

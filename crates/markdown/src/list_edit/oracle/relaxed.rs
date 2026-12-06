@@ -4,7 +4,8 @@
 
 use inkra_text::Hunk;
 
-use super::{Read, blocks, is_fallback_line, line_start, oracle, text_starts};
+use super::leaves::kept_lines;
+use super::{Read, blocks, containers, is_fallback_line, line_start, oracle, text_starts};
 use crate::ListEdit;
 use crate::testing::landing;
 
@@ -133,4 +134,50 @@ pub(in crate::list_edit) fn relaxed(
             depths(&meant)
         )
     })
+}
+
+/// Every kept line but the caret's keeps its quotes, and is held by as many items as its innermost
+/// holder is meant deep, plus one; a fallback line in either text may open an item or not, and an
+/// item meant on a line that reads a fallback in `new` holds nothing (R2, D8).
+pub(in crate::list_edit) fn holders_kept(
+    text: &str,
+    at: usize,
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+) -> Result<(), String> {
+    let (items, _) = oracle(text);
+    let (new_items, _) = oracle(new);
+    let (old_blocks, new_blocks) = (blocks(text), blocks(new));
+    let (old_texts, new_texts) = (text_starts(text), text_starts(new));
+    let read = read_in(edit, new, want);
+    let caret_line = line_start(text, at);
+    for line in kept_lines(text, edit).filter(|line| line.start != caret_line) {
+        let start = line.start;
+        let to = line_start(new, landing(edit, lead_end(&text[..line.end], start)));
+        if is_fallback_line(text, &items, (&old_blocks, &old_texts), start)
+            || is_fallback_line(new, &new_items, (&new_blocks, &new_texts), to)
+        {
+            continue;
+        }
+        let holder = items
+            .iter()
+            .filter(|item| {
+                item.gutter && line_start(text, item.marker) <= start && start < item.end
+            })
+            .max_by_key(|item| item.depth);
+        let meant = holder.map_or(0, |item| {
+            let at = want.iter().rposition(|meant| meant.marker == item.marker);
+            at.map_or(item.depth + 1, |at| read[at].0 + usize::from(!read[at].1))
+        });
+        let (quotes, _) = containers(text, start);
+        let got = containers(new, to);
+        if got != (quotes, meant) {
+            return Err(format!(
+                "line {start} of {text:?} at {at} gave {new:?}: held {got:?}, meant {:?}",
+                (quotes, meant)
+            ));
+        }
+    }
+    Ok(())
 }

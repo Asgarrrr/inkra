@@ -2,6 +2,7 @@
 //! the D8 transient reading: the lines it leaves out, the blocks it reads as paragraphs (list
 //! editing spec, D10, P0a).
 
+use std::iter;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
@@ -175,15 +176,27 @@ pub(in crate::list_edit) fn text_starts(text: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Whether the line from `line` to `end` is kept whole: no hunk writes on it past its blanks and
-/// `>`s, and none splits it, writing a line break past its start.
-fn kept(text: &str, edit: &ListEdit, line: usize, end: usize) -> bool {
-    let lead = lead_end(&text[..end], line);
-    edit.hunks.iter().all(|hunk| {
-        let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
-        let splits = start > line && hunk.text.contains('\n');
-        stop < line || start > end || (start >= line && stop <= lead && !splits)
-    })
+/// Each line of `text` with text past its blanks and `>`s that the edit keeps whole: no hunk writes
+/// on it past them, and none splits it, writing a line break past its start (D10, P0a).
+pub(in crate::list_edit) fn kept_lines(
+    text: &str,
+    edit: &ListEdit,
+) -> impl Iterator<Item = Range<usize>> {
+    let starts = iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1));
+    starts
+        .filter(move |&line| line < text.len())
+        .map(|line| line..line_end(text, line))
+        .filter(move |line| {
+            let lead = lead_end(&text[..line.end], line.start);
+            lead < line.end
+                && edit.hunks.iter().all(|hunk| {
+                    let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
+                    let splits = start > line.start && hunk.text.contains('\n');
+                    stop < line.start
+                        || start > line.end
+                        || (start >= line.start && stop <= lead && !splits)
+                })
+        })
 }
 
 /// Every non-blank line kept whole, the caret's included, keeps its leaf kind, with the D8
@@ -205,25 +218,20 @@ pub(in crate::list_edit) fn kinds_kept(
     let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
         fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
     };
-    let mut start = 0;
-    while start < text.len() {
-        let end = line_end(text, start);
-        if let Some(last) = last_byte(text, start).filter(|_| kept(text, edit, start, end))
-            && !text[start..end].trim_matches([' ', '\t', '>']).is_empty()
+    for line in kept_lines(text, edit) {
+        let start = line.start;
+        let last = last_byte(text, start).expect("a kept line has text");
+        let to = landing(edit, last);
+        let left =
+            empty(text, &old_items, &old_left, last) && empty(new, &new_items, &new_left, to);
+        if !left
+            && line_kind(text, &old_blocks, start)
+                != line_kind(new, &new_blocks, line_start(new, to))
         {
-            let to = landing(edit, last);
-            let left =
-                empty(text, &old_items, &old_left, last) && empty(new, &new_items, &new_left, to);
-            if !left
-                && line_kind(text, &old_blocks, start)
-                    != line_kind(new, &new_blocks, line_start(new, to))
-            {
-                return Err(format!(
-                    "line {start} of {text:?} at {caret} gave {new:?}: its leaf kind changed"
-                ));
-            }
+            return Err(format!(
+                "line {start} of {text:?} at {caret} gave {new:?}: its leaf kind changed"
+            ));
         }
-        start = end + 1;
     }
     Ok(())
 }
