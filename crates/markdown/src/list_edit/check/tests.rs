@@ -197,6 +197,8 @@ fn a_plan_names_its_removals_in_any_order() {
     assert_eq!(removing([0, 1]), Vec::<u8>::new());
 }
 
+/// The check is a `debug_assert!`, so a release build has nothing to panic.
+#[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "an item named twice")]
 fn a_plan_that_changes_one_item_twice_is_a_caller_bug() {
