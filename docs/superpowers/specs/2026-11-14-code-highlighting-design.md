@@ -115,7 +115,8 @@ list, a template or a JSX element can span lines. It holds:
   list, a template's `${`, a JSX element, an embedded language (HTML), a Bash
   conditional and its regex.
 
-A nesting deeper than 16 stops pushing, and its closers stop popping. Past
+A nesting deeper than 16 stores no entry: an opener there only counts, and a
+closer only counts back, matching nothing. Past
 that depth the colours degrade; the lexer never panics. An unclosed entry
 keeps its context to the block's end: after a Bash `[[` with no `]]`, or a
 regex paren with no `)`, the block's last lines stay operands. The next block
@@ -195,7 +196,11 @@ per language would only redo tree-sitter.
 
 **Malformed code.** A lexer is local: an error mis-colours its own token only.
 An unclosed string or block comment colours the rest of the block, as it does
-in tree-sitter and in every editor.
+in tree-sitter and in every editor. A Rust `)`, `]` or `}` recovers: it pops
+down to and through the innermost entry it matches, and pops nothing without
+one. So in `#[derive(Debug]` the `]` closes the attribute, and the next line
+colours as usual (`2026-12-05-highlight-segments-design.md`, D7, built as G1).
+The other lexers keep their closers.
 
 ### D5. Eleven classes, eleven theme tokens
 
@@ -806,7 +811,7 @@ Each slice is vertical and ends green on `./scripts/check.sh`.
 |---|---|
 | TOML, YAML, Markdown, Go, SQL and more | Asked for, or a fence word the set lacks becomes common in a vault |
 | Languages described as data in the vault, for the user to add | The extensions tier asks for user-addable content |
-| A partial relex from the edited line, using the line state | S1b's bench sets `MAIN_THREAD_BUDGET` under 16 KiB, so common blocks colour from the background; or spike S-B passes, as segments with a stored end state (roadmap, design audit 2026-12-05) |
+| A partial relex from the edited line, using the line state | S1b's bench sets `MAIN_THREAD_BUDGET` under 16 KiB, so common blocks colour from the background; or spike S-B passes, as segments with a stored end state (roadmap, design audit 2026-12-05). S-B passed on 2026-12-05: 97.9 % of Rust and 96.1 % of JavaScript keystrokes relex within one segment with recovering closers; a typed opener still relexes to the block end. Specced and not built, by a decision the owner can reverse: `2026-12-05-highlight-segments-design.md`, which gives the trigger that reopens it |
 | A `Definition` class, distinct from `Function` and `Type` | Asked for; the lexer already knows a definition from its keyword |
 | tree-sitter for one language (D14) | A lexer proves too weak for that language |
 | Highlighting inline code and front matter | Asked for |

@@ -11,7 +11,7 @@ use gpui::{
 use super::{assert_x, at, close, dispatching, tall_document};
 use crate::editor::EditorView;
 use crate::editor::block_scroll::GESTURE_GAP;
-use crate::editor::layout::{line_shape_count, painted_clips, shape_count};
+use crate::editor::layout::{line_shape_count, painted_clips, painted_rows, shape_count};
 use crate::text_input::{InputHost, painted_caret};
 
 fn long() -> String {
@@ -436,6 +436,20 @@ fn the_wheel_reaches_the_block_before_the_page(cx: &mut TestAppContext) {
 
     swipe_block(window, &mut cx, 0, -40.);
     assert_scrolls(window, &mut cx, 0, (40., 0.));
+    close(&mut cx);
+}
+
+/// A scrolled block's rows paint where its clips put its text.
+#[gpui::test]
+fn a_scrolled_blocks_rows_paint_at_its_text_x(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &block());
+    cx.run_until_parked();
+    swipe_block(window, &mut cx, 0, -100.);
+
+    let rows: Vec<_> = painted_rows().iter().map(|row| row.x).collect();
+    let clips: Vec<_> = painted_clips().iter().map(|(x, _)| *x).collect();
+    assert!(!clips.is_empty(), "no block line was clipped");
+    assert_eq!(rows[..clips.len()], clips, "the block's lines come first");
     close(&mut cx);
 }
 

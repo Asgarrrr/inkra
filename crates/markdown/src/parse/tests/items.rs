@@ -134,7 +134,7 @@ fn the_item_conceal_runs_through_the_last_mark() {
     let caret = |at| ByteOffset::new(at)..ByteOffset::new(at);
     for (text, mark_end, text_start) in [("- a", 1, 2), ("- [ ] a", 5, 6), ("1. a", 2, 3)] {
         let markdown = parse(text);
-        let [conceal] = markdown.conceals.as_slice() else {
+        let [conceal] = &markdown.conceals[..] else {
             panic!("{text:?}: {:?}", markdown.conceals);
         };
         assert!(!is_active(conceal, &caret(0)), "{text:?} at 0");

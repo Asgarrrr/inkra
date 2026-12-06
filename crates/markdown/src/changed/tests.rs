@@ -202,11 +202,11 @@ fn a_conceal_added_before_another_leaves_it_out() {
     // A closing marker: its element starts before the new conceal's.
     let closing = conceal(0..14, 10..11);
     let old = Markdown {
-        conceals: vec![closing.clone()],
+        conceals: vec![closing.clone()].into(),
         ..Markdown::default()
     };
     let new = Markdown {
-        conceals: vec![conceal(2..6, 2..3), closing],
+        conceals: vec![conceal(2..6, 2..3), closing].into(),
         ..Markdown::default()
     };
 
@@ -238,7 +238,7 @@ fn a_conceal_before_the_edit_that_changes_any_field_is_a_change() {
         replacement,
     };
     let old = Markdown {
-        conceals: vec![conceal(0..6, 2..4, "")],
+        conceals: vec![conceal(0..6, 2..4, "")].into(),
         ..Markdown::default()
     };
     for new in [
@@ -247,7 +247,7 @@ fn a_conceal_before_the_edit_that_changes_any_field_is_a_change() {
         conceal(0..6, 2..4, "•"),
     ] {
         let new = Markdown {
-            conceals: vec![new],
+            conceals: vec![new].into(),
             ..Markdown::default()
         };
 

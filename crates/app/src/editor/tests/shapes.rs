@@ -10,7 +10,8 @@ use inkra_text::{Buffer, ByteOffset};
 use super::{at, dispatching, window_on, with_editor};
 use crate::decorations::{self, Drawn, MarkStyle};
 use crate::editor::layout::{
-    BlockScrolls, DocumentLayout, LayoutInputs, line_shape_count, shape_count, shape_document,
+    BlockScrolls, DocumentLayout, LayoutInputs, line_build_count, line_shape_count, shape_count,
+    shape_document,
 };
 use crate::feature::fakes::{self, TODO_LAYER};
 use crate::theme::{self, Appearance, ColorToken, Theme, ThemeColors, builtin};
@@ -189,13 +190,14 @@ fn a_carried_line_matches_a_fresh_shape(cx: &mut TestAppContext) {
     });
 }
 
+/// Its underline is paint, so its line is rebuilt and keeps its shape (incremental layout spec, D13).
 #[gpui::test]
-fn a_composition_reshapes_only_its_line(cx: &mut TestAppContext) {
+fn a_composition_rebuilds_only_its_line_and_hands_none_to_shape_text(cx: &mut TestAppContext) {
     let text = "zero\none two\nthree";
     with_editor(cx, "", |_, window, _| {
         let buffer = Buffer::new(text);
         let previous = layout_of(&buffer, None, None, None, window);
-        let before = line_shape_count();
+        let (shapes, builds) = (line_shape_count(), line_build_count());
         layout_of(
             &buffer,
             Some(&(at(5)..at(8))),
@@ -203,7 +205,8 @@ fn a_composition_reshapes_only_its_line(cx: &mut TestAppContext) {
             Some(&previous),
             window,
         );
-        assert_eq!(line_shape_count() - before, 1);
+        assert_eq!(line_build_count() - builds, 1);
+        assert_eq!(line_shape_count() - shapes, 0);
     });
 }
 
@@ -237,6 +240,32 @@ fn a_theme_change_reshapes_the_note_once(cx: &mut TestAppContext) {
     window
         .update(&mut cx, |view, _, _| {
             assert!(Arc::ptr_eq(view.input.last_layout().unwrap().theme(), &red));
+        })
+        .unwrap();
+}
+
+/// A theme recolours text and changes no font, so every line keeps its shape (incremental layout
+/// spec, D13).
+#[gpui::test]
+fn a_theme_change_hands_no_line_to_shape_text(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, "a [link](b) here\n");
+    cx.run_until_parked();
+
+    let before = line_shape_count();
+    let red = Arc::new(Theme {
+        appearance: Appearance::Dark,
+        colors: ThemeColors {
+            md_link: gpui::red().into(),
+            ..builtin::dark().colors
+        },
+    });
+    cx.update(|_, cx| theme::install(Some(red), cx));
+    cx.run_until_parked();
+    assert_eq!(line_shape_count() - before, 0);
+    window
+        .update(&mut cx, |view, _, _| {
+            let runs = view.input.last_layout().unwrap().run_colors(0);
+            assert!(runs.contains(&(4, gpui::red())), "{runs:?}");
         })
         .unwrap();
 }

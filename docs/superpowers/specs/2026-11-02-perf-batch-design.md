@@ -92,7 +92,8 @@ by 8%. Its cause is a separate question, outside this batch.
 
 `shape_document` takes `LayoutInputs` and `previous: Option<&DocumentLayout>`.
 Line `i` reuses `previous`'s line `i` shape (`Rc<LineShape>`) when every
-`shape_text` argument is equal: text, font size, runs and wrap width.
+`shape_text` argument is equal: text, font size, runs and wrap width. Since the
+incremental layout spec's D13 the runs are font runs; colour is painted.
 `line_clamp` is always `None`. An argument added later joins the key.
 Prefix shapes (`show`, gutter prefixes) are not carried; gpui's cache serves them.
 

@@ -29,6 +29,6 @@ pub use list_edit::{ItemEdit, ListEdit, continue_list, indent_items, outdent_ite
 pub use markup::markup;
 pub use parse::{CodeBlock, Heading, Markdown, ParsedText, Span, parse};
 pub use pulldown_cmark::HeadingLevel;
-pub use reveal::{Conceal, is_active, touched};
+pub use reveal::{Conceal, Conceals, is_active};
 pub(crate) use structure::{Item, Leaf, LeafKind, Structure};
 pub use styles::{HEADING_LEVELS, Styles};

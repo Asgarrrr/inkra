@@ -30,10 +30,10 @@ impl Tokens<'_> {
                     self.drop_generics();
                     self.open(Nest::Brace)
                 }
-                b')' => (1, Some(self.close(Nest::Paren))),
-                b']' => (1, Some(self.close(Nest::Bracket))),
-                b'}' => (1, Some(self.close(Nest::Brace))),
-                b'>' => (1, Some(self.close(Nest::Generic))),
+                b')' => (1, Some(self.close(&[Nest::Paren]))),
+                b']' => (1, Some(self.close(&[Nest::Bracket, Nest::Attribute]))),
+                b'}' => (1, Some(self.close(&[Nest::Brace]))),
+                b'>' => (1, Some(self.close_generic())),
                 b';' => {
                     self.drop_generics();
                     (1, Some(Punctuation))
@@ -86,28 +86,37 @@ impl Tokens<'_> {
         (1, Some(Punctuation))
     }
 
-    /// Pops what `closer` closes, if the top is that; every closer but `>` drops generic lists
-    /// first, so a `<` taken for one does not outlive its bracket.
-    fn close(&mut self, closer: Nest) -> TokenClass {
-        if closer != Nest::Generic {
-            self.drop_generics();
+    /// Drops the open generic lists, so a `<` taken for one does not outlive its bracket, then pops
+    /// down through the innermost entry in `closes` (D7 of the highlight segments spec); past
+    /// depth 16, where the top is unknown, one entry.
+    fn close(&mut self, closes: &[Nest]) -> TokenClass {
+        self.drop_generics();
+        if self.state.top().is_none() {
+            self.state.pop();
+            return Punctuation;
         }
-        match self.state.top() {
-            top if top == Some(closer) => {
-                self.state.pop();
-                Punctuation
-            }
-            Some(Nest::Attribute) if closer == Nest::Bracket => {
-                self.state.pop();
-                self.state.attribute = None;
-                Attribute
-            }
-            None if closer != Nest::Generic => {
-                self.state.pop();
-                Punctuation
-            }
-            _ if closer == Nest::Generic => Operator,
-            _ => Punctuation,
+        let matched = self.state.pop_to(|nest| closes.contains(&nest));
+        if self
+            .state
+            .attribute
+            .is_some_and(|depth| depth > self.state.depth)
+        {
+            self.state.attribute = None;
+        }
+        if matched == Some(Nest::Attribute) {
+            Attribute
+        } else {
+            Punctuation
+        }
+    }
+
+    /// A `>` pops a generic list on top; else it is a comparison.
+    fn close_generic(&mut self) -> TokenClass {
+        if self.state.top() == Some(Nest::Generic) {
+            self.state.pop();
+            Punctuation
+        } else {
+            Operator
         }
     }
 
