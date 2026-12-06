@@ -17,8 +17,6 @@ mod viewport;
 
 use std::rc::Rc;
 
-#[cfg(test)]
-use gpui::Bounds;
 use gpui::{
     App, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     MouseButton, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled,
@@ -58,8 +56,8 @@ pub(crate) struct EditorView {
     pinned: Option<ParkedSelection>,
     is_selecting: bool,
     viewport: Viewport,
-    /// Where prepaint last put the text: a reused layout can keep an older margin (D13).
-    place: Option<element::Place>,
+    /// The margin prepaint last put the text at: a reused layout can keep an older one (D13).
+    margin: Option<Pixels>,
     /// Every layout holds a clone: never replaced, or a drawn layout would read a stale table.
     scrolls: layout::BlockScrolls,
     /// The pointer's gesture, not the note's: `open_buffer` keeps it.
@@ -84,7 +82,7 @@ impl EditorView {
             pinned: None,
             is_selecting: false,
             viewport,
-            place: None,
+            margin: None,
             scrolls: layout::BlockScrolls::default(),
             gesture: block_scroll::Gesture::default(),
             bar_expiry: None,
@@ -188,7 +186,7 @@ impl EditorView {
         let Some(last) = self.input.last_layout().cloned() else {
             return;
         };
-        let margin = self.place.map_or(last.margin(), |place| place.margin);
+        let margin = self.margin.unwrap_or(last.margin());
         let layout = self.layout_at(last.style(), last.wrap_width(), margin, window, cx);
         if !Rc::ptr_eq(&layout, &last) {
             self.input.set_layout(layout);
@@ -281,82 +279,6 @@ impl EditorView {
     /// The page, then the caret's block, both in the next prepaint (first-frame spec, D5).
     fn reveal_cursor(&mut self, how: Reveal) {
         self.viewport.request(ScrollTo::Cursor(how));
-    }
-}
-
-#[cfg(test)]
-impl EditorView {
-    pub(crate) fn buffer(&self) -> &Entity<Buffer> {
-        self.input.buffer()
-    }
-
-    pub(crate) fn parsed_at(&self) -> Option<Version> {
-        self.parsed_at
-    }
-
-    pub(crate) fn selected(&self) -> std::ops::Range<ByteOffset> {
-        self.input.state().selection().range()
-    }
-
-    fn spans(&self) -> &[inkra_markdown::Span] {
-        &self.markdown.spans
-    }
-
-    pub(crate) fn text_bounds(&self) -> Option<Bounds<Pixels>> {
-        self.input.last_bounds()
-    }
-
-    fn drawn_layout(&self) -> &layout::DocumentLayout {
-        self.drawn_layout_rc()
-    }
-
-    fn drawn_layout_rc(&self) -> &Rc<layout::DocumentLayout> {
-        let Some(layout) = self.input.last_layout() else {
-            panic!("the editor has not been drawn");
-        };
-        layout
-    }
-
-    /// Scrolls so the row holding `offset` starts at the viewport's top, over any waiting request;
-    /// takes effect at the next draw.
-    pub(crate) fn scroll_to_top(&mut self, offset: ByteOffset, cx: &mut Context<Self>) {
-        let layout = Rc::clone(self.drawn_layout_rc());
-        let buffer = self.input.buffer().clone();
-        buffer.update(cx, |buffer, _| {
-            self.viewport.scroll_row_to_top(&layout, offset, buffer);
-        });
-        cx.notify();
-    }
-
-    /// The live top's `y` in the last layout: `geometry`'s `top`.
-    pub(crate) fn top_y(&self, cx: &App) -> Pixels {
-        self.viewport
-            .top_y(self.drawn_layout(), self.input.buffer().read(cx))
-    }
-
-    /// The offset at the viewport's top-left, read from the last layout.
-    pub(crate) fn offset_at_top(&self, cx: &App) -> ByteOffset {
-        self.viewport
-            .offset_at_top(self.drawn_layout(), self.input.buffer().read(cx))
-    }
-
-    pub(crate) fn row_count(&self) -> usize {
-        self.drawn_layout().row_count()
-    }
-
-    /// Whether the caret's whole row lies inside the viewport, read from the last layout. Every
-    /// test window ends with the editor, so its viewport ends at the window's bottom.
-    pub(crate) fn caret_in_view(&self, window: &Window, cx: &App) -> bool {
-        let Some(bounds) = self.input.last_bounds() else {
-            panic!("the editor has not been drawn");
-        };
-        let viewport_top = bounds.top() + self.top_y(cx);
-        self.viewport.shows_row(
-            self.drawn_layout(),
-            self.input.buffer().read(cx),
-            self.cursor(),
-            window.viewport_size().height - viewport_top,
-        )
     }
 }
 

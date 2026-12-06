@@ -76,7 +76,7 @@ impl Element for TextElement {
         let place = inset.place(bounds.size.width);
         let style = window.text_style();
         let (layout, y) = self.editor.update(cx, |editor, cx| {
-            editor.place = Some(place);
+            editor.margin = Some(place.margin);
             let layout = editor.layout_at(&style, Some(place.width), place.margin, window, cx);
             let cursor = editor.cursor();
             let buffer = editor.input.buffer().clone();

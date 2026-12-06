@@ -12,6 +12,7 @@ use crate::keymap::key_bindings;
 pub(super) use crate::test_support::at;
 use crate::text_input::InputHost;
 
+mod access;
 mod atoms;
 mod born;
 mod carry;
