@@ -522,11 +522,13 @@ source.
 - **The adopted siblings.** The siblings after the run stay in place in the source, and become the
   last outdented item's children (decision 7). The same batch makes them parse as its children:
   - their blocks take the width shift to the new parent's content column (D7);
-  - an ordered run of them renumbers from `1`, since a list that starts past `1` cannot interrupt
-    the new parent's paragraph. `- a\n  1. b\n  2. c` with `⇧⇥` on `b` gives `- a\n- b\n  1. c`.
-    It goes on the list the outdented item's block ends with, when they share a kind and only
-    blank lines part them (R1): a block between, as the code in
-    `- a\n  - b|\n    1. x\n\n  ```\n  y\n  ```\n  9. c`, starts a list of its own.
+  - an ordered run of them renumbers, as `⇥`'s run does. It goes on the list the outdented item's
+    block ends with, when they share a kind and only blank lines part them (R1), and takes that
+    list's next numbers: `- a\n  - b|\n\n    5. x\n  6. c` gives `- a\n- b|\n\n  5. x\n  6. c`.
+    Else it starts a list of its own from `1`, since a list that starts past `1` cannot interrupt
+    the new parent's paragraph: `- a\n  1. b\n  2. c` with `⇧⇥` on `b` gives `- a\n- b\n  1. c`.
+    A block between starts a list of its own, as the code in
+    `- a\n  - b|\n    1. x\n\n  ```\n  y\n  ```\n  9. c` does.
   - a list whose markers stand past an inner `>` is no adopted sibling: the quote opens in the
     parent, so its lines move with the rest of the block. `- a\n  - b\n  > 1. c` with `⇧⇥` on `b`
     gives `- a\n- b\n  > 1. c`.
@@ -643,8 +645,8 @@ sidebar's).
 
 ## D6. Renumbering
 
-Built in part. `⇥` and `⇧⇥` number the markers they move, and `⇧⇥` renumbers the adopted siblings
-from `1` (D4). `↩` writes the next number. On an empty nested item it renumbers the
+Built in part. `⇥` and `⇧⇥` number the markers they move, and `⇧⇥` renumbers the adopted siblings:
+on the list they join, else from `1` (D4). `↩` writes the next number. On an empty nested item it renumbers the
 adopted siblings, as `⇧⇥` does (D3). It renumbers no other sibling. L4 builds the rest (Slices).
 
 After an edit adds, removes or moves an ordered item, the siblings of that item's list below the

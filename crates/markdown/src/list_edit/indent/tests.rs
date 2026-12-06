@@ -410,13 +410,21 @@ fn shift_tab_keeps_the_adopted_siblings_kind() {
     ]);
 }
 
-/// An adopted ordered run of the kind the outdented item's block ends with goes on that list,
-/// which the plan names as its previous sibling (R1).
+/// An adopted ordered run of the kind the outdented item's block ends with goes on that list and
+/// its numbers, and the plan names that list's last item as its previous sibling (R1).
 #[test]
 fn shift_tab_joins_the_adopted_run_to_the_list_its_block_ends_with() {
     shift_tab(&[
-        ("- a\n  - b|\n    1. x\n  9. c", "- a\n- b|\n  1. x\n  1. c"),
-        ("- a\n  - b|\n    1) x\n  9) c", "- a\n- b|\n  1) x\n  1) c"),
+        ("- a\n  - b|\n    1. x\n  9. c", "- a\n- b|\n  1. x\n  2. c"),
+        ("- a\n  - b|\n    1) x\n  9) c", "- a\n- b|\n  1) x\n  2) c"),
+        (
+            "- a\n  - b|\n\n    5. x\n  6. c\n  7. d",
+            "- a\n- b|\n\n  5. x\n  6. c\n  7. d",
+        ),
+        (
+            "- a\n  - b|\n\n    9. x\n  1. c\n  2. d",
+            "- a\n- b|\n\n  9. x\n  10. c\n  11. d",
+        ),
         (
             "- a\n  - b|\n    1. x\n\n  ```\n  y\n  ```\n  9. c",
             "- a\n- b|\n  1. x\n\n  ```\n  y\n  ```\n  1. c",
