@@ -174,7 +174,7 @@ fn ends_at_blank(doc: Doc<'_>, at: usize) -> bool {
 
 /// The child `holder`'s block ends with, when only blank lines follow its block up to `until`, so
 /// items placed there join its list (R1). A list inside a quote they are not in is none they join.
-fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<usize> {
+pub(super) fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<usize> {
     let child = doc.last_child(holder)?;
     let end = doc.markdown.structure.items[child].end.get();
     let blank_after = || {
@@ -257,7 +257,12 @@ pub(super) fn outdent_run(
     });
     if adopted {
         let siblings = below..next.unwrap_or(items.len());
-        adopt(doc, siblings, last, (content, by), batch);
+        let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
+        // The list `last`'s block ends with goes on into the adopted one, when only blank lines
+        // part them and they share a kind (R1).
+        let first = line_start(doc.text, items[below].marker.get());
+        let joined = joined_child(doc, last, first).filter(|&child| kind(child) == kind(below));
+        adopt(doc, siblings, (Some(last), joined), (content, by), batch);
     }
     (
         Some(Beside { parent, last, step }),
@@ -265,13 +270,14 @@ pub(super) fn outdent_run(
     )
 }
 
-/// The list from `siblings.start` on, before `siblings.end`, which the rest of its old parent's
-/// block moved by `by`, its markers now meant at `target` under `last`: it keeps its kind, and an
-/// ordered run renumbers while its numbers ran in sequence, as `Kind::moved` gives them (D4, D6).
-fn adopt(
+/// The list from `siblings.start` on, before `siblings.end`, which the rest of its old block moved
+/// by `by`, its markers now meant at `target` under `parent`, after `joined` when it goes on that
+/// child's list: it keeps its kind, and an ordered run renumbers while its numbers ran in sequence,
+/// as `Kind::moved` gives them (D4, D5, D6).
+pub(super) fn adopt(
     doc: Doc<'_>,
     siblings: Range<usize>,
-    last: usize,
+    (parent, joined): (Option<usize>, Option<usize>),
     (target, by): (Indent, isize),
     batch: &mut Batch,
 ) {
@@ -279,11 +285,6 @@ fn adopt(
     let mut sibling = Some(siblings.start);
     let mut next = None;
     let kind = |at: usize| Kind::at(doc.text, items[at].marker.get());
-    // The list `last`'s block ends with goes on into the adopted one, when only blank lines part
-    // them and they share a kind (R1).
-    let first = line_start(doc.text, items[siblings.start].marker.get());
-    let joined = joined_child(doc, last, first)
-        .filter(|&child| kind(child).byte() == kind(siblings.start).byte());
     let mut previous = joined.map(Who::Old);
     for step in 0.. {
         let Some(at) = sibling.filter(|at| siblings.contains(at)) else {
@@ -301,7 +302,7 @@ fn adopt(
         let marker = kind(at).moved(joined.map(kind), step);
         let (_, shift) = rewrite(doc, at, target, marker, batch);
         batch.lines(doc.line_at(start).held(at), shift - by);
-        let parent = Some(Who::Old(last));
+        let parent = parent.map(Who::Old);
         batch.renumber(at, Place { parent, previous });
         previous = Some(Who::Old(at));
         sibling = doc.next_sibling(at);

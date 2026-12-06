@@ -14,6 +14,7 @@ use crate::structure::Fallback;
 use crate::{Gutter, Markdown};
 use inner::Inner;
 
+pub use backspace::remove_markup;
 pub use indent::{indent_items, outdent_items};
 pub use newline::continue_list;
 
@@ -353,6 +354,7 @@ fn blanks(text: &str) -> usize {
     text.bytes().take_while(|&byte| is_blank(byte)).count()
 }
 
+mod backspace;
 mod check;
 mod columns;
 mod indent;

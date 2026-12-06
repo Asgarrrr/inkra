@@ -125,6 +125,22 @@ fn a_split_that_turns_an_item_into_text_fails_the_items() {
     assert!(fails("10. a\n\t# h\n\t9. a", &split).contains(&1));
 }
 
+/// `⌫` on the empty marker line hands `c` to `a`, whose paragraph then runs on below the hunk's
+/// line: condition 4 starts past the removed item's lines, which condition 3 reads.
+#[test]
+fn a_leaf_the_result_joins_past_the_last_hunks_line_passes_the_boundaries() {
+    let removed = Plan {
+        removed: [Removed {
+            item: 1,
+            heir: Some(Who::Old(0)),
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let gone = candidate(vec![edit(3..6, "")], removed);
+    assert_eq!(fails("- a\n- \n  c\n\n  d", &gone), Vec::<u8>::new());
+}
+
 /// The two quotes join: the second's opener no longer opens one.
 #[test]
 fn a_lost_quote_fails_the_quotes_alone() {

@@ -1,0 +1,173 @@
+//! `⌫` at a marker line's text start: one step of list markup goes, and the item's lines go where
+//! its text goes (list editing spec, D5, D7, D8).
+
+use std::ops::Range;
+
+use inkra_text::ByteOffset;
+
+use super::check::{Candidate, Plan, first_holding};
+use super::indent::adopt;
+use super::plans::Batch;
+use super::{Doc, Kind, Line, ListEdit, hunk};
+use crate::Markdown;
+use crate::items::columns::{Indent, Written};
+use crate::spans::line_start;
+
+/// The edit `⌫` makes at `caret`, or `None` for the plain key: no rule applies, or no candidate
+/// holds (D5, D10). A selection and marked text take the plain key from the caller.
+#[must_use]
+pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Option<ListEdit> {
+    let caret = caret.get();
+    let doc = Doc { text, markdown };
+    let line = doc.line_at(caret);
+    let Some(item) = line.item() else {
+        // An empty fallback item's line goes, as rule 1's first candidate (D8).
+        let empty = (!line.in_code()).then(|| line.empty_fallback()).flatten()?;
+        return (caret == empty.text_start)
+            .then(|| first_holding(doc, [line_goes(&line, Batch::default())]))
+            .flatten();
+    };
+    if caret != line.text_start() {
+        return None;
+    }
+    let items = &markdown.structure.items;
+    let marker = items[item].marker.get();
+    if line.is_blank_past(caret) {
+        return empty_marker_line(&line, item, marker);
+    }
+    let task = line
+        .gutter
+        .and_then(|gutter| gutter.item.as_ref())
+        .and_then(|part| part.task.as_ref());
+    if let Some(task) = task {
+        // Text follows the box, so a blank does too (rule 2).
+        let gone = task.checkbox.start.get()..task.checkbox.end.get() + 1;
+        let hunks = vec![hunk(gone, String::new())];
+        return first_holding(doc, [candidate(hunks, caret, Plan::default())]);
+    }
+    // Rule 3: the text joins the previous sibling at its content column, or with none stays at
+    // the marker's column, under the parent.
+    let above = doc.previous_sibling(item);
+    let heir = above.or_else(|| items[item].parent());
+    let to = above.map_or_else(
+        || doc.marker_indent(item),
+        |above| doc.content_indent(above),
+    );
+    let mut spaces = Written::past_lead(line.gutter, text, marker);
+    spaces.pad_to(to);
+    let mut batch = hand_over(&line, item, (heir, to), true);
+    batch.hunk(hunk(marker..caret, spaces.into_string()));
+    let (hunks, plan) = batch.written(doc);
+    first_holding(doc, [candidate(hunks, caret, plan)])
+}
+
+/// Rule 1: an empty marker line goes, its held lines to the item above. On its parent's marker
+/// line, its marker alone goes, its lines to the parent (L2 amendment 1).
+fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<ListEdit> {
+    let doc = line.doc;
+    let items = &doc.markdown.structure.items;
+    let parent = items[item].parent();
+    if let Some(parent) = parent
+        .filter(|&parent| line_start(doc.text, items[parent].marker.get()) == line.range.start)
+    {
+        // The parent's marker line is left blank past its marker, so its content starts one past.
+        let kind = (Kind::at(doc.text, items[parent].marker.get()), 0);
+        let to = line.content_at(doc.marker_indent(parent), kind, " ");
+        let mut batch = hand_over(line, item, (Some(parent), to), false);
+        batch.hunk(hunk(marker..line.range.end, String::new()));
+        let (hunks, plan) = batch.written(doc);
+        return first_holding(doc, [candidate(hunks, marker, plan)]);
+    }
+    let heir = doc.previous_sibling(item).or(parent);
+    let to = heir.map_or_else(|| doc.marker_indent(item), |heir| doc.content_indent(heir));
+    let first = line.range.start == 0;
+    let goes = std::iter::once_with(|| {
+        // On a note's first line its held lines take no shift.
+        let to = if first { doc.content_indent(item) } else { to };
+        let renumbers = !first && !line_above_is_blank(line);
+        line_goes(line, hand_over(line, item, (heir, to), renumbers))
+    });
+    // The line stays blank, so a lazy line below cannot continue the paragraph above.
+    let blank = std::iter::once_with(|| {
+        let mut batch = hand_over(line, item, (heir, to), false);
+        let start = line.quote_end();
+        batch.hunk(hunk(start..line.range.end, String::new()));
+        let (hunks, plan) = batch.written(doc);
+        candidate(hunks, start, plan)
+    });
+    first_holding(doc, goes.chain(blank))
+}
+
+/// `line` deleted with the `\n` before it, so the caret lands at the line above's end; on a note's
+/// first line, its item part alone, past its quote part.
+fn line_goes(line: &Line<'_>, mut batch: Batch) -> Candidate {
+    let gone = match line.range.start.checked_sub(1) {
+        Some(newline) => newline..line.range.end,
+        None => line.quote_end()..line.range.end,
+    };
+    let caret = gone.start;
+    batch.hunk(hunk(gone, String::new()));
+    let (hunks, plan) = batch.written(line.doc);
+    candidate(hunks, caret, plan)
+}
+
+/// Whether the line above `line` holds nothing past its quote part, or `line` is the first.
+fn line_above_is_blank(line: &Line<'_>) -> bool {
+    line.range
+        .start
+        .checked_sub(1)
+        .is_none_or(|end| line.doc.line_at(end).is_blank())
+}
+
+/// Item `item` removed, `heir` taking its held lines at the indent `to` (D5, D7). When
+/// `renumbers`, a child list right below its marker line that does not go on a list of the heir's
+/// restarts at `1`: it now follows text, which a list past `1` cannot interrupt.
+fn hand_over(
+    line: &Line<'_>,
+    item: usize,
+    (heir, to): (Option<usize>, Indent),
+    renumbers: bool,
+) -> Batch {
+    let doc = line.doc;
+    let items = &doc.markdown.structure.items;
+    let by = to - doc.content_indent(item);
+    let mut batch = Batch::default();
+    batch.remove(item, heir);
+    batch.lines(line.held(item), by);
+    let below = line.below().next().map(|below| below.range.start);
+    let child = item + 1;
+    let right_below = items.get(child).is_some_and(|first| {
+        first.parent() == Some(item)
+            && Some(line_start(doc.text, first.marker.get())) == below
+            && doc.is_gutter_item(child)
+    });
+    if renumbers && right_below && !joins_heirs_list(doc, heir, item, child) {
+        let block = items.partition_point(|at| at.marker < items[item].end);
+        let siblings: Range<usize> = child..block;
+        adopt(doc, siblings, (heir, None), (to, by), &mut batch);
+    }
+    batch
+}
+
+/// Whether the child list starting at `child` goes on the list the heir's block ends with: the
+/// previous sibling's last child list, of one kind, with only blank lines between.
+fn joins_heirs_list(doc: Doc<'_>, heir: Option<usize>, item: usize, child: usize) -> bool {
+    let items = &doc.markdown.structure.items;
+    let Some(heir) = heir.filter(|&heir| items[item].parent() != Some(heir)) else {
+        return false;
+    };
+    let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
+    let first = line_start(doc.text, items[item].marker.get());
+    super::indent::joined_child(doc, heir, first).is_some_and(|last| kind(last) == kind(child))
+}
+
+fn candidate(hunks: Vec<inkra_text::Hunk>, caret: usize, plan: Plan) -> Candidate {
+    Candidate {
+        hunks,
+        caret: ByteOffset::new(caret),
+        plan,
+    }
+}
+
+#[cfg(test)]
+mod tests;

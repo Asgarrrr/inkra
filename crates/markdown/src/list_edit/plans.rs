@@ -89,10 +89,12 @@ pub(super) fn outdented_fallback(doc: Doc<'_>, holder: usize, marker: ByteOffset
     }
 }
 
-/// The moves a `⇥` or `⇧⇥` batch makes, and the plan they mean as the batch builds them (D4, D10).
+/// The moves a `⇥`, `⇧⇥` or `⌫` batch makes, and the plan they mean as the batch builds them (D4,
+/// D5, D10).
 #[derive(Default)]
 pub(super) struct Batch {
     moves: Moves,
+    removed: Vec<Removed>,
     placed: Vec<Placed>,
     /// The adopted siblings it renumbers and where each goes.
     renumbered: Vec<(usize, Place)>,
@@ -128,6 +130,17 @@ impl Batch {
     /// The marker at `at` rewritten as `marker`, when it differs.
     pub(super) fn marker(&mut self, text: &str, at: usize, marker: String) {
         self.moves.marker(text, at, marker);
+    }
+
+    /// `hunk`, which no line move overlaps: the markup `⌫` deletes (D5).
+    pub(super) fn hunk(&mut self, hunk: Hunk) {
+        self.moves.hunk(hunk);
+    }
+
+    /// Item `item` removed, its lines given to `heir` (D5).
+    pub(super) fn remove(&mut self, item: usize, heir: Option<usize>) {
+        let heir = heir.map(Who::Old);
+        self.removed.push(Removed { item, heir });
     }
 
     /// Item `item` moved to `place`, taking `takes`'s lines below its marker.
@@ -175,6 +188,7 @@ impl Batch {
             outdented_fallback(doc, fallback.holder, landing(&hunks, fallback.marker))
         });
         let plan = Plan {
+            removed: self.removed.into_iter().collect(),
             changed: placed.chain(renumbered).collect(),
             added: added.collect(),
             transient: self.transient.into_iter().collect(),

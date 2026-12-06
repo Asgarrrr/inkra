@@ -17,12 +17,16 @@ impl Check<'_> {
             return true;
         };
         let (old, new) = (self.old.markdown, self.new.markdown);
-        // A transient item may read as no item and hand its lines on; conditions 1 and 3 read them.
+        // A transient item may read as no item and hand its lines on, and a removed item hands its
+        // lines to its heir; conditions 1 and 3 read them.
+        let removed = self.plan.removed.iter().map(|removed| removed.item);
         let edited = self
             .plan
             .transient
             .iter()
-            .map(|&at| old.structure.items[at].end.get())
+            .copied()
+            .chain(removed)
+            .map(|at| old.structure.items[at].end.get())
             .fold(last.range.end.get(), usize::max);
         let after = line_end(self.old.text, edited) + 1;
         // A split leaf ends below the last hunk's line; condition 3 reads it (J1 amendment 3).

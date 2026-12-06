@@ -1059,7 +1059,9 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    the edit's growth. So two blocks that merge, or a boundary that moves, fail here, where every
    line could keep its kind. A transient item's lines are conditions 1 and 3's, so the condition
    starts past the last of them (J2): `⇧⇥` on `- p\n  - a|\n  9. \n     a` gives
-   `- p\n- a|\n  1. \n     a`, where the item reads as `a`'s text and hands `a` on.
+   `- p\n- a|\n  1. \n     a`, where the item reads as `a`'s text and hands `a` on. A removed
+   item's lines go to its heir, and are conditions 1 and 3's too (L3'): `⌫` on
+   `- a\n- |\n  c\n\n  d` gives `- a|\n  c\n\n  d`, where `c` joins `a`'s paragraph.
 
 **The narrowing** (2026-11-28). The four conditions read one window, a span of the old text and
 the same span of the result. The judge computes it once per candidate, from the hunks, the plan
@@ -1371,7 +1373,8 @@ frozen L3 branch's `notes.rs`, extended).
   reads it, with the D8 exemption's reading: a bare marker line no item opens on is left out, and
   a block it ends reads as a paragraph. P0a does not judge the kind of a line a hunk writes a line
   break on past its start: a line the edit splits, and a caret line whose break lands in its
-  lead of blanks and `>`s, whose text then moves whole (Known limits, Remaining). P0a also
+  lead of blanks and `>`s, whose text then moves whole (Known limits, Remaining). Nor does it judge
+  the two lines a removed line break joins, as `⌫` on an empty marker line removes one. P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
@@ -1531,9 +1534,17 @@ are not built.
    - every L3 Known limit refuses, by a test each, and `- a\n- |\nz` takes rule 1's second
      candidate;
    - `1. |a\n2. b` refuses, pinned by a test that L4 flips;
-   - P0a, P0b, P1 whole and P5 pass for `⌫`, with `empty_sibling_above_blank`,
-     `uninterruptible_below`, `lazy_under_deeper` and, until L4, `starts_past_one` as P0b's
-     predicates: after the removal, only renumbering lets a sibling that starts past `1` open.
+   - P0a, P0b, P1 whole and P5 pass for `⌫`. P5 holds trivially: `⌫` inserts no `\n`.
+   - Amended by the lead after J2 (2026-12-06). P0b takes J2's shape for `⌫`: a refusal is right
+     where P0a rejects every candidate the judge read, or where a `Limit` names it. No predicate is
+     written up front. A census counts the refusals whose candidate P0a accepts, per cause; a
+     cause counted above 0 gets a `Limit` variant, and every other `⌫` Known limit gets one pinned
+     refusing input (`backspace/refusals.rs`). `starts_past_one` should need a variant until L4,
+     since P0a checks no numbers yet.
+   - P0a judges no line that a line break, written or removed past the line's start, splits or
+     joins. So after `⌫` removes the `\n` before an empty marker line, P0a judges neither of the two
+     lines it joins. It then cannot see the leaf kind of the line above, pinned by
+     `p0a_judges_neither_line_a_backspace_joins`.
 4. **L4, renumbering on the judge** (~1 d). D6 in every command as marker hunks in its candidates,
    D7 for renumbered widths. Accepted when:
    - P0a's generator includes hand-numbered lists and checks numbers, and P2 passes on ordered
