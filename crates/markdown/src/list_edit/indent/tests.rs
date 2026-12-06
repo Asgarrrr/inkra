@@ -381,7 +381,7 @@ fn shift_tab_leaves_a_list_inside_an_inner_quote_in_the_block() {
 /// reads each line of a leaf where a kept line changes kind once more, here the two lines of
 /// `p`'s heading (J1 amendment 5).
 #[test]
-fn tab_and_shift_tab_run_one_fallback_pass_per_line_at_most() {
+fn tab_and_shift_tab_bound_the_fallback_by_touched_lines_and_changed_leaf_lines() {
     for (case, tab, shift_tab) in [("- p\n  - |", 1, 3), ("- a\n- b|", 1, 1), ("para|", 1, 1)] {
         for (command, passes) in [(indent_items as Command, tab), (outdent_items, shift_tab)] {
             FALLBACKS.set(0);

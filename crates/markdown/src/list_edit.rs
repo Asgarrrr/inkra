@@ -34,7 +34,8 @@ pub struct ListEdit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::large_enum_variant,
-    reason = "one value per key, matched at once: a box would cost an allocation per committed key"
+    reason = "one value per key, moved to the caller and never stored in bulk: the size of \
+              `continue_list`'s `Option<ListEdit>`, which clippy does not flag"
 )]
 pub enum ItemEdit {
     /// The batch, which the judge holds.

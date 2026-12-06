@@ -141,10 +141,10 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
     let kind = joined.map(|child| Kind::at(doc.text, items[child].marker.get()));
     // The run follows the child it joins, or the item an earlier run moved that child under.
     let mut previous = joined.map(|child| batch.parent_of(child).unwrap_or(Who::Old(child)));
+    let parent = Some(Who::Old(parent));
     for (step, &at) in (0..).zip(run) {
         let marker = Kind::at(doc.text, items[at].marker.get()).moved(kind, step);
         shift_item(doc, at, target, marker, batch);
-        let parent = Some(Who::Old(parent));
         batch.place(at, Place { parent, previous }, None);
         mark_empty(doc, at..block_end(doc, items[at].end.get()), batch);
         previous = Some(Who::Old(at));
