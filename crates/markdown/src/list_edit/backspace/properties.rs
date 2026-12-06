@@ -292,14 +292,30 @@ fn p0a_judges_the_holder_of_a_kept_line() {
     assert!(committed(text, 8, &edit).is_err(), "{new:?}");
 }
 
-/// A hole of the present oracle, outside L3': `holders_kept` counts the item that opens in the
-/// quote the removed item held, so it rejects the commit. The adopted oracle's rule settles it.
+/// Once `99.` goes, its text's quote leads, so the item in it is a gutter item: P0a reads the line's
+/// old containers through the removal (the census-4 row).
 #[test]
-fn known_hole_an_item_in_a_quote_the_removed_item_held() {
+fn p0a_reads_the_gutter_a_removed_item_leaves() {
     let text = "99. \\[x]\n    ===\n \t>- ça é";
     let edit = backspace_at(text, 4).expect("a commit");
-    assert_eq!(edited(text, &edit).0, "\\[x]\n===\n>- ça é");
-    assert!(committed(text, 4, &edit).is_err());
+    let new = apply(text, &edit.hunks);
+    let want = meant(text, 4).expect("an item");
+    assert_eq!(holders_kept(text, 4, &edit, &new, &want), Ok(()));
+    committed(text, 4, &edit).unwrap();
+}
+
+/// `b` turns into a gutter item while `a`, which held it, stays: P0a still rejects the line.
+#[test]
+fn p0a_rejects_a_line_that_leaves_a_holder_the_edit_keeps() {
+    let text = "- z\n- y\n  - a\n    > - b";
+    let edit = ListEdit {
+        hunks: vec![hunk(0..2, String::new()), hunk(14..18, String::new())],
+        caret: ByteOffset::new(0),
+        parsed: parse("z\n- y\n  - a\n> - b"),
+    };
+    let new = apply(text, &edit.hunks);
+    let want = meant(text, 2).expect("an item");
+    assert!(holders_kept(text, 2, &edit, &new, &want).is_err());
 }
 
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {

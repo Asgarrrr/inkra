@@ -6,8 +6,8 @@ use inkra_text::Hunk;
 
 use super::leaves::kept_lines;
 use super::{
-    Read, blocks, containers, is_fallback_line, line_start, oracle, parent, previous_sibling,
-    text_starts,
+    Container, Read, blocks, containers, containers_in, is_fallback_line, line_start, oracle,
+    placed, previous_sibling, text_starts,
 };
 use crate::ListEdit;
 use crate::testing::landing;
@@ -155,6 +155,7 @@ pub(in crate::list_edit) fn holders_kept(
     let (old_texts, new_texts) = (text_starts(text), text_starts(new));
     let read = read_in(edit, new, want);
     let caret_line = line_start(text, at);
+    let chains = containers_in(text);
     for line in kept_lines(text, edit).filter(|line| line.start != caret_line) {
         let start = line.start;
         let to = line_start(new, landing(edit, lead_end(&text[..line.end], start)));
@@ -163,13 +164,7 @@ pub(in crate::list_edit) fn holders_kept(
         {
             continue;
         }
-        let holder = (0..items.len())
-            .filter(|&at| {
-                let item = &items[at];
-                item.gutter && line_start(text, item.marker) <= start && start < item.end
-            })
-            .max_by_key(|&at| items[at].depth);
-        let meant = holder.map_or(0, |at| held_by(&items, (want, &read), at));
+        let meant = meant_holders(text, &items, (want, &read), &chains, start);
         let (quotes, _) = containers(text, start);
         let got = containers(new, to);
         if got != (quotes, meant) {
@@ -182,17 +177,46 @@ pub(in crate::list_edit) fn holders_kept(
     Ok(())
 }
 
-/// How many items are meant to hold a line item `at` holds: one past its meant depth, none where it
-/// reads a fallback. An item `want` lacks, one `⌫` removes, gives its lines to its previous
-/// sibling, else its parent (D5).
-fn held_by(items: &[Read], (want, read): (&[Read], &[(usize, bool)]), at: usize) -> usize {
-    match want
+/// How many gutter items are meant to hold the line starting at `start`: its old containers,
+/// outermost first, each item `want` lacks replaced by its previous sibling or else dropped with its
+/// list, read by
+/// the gutter rule `oracle` uses; the deepest gutter item left counts its meant depth, plus one
+/// where it does not read as a fallback (R2, D5).
+fn meant_holders(
+    text: &str,
+    items: &[Read],
+    (want, read): (&[Read], &[(usize, bool)]),
+    chains: &[(Container, usize, usize)],
+    start: usize,
+) -> usize {
+    let meant = |marker: usize| want.iter().rposition(|meant| meant.marker == marker);
+    // The flags above the last list, which a dropped item's lines skip with it.
+    let (mut parent, mut above_list) = (None, None);
+    let mut deepest = None;
+    let holding = chains
         .iter()
-        .rposition(|meant| meant.marker == items[at].marker)
-    {
-        Some(meant) => read[meant].0 + usize::from(!read[meant].1),
-        None => previous_sibling(items, at)
-            .or_else(|| parent(items, at))
-            .map_or(0, |heir| held_by(items, (want, read), heir)),
+        .filter(|&&(_, from, end)| line_start(text, from) <= start && start < end);
+    for &(kind, from, _) in holding {
+        let mut at = Some(from);
+        if kind == Container::Item {
+            let mut old = items.iter().position(|item| item.marker == from);
+            while let Some(item) = old.filter(|&item| meant(items[item].marker).is_none()) {
+                old = previous_sibling(items, item);
+            }
+            at = old.map(|item| items[item].marker);
+        }
+        let Some(at) = at else {
+            parent = above_list;
+            continue;
+        };
+        if kind == Container::List {
+            above_list = parent;
+        }
+        let flags = placed(Some(kind), parent);
+        parent = Some(flags);
+        if kind == Container::Item && flags.1 {
+            deepest = meant(at);
+        }
     }
+    deepest.map_or(0, |at| read[at].0 + usize::from(!read[at].1))
 }

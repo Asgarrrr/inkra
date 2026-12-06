@@ -53,8 +53,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         match event {
             Event::Start(tag) => {
                 let parent = open.last().copied();
-                let leading = matches!(tag, Tag::BlockQuote(_)) && parent.is_none_or(|p| p.3);
-                let listed = matches!(tag, Tag::List(_) | Tag::Item) && parent.is_none_or(|p| p.1);
+                let (leading, gutter) = placed(container(&tag), parent.map(|p| (p.3, p.1)));
                 let list = match tag {
                     Tag::List(_) => {
                         lists += 1;
@@ -73,7 +72,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                         end: range.end,
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
-                        gutter: listed,
+                        gutter,
                         quote,
                     });
                 }
@@ -84,7 +83,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 let quote = matches!(tag, Tag::BlockQuote(_))
                     .then_some(range.start)
                     .or(quote);
-                open.push((kind, leading || listed, list, leading, quote));
+                open.push((kind, gutter, list, leading, quote));
             }
             Event::End(_) => {
                 open.pop();
@@ -93,6 +92,58 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         }
     }
     (items, quotes)
+}
+
+/// A container the gutter rule reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Container {
+    Quote,
+    List,
+    Item,
+}
+
+fn container(tag: &Tag<'_>) -> Option<Container> {
+    match tag {
+        Tag::BlockQuote(_) => Some(Container::Quote),
+        Tag::List(_) => Some(Container::List),
+        Tag::Item => Some(Container::Item),
+        _ => None,
+    }
+}
+
+/// Whether a container leads, as a quote, and whether it is in the gutter, leading or listed,
+/// under a parent with those two flags: a quote leads under leading quotes alone, and a list or an
+/// item is listed under gutter containers alone.
+pub(super) fn placed(container: Option<Container>, parent: Option<(bool, bool)>) -> (bool, bool) {
+    let leading = container == Some(Container::Quote) && parent.is_none_or(|(leading, _)| leading);
+    let listed = matches!(container, Some(Container::List | Container::Item))
+        && parent.is_none_or(|(_, gutter)| gutter);
+    (leading, leading || listed)
+}
+
+/// Each quote, list and item, in document order: its kind, its start, an item's at its marker, and
+/// its end.
+pub(super) fn containers_in(text: &str) -> Vec<(Container, usize, usize)> {
+    let text = format!("{text}\n");
+    let mut out = Vec::new();
+    for (event, range) in Parser::new_ext(&text, options()).into_offset_iter() {
+        let Event::Start(tag) = event else {
+            continue;
+        };
+        let Some(kind) = container(&tag) else {
+            continue;
+        };
+        let skip = if kind == Container::Item {
+            text.as_bytes()[range.start..]
+                .iter()
+                .take_while(|b| b" \t\n>".contains(b))
+                .count()
+        } else {
+            0
+        };
+        out.push((kind, range.start + skip, range.end));
+    }
+    out
 }
 
 /// The quotes, leading or not, and the gutter items holding the line starting at `line`, or
