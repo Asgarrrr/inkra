@@ -24,6 +24,17 @@ pub(super) struct Candidate {
     pub(super) plan: Plan,
 }
 
+impl Candidate {
+    /// A candidate whose caret lands at byte `caret` of the text before the edit.
+    pub(super) fn new(hunks: Vec<Hunk>, caret: usize, plan: Plan) -> Self {
+        Self {
+            hunks,
+            caret: ByteOffset::new(caret),
+            plan,
+        }
+    }
+}
+
 /// The parse the command means the result to have, as changes to the old parse. What the plan
 /// does not name keeps its place.
 #[derive(Debug, Default)]

@@ -41,7 +41,7 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
         // Text follows the box, so a blank does too (rule 2).
         let gone = task.checkbox.start.get()..task.checkbox.end.get() + 1;
         let hunks = vec![hunk(gone, String::new())];
-        return first_holding(doc, [candidate(hunks, caret, Plan::default())]);
+        return first_holding(doc, [Candidate::new(hunks, caret, Plan::default())]);
     }
     // Rule 3: the text joins the previous sibling at its content column, or with none stays at
     // the marker's column, under the parent.
@@ -56,7 +56,7 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     restart_child_list(&line, item, (heir, to), &mut batch);
     batch.hunk(hunk(marker..caret, spaces.into_string()));
     let (hunks, plan) = batch.written(doc);
-    first_holding(doc, [candidate(hunks, caret, plan)])
+    first_holding(doc, [Candidate::new(hunks, caret, plan)])
 }
 
 /// Rule 1: an empty marker line goes, its held lines to the item above. On its parent's marker
@@ -74,7 +74,7 @@ fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<List
         let mut batch = hand_over(line, item, (Some(Heir::Parent(parent)), to));
         batch.hunk(hunk(marker..line.range.end, String::new()));
         let (hunks, plan) = batch.written(doc);
-        return first_holding(doc, [candidate(hunks, marker, plan)]);
+        return first_holding(doc, [Candidate::new(hunks, marker, plan)]);
     }
     let heir = heir(doc, item);
     let to = heir.map_or_else(
@@ -97,7 +97,7 @@ fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<List
         let start = line.quote_end();
         batch.hunk(hunk(start..line.range.end, String::new()));
         let (hunks, plan) = batch.written(doc);
-        candidate(hunks, start, plan)
+        Candidate::new(hunks, start, plan)
     });
     first_holding(doc, goes.chain(blank))
 }
@@ -112,7 +112,7 @@ fn line_goes(line: &Line<'_>, mut batch: Batch) -> Candidate {
     let caret = gone.start;
     batch.hunk(hunk(gone, String::new()));
     let (hunks, plan) = batch.written(line.doc);
-    candidate(hunks, caret, plan)
+    Candidate::new(hunks, caret, plan)
 }
 
 /// Whether the line above `line` holds nothing past its quote part, or `line` is the first.
@@ -203,14 +203,6 @@ fn joins_heirs_list(doc: Doc<'_>, heir: Option<Heir>, item: usize, child: usize)
     };
     let until = line_start(doc.text, doc.markdown.structure.items[item].marker.get());
     joined_list(doc, heir, until, child).is_some()
-}
-
-fn candidate(hunks: Vec<inkra_text::Hunk>, caret: usize, plan: Plan) -> Candidate {
-    Candidate {
-        hunks,
-        caret: ByteOffset::new(caret),
-        plan,
-    }
 }
 
 #[cfg(test)]
