@@ -199,6 +199,7 @@ an outside save landing between the read and the rename (milliseconds) is replac
 | `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
 | `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 | a `features` entry names no feature of the catalog (a typo, a core item such as `files`) | the entry switches nothing; one notice per entry, `.inkra/settings.json: "features.backlink" names no feature`. The shell, which holds the catalog, adds it to the read's notices before `SettingsStore` adopts them |
+| a top-level key no setting declares (such as `code_wrap`, for `code_block_wrap`) | the key changes nothing; one notice per key, `.inkra/settings.json: "code_wrap" names no setting`. The declared keys are the ones `settings::parse` takes out of the file's object: no second list. Open question O7 of the feature registry spec |
 
 A notice quotes a key escaped, so a line break in it stays on the banner's one line. Past 24
 chars, escapes counted, the key is clipped by grapheme and ends with `…`: the notice's cause

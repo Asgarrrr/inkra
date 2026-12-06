@@ -116,26 +116,31 @@ fn switches(members: &Map<String, Value>, base: &Switches, notices: &mut Vec<Str
     Switches(switches)
 }
 
+/// Each setting takes its key out of `object`: a key left names no setting, and changes nothing.
 async fn parse(
     fs: &dyn Fs,
     root: &Path,
-    object: &Map<String, Value>,
+    mut object: Map<String, Value>,
     base: &Settings,
     notices: &mut Vec<String>,
 ) -> Settings {
-    let theme = match key(object, "theme") {
+    let mut take = |name: &str| object.remove(name).filter(|value| !value.is_null());
+    let theme = match take("theme") {
         None => Ok(None),
-        Some(Value::String(name)) => resolve(fs, root, &Choice::from_setting(Some(name)), notices)
+        Some(Value::String(name)) => resolve(fs, root, &Choice::from_setting(Some(&name)), notices)
             .await
             .map(Some),
         Some(_) => Err(wrong("theme", "a name")),
     };
-    let wrap = flag(key(object, "code_block_wrap"), "code_block_wrap");
-    let features = match key(object, "features") {
+    let wrap = flag(take("code_block_wrap").as_ref(), "code_block_wrap");
+    let features = match take("features") {
         None => Ok(None),
-        Some(Value::Object(members)) => Ok(Some(switches(members, &base.features, notices))),
+        Some(Value::Object(members)) => Ok(Some(switches(&members, &base.features, notices))),
         Some(_) => Err(wrong("features", "an object")),
     };
+    for key in object.keys() {
+        notices.push(format!("{}: {} names no setting", label(), quoted(key)));
+    }
     Settings {
         theme: settle(theme, &base.theme, Chosen::default(), notices),
         code_block_wrap: settle(wrap, &base.code_block_wrap, false, notices),
@@ -163,7 +168,7 @@ impl Loaded {
 pub(crate) async fn load(fs: &dyn Fs, root: &Path, base: &Settings) -> Loaded {
     let mut notices = Vec::new();
     let read = match object(fs, &path(root)).await {
-        Ok(Some(object)) => Ok(Some(parse(fs, root, &object, base, &mut notices).await)),
+        Ok(Some(object)) => Ok(Some(parse(fs, root, object, base, &mut notices).await)),
         Ok(None) => Ok(None),
         Err(notice) => Err(notice),
     };

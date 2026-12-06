@@ -343,15 +343,24 @@ fn features_not_an_object_keeps_the_base() {
 
 #[test]
 fn no_choice_follows_the_system_silently() {
-    for settings in [
-        None,
-        Some(r#"{"theme":"system"}"#),
-        Some(r#"{"other":true}"#),
-    ] {
+    for settings in [None, Some(r#"{"theme":"system"}"#), Some("{}")] {
         let loaded = loaded(&vault(settings), &Settings::default());
         assert_eq!(loaded.settings.theme, Chosen::default(), "{settings:?}");
         assert!(loaded.notices.is_empty(), "{settings:?}");
     }
+}
+
+#[test]
+fn a_key_no_setting_declares_is_told_and_changes_nothing() {
+    let loaded = loaded(
+        &with(r#"{"code_wrap":"Flexoki Dark","code_block_wrap":true}"#),
+        &Settings::default(),
+    );
+    assert_eq!(loaded.settings, wrap_only());
+    assert_eq!(
+        loaded.notices,
+        [r#".inkra/settings.json: "code_wrap" names no setting"#]
+    );
 }
 
 #[test]
