@@ -181,8 +181,8 @@ fn kept(text: &str, edit: &ListEdit, line: usize, end: usize) -> bool {
     })
 }
 
-/// Every kept non-blank line but the caret's keeps its leaf kind, with the D8 exemption's reading:
-/// a fallback line is left out where the result reads one too (D10, P0a).
+/// Every kept non-blank line, the caret's included, keeps its leaf kind, with the D8 exemption's
+/// reading: a fallback line is left out where the result reads one too (D10, P0a).
 pub(in crate::list_edit) fn kinds_kept(
     text: &str,
     caret: usize,
@@ -199,12 +199,10 @@ pub(in crate::list_edit) fn kinds_kept(
     let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
         fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
     };
-    let caret_line = line_start(text, caret);
     let mut start = 0;
     while start < text.len() {
         let end = line_end(text, start);
         if let Some(last) = last_byte(text, start).filter(|_| kept(text, edit, start, end))
-            && start != caret_line
             && !text[start..end].trim_matches([' ', '\t', '>']).is_empty()
         {
             let to = landing(edit, last);

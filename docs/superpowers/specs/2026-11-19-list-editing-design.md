@@ -1998,7 +1998,10 @@ are not built.
   fail P0b on its first run: condition 3 without `text_quotes`, condition 3 failing every quoted
   line, every `⇧⇥` on an ordered item refused, D3's exit refused. A mover that writes ordered
   markers two columns short fails ten pinned `⇥` and `⇧⇥` tests, and P0b only on a blank caret
-  line. The lazy `>` hole is recorded (Known limits, Open question 18).
+  line. The lazy `>` hole is recorded (Known limits, Open question 18). A soak then found a right
+  refusal P0a accepted: `⇥` at 15 in `1. a\n1. \n   - \n    x\n- a` turns the caret's own line to
+  indented code, and P0a's leaf-kind check skipped the caret's line. It now reads it, as condition
+  3 does; on seed 11 the census above does not move and P0a still rejects no commit with text.
 
 ## Deviations
 

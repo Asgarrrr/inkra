@@ -305,7 +305,8 @@ fn a_refusal_on_a_held_line_is_known_by_its_items_marker_line() {
 }
 
 /// A refusal whose candidate P0a rejects is right with no known limit named (the 2026-12-06
-/// re-review's seeds, which no limit's predicate reads).
+/// re-review's seeds, which no limit's predicate reads, and the round-3 soak's, where the caret's
+/// own line turns to code).
 #[test]
 fn a_refusal_whose_candidate_p0a_rejects_needs_no_limit() {
     for (text, at) in [
@@ -321,6 +322,7 @@ fn a_refusal_whose_candidate_p0a_rejects_needs_no_limit() {
             "- > q\n  >\n  > r\n  - > q\n    >\n    > r\n    - a\n    * \n| a |\n| - |",
             38,
         ),
+        ("1. a\n1. \n   - \n    x\n- a", 15),
     ] {
         commits(Key::Tab, text, at).unwrap();
         commits(Key::ShiftTab, text, at).unwrap();
