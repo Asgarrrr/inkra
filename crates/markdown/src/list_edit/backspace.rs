@@ -53,7 +53,8 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     );
     let mut spaces = Written::past_lead(line.gutter, text, marker);
     spaces.pad_to(to);
-    let mut batch = hand_over(&line, item, (heir, to), true);
+    let mut batch = hand_over(&line, item, (heir, to));
+    restart_child_list(&line, item, (heir, to), &mut batch);
     batch.hunk(hunk(marker..caret, spaces.into_string()));
     let (hunks, plan) = batch.written(doc);
     first_holding(doc, [candidate(hunks, caret, plan)])
@@ -71,7 +72,7 @@ fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<List
         // The parent's marker line is left blank past its marker, so its content starts one past.
         let kind = (Kind::at(doc.text, items[parent].marker.get()), 0);
         let to = line.content_at(doc.marker_indent(parent), kind, " ");
-        let mut batch = hand_over(line, item, (Some(parent), to), false);
+        let mut batch = hand_over(line, item, (Some(parent), to));
         batch.hunk(hunk(marker..line.range.end, String::new()));
         let (hunks, plan) = batch.written(doc);
         return first_holding(doc, [candidate(hunks, marker, plan)]);
@@ -82,12 +83,15 @@ fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<List
     let goes = std::iter::once_with(|| {
         // On a note's first line its held lines take no shift.
         let to = if first { doc.content_indent(item) } else { to };
-        let renumbers = !first && !line_above_is_blank(line);
-        line_goes(line, hand_over(line, item, (heir, to), renumbers))
+        let mut batch = hand_over(line, item, (heir, to));
+        if !line_above_is_blank(line) {
+            restart_child_list(line, item, (heir, to), &mut batch);
+        }
+        line_goes(line, batch)
     });
     // The line stays blank, so a lazy line below cannot continue the paragraph above.
     let blank = std::iter::once_with(|| {
-        let mut batch = hand_over(line, item, (heir, to), false);
+        let mut batch = hand_over(line, item, (heir, to));
         let start = line.quote_end();
         batch.hunk(hunk(start..line.range.end, String::new()));
         let (hunks, plan) = batch.written(doc);
@@ -118,23 +122,29 @@ fn line_above_is_blank(line: &Line<'_>) -> bool {
 }
 
 /// Item `item` removed, `heir` taking its held lines at the indent `to`, its empty descendants
-/// transient (D5, D7, D8). When `renumbers`, a child list right below its marker line that does
-/// not go on a list of the heir's restarts at `1`: it now follows text, which a list past `1`
-/// cannot interrupt. An empty first child keeps its number: it reads as text there anyway (D8).
-fn hand_over(
+/// transient (D5, D7, D8).
+fn hand_over(line: &Line<'_>, item: usize, (heir, to): (Option<usize>, Indent)) -> Batch {
+    let doc = line.doc;
+    let items = &doc.markdown.structure.items;
+    let mut batch = Batch::default();
+    batch.remove(item, heir);
+    batch.lines(line.held(item), to - doc.content_indent(item));
+    let block = items.partition_point(|at| at.marker < items[item].end);
+    mark_empty(doc, item + 1..block, &mut batch);
+    batch
+}
+
+/// A child list right below `item`'s marker line that does not go on a list of the heir's
+/// restarts at `1`: it now follows text, which a list past `1` cannot interrupt. An empty first
+/// child keeps its number: it reads as text there anyway (D5, D8).
+fn restart_child_list(
     line: &Line<'_>,
     item: usize,
     (heir, to): (Option<usize>, Indent),
-    renumbers: bool,
-) -> Batch {
+    batch: &mut Batch,
+) {
     let doc = line.doc;
     let items = &doc.markdown.structure.items;
-    let by = to - doc.content_indent(item);
-    let mut batch = Batch::default();
-    batch.remove(item, heir);
-    batch.lines(line.held(item), by);
-    let block = items.partition_point(|at| at.marker < items[item].end);
-    mark_empty(doc, item + 1..block, &mut batch);
     let below = line.below().next().map(|below| below.range.start);
     let child = item + 1;
     let right_below = items.get(child).is_some_and(|first| {
@@ -143,10 +153,11 @@ fn hand_over(
             && doc.is_gutter_item(child)
             && empty_line(doc, child).is_none()
     });
-    if renumbers && right_below && !joins_heirs_list(doc, heir, item, child) {
-        adopt(doc, child..block, (heir, None), (to, by), &mut batch);
+    if right_below && !joins_heirs_list(doc, heir, item, child) {
+        let block = items.partition_point(|at| at.marker < items[item].end);
+        let by = to - doc.content_indent(item);
+        adopt(doc, child..block, (heir, None), (to, by), batch);
     }
-    batch
 }
 
 /// Whether the child list starting at `child` goes on the list the heir's block ends with: the
