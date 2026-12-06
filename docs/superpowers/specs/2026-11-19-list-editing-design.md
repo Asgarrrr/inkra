@@ -1046,7 +1046,7 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    text, less those opening past it on its line (L3'), so `⌫` on `- |> q` gives `> q`. The order
    of a line's containers is no condition's: condition 3 catches a quote that leaves or enters an
    item, by the line's holder. A swap of `> - a` for `- > a` passes condition 2; no command was
-   found to build one (Open question, L3').
+   found to build one.
 3. **The lines.** Every kept line keeps its leaf kind and the quotes that hold it: the ones its
    gutter counts (`Gutter::depth`), and the ones that open inside its innermost item, which no
    gutter counts (D2, the inner quote part). On a marker line that item is the one opening there,
