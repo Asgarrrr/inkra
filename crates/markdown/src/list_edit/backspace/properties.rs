@@ -1,5 +1,5 @@
 //! Properties of `⌫` at a marker line's text start over generated notes, checked against the
-//! pulldown-cmark oracle (list editing spec, Tests: P0a).
+//! pulldown-cmark oracle, and `↩` then `⌫` (list editing spec, Tests: P0a, P1).
 
 use inkra_text::ByteOffset;
 use proptest::prelude::*;
@@ -11,7 +11,7 @@ use crate::list_edit::oracle::{
     kinds_kept, oracle, parent, previous_sibling, quotes_kept, relaxed, subtree, text_kind_kept,
     text_starts,
 };
-use crate::list_edit::{Doc, hunk, notes};
+use crate::list_edit::{Doc, continue_list, hunk, notes};
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
 use crate::{ListEdit, parse};
@@ -134,6 +134,68 @@ fn committed(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError
     relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
     quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
     holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
+}
+
+/// One round of P1 at `end`: `↩`, then `⌫` on the new item, which P0a judges; the text they give,
+/// the caret, and the end of the line above the new item, past the blank lines `↩` put it after.
+fn round(text: &str, end: usize) -> Result<Option<(String, usize, usize)>, TestCaseError> {
+    let Some(enter) = continue_list(text, &parse(text), ByteOffset::new(end)) else {
+        return Ok(None);
+    };
+    let (entered, landed) = edited(text, &enter);
+    let Some(back) = backspace_at(&entered, landed) else {
+        return Err(TestCaseError::fail(format!(
+            "{text:?} at {end} gave {entered:?}, where `⌫` refused"
+        )));
+    };
+    committed(&entered, landed, &back)?;
+    let (back, caret) = edited(&entered, &back);
+    let passed = entered[end..line_start(&entered, landed)]
+        .matches('\n')
+        .count()
+        - 1;
+    let above = (0..passed).fold(end, |at, _| line_end(text, at + 1));
+    Ok(Some((back, caret, above)))
+}
+
+/// P1: at a marker line's end past text, where `↩` commits rule 6, `⌫` on the new item commits,
+/// the text comes back up to each line's lead, the caret is exact, and a second round trip gives
+/// the text back byte for byte.
+fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
+    let end = line_end(text, at);
+    let markdown = parse(text);
+    let line = Doc {
+        text,
+        markdown: &markdown,
+    }
+    .line_at(end);
+    if line.item().is_none() || line.is_blank_past(line.text_start()) {
+        return Ok(());
+    }
+    let first = round(text, end)?;
+    prop_assume!(first.is_some(), "`↩` commits no rule 6 there");
+    let Some((once, caret, above)) = first else {
+        unreachable!("assumed")
+    };
+    let past_lead = |line: &str| line.trim_start_matches([' ', '\t', '>']).to_owned();
+    let texts = |text: &str| text.split('\n').map(past_lead).collect::<Vec<_>>();
+    prop_assert_eq!(
+        texts(text),
+        texts(&once),
+        "{:?} at {} gave {:?}",
+        text,
+        end,
+        once
+    );
+    prop_assert_eq!(caret, above, "{:?} at {} gave {:?}", text, end, once);
+    let Some((twice, caret, above)) = round(&once, end)? else {
+        return Err(TestCaseError::fail(format!(
+            "{once:?} at {end}: `↩` refused in a second round"
+        )));
+    };
+    prop_assert_eq!(&twice, &once, "{:?} at {}, a second round", text, end);
+    prop_assert_eq!(caret, above, "{:?} at {}, a second round", text, end);
+    Ok(())
 }
 
 /// After `⌫` removes the `\n` before an empty marker line, P0a judges neither line it joins: a
@@ -260,5 +322,10 @@ proptest! {
         if let Some(edit) = backspace_at(&text, at) {
             committed(&text, at, &edit)?;
         }
+    }
+
+    #[test]
+    fn enter_then_backspace_changes_lead_bytes_alone((text, at) in notes::fallback_case()) {
+        round_trip(&text, at)?;
     }
 }

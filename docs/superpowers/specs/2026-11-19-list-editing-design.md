@@ -1457,16 +1457,23 @@ frozen L3 branch's `notes.rs`, extended).
   makes a key dead. It does not see a wrong candidate the judge refuses: P0a rejects that
   candidate, so the refusal passes (Open question 20). P1's continue half yields to `fallback_opens_above_held`,
   `code_below` and `splits_unread_box`, the only refusals at a marker line's end past text.
-- **P1.** At a marker line's end with text, children and blank lines below included, `continue_list`
-  commits rule 6, then `remove_markup` commits rule 1's first candidate. P1 asserts that both
-  commit, so it cannot pass on a refusal. The text then comes back up to the laziness of the lines
-  `↩` moved. `↩` writes the container prefix before a
-  moved lazy line, by design (D2, rule 6), and `⌫` keeps it: `- a|\nb` gives `- a\n  b` back. For
-  lazy lines P1 compares the text with each moved lazy line's prefix stripped, and P0a still checks
-  the structure. P1 asserts the caret exactly: the offset `↩` was pressed at, plus the blank lines
-  `↩` put the item past, since rule 1 puts the caret at the end of the line above the removed
-  item, blank or not, and a second `⌫` removes that blank line (L3'; Open question 22). Pinned by
-  `enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line`.
+- **P1.** P1 runs at a marker line's end with text, children and blank lines below included,
+  where `continue_list` commits rule 6. Where `↩` builds no candidate or refuses, there is no round
+  trip: `prop_assume!` rejects the case, and `↩`'s refusals are P0b's (Open question 20). After
+  `↩`, `remove_markup` on the new item must commit, so P1 cannot pass on a `⌫` refusal. The text
+  comes back up to each line's lead: the same number of lines, each equal once its blanks, tabs
+  and `>`s before the text are stripped. `↩` writes the container prefix before a moved lazy line,
+  by design (D2, rule 6), and `⌫` keeps it: `- a|\nb` gives `- a\n  b` back. A second round trip
+  at the same offset is a fixed point: `↩` and `⌫` both commit and give that text back byte for
+  byte, so no lead drifts. P1 asserts the caret exactly in both rounds: the offset `↩` was pressed
+  at, plus the blank lines `↩` put the item past, since rule 1 puts the caret at the end of the
+  line above the removed item, blank or not, and a second `⌫` removes that blank line (L3'; Open
+  question 22). Pinned by `enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line`.
+  P0a judges both `⌫` edits, and `newline::properties` the `↩` edits. P1 runs on `fallback_case`,
+  which writes no block forms, no varied forms, no tables and no indented code, and fences only
+  held in an item. P1 reads only the end of a marker line with text. On seed 11, round 1 rejects
+  102 of 2,000 cases, 16 of 256, and 5,210 of 100,000; about three cases in four are no such line
+  end, and pass with no check.
 - **P5, the container prefix.** Every `\n` a committed edit inserts is followed by the container
   prefix of its line. The oracle puts each such line, once text follows it, in the quotes and items
   the command meant. The judge checks kept lines at runtime (condition 3); P5 covers the new and
@@ -2061,6 +2068,10 @@ are not built.
   (`bounds.rs`, `.chain(removed)`). That reaches `↩` too: D3's exit names its item in
   `Plan::removed` (`plans::removed`). The xdiff of shape A covered both changes together: 2 `↩` rows
   changed, both now commits P0a accepts.
+- 2026-12-06: L3', P1 for `⌫`. The wording "each moved lazy line's prefix stripped" went, since two
+  selections of moved lazy lines failed: one missed partly indented lazy lines, and one took
+  children re-indented under a wider marker. P1 now compares each line past its lead, and asks a
+  second round trip to be a fixed point.
 
 ## Deviations
 
@@ -2411,7 +2422,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     `⇥` passed P0b 20 of 20 times at J2's fourth review head, and failed 19 of 20 at J2's second review head.
     The guards today are the pinned refusals (`indent/refusals.rs`, one of which catches that
     plant) and the xdiff comparison per lane. No hand-written predicate comes back. A refusal that
-    judged no candidate is not checked either (`Some(Nothing) | None => {}` in `commits`). Open.
+    judged no candidate is not checked either (`Some(Nothing) | None => {}` in `commits`). `↩` at 5
+    in `- > q\n  >\n  > r` builds no candidate, so P0b passes it and P1 rejects the case. Open.
 21. **Irregular quote prefixes** (for the owner). On a quote prefix with a tab, or uneven spaces
     before or between `>`s, a form P0b's generators do not write, the judge refuses sound edits: 310 rows
     over 12 notes in the fourth review's sample (`j2/rev4/accept-prev.tsv`). It also commits
