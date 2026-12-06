@@ -7,9 +7,9 @@ use proptest::prelude::*;
 use super::remove_markup;
 use crate::list_edit::check::{Candidate, Plan, Removed, first_holding};
 use crate::list_edit::oracle::{
-    Read, blocks, caret_item, containers, holders_kept, is_empty_item, is_fallback_line,
-    kinds_kept, oracle, parent, previous_sibling, quotes_kept, relaxed, subtree, text_kind_kept,
-    text_starts,
+    Read, blocks, caret_item, caret_text, containers, holders_kept, is_empty_item,
+    is_fallback_line, kinds_kept, oracle, parent, previous_sibling, quotes_kept, relaxed, subtree,
+    text_kind_kept, text_starts,
 };
 use crate::list_edit::{Doc, continue_list, hunk, notes};
 use crate::spans::{line_end, line_start};
@@ -79,15 +79,9 @@ fn meant(text: &str, at: usize) -> Option<Vec<Read>> {
 /// The caret's text, where the edit keeps it, keeps its quotes and goes to the removed item's heir:
 /// its previous sibling, else its parent (D5). With no item removed it keeps its holders.
 fn text_held(text: &str, at: usize, edit: &ListEdit, new: &str) -> Result<(), TestCaseError> {
-    let rest = &text[at..line_end(text, at)];
-    let Some(last) = rest.rfind(|c: char| !c.is_whitespace()).map(|len| at + len) else {
+    let Some(last) = caret_text(text, at, edit) else {
         return Ok(());
     };
-    let gone =
-        |hunk: &inkra_text::Hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last);
-    if edit.hunks.iter().any(gone) {
-        return Ok(());
-    }
     let (items, _) = oracle(text);
     let held = containers(text, line_start(text, at));
     let meant = match removed(text, &items, at) {

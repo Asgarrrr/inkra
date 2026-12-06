@@ -237,6 +237,17 @@ pub(in crate::list_edit) fn kinds_kept(
     Ok(())
 }
 
+/// The last byte of the caret's text, past the caret on its line, where the edit keeps it: `None`
+/// on a line blank past the caret, or where a hunk removes that byte.
+pub(in crate::list_edit) fn caret_text(text: &str, caret: usize, edit: &ListEdit) -> Option<usize> {
+    let gone = |last: usize| {
+        edit.hunks
+            .iter()
+            .any(|hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last))
+    };
+    last_byte(text, line_start(text, caret)).filter(|&last| last >= caret && !gone(last))
+}
+
 /// The caret's line keeps its leaf kind where the edit keeps its last byte and the caret stands
 /// before it: `⌫` writes before the text, which the line keeps (D5, P0a).
 pub(in crate::list_edit) fn text_kind_kept(
@@ -246,16 +257,9 @@ pub(in crate::list_edit) fn text_kind_kept(
     new: &str,
 ) -> Result<(), String> {
     let line = line_start(text, caret);
-    let Some(last) = last_byte(text, line).filter(|&last| last >= caret) else {
+    let Some(last) = caret_text(text, caret, edit) else {
         return Ok(());
     };
-    if edit
-        .hunks
-        .iter()
-        .any(|hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last))
-    {
-        return Ok(());
-    }
     let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(new));
     transient(text, &oracle(text).0, &mut old_blocks);
     transient(new, &oracle(new).0, &mut new_blocks);

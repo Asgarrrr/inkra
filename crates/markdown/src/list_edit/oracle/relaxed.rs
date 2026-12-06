@@ -177,11 +177,10 @@ pub(in crate::list_edit) fn holders_kept(
     Ok(())
 }
 
-/// How many gutter items are meant to hold the line starting at `start`: its old containers,
+/// How many gutter items are meant to hold the line starting at `start`. Its old containers,
 /// outermost first, each item `want` lacks replaced by its previous sibling or else dropped with its
-/// list, read by
-/// the gutter rule `oracle` uses; the deepest gutter item left counts its meant depth, plus one
-/// where it does not read as a fallback (R2, D5).
+/// list, are read by the gutter rule `oracle` uses. The deepest gutter item left counts its meant
+/// depth, plus one where it does not read as a fallback (R2, D5).
 fn meant_holders(
     text: &str,
     items: &[Read],

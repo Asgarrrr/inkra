@@ -13,7 +13,9 @@ mod leaves;
 mod limits;
 mod relaxed;
 
-pub(super) use leaves::{blocks, is_fallback_line, kinds_kept, text_kind_kept, text_starts};
+pub(super) use leaves::{
+    blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
+};
 pub(super) use limits::{Key, Limit, known_limit};
 pub(super) use relaxed::{holders_kept, opens_fallback, read_in, relaxed, required};
 
@@ -63,12 +65,8 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 };
                 let quote = parent.and_then(|p| p.4);
                 if matches!(tag, Tag::Item) {
-                    let skip = text.as_bytes()[range.start..]
-                        .iter()
-                        .take_while(|b| b" \t\n>".contains(b))
-                        .count();
                     items.push(Read {
-                        marker: range.start + skip,
+                        marker: marker_at(&text, range.start),
                         end: range.end,
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
@@ -92,6 +90,16 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         }
     }
     (items, quotes)
+}
+
+/// An item's marker: its range's start past the blanks, line endings and `>`s pulldown-cmark
+/// puts before it.
+fn marker_at(text: &str, start: usize) -> usize {
+    let skip = text.as_bytes()[start..]
+        .iter()
+        .take_while(|b| b" \t\n>".contains(b))
+        .count();
+    start + skip
 }
 
 /// A container the gutter rule reads.
@@ -133,15 +141,12 @@ pub(super) fn containers_in(text: &str) -> Vec<(Container, usize, usize)> {
         let Some(kind) = container(&tag) else {
             continue;
         };
-        let skip = if kind == Container::Item {
-            text.as_bytes()[range.start..]
-                .iter()
-                .take_while(|b| b" \t\n>".contains(b))
-                .count()
+        let start = if kind == Container::Item {
+            marker_at(&text, range.start)
         } else {
-            0
+            range.start
         };
-        out.push((kind, range.start + skip, range.end));
+        out.push((kind, start, range.end));
     }
     out
 }
