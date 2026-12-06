@@ -83,10 +83,28 @@ fn skipped_keys_are_reported_and_the_theme_still_applies() {
     assert_eq!(
         notices,
         [
-            r#"theme "solar.json": skipped accent"#,
-            r#"theme "solar.json": skipped nope"#
+            r#"theme "solar.json": skipped "accent""#,
+            r#"theme "solar.json": skipped "nope""#
         ]
     );
+}
+
+/// The banner is one line: a line break in a theme's name stays escaped.
+#[test]
+fn a_missing_theme_name_with_a_line_break_is_written_escaped() {
+    let (chosen, _) = resolved(&vault(), "a\nb");
+    assert_eq!(chosen, Err(r#"theme "a\nb" not found"#.to_owned()));
+}
+
+#[test]
+fn a_skipped_key_with_a_line_break_is_written_escaped() {
+    let fs = vault();
+    fs.insert_file(
+        "/v/.inkra/themes/solar.json",
+        r##"{"appearance":"dark","colors":{"a\nb":"#fff"}}"##,
+    );
+    let (_, notices) = resolved(&fs, "solar");
+    assert_eq!(notices, [r#"theme "solar.json": skipped "a\nb""#]);
 }
 
 #[test]

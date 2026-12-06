@@ -149,14 +149,14 @@ fn a_newly_skipped_key_is_told_alone(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         take_notice(window, cx).as_deref(),
-        Some(r#"theme "solar.json": skipped aaa"#)
+        Some(r#"theme "solar.json": skipped "aaa""#)
     );
 
     fs.insert_file(SOLAR, solar_skipping(&["aaa", "bbb"]));
     cx.run_until_parked();
     assert_eq!(
         take_notice(window, cx).as_deref(),
-        Some(r#"theme "solar.json": skipped bbb"#)
+        Some(r#"theme "solar.json": skipped "bbb""#)
     );
 }
 
@@ -183,12 +183,12 @@ fn two_keys_skipped_at_once_are_told_one_after_the_other(cx: &mut TestAppContext
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     assert_eq!(
         notice(&window, &mut visual).as_deref(),
-        Some(r#"theme "solar.json": skipped aaa"#)
+        Some(r#"theme "solar.json": skipped "aaa""#)
     );
     click(&mut visual, "notice-dismiss");
     assert_eq!(
         notice(&window, &mut visual).as_deref(),
-        Some(r#"theme "solar.json": skipped bbb"#)
+        Some(r#"theme "solar.json": skipped "bbb""#)
     );
 }
 
