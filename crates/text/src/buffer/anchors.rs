@@ -26,6 +26,7 @@ impl Buffer {
     }
 
     /// Every slot ever taken, forgotten ones included: the table only grows.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn anchor_slots(&self) -> usize {
         self.anchors.len()
