@@ -267,6 +267,10 @@ impl Viewport {
         self.pending = None;
     }
 
+    pub(super) fn anchor(&self) -> Anchor {
+        self.top.offset
+    }
+
     /// How far the viewport's top sits below the text's.
     pub(super) fn top_y(&self, layout: &DocumentLayout, buffer: &Buffer) -> Pixels {
         self.y(layout, buffer)

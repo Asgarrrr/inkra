@@ -413,6 +413,49 @@ fn up_into_the_margin_scrolls_the_least_that_keeps_it(cx: &mut TestAppContext) {
         .unwrap();
 }
 
+/// The caret's row ten pixels above the top margin's edge: the reveal scrolls up those ten. Read with
+/// the padding on the wrong side, the row would sit inside the margin and nothing would move.
+#[gpui::test]
+fn a_caret_ten_pixels_past_the_top_margin_scrolls_ten(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &tall_document());
+    cx.run_until_parked();
+    // From -16 to 1382: line 52's top, at 1456, sits 74 px under the top, 10 short of the margin.
+    wheel(&mut cx, -1398.);
+    window
+        .update(&mut cx, |view, _, cx| {
+            let buffer = view.input.buffer().clone();
+            view.input
+                .state_mut()
+                .move_to(buffer.read(cx), at(260), false);
+        })
+        .unwrap();
+
+    cx.simulate_keystrokes("right");
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            assert_eq!(view.cursor(), at(261));
+            assert_eq!(view.top_y(cx), gpui::px(1456. - geometry::MARGIN));
+        })
+        .unwrap();
+}
+
+/// A sideways event inside a gesture the page took moves nothing, so it draws no frame.
+#[gpui::test]
+fn a_sideways_event_in_a_page_gesture_draws_no_frame(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &tall_document());
+    cx.run_until_parked();
+    wheel(&mut cx, -100.);
+    cx.run_until_parked();
+    let editor = window.update(&mut cx, |_, _, cx| cx.entity()).unwrap();
+    let (_subscription, notified) = notified_after_paint(&editor, &mut cx);
+
+    wheel_by(&mut cx, gpui::point(gpui::px(-30.), gpui::px(0.)));
+    cx.run_until_parked();
+
+    assert!(!notified.get(), "a still page drew a frame");
+}
+
 fn wheel(cx: &mut gpui::VisualTestContext, dy: f32) {
     wheel_by(cx, gpui::point(gpui::px(0.), gpui::px(dy)));
 }

@@ -53,6 +53,25 @@ fn buffer_of(window: WindowHandle<EditorView>, cx: &mut VisualTestContext) -> En
         .unwrap()
 }
 
+/// The live top's anchor resolves only in the note shown: a swap forgets it there.
+#[gpui::test]
+fn a_swap_forgets_the_live_top_s_anchor(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, "one\ntwo\n");
+    cx.run_until_parked();
+    let first = buffer_of(window, &mut cx);
+    let anchor = window
+        .update(&mut cx, |view, _, _| view.viewport.anchor())
+        .unwrap();
+    assert!(is_live(&first, anchor, &mut cx));
+
+    let other = gpui::AppContext::new(&mut cx, |_| Buffer::new("other"));
+    window
+        .update(&mut cx, |view, _, cx| view.open_buffer(other, None, cx))
+        .unwrap();
+
+    assert!(!is_live(&first, anchor, &mut cx));
+}
+
 #[gpui::test]
 fn an_edit_above_keeps_the_offset(cx: &mut TestAppContext) {
     let (window, mut cx) = swiped(cx, -100.);
