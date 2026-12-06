@@ -185,6 +185,22 @@ fn an_empty_marker_the_parse_reads_as_no_item_loses_its_line() {
     }
 }
 
+/// Once a fallback line goes, an empty item below it can underline the text above, as an empty
+/// item's line going can: it is transient for both (D8).
+#[test]
+fn an_empty_item_a_gone_fallback_line_leaves_under_text_may_read_as_no_item() {
+    check(&[
+        ("- a\n  - |\n  - ", "- a|\n  - "),
+        ("z\n- |\n- ", "z|\n- "),
+        ("\nz\n- |\n- \n- a", "\nz|\n- \n- a"),
+        ("- a\n- a\n  - |\n  - \n- a", "- a\n- a|\n  - \n- a"),
+        (
+            "- a\n  a\n  a\n  - |\n  - \n  ```\n  x\n  ```",
+            "- a\n  a\n  a|\n  - \n  ```\n  x\n  ```",
+        ),
+    ]);
+}
+
 #[test]
 fn off_a_marker_lines_text_start_the_plain_key_goes_in() {
     for case in [
