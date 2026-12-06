@@ -18,16 +18,10 @@ pub(super) enum Reveal {
 }
 
 impl Reveal {
-    fn offset(
-        self,
-        line: Range<Pixels>,
-        viewport: Range<Pixels>,
-        offset: Pixels,
-        line_height: Pixels,
-    ) -> Option<Pixels> {
+    fn top(self, row: Range<Pixels>, y: Pixels, height: Pixels, line_height: Pixels) -> Pixels {
         match self {
-            Self::Minimal => minimal(line, viewport, offset, line_height),
-            Self::Center => center(line, viewport, offset),
+            Self::Minimal => minimal(row, y, height, line_height),
+            Self::Center => center(row, height),
         }
     }
 }
@@ -324,53 +318,31 @@ fn reveal(
 ) -> Pixels {
     let row = layout.row_for_offset(cursor);
     let top = layout.top_for_row(row);
-    // `minimal` and `center` speak a scroll container's offset: zero with the padding showing.
-    let line = EDITOR_PADDING + top..EDITOR_PADDING + top + layout.row_height(row);
-    let offset = -(y + EDITOR_PADDING);
-    how.offset(line, px(0.)..height, offset, layout.body_row_height())
-        .map_or(y, |offset| -offset - EDITOR_PADDING)
+    how.top(
+        top..top + layout.row_height(row),
+        y,
+        height,
+        layout.body_row_height(),
+    )
 }
 
-/// Offset that brings `line` into `viewport`, or `None` if already visible.
-/// Unscrolled coordinates; only the upper bound is clamped — the lower is `resolve`'s end clamp.
-/// The margin counts lines of `line_height`, as Zed's `vertical_scroll_margin` does.
-fn minimal(
-    line: Range<Pixels>,
-    viewport: Range<Pixels>,
-    offset: Pixels,
-    line_height: Pixels,
-) -> Option<Pixels> {
-    let (row_height, viewport_height) = (line.end - line.start, viewport.end - viewport.start);
-
+/// The top `y` nearest `y` whose viewport, `height` tall, shows `row` with a margin each side; `land`
+/// clamps it. The margin counts lines of `line_height`, as Zed's `vertical_scroll_margin` does.
+fn minimal(row: Range<Pixels>, y: Pixels, height: Pixels, line_height: Pixels) -> Pixels {
     let margin =
-        (line_height * MARGIN_LINES).min(((viewport_height - row_height) / 2.).max(px(0.)));
-
-    let top = viewport.start + margin - line.start;
-    let bottom = viewport.end - margin - line.end;
-
-    let target = if top >= bottom {
-        // Empty range (an overtall line, or a margin clamp landing an ulp
-        // apart): resolve to top rather than alternate and jitter.
-        top
-    } else if offset < top {
-        top
-    } else if offset > bottom {
-        bottom
+        (line_height * MARGIN_LINES).min(((height - (row.end - row.start)) / 2.).max(px(0.)));
+    let (first, last) = (row.end + margin - height, row.start - margin);
+    if first >= last {
+        // An overtall row, or a margin clamp landing an ulp apart: its top margin, never a jitter.
+        last
     } else {
-        return None;
-    };
-
-    // Not tidiness: the empty-range branch always returns a target, so
-    // without this it would report a move even at the offset it's already at.
-    let target = target.min(px(0.));
-    (target != offset).then_some(target)
+        y.clamp(first, last)
+    }
 }
 
-/// Offset that puts `line`'s middle at `viewport`'s, or `None` if it is there; clamped as `minimal`.
-fn center(line: Range<Pixels>, viewport: Range<Pixels>, offset: Pixels) -> Option<Pixels> {
-    let target = ((viewport.start + viewport.end) - (line.start + line.end)) / 2.;
-    let target = target.min(px(0.));
-    (target != offset).then_some(target)
+/// The top `y` that puts `row`'s middle at the middle of a viewport `height` tall; `land` clamps it.
+fn center(row: Range<Pixels>, height: Pixels) -> Pixels {
+    (row.start + row.end - height) / 2.
 }
 
 #[cfg(test)]
