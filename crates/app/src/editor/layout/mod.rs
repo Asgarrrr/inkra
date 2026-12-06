@@ -18,7 +18,8 @@ pub(crate) use blocks::label_shape_count;
 pub(crate) use line::line_shape_count;
 #[cfg(test)]
 pub(crate) use paint::{
-    painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_tops,
+    painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_rows,
+    painted_tops,
 };
 pub(crate) use scrolls::BlockScrolls;
 pub(crate) use shape::shape_document;
@@ -149,14 +150,16 @@ impl DocumentLayout {
     /// The text line `line` was shaped from.
     #[cfg(test)]
     pub(crate) fn shown(&self, line: usize) -> &str {
-        &self.lines[line].line.shape.wrapped.text
+        &self.lines[line].line.shape.text
     }
 
-    /// Each run of line `line`: its length in shown bytes and its colour.
+    /// Each paint run of line `line`: its length in shown bytes and its colour.
     #[cfg(test)]
     pub(crate) fn run_colors(&self, line: usize) -> Vec<(usize, gpui::Hsla)> {
-        let runs = &self.lines[line].line.shape.runs;
-        runs.iter().map(|run| (run.len, run.color)).collect()
+        let runs = &self.lines[line].line.paint_runs;
+        runs.iter()
+            .map(|run| (run.len as usize, run.color))
+            .collect()
     }
 
     /// Each line's index in `code_blocks`.

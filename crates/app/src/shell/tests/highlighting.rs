@@ -11,7 +11,7 @@ use super::decorations::opened;
 use super::features::switch;
 use super::{at, editor, open, vault_switches};
 use crate::decorations;
-use crate::editor::layout::line_build_count;
+use crate::editor::layout::{line_build_count, line_shape_count};
 use crate::feature::Catalog;
 use crate::highlighting;
 use crate::settings::Switches;
@@ -235,6 +235,24 @@ fn typing_in_a_large_block_with_colours_rebuilds_one_line(cx: &mut TestAppContex
         coloured - 1,
         "`lyet` is no keyword"
     );
+}
+
+/// The quote recolours every line below it to the block's end; only its own line's text changed,
+/// so only it goes back to `shape_text` (incremental layout spec, D13).
+#[gpui::test]
+fn a_quote_in_a_block_hands_only_its_line_to_shape_text(cx: &mut TestAppContext) {
+    let text = format!("```rust\n{}```\n", "let x = 1;\n".repeat(20));
+    let (_, window, mut visual) = opened(cx, &CATALOG, &text);
+    visual.simulate_keystrokes("cmd-up down");
+    visual.run_until_parked();
+    let coloured = marks(window, &mut visual);
+
+    let before = line_shape_count();
+    visual.simulate_input("\"");
+    visual.run_until_parked();
+
+    assert_eq!(line_shape_count() - before, 1);
+    assert_ne!(marks(window, &mut visual), coloured, "the string recolours");
 }
 
 #[gpui::test]
