@@ -1378,13 +1378,14 @@ frozen L3 branch's `notes.rs`, extended).
   closed, indented code and tables in those notes. A refusal is right where P0a rejects the
   judge's candidate, every candidate for `↩`, or where a Known limit names it. So a refusal the
   judge owes never fails P0b, and a too strict judge still does: its candidate is sound, P0a
-  accepts it, and a limit must name it. P0a reads no blank caret line, whose holder it may read
-  other than D1's: it rejects 24 of 114,656 blank-line commits on 200,000 notes, and none of
-  1,303,125 others. On a blank caret line a limit must name the refusal. This is no count
+  accepts it, and a limit must name it. P0a reads a blank caret line by D1's holder, as every
+  other line: an item's block ends before its range's last line ending (`caret_item`). It rejects
+  none of 1,417,781 commits on 200,000 notes, blank caret lines included. This is no count
   snapshot: P0b judges each refusal on its own note, so a refusal traded for another still fails.
-  A Known limit keeps a predicate only where it names refusals P0a cannot justify, of a candidate
-  P0a accepts or on a blank caret line. The others keep their sentence (Known limits) and a pinned
-  example (`indent/refusals.rs`). On 100,000 notes per generator, `↩` needs no `Limit`; for
+  A Known limit keeps a predicate only where it names refusals of a candidate P0a accepts. The
+  others keep their sentence (Known limits) and a pinned example (`indent/refusals.rs`). P0b and
+  P0a run 2,000 cases per property in `cargo test` (`with_cases(2000)`, which ignores
+  `PROPTEST_CASES`). On 100,000 notes per generator, `↩` needs no `Limit`; for
   `⇥` and `⇧⇥` the predicates are the variants of `Limit`, which `known_limit` reads
   (`oracle/limits.rs`). On a blank caret line it reads them at the line's holder, the item the key
   moves (D1):
@@ -1397,14 +1398,9 @@ frozen L3 branch's `notes.rs`, extended).
     `9. [x] \n   1. [ ] b c\n   10. \n\t   b c\n   99. [x] a\n\t   b c` at 19, is P0a's;
   - `Limit::ParagraphBelowFallback`: `⇧⇥` on a fallback item whose paragraph, or setext heading
     text, goes on below its line;
-  - `Limit::QuoteAboveQuote`: `⇧⇥` on an item whose block ends in a quote right above a quote that
-    opens at the next line;
   - `Limit::OpenBlockAbove`: the line `⇥` moves, or the first line past the item `⇧⇥` moves, would
     go on with a block the item above it ends with: an HTML block right above it, a table right
-    above it when no item opens on the line, or an open fence;
-  - `Limit::LineBelowJoins`: the first line past the moved block, under `⇥`, reaches the new
-    parent's content column and no item held it there; under `⇧⇥`, it stands past its parent's
-    content column, and the block ends in a descendant or in indented code.
+    above it when no item opens on the line, or an open fence.
 
   `↩` and `⌫` keep their own predicates; no census has measured which of them P0a makes
   redundant:
@@ -2002,6 +1998,16 @@ are not built.
   refusal P0a accepted: `⇥` at 15 in `1. a\n1. \n   - \n    x\n- a` turns the caret's own line to
   indented code, and P0a's leaf-kind check skipped the caret's line. It now reads it, as condition
   3 does; on seed 11 the census above does not move and P0a still rejects no commit with text.
+- 2026-12-06: J2's fourth review fixes. P0a now reads a blank caret line by D1's holder. The
+  oracle's `caret_item` kept a blank line past an item's last line in that item, where D1 ends
+  the block before its range's last line ending. The 24 blank-line commits P0a rejected now pass:
+  it rejects none of 1,417,781 commits on seed 11. The two `⇥` and `⇧⇥` soak failures were right
+  refusals, since P0a rejects their candidate for a kept line's leaf kind:
+  ``* <div>\n* \n  - ```\n    x\n    ```\n\n  - a`` at 33, and
+  `- a\n  1) > q\n     >\n     > r\n  123) a\n\n      x` at 13. With P0a on every line,
+  `QuoteAboveQuote` named 15,349 refusals and `LineBelowJoins` 219, each P0a-rejected, so their
+  predicates went. `OpenBlockAbove` names 191 refusals P0a accepts, `EmptyUnderParagraph` 44 and
+  `ParagraphBelowFallback` 10.
 
 ## Deviations
 
@@ -2084,7 +2090,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
 - From J2: `⇧⇥` on a nested fallback marker whose outer marker would open an item too, as
   `- a\n  2. - |`, refuses as `↩` does (D8).
 - From J2's refusal census, each a cause no candidate of the key's meaning holds; P0b reads each
-  as a `Limit` variant (`oracle/limits.rs`; the refusals in `indent/refusals.rs`):
+  as a `Limit` variant where P0a accepts a candidate it refuses (`oracle/limits.rs`; the refusals
+  in `indent/refusals.rs`):
   - An empty item a move leaves right under a paragraph reads as its text (D8), so the line below
     goes on with that paragraph, or turns into text when it cannot interrupt one: `1. a\n2. |\nz`
     and `1. a\n2. |\n   9. b` with `⇥`, `1. a\n   - b|\n   1) \n      123) c` with `⇧⇥`
@@ -2093,7 +2100,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     they were: `1. [ ] b c\n99. [x] |\n    123) [ ] a\n99. a` and `9. b c\n99. |\n    >q\n    >r`
     with `⇥`.
   - A quote the outdented block ends with merges with a quote that opens right below it, once the
-    siblings below become its children: `- a\n  - b|\n    > q\n  > r` (`Limit::QuoteAboveQuote`).
+    siblings below become its children: `- a\n  - b|\n    > q\n  > r`. P0a rejects each such
+    candidate, so the entry has no predicate (`each_known_limit_without_a_predicate_refuses`).
   - A block that runs to its item's end takes the lines a move lands below it: an HTML block right
     above them, a table right above a line that opens no item, or an open fence.
     `- a\n- <div>\n- |`, `- a\n- ```\n- |` and `- <div>\n- |\n  - c` with `⇥`;
@@ -2103,7 +2111,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     `⇥` the new parent stays open past the block, so a line at its content column goes into it:
     `1) a\n123) |b\n\n    x`, where `x` turns from code into the parent's text. Under `⇧⇥` a line
     past its parent's content column lands in the block's last item or its indented code:
-    `* p\n  1. |a\n     *     x\n    x` (`Limit::LineBelowJoins`).
+    `* p\n  1. |a\n     *     x\n    x`. P0a rejects each such candidate, so the entry has no
+    predicate.
 - From L3: the lines below a deleted empty marker line would continue the paragraph above lazily,
   as `- a\n- |\nz` does. Rule 1's second candidate keeps the line blank instead (D5).
 - From L3: an empty sibling above a blank line neither gives nor takes held lines, so

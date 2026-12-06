@@ -1,6 +1,8 @@
 use inkra_text::ByteOffset;
 
-use super::{blocks, indented, is_fallback_line, oracle, quotes_kept, read_in, relaxed};
+use super::{
+    blocks, caret_item, indented, is_fallback_line, oracle, quotes_kept, read_in, relaxed,
+};
 use crate::list_edit::hunk;
 use crate::testing::apply;
 use crate::{ListEdit, parse};
@@ -56,6 +58,18 @@ fn a_quote_that_merges_into_the_one_above_is_lost() {
         parsed: parse(&new),
     };
     assert!(quotes_kept(text, &edit, &new).is_err(), "{new:?}");
+}
+
+/// A blank line past an item's last line is its parent's: an item's block ends before its range's
+/// last line ending (D1).
+#[test]
+fn a_blank_line_below_an_items_last_line_is_held_by_its_parent() {
+    let text = "- a\n  - b\n\n  c";
+    let (items, _) = oracle(text);
+    assert_eq!(
+        caret_item(text, &items, 10).map(|at| items[at].marker),
+        Some(0)
+    );
 }
 
 /// A `>` the parse reads as lazy text is no quote marker: the line is no bare marker (D8).

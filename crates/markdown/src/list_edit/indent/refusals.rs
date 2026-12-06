@@ -40,12 +40,6 @@ fn each_known_limit_refuses_with_its_cause_named() {
             4,
             Limit::ParagraphBelowFallback,
         ),
-        (
-            Key::ShiftTab,
-            "- a\n  - b\n    > q\n  > r",
-            9,
-            Limit::QuoteAboveQuote,
-        ),
         (Key::Tab, "- a\n- <div>\n- ", 14, Limit::OpenBlockAbove),
         (Key::Tab, "- a\n- ```\n- ", 12, Limit::OpenBlockAbove),
         (Key::Tab, "- <div>\n- \n  - c", 10, Limit::OpenBlockAbove),
@@ -61,13 +55,6 @@ fn each_known_limit_refuses_with_its_cause_named() {
             9,
             Limit::OpenBlockAbove,
         ),
-        (Key::Tab, "1) a\n123) b\n\n    x", 10, Limit::LineBelowJoins),
-        (
-            Key::ShiftTab,
-            "* p\n  1. a\n     *     x\n    x",
-            9,
-            Limit::LineBelowJoins,
-        ),
     ] {
         COPIES.set(0);
         let edit = command(key)(text, &parse(text), at(caret)..at(caret));
@@ -81,10 +68,14 @@ fn each_known_limit_refuses_with_its_cause_named() {
 /// its example: the key judges a candidate and writes nothing.
 #[test]
 fn each_known_limit_without_a_predicate_refuses() {
-    // An empty item above a blank line; a marker `⇧⇥` narrows.
+    // An empty item above a blank line; a marker `⇧⇥` narrows; a quote above a quote; a line
+    // below that joins, under `⇥` and `⇧⇥`.
     for (key, text, caret) in [
         (Key::Tab, "- b\n- \n\n  c", 6),
         (Key::ShiftTab, "1. p\n   - a\n   123)     x\n       x", 10),
+        (Key::ShiftTab, "- a\n  - b\n    > q\n  > r", 9),
+        (Key::Tab, "1) a\n123) b\n\n    x", 10),
+        (Key::ShiftTab, "* p\n  1. a\n     *     x\n    x", 9),
     ] {
         COPIES.set(0);
         let edit = command(key)(text, &parse(text), at(caret)..at(caret));

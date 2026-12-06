@@ -24,8 +24,7 @@ fn caret(at: usize) -> Range<ByteOffset> {
     ByteOffset::new(at)..ByteOffset::new(at)
 }
 
-/// Whether the line starting at `line` is blank: its holder is D1's, which the oracle does not
-/// restate.
+/// Whether the line starting at `line` is blank.
 fn is_blank(text: &str, line: usize) -> bool {
     text[line..line_end(text, line)]
         .trim_matches([' ', '\t', '>'])
@@ -33,11 +32,10 @@ fn is_blank(text: &str, line: usize) -> bool {
 }
 
 /// The edit `command` commits at `at`; `None` when it writes nothing, a refusal included.
-fn committed(command: Command, text: &str, at: usize) -> Result<Option<ListEdit>, TestCaseError> {
-    prop_assume!(!is_blank(text, line_start(text, at)));
+fn committed(command: Command, text: &str, at: usize) -> Option<ListEdit> {
     match command(text, &parse(text), caret(at)) {
-        Some(ItemEdit::Edit(edit)) => Ok(Some(edit)),
-        _ => Ok(None),
+        Some(ItemEdit::Edit(edit)) => Some(edit),
+        _ => None,
     }
 }
 
@@ -208,12 +206,8 @@ fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError>
     structure(text, at, edit, want)
 }
 
-/// Whether P0a fails a candidate `key` makes at `at`. P0a reads no blank caret line, whose holder
-/// it may read other than D1's.
+/// Whether P0a fails a candidate `key` makes at `at`.
 fn rejects(key: Key, text: &str, at: usize, edit: &ListEdit) -> bool {
-    if is_blank(text, line_start(text, at)) {
-        return false;
-    }
     let means = if key == Key::Tab {
         indents(text, at, edit)
     } else {
@@ -323,10 +317,24 @@ fn a_refusal_whose_candidate_p0a_rejects_needs_no_limit() {
             38,
         ),
         ("1. a\n1. \n   - \n    x\n- a", 15),
+        ("* <div>\n* \n  - ```\n    x\n    ```\n\n  - a", 33),
+        ("- a\n  1) > q\n     >\n     > r\n  123) a\n\n      x", 13),
     ] {
         commits(Key::Tab, text, at).unwrap();
         commits(Key::ShiftTab, text, at).unwrap();
     }
+}
+
+/// P0a judges a blank caret line by its holder, the item the key moves (D1): a blank line past an
+/// item's last line is its parent's (the round-3 census's blank-line commits).
+#[test]
+fn p0a_judges_a_blank_caret_line_by_its_holder() {
+    let tab = "9. a\n9. a\n   1) [ ] a\n\n   9. [ ] \n   99. b c";
+    let edit = committed(indent_items, tab, 22).expect("a commit");
+    indents(tab, 22, &edit).unwrap();
+    let shift_tab = "* [x] a\n  - [x] b c\n\n    99. b c\n\n    > > q\n    > z";
+    let edit = committed(outdent_items, shift_tab, 33).expect("a commit");
+    outdents(shift_tab, 33, &edit).unwrap();
 }
 
 proptest! {
@@ -338,14 +346,14 @@ proptest! {
 
     #[test]
     fn tab_commits_the_structure_it_means((text, at) in notes::case_with_blocks()) {
-        if let Some(edit) = committed(indent_items, &text, at)? {
+        if let Some(edit) = committed(indent_items, &text, at) {
             indents(&text, at, &edit)?;
         }
     }
 
     #[test]
     fn shift_tab_commits_the_structure_it_means((text, at) in notes::case_with_blocks()) {
-        if let Some(edit) = committed(outdent_items, &text, at)? {
+        if let Some(edit) = committed(outdent_items, &text, at) {
             outdents(&text, at, &edit)?;
         }
     }
