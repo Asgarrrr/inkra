@@ -45,6 +45,11 @@ fn each_known_limit_refuses_with_its_cause_named() {
         (">\t- a\n>\t  - |\n>\t    c", Limit::TextAroundFallback),
         ("> - |a\n>   >\t  >", Limit::UnjudgedLine),
         (">123) |b c\n>      > r\n  >     - ", Limit::UnjudgedLine),
+        ("123) |    x\n    x", Limit::IndentedCodeJoins),
+        (
+            "- \n  123) |a\n\n           x\n      y",
+            Limit::IndentedCodeJoins,
+        ),
     ] {
         COPIES.set(0);
         assert_eq!(backspace(case), None, "{case:?}");
@@ -71,6 +76,9 @@ fn a_known_limit_holds_only_where_its_cause_does() {
         // The quote line holds no tab, and the lazy line no marker.
         "> - |a\n>   >  >",
         ">123) |b c\n>      > r",
+        // A fence opens the code below, or closes the code the item ends with.
+        "123) |    x\n\n```\ny\n```",
+        "123) |```\n     x\n     ```\n    y",
     ] {
         assert!(backspace(case).is_some(), "{case:?}");
         assert_eq!(limit(case), None, "{case:?}");

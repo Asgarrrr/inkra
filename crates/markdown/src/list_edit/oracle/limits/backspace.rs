@@ -9,7 +9,10 @@ use super::super::{
     Read, caret_item, is_empty_item, is_fallback_line, line_end, line_start, oracle, parent,
     previous_sibling, subtree, text_starts,
 };
-use super::{Block, Limit, blocks, ends_open, first_line_from, is_bare, line_kind};
+use super::{
+    Block, Limit, blocks, ends_open, fenced, first_line_from, is_bare, last_byte, last_line_before,
+    line_kind,
+};
 use crate::cmark::options;
 
 /// What `⌫` at `at` removes.
@@ -63,6 +66,10 @@ pub(super) fn known_limit(text: &str, at: usize) -> Option<Limit> {
         (
             Limit::UnjudgedLine,
             unjudged_below(text, &items, line, past),
+        ),
+        (
+            Limit::IndentedCodeJoins,
+            past.is_some_and(|next| code_joins(text, &blocks, next)),
         ),
     ]
     .into_iter()
@@ -132,6 +139,16 @@ fn unjudged_below(text: &str, items: &[Read], caret: usize, past: Option<usize>)
             && (rest.trim().is_empty() && lead.contains('\t')
                 || !opens && is_bare(text, line + lead.len()) && opens_item(rest))
     })
+}
+
+/// Whether the line starting at `next` and the last non-blank line above it are both indented code.
+fn code_joins(text: &str, blocks: &[(Range<usize>, Block)], next: usize) -> bool {
+    let indented = |line: usize| {
+        last_byte(text, line)
+            .and_then(|at| blocks.iter().find(|(range, _)| range.contains(&at)))
+            .is_some_and(|(range, block)| *block == Block::Code && !fenced(text, range))
+    };
+    last_line_before(text, next).is_some_and(indented) && indented(next)
 }
 
 /// Whether `rest`, read alone, opens an item.

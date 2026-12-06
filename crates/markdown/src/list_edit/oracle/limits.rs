@@ -43,6 +43,9 @@ pub(in crate::list_edit) enum Limit {
     /// Below the item `⌫` removes, a line P0a does not judge: blanks and `>`s alone with a tab among
     /// them, or a bare marker past `>`s on a line where no item opens.
     UnjudgedLine,
+    /// The item `⌫` removes ends with indented code, and the first line past its block is indented
+    /// code: once the item goes, the two read as one block.
+    IndentedCodeJoins,
 }
 
 /// The known limit `key` at byte `at` of `text` meets, when it meets one.
