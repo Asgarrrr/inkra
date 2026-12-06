@@ -342,3 +342,40 @@ fn known_hole_enter_turns_a_lazy_gt_between_text_and_marker() {
         "2. > q\n   >    - > - x\n         -\n   |> q",
     )]);
 }
+
+/// The known hole in quoted code (Known limits): a `>` the parse reads as code text, in a quote no
+/// item holds, is taken for a quote marker, so `↩` takes the tail out of the code. Pinned as it is
+/// today, for the `↩` lane that closes it (Open questions).
+#[test]
+fn known_hole_enter_takes_a_tail_out_of_quoted_code() {
+    check(&[
+        (
+            "> 10. \n>\n>     > q\n>     >\n>     >| r",
+            "> 10. \n>\n>     > q\n>     >\n>     >\n> | r",
+        ),
+        (
+            "> 10. \n>\n>     > q\n>     >\n>     >| r\n>",
+            "> 10. \n>\n>     > q\n>     >\n>     >\n> | r\n>",
+        ),
+        (
+            "> 10. \nz\n>     > > q\n>     > >\n>     > >| r",
+            "> 10. \nz\n>     > > q\n>     > >\n>     > >\n> | r",
+        ),
+        (
+            "> 10. \nz\n>     > q\n>     >\n>     >| r",
+            "> 10. \nz\n>     > q\n>     >\n>     >\n> | r",
+        ),
+        (
+            "> 10. a\n>\nz\n>     > q\n>     >\n>     >| r",
+            "> 10. a\n>\nz\n>     > q\n>     >\n>     >\n> | r",
+        ),
+        (
+            "> 123) \n>\n>      > q\n>      >\n>      >| r",
+            "> 123) \n>\n>      > q\n>      >\n>      >\n> | r",
+        ),
+        (
+            ">\n> 10. \nz\n>     >q\n>     >|r",
+            ">\n> 10. \nz\n>     >q\n>     >\n> |r",
+        ),
+    ]);
+}

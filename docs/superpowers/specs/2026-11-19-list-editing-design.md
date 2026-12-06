@@ -1367,8 +1367,11 @@ frozen L3 branch's `notes.rs`, extended).
   Every other item keeps its depth, its list and its order, and every quote still opens. The
   oracle compares them by the relaxed comparison (D10, R1 and R2). Every
   other line keeps its quotes and the count of items that hold it, whatever the edit. Every
-  kept line keeps its leaf kind as the oracle reads it, with the D8 exemption's reading: a bare
-  marker line no item opens on is left out, and a block it ends reads as a paragraph. P0a also
+  non-blank line the edit keeps whole, the caret's included, keeps its leaf kind as the oracle
+  reads it, with the D8 exemption's reading: a bare marker line no item opens on is left out, and
+  a block it ends reads as a paragraph. P0a does not judge the kind of a line the edit splits, a
+  hunk writing a line break past its start, neither its head nor its tail (Known limits,
+  Remaining). P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
@@ -1393,7 +1396,8 @@ frozen L3 branch's `notes.rs`, extended).
   - `Limit::EmptyUnderParagraph`: `⇥` or `⇧⇥` lands a bare marker, the moved item or the first
     adopted sibling, right under a paragraph line of the item that now holds it, in its own quotes,
     and a line below changes once the marker reads as text. It reads down to the first line no
-    item opens on: an item with text that moves with it turns into text, or that line, unless it
+    item opens on, and a blank line or an item that stays ends the read with no change: an item
+    with text that moves with it turns into text, or that line, unless it
     is a paragraph a bare item from it down holds, goes on with the paragraph. A change further
     down, as the moved item below a merged paragraph in
     `9. [x] \n   1. [ ] b c\n   10. \n\t   b c\n   99. [x] a\n\t   b c` at 19, is P0a's;
@@ -1427,8 +1431,9 @@ frozen L3 branch's `notes.rs`, extended).
   - until L4 only, `starts_past_one`: after the removal, the removed item's next sibling starts
     past `1` under text.
 
-  Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge or
-  a wrong prediction makes a key dead. P1's continue half yields to `fallback_opens_above_held`,
+  Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge
+  makes a key dead. It does not see a wrong candidate the judge refuses: P0a rejects that
+  candidate, so the refusal passes (Open question 20). P1's continue half yields to `fallback_opens_above_held`,
   `code_below` and `splits_unread_box`, the only refusals at a marker line's end past text.
 - **P1.** At a marker line's end with text, children and blank lines below included, `continue_list`
   commits rule 6, then `remove_markup` commits rule 1's first candidate. P1 asserts that both
@@ -1995,7 +2000,8 @@ are not built.
   fail P0b on its first run: condition 3 without `text_quotes`, condition 3 failing every quoted
   line, every `⇧⇥` on an ordered item refused, D3's exit refused. A mover that writes ordered
   markers two columns short fails ten pinned `⇥` and `⇧⇥` tests, and P0b only on a blank caret
-  line. The lazy `>` hole is recorded (Known limits, Open question 18). A soak then found a right
+  line, which P0a did not read then. Since the fourth review fixes P0b no longer sees it: P0a
+  rejects the wrong candidate the judge refuses (Open question 20). The lazy `>` hole is recorded (Known limits, Open question 18). A soak then found a right
   refusal P0a accepted: `⇥` at 15 in `1. a\n1. \n   - \n    x\n- a` turns the caret's own line to
   indented code, and P0a's leaf-kind check skipped the caret's line. It now reads it, as condition
   3 does; on seed 11 the census above does not move and P0a still rejects no commit with text.
@@ -2009,6 +2015,13 @@ are not built.
   `QuoteAboveQuote` named 15,349 refusals and `LineBelowJoins` 219, each P0a-rejected, so their
   predicates went. `OpenBlockAbove` names 191 refusals P0a accepts, `EmptyUnderParagraph` 44 and
   `ParagraphBelowFallback` 10.
+- 2026-12-06: J2's fifth review fixes. Spike S-Q on the `↩` hole was killed, so J2 records it: P0a
+  judges no line the edit splits, neither its head nor its tail, as on the lane base, and judges
+  every line kept whole, the caret's included. The seven `↩` soak inputs are pinned as the known
+  hole (Known limits, Open question 19). The oracle's `caret_item` no longer counts the `\n` it
+  appends to parse, so a blank line at the note's end is no item's, as D1 reads it. P0b's blind
+  spot to a wrong candidate the judge refuses is recorded (Open question 20), and so are
+  irregular quote prefixes (Open question 21).
 
 ## Deviations
 
@@ -2179,6 +2192,15 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   Both pinned (`known_hole_shift_tab_turns_a_lazy_gt_into_a_quote_marker`,
   `known_hole_enter_turns_a_lazy_gt_between_text_and_marker`). J2 commits fewer of these than the
   lane base, which breaks on every one J2 breaks on and 552 more (Open question 18).
+- **The known hole: a tail out of quoted code.** In a quote no item holds, `↩` takes a `>` that
+  the parse reads as code text for a quote marker. Its candidate takes the lead from the quote's
+  end (`newline.rs:36-38`, the `in_code` branch, D11), so the split's tail leaves the code:
+  `> 10. \nz\n>     > q\n>     >\n>     >| r` gives `…>     >\n> | r`, where ` r` turns from
+  code into a paragraph. Condition 3 checks only a split line's head, and P0a judges neither the
+  head nor the tail of a line the edit splits, so neither sees it. Seven such inputs are pinned
+  (`known_hole_enter_takes_a_tail_out_of_quoted_code`). On the xdiff corpus at J2's fourth review
+  head, the judge commits 5,188 rows that P0a at that head rejects: `↩` 4,438, and `⇥` 13 and
+  `⇧⇥` 737 on irregular quote prefixes (spike S-Q; Open questions 19 and 21).
 
 - `⇥` then `⇧⇥` does not give back an empty item that holds lines: in `- a\n- a\n- |\n  - a`,
   `⇥` leaves the item transient and its child under `a`, and `⇧⇥` then moves the fallback item
@@ -2331,3 +2353,20 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     would compare each kept line's parsed text start, mapped through the edit, instead of the
     quotes whose range holds the line. That changes `↩` too, whose base breaks the same way. Open:
     the next lane's.
+19. **`↩` in quoted code** (Known limits, Remaining). Spike S-Q judged kept lines and split tails by
+    their parsed text start, with a tail of code staying code. It closed the lazy `>` inputs, but
+    left 1,187 of the 5,188 rows and refused 44,040 `↩` splits whose tail lies in quoted code. Most
+    of those are breaks no P0a sees, since none checks a tail's kind. The cause is in the candidate:
+    `newline.rs:36-38` takes the lead from the quote's end for quoted code no item holds. Open: the
+    `↩` lane's, with the owner's word; P0a then judges a split line's head and tail.
+20. **P0b's blind spot.** P0b accepts a refusal whose candidate P0a rejects, so it does not see a
+    wrong candidate the judge refuses: a planted `shift_item` that leaves held lines behind under
+    `⇥` passed P0b 20 of 20 times at J2's fourth review head, and failed 19 of 20 at the lane base.
+    The guards today are the pinned refusals (`indent/refusals.rs`, one of which catches that
+    plant) and the xdiff comparison per lane. No hand-written predicate comes back. A refusal that
+    judged no candidate is not checked either (`Some(Nothing) | None => {}` in `commits`). Open.
+21. **Irregular quote prefixes** (for the owner). On a quote prefix with a tab, or uneven spaces
+    before or between `>`s, a form no generator writes, the judge refuses sound edits: 310 rows
+    over 12 notes in the fourth review's sample (`j2/rev4/accept-prev.tsv`). It also commits
+    breaking ones: the 750 `⇥` and `⇧⇥` rows in Known limits, Remaining. Open: whether J2's successor
+    lanes generate these forms, and which way the judge reads them.

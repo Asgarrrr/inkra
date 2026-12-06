@@ -257,6 +257,18 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// P0a judges no line the edit splits, neither its head nor its tail: the known hole's commits in
+/// quoted code pass it, as on the lane base (Known limits).
+#[test]
+fn p0a_judges_no_line_the_edit_splits() {
+    for (text, caret) in [
+        ("> 10. \nz\n>     > q\n>     >\n>     > r", 34),
+        (">\n> 10. \nz\n>     >q\n>     >r", 27),
+    ] {
+        commits(text, caret).unwrap();
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 4096,

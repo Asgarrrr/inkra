@@ -171,18 +171,20 @@ fn text_start(text: &str, line: Range<usize>) -> Option<usize> {
         })
 }
 
-/// Whether no hunk writes on the line from `line` to `end` past its blanks and `>`s, as the oracle
-/// reads a kept line.
+/// Whether the line from `line` to `end` is kept whole: no hunk writes on it past its blanks and
+/// `>`s, and none splits it, writing a line break past its start.
 fn kept(text: &str, edit: &ListEdit, line: usize, end: usize) -> bool {
     let lead = lead_end(&text[..end], line);
     edit.hunks.iter().all(|hunk| {
         let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
-        stop < line || start > end || (start >= line && stop <= lead)
+        let splits = start > line && hunk.text.contains('\n');
+        stop < line || start > end || (start >= line && stop <= lead && !splits)
     })
 }
 
-/// Every kept non-blank line, the caret's included, keeps its leaf kind, with the D8 exemption's
-/// reading: a fallback line is left out where the result reads one too (D10, P0a).
+/// Every non-blank line kept whole, the caret's included, keeps its leaf kind, with the D8
+/// exemption's reading: a fallback line is left out where the result reads one too. A line the
+/// edit splits is not judged, neither its head nor its tail (D10, P0a).
 pub(in crate::list_edit) fn kinds_kept(
     text: &str,
     caret: usize,
