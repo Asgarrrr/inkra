@@ -44,6 +44,10 @@ fn each_known_limit_refuses_with_its_cause_named() {
         ("- p\n  - |\n    c", Limit::TextAroundFallback),
         (">\t- a\n>\t  - |\n>\t    c", Limit::TextAroundFallback),
         ("z\n- |\n  a\n- ", Limit::TextAroundFallback),
+        // An empty item past the line below cannot become the underline, so it frees nothing.
+        ("z\n- |\na\n\n- ", Limit::TextAroundFallback),
+        ("- p\n  - |\n    c\n\n  - ", Limit::TextAroundFallback),
+        ("z\n- |\na\n\nb\n\nc\n\n- ", Limit::TextAroundFallback),
         ("> - |a\n>   >\t  >", Limit::UnjudgedLine),
         (">123) |b c\n>      > r\n  >     - ", Limit::UnjudgedLine),
         (

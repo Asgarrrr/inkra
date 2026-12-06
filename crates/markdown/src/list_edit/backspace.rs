@@ -27,12 +27,11 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
         if caret != empty.text_start {
             return None;
         }
-        let items = &markdown.structure.items;
-        let end = line.holder().map_or(items.len(), |holder| {
-            block_end(doc, items[holder].end.get())
-        });
         let mut batch = Batch::default();
-        mark_empty(doc, block_end(doc, line.range.end)..end, &mut batch);
+        // Only an empty item right below can become the text above's underline (D8).
+        if let Some(below) = line.below().next().and_then(|below| below.item()) {
+            mark_empty(doc, below..below + 1, &mut batch);
+        }
         return first_holding(doc, [line_goes(&line, batch)]);
     };
     if caret != line.text_start() {
