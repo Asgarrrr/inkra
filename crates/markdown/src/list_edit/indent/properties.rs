@@ -225,9 +225,17 @@ fn commits(command: Command, outdent: bool, text: &str, at: usize) -> Result<(),
             let empty = |line| {
                 empty_line_above_blank(text, &items, line) || empty_between_text(text, &items, line)
             };
-            let moved = caret_item(text, &items, line).filter(|_| outdent);
+            // The item that moves: a fallback item on its own line, else the caret item.
+            let caret_item = caret_item(text, &items, line);
+            let marker_line = match caret_item {
+                Some(item) if !is_fallback_line(text, &items, &blocks(text), line) => {
+                    line_start(text, items[item].marker)
+                }
+                _ => line,
+            };
+            let moved = caret_item.filter(|_| outdent);
             let known = is_blank(text, line)
-                || empty(line)
+                || empty(marker_line)
                 || moved.is_some_and(|item| {
                     let below = items.get(subtree(&items, item).end);
                     quote_above_quote(text, &items, &quotes, item)
@@ -277,6 +285,25 @@ fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
         indented
     );
     Ok(())
+}
+
+/// P0b asks about the moved item's marker line, not the caret's: on a held line, `⇥` moves the
+/// empty item that holds it under a paragraph (the 2026-12-06 review's seeds).
+#[test]
+fn a_refusal_on_a_held_line_is_known_by_its_items_marker_line() {
+    for (text, at) in [
+        (
+            "1. a\n1. \n   9. a\n   ```\n   x\n   ```\n   > q\n   >\n   > r",
+            36,
+        ),
+        ("- \n  1) a\n  a\n  1) \n     9. a\n     >q\n     >r", 30),
+    ] {
+        assert_eq!(
+            indent_items(text, &parse(text), caret(at)),
+            Some(ItemEdit::Nothing)
+        );
+        commits(indent_items, false, text, at).unwrap();
+    }
 }
 
 proptest! {
