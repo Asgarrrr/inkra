@@ -183,9 +183,10 @@ fn anchor(line: &Line<'_>) -> usize {
     line.range.start + head.trim_end_matches([' ', '\t']).len() - 1
 }
 
-/// How many quotes hold `line`: those its gutter counts, and those inside its holder.
+/// How many quotes hold `line`'s text: those its gutter counts, and those inside its innermost
+/// item, the one its own text opens included.
 fn quotes(line: &Line<'_>) -> usize {
-    line.gutter.map_or(0, |gutter| gutter.depth) + line.inner_quotes()
+    line.gutter.map_or(0, |gutter| gutter.depth) + line.text_quotes()
 }
 
 /// The first item whose marker lies on `line`, `before` items opening above it.

@@ -1043,8 +1043,11 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    hunk replaces, and the ones the plan opens (`Plan::opened`). Each old one is nested as deep as
    before (`Structure::quotes`); a planned one's nesting is not compared (J1 amendment 1).
 3. **The lines.** Every kept line keeps its leaf kind and the quotes that hold it: the ones its
-   gutter counts (`Gutter::depth`), and the ones that open inside its holder, which no gutter
-   counts (D2, the inner quote part). So a line that enters or leaves any quote fails. An empty
+   gutter counts (`Gutter::depth`), and the ones that open inside its innermost item, which no
+   gutter counts (D2, the inner quote part). On a marker line that item is the one opening there,
+   so the quote an item's text opens holds its line wherever the item moves: `- a\n- > q|` with
+   `⇥` gives `- a\n  - > q|` (`Line::text_quotes`). So a line that enters or leaves any quote
+   fails. An empty
    marker line, with no text to keep, is checked too: its last container byte, a marker or an
    inner `>`, places it in the result. pulldown-cmark holds no empty marker line lazily, so
    `> p\n* ` leaves `* ` out of the quote, and the line fails. Only a blank line is skipped. Its

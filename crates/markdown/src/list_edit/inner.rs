@@ -18,6 +18,8 @@ pub(super) struct Inner {
     shown: usize,
     /// The first byte past its text start and the inner `>`s it shows, each with its blank.
     quoted_start: usize,
+    /// The last inner `>` it shows; its start when it shows none.
+    last: ByteOffset,
     /// The walk, when an item opens on it or holds it.
     walk: Option<InnerWalk>,
 }
@@ -45,34 +47,53 @@ impl<'a> Line<'a> {
         self.inner.get_or_init(|| self.read_inner())
     }
 
+    /// How many quotes that open inside its innermost item hold it: the item opening on it, else
+    /// its gutter holder. Its item's text can open one, which `inner_quotes` counts only where the
+    /// item has a holder.
+    pub(super) fn text_quotes(&self) -> usize {
+        let holder = self.item().or_else(|| self.holder());
+        self.holding(self.quotes_inside(holder), self.inner().last)
+    }
+
     /// One walk to its inner `>`s; a line that shows none allocates nothing.
     fn read_inner(&self) -> Inner {
         let walk = self.inner_walk();
         let marks = || walk.iter().flat_map(InnerWalk::marks);
         let shown = marks().count();
-        let line = ByteOffset::new(self.range.start);
         let last = ByteOffset::new(marks().next_back().map_or(self.range.start, |(at, _)| at));
-        let quotes = self
-            .quotes_in_holder()
-            .iter()
-            .take_while(|quote| quote.start <= last)
-            .filter(|quote| quote.end >= line)
-            .count();
+        let quotes = self.holding(self.quotes_in_holder(), last);
         let read_through = quotes.min(shown).checked_sub(1);
         let quoted_start = read_through.and_then(|at| marks().nth(at));
         Inner {
             quotes,
             shown,
             quoted_start: quoted_start.map_or(self.text_start(), |(_, end)| end),
+            last,
             walk,
         }
     }
 
+    /// How many of `quotes`, which open inside an item that holds it, hold it: open at its start,
+    /// or opening at or before `last`, its last inner `>`.
+    fn holding(&self, quotes: &[Range<ByteOffset>], last: ByteOffset) -> usize {
+        let line = ByteOffset::new(self.range.start);
+        quotes
+            .iter()
+            .take_while(|quote| quote.start <= last)
+            .filter(|quote| quote.end >= line)
+            .count()
+    }
+
     /// The quotes that open inside its innermost gutter holder's content, in start order.
     fn quotes_in_holder(&self) -> &'a [Range<ByteOffset>] {
+        self.quotes_inside(self.holder())
+    }
+
+    /// The quotes that open inside item `holder`'s content, in start order.
+    fn quotes_inside(&self, holder: Option<usize>) -> &'a [Range<ByteOffset>] {
         let doc = self.doc;
         let quotes = &doc.markdown.structure.quotes;
-        let Some(holder) = self.holder() else {
+        let Some(holder) = holder else {
             return &[];
         };
         let marker = doc.markdown.structure.items[holder].marker.get();

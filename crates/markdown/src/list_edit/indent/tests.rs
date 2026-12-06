@@ -168,6 +168,25 @@ fn tab_reads_a_tab_after_the_marker_past_a_quote_it_closes() {
     tab(&[(">-\ta\n>-\tb|\n>    c", ">-\ta\n>    -\tb|\n>       c")]);
 }
 
+/// An item whose text opens a quote moves with it: the quote opens inside the item, wherever the
+/// marker lands (D4).
+#[test]
+fn tab_and_shift_tab_move_an_item_whose_text_opens_a_quote() {
+    tab(&[
+        ("- a\n- |> q", "- a\n  - |> q"),
+        ("- a\n- > |q", "- a\n  - > |q"),
+        ("1. a\n2. > q|", "1. a\n   1. > q|"),
+        ("10. a\n1. > q|", "10. a\n    1. > q|"),
+        ("- a\n- > q\n  > r|", "- a\n  - > q\n    > r|"),
+        ("- a\n- > - x|", "- a\n  - > - x|"),
+    ]);
+    shift_tab(&[
+        ("- a\n  - > q|", "- a\n- > q|"),
+        ("1. a\n   1. > q|", "1. a\n2. > q|"),
+        ("- a\n  - > q\n    > r|", "- a\n- > q\n  > r|"),
+    ]);
+}
+
 #[test]
 fn tab_off_a_list_touches_no_item() {
     for case in [

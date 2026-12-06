@@ -210,11 +210,12 @@ fn one_item(marker: usize) -> Plan {
     }
 }
 
-/// The quote keeps its opener's offset but moves into the item: no leading `>` nests it now.
+/// The quote keeps its opener's offset but moves into the item: no leading `>` nests it now. One
+/// quote still holds `a`'s text, the one the item's text opens, so the lines hold.
 #[test]
-fn a_quote_that_loses_its_nesting_fails_the_quotes_and_its_lines() {
+fn a_quote_that_loses_its_nesting_fails_the_quotes_alone() {
     let wrapped = candidate(vec![edit(0..0, "- ")], one_item(0));
-    assert_eq!(fails("> a", &wrapped), [2, 3]);
+    assert_eq!(fails("> a", &wrapped), [2]);
 }
 
 #[test]
