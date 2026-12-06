@@ -972,8 +972,11 @@ Deviations:
     exclude each other and lost the wheel. `request`'s rule: a reveal replaces a waiting reveal or
     top line and keeps a waiting delta; a top line replaces a waiting delta, never a waiting reveal
     or top line; a delta adds to a waiting delta, beside any reveal, and is lost only behind a
-    waiting top line. `resolve` scrolls by the delta, clamps as a frame does, then reveals from
-    that top, as D5 says. A capture lands a waiting delta or reveal through the same path, at the
+    waiting top line. `resolve` scrolls by the delta and reveals from the scrolled top; the
+    frame's clamp follows. No clamp comes first: a caret in view at the clamped top has its
+    margin target past that top, so a reveal from beyond it clamps back to the same place. A caret
+    out of view at the clamped top is out of view on the same side beyond it, so both reveals move
+    to the same target. A capture lands a waiting delta or reveal through the same path, at the
     last frame's height (`Viewport::height`); with no layout drawn, a reveal puts the caret on top.
     A wheel then a key never share a frame: gpui draws a dirty window before it dispatches a key
     (`Window::dispatch_key_event`). Tests, the first five failing on the slot that excluded them

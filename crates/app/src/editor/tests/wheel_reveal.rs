@@ -128,3 +128,31 @@ fn a_key_then_a_wheel_in_one_frame_reveal_from_the_scrolled_top(cx: &mut TestApp
         px(geometry::LINE_HEIGHT * 125. - geometry::MARGIN)
     );
 }
+
+/// Momentum after typing at a note's end: the caret's row sits above a top past the end, so
+/// `Minimal` lands under the end, and the frame's clamp brings it back there.
+#[gpui::test]
+fn a_key_then_a_wheel_past_the_end_stay_at_the_end(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &tall_document());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-down");
+    let end = top(window, &mut cx);
+    let rolled = ScrollEvent {
+        position: on_line(window, &mut cx, 190.),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
+        ..ScrollEvent::default()
+    }
+    .to_platform_input();
+
+    cx.update(|window, cx| {
+        window.dispatch_keystroke(Keystroke::parse("x").unwrap(), cx);
+        window.dispatch_event(rolled, cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(
+        end,
+        px(geometry::LINE_HEIGHT * 201. + geometry::PADDING - geometry::VIEWPORT)
+    );
+    assert_eq!(top(window, &mut cx), end);
+}

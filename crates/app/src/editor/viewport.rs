@@ -244,11 +244,10 @@ impl Viewport {
     }
 
     /// The top `y` the waiting request lands on, clamped between the padding above the text and
-    /// the padding below it. A reveal runs from the scrolled top, clamped first as a frame would.
+    /// the padding below it. A reveal runs from the scrolled top; the clamp follows.
     fn land(&self, layout: &DocumentLayout, cursor: ByteOffset, buffer: &Buffer) -> Pixels {
         let end = (layout.height() + EDITOR_PADDING - self.height).max(-EDITOR_PADDING);
-        let clamp = |y: Pixels| y.clamp(-EDITOR_PADDING, end);
-        clamp(match &self.pending {
+        let y = match &self.pending {
             Some(Pending::Top(top)) => {
                 let top = top.clipped(buffer);
                 let row = layout.row_for_offset(top.offset);
@@ -256,11 +255,12 @@ impl Viewport {
                 layout.top_for_row(row) + top.below.min(layout.row_height(row))
             }
             Some(Pending::Scroll { by, reveal: how }) => {
-                let y = clamp(self.y(layout, buffer) + *by);
+                let y = self.y(layout, buffer) + *by;
                 how.map_or(y, |how| reveal(how, layout, cursor, y, self.height))
             }
             None => self.y(layout, buffer),
-        })
+        };
+        y.clamp(-EDITOR_PADDING, end)
     }
 
     fn y(&self, layout: &DocumentLayout, buffer: &Buffer) -> Pixels {
