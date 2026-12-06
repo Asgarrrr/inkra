@@ -1966,6 +1966,18 @@ are not built.
   item (J2's harness: 0 rows change), and amendment 7's overturn is Open question 17. `BLOCKS`
   now writes `ça é` with no task box, so the 60,000 varied notes changed: every caret, `⇥`
   33,926 edits and 6,381 refusals, `⇧⇥` 142,234 edits and 17,938 refusals, 0 breaks.
+- 2026-12-06: J2's second review fixes. `⇥` and `⇧⇥` refused every item whose text opens a
+  quote: condition 3 read the quote as holding the item, so the marker line's leaf changed. A
+  line's quotes now count inside its innermost item. P0b's `fallback_case` and
+  `fallback_case_with_code` write a quote as an item's text, nested ones included. P0b does not
+  run on `case_with_blocks`: its thematic breaks, setext underlines and held HTML lines refuse
+  rightly, with causes no Known limit names (287 `⇧⇥` refusals on 5,000 notes, each a wrong
+  result by P0a). Each `Limit` now reads its Known-limits sentence. On 20,000 notes per case,
+  every caret, a limit named an edit the judge commits 16,313 times before, 7,490 after:
+  `EmptyAboveBlank` 4,879 → 15 and `EmptyUnderParagraph` 3,711 → 0. The 15 have a line past
+  the blank line in another quote depth. The other variants still name commits, since P0b reads
+  a cause's precondition in the old text and builds no moved result. Soak on fresh seeds:
+  220,000 cases for `⇥` and `⇧⇥` and 220,000 for `↩`, none failing.
 
 ## Deviations
 
