@@ -199,12 +199,26 @@ an outside save landing between the read and the rename (milliseconds) is replac
 | `settings.json` write fails | theme applied for the session, kept across reloads that do not change `theme`; notice. No retry |
 | `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 | a `features` entry names no feature of the catalog (a typo, a core item such as `files`) | the entry switches nothing; one notice per entry, `.inkra/settings.json: "features.backlink" names no feature`. The shell, which holds the catalog, adds it to the read's notices before `SettingsStore` adopts them |
+| a top-level key no setting declares (such as `code_wrap`, for `code_block_wrap`) | the key changes nothing; one notice per key, `.inkra/settings.json: "code_wrap" names no setting`. The declared keys are the ones `settings::parse` takes out of the file's object: no second list. Open question O7 of the feature registry spec |
+
+A notice quotes a key, a theme name and a skipped colour key escaped, so a line break in one
+stays on the banner's one line. The key is
+never clipped: two keys that share a start are two faults. A long key's tail, with the cause,
+is cut by the banner's ellipsis, as for every notice.
 
 A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
 shows only the notices the last read did not have. A notice's text names its file, its key and
-its cause, so equal text is the same fault read again; no notice holds two faults. At launch and ⌘O the last read is none, so
-every fault speaks. A fault that goes away and comes back speaks again. A dismissed notice stays
-dismissed, and another notice stays, while the files under `.inkra/` keep changing.
+its cause, so equal text is the same fault read again. No notice holds two faults: when a read
+has a fault the last did not, the banner shows the read's first fault not told yet. The others
+wait. The next one shows when the banner closes: dismissed, cleared by a landed save, or
+fixed by a reload. A fixed fault with none waiting closes the banner. A banner from elsewhere
+gives way only to a new fault; a fixed fault never closes it. One read tells its faults in this order: the named theme file's
+skipped keys, the `features` entries of the wrong type, the unknown top-level keys in file order,
+the declared keys' faults (`theme`, `code_block_wrap`, `features`), then the undeclared
+`features` entries by id.
+A waiting fault that a reload fixes never shows. At launch and ⌘O the last read is none, so every fault
+speaks, one after another. A fault that goes away and comes back speaks again. A dismissed
+notice stays dismissed, and another notice stays, while the files under `.inkra/` keep changing.
 
 ## Deviations from Zed
 
@@ -230,7 +244,7 @@ The code (merged 2026-11-05, #94 and #88–#93, then #100) differs from the text
 - `follows_system` lives in the Global.
 - `install` replaces `apply`, and it pins the window appearance.
 - `parse_color` is stricter than `Rgba::try_from`.
-- Several notices join with "; ".
+- A read's notices show one at a time (Errors); until 2026-12, they joined with "; " on one banner.
 - A root `Rescan` also reloads the config.
 - `SettingsStore` (`settings.rs`) is a plain struct on `AppShell`. It holds the file's last
   read and the adopted settings. A reload changes a field only where the file changed (a

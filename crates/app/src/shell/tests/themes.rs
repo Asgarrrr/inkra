@@ -4,11 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use futures::executor::block_on;
-use gpui::{TestAppContext, WindowHandle};
+use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
 
+use super::notices::notice;
 use super::open_vault;
+use super::tab_bar::click;
 use crate::settings::{Loaded, Settings, load};
 use crate::shell::AppShell;
 use crate::theme::{self, Appearance, Theme, builtin};
@@ -147,14 +149,14 @@ fn a_newly_skipped_key_is_told_alone(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         take_notice(window, cx).as_deref(),
-        Some(r#"theme "solar.json": skipped aaa"#)
+        Some(r#"theme "solar.json": skipped "aaa""#)
     );
 
     fs.insert_file(SOLAR, solar_skipping(&["aaa", "bbb"]));
     cx.run_until_parked();
     assert_eq!(
         take_notice(window, cx).as_deref(),
-        Some(r#"theme "solar.json": skipped bbb"#)
+        Some(r#"theme "solar.json": skipped "bbb""#)
     );
 }
 
@@ -172,20 +174,21 @@ fn a_fixed_key_is_not_told_for_the_one_still_skipped(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn two_keys_skipped_at_once_are_both_told(cx: &mut TestAppContext) {
+fn two_keys_skipped_at_once_are_told_one_after_the_other(cx: &mut TestAppContext) {
     let (fs, window) = open_solar(cx);
 
     fs.insert_file(SOLAR, solar_skipping(&["aaa", "bbb"]));
     cx.run_until_parked();
 
-    let shown = take_notice(window, cx).expect("a notice");
-    let faults: Vec<&str> = shown.split("; ").collect();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
     assert_eq!(
-        faults,
-        [
-            r#"theme "solar.json": skipped aaa"#,
-            r#"theme "solar.json": skipped bbb"#
-        ]
+        notice(&window, &mut visual).as_deref(),
+        Some(r#"theme "solar.json": skipped "aaa""#)
+    );
+    click(&mut visual, "notice-dismiss");
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some(r#"theme "solar.json": skipped "bbb""#)
     );
 }
 

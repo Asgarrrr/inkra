@@ -196,14 +196,14 @@ fn adopt_changes_only_what_the_file_changed() {
     // As `pick` does.
     store.adopted.theme = light.clone();
 
-    store.adopt(clean(last()));
+    store.adopt(clean(last()), None);
     assert_eq!(store.adopted().theme, light, "a stale or broken read");
 
     let switched = Settings {
         features: switches(&[("x", true)]),
         ..last()
     };
-    store.adopt(clean(switched.clone()));
+    store.adopt(clean(switched.clone()), None);
     assert_eq!(store.adopted().features, switched.features);
     assert_eq!(store.adopted().theme, light, "another key's edit");
 
@@ -211,14 +211,17 @@ fn adopt_changes_only_what_the_file_changed() {
         theme: light.clone(),
         ..switched
     };
-    store.adopt(clean(echo.clone()));
+    store.adopt(clean(echo.clone()), None);
     assert_eq!(*store.file(), echo);
     assert_eq!(*store.adopted(), echo);
 
-    store.adopt(clean(Settings {
-        theme: Chosen::default(),
-        ..echo
-    }));
+    store.adopt(
+        clean(Settings {
+            theme: Chosen::default(),
+            ..echo
+        }),
+        None,
+    );
     assert_eq!(store.adopted().theme, Chosen::default(), "the file's theme");
 }
 
@@ -264,6 +267,25 @@ fn a_wrong_type_names_the_file_and_the_key() {
     }
 }
 
+/// Both fault paths that name a switch: a line break in its id stays escaped, on the banner's one line.
+#[test]
+fn a_key_with_a_line_break_is_written_escaped() {
+    for (text, notice) in [
+        (
+            r#"{"features":{"a\nb":"on"}}"#,
+            r#".inkra/settings.json: "features.a\nb" is not true or false"#,
+        ),
+        (
+            r#"{"features":{"a\nb":true}}"#,
+            r#".inkra/settings.json: "features.a\nb" names no feature"#,
+        ),
+    ] {
+        let mut loaded = loaded(&with(text), &Settings::default());
+        loaded.tell_undeclared(|_| false);
+        assert_eq!(loaded.notices, [notice], "{text}");
+    }
+}
+
 #[test]
 fn features_keeps_bools_and_reports_the_rest() {
     let loaded = loaded(
@@ -294,15 +316,24 @@ fn features_not_an_object_keeps_the_base() {
 
 #[test]
 fn no_choice_follows_the_system_silently() {
-    for settings in [
-        None,
-        Some(r#"{"theme":"system"}"#),
-        Some(r#"{"other":true}"#),
-    ] {
+    for settings in [None, Some(r#"{"theme":"system"}"#), Some("{}")] {
         let loaded = loaded(&vault(settings), &Settings::default());
         assert_eq!(loaded.settings.theme, Chosen::default(), "{settings:?}");
         assert!(loaded.notices.is_empty(), "{settings:?}");
     }
+}
+
+#[test]
+fn a_key_no_setting_declares_is_told_and_changes_nothing() {
+    let loaded = loaded(
+        &with(r#"{"code_wrap":"Flexoki Dark","code_block_wrap":true}"#),
+        &Settings::default(),
+    );
+    assert_eq!(loaded.settings, wrap_only());
+    assert_eq!(
+        loaded.notices,
+        [r#".inkra/settings.json: "code_wrap" names no setting"#]
+    );
 }
 
 #[test]

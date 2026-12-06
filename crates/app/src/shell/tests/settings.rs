@@ -1,5 +1,6 @@
 //! `settings.json` read under one rule: what does not read keeps what was adopted (themes spec, Data flow).
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -162,6 +163,142 @@ fn a_fault_fixed_then_broken_again_speaks_again(cx: &mut TestAppContext) {
     visual.run_until_parked();
 
     assert_eq!(notice(&window, &mut visual), Some(fault));
+}
+
+const THEME_FAULT: &str = r#".inkra/settings.json: "theme" is not a name"#;
+const WRAP_FAULT: &str = r#".inkra/settings.json: "code_block_wrap" is not true or false"#;
+
+/// The banner holds one fault; a dismiss shows the next (themes spec, Errors).
+#[gpui::test]
+fn two_faults_of_one_read_show_one_at_a_time(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(THEME_FAULT));
+
+    click(&mut visual, "notice-dismiss");
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(WRAP_FAULT));
+
+    click(&mut visual, "notice-dismiss");
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
+#[gpui::test]
+fn the_next_fault_shows_when_the_shown_one_is_fixed(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+
+    fs.insert_file(SETTINGS, r#"{"code_block_wrap":3}"#);
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(WRAP_FAULT));
+}
+
+#[gpui::test]
+fn a_waiting_fault_fixed_before_its_turn_never_shows(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    fs.insert_file(SETTINGS, r#"{"theme":3}"#);
+    visual.run_until_parked();
+
+    click(&mut visual, "notice-dismiss");
+
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
+#[gpui::test]
+fn a_reload_that_fixes_nothing_keeps_the_shown_fault_and_the_waiting_one(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+
+    fs.insert_file(OTHER, "a note to self");
+    visual.run_until_parked();
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(THEME_FAULT));
+
+    click(&mut visual, "notice-dismiss");
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(WRAP_FAULT));
+}
+
+/// The banner's text is no settings fault, so a reload cannot have fixed it.
+#[gpui::test]
+fn a_save_failure_stays_over_a_waiting_fault_when_config_changes(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    fs.make_unwritable("/vault/a.md");
+    open(&window, &mut visual, a);
+    visual.simulate_input("x");
+    wait(&mut visual, AUTOSAVE_DELAY);
+    let failed = notice(&window, &mut visual).expect("a notice");
+    assert!(failed.starts_with("Couldn't save"), "{failed}");
+
+    fs.insert_file(OTHER, "a note to self");
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), Some(failed));
+}
+
+#[gpui::test]
+fn a_waiting_fault_shows_when_a_landed_save_clears_the_banner(cx: &mut TestAppContext) {
+    let (fs, window, mut visual, a, _b) = ab_focused(cx);
+    fs.insert_file(SETTINGS, r#"{"theme":3,"code_block_wrap":3}"#);
+    visual.run_until_parked();
+    fs.fail_next_saves("/vault/a.md", 1, ErrorKind::PermissionDenied);
+    open(&window, &mut visual, a);
+    visual.simulate_input("x");
+    wait(&mut visual, AUTOSAVE_DELAY);
+    let failed = notice(&window, &mut visual).expect("a notice");
+    assert!(failed.starts_with("Couldn't save"), "{failed}");
+
+    visual.simulate_input("y");
+    wait(&mut visual, AUTOSAVE_DELAY);
+
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(WRAP_FAULT));
+}
+
+#[gpui::test]
+fn a_fixed_fault_with_none_waiting_closes_its_banner(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(SETTINGS, r#"{"theme":3}"#);
+    visual.run_until_parked();
+    assert_eq!(notice(&window, &mut visual).as_deref(), Some(THEME_FAULT));
+
+    fs.insert_file(SETTINGS, "{}");
+    visual.run_until_parked();
+
+    assert_eq!(notice(&window, &mut visual), None);
+}
+
+/// Two keys that share a long start are two faults: equal text is the same fault (themes spec, Errors).
+#[gpui::test]
+fn a_long_switch_typed_after_another_with_its_start_is_told(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(
+        SETTINGS,
+        r#"{"features":{"a_very_long_feature_name_one":false}}"#,
+    );
+    visual.run_until_parked();
+    click(&mut visual, "notice-dismiss");
+
+    fs.insert_file(
+        SETTINGS,
+        r#"{"features":{"a_very_long_feature_name_two":false}}"#,
+    );
+    visual.run_until_parked();
+
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some(r#".inkra/settings.json: "features.a_very_long_feature_name_two" names no feature"#)
+    );
 }
 
 /// A typo reads as a boolean, so only the catalog can tell it names nothing (feature registry spec, D7).

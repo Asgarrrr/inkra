@@ -72,7 +72,7 @@ pub(crate) async fn resolve(
     if let Some(theme) = builtin::named(name) {
         return Ok(chosen(theme.clone()));
     }
-    let not_found = || format!("theme \"{name}\" not found");
+    let not_found = || format!("theme {name:?} not found");
     // A name is a stem in `themes/`, never a path out of it.
     if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
         return Err(not_found());
@@ -88,14 +88,14 @@ pub(crate) async fn resolve(
             error.to_string()
         }
     })?;
-    let label = format!("theme \"{name}.json\"");
+    let label = format!("theme {:?}", format!("{name}.json"));
     let parsed = file::parse(&text).map_err(|error| file::describe(&label, &error))?;
     // One notice per key: a notice's text is its fault's identity (themes spec, Errors).
     notices.extend(
         parsed
             .skipped
             .iter()
-            .map(|key| format!("{label}: skipped {key}")),
+            .map(|key| format!("{label}: skipped {key:?}")),
     );
     Ok(chosen(Arc::new(parsed.theme)))
 }

@@ -473,6 +473,10 @@ see the catalog, so the shell adds the notice to the read's notices
 themes spec's rule for a setting's faults: told once, and told again after a fix
 and a new typo. Owner verdict 2026-12-05.
 
+As built 2026-12-06: a top-level key of `settings.json` that no setting declares gets a
+notice by the same rule, `.inkra/settings.json: "code_wrap" names no setting`, and changes
+nothing (themes spec, Errors). The verdict above covered `features` only: O7.
+
 ### D8. Commands and keys
 
 Keys: `key_bindings()` lists every built-in feature's bindings once, at launch, in
@@ -864,6 +868,8 @@ and count tests.
 - **O4.** User tier: Rust compiled to WASM, or an embedded script runtime (Luau)
   for save-and-reload? The neutral audit found no trustworthy numbers; a short
   spike of each would settle it. Next spec.
+- **O7.** Unknown top-level keys of `settings.json` notify, by the rule of D7's owner verdict
+  (audit decision 10): confirm or revert. Built 2026-12-06.
 
 O2 (highlighting as the second decoration producer) left with D9 of revision 1.
 O3 (switch scope) is settled: per vault.

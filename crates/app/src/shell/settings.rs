@@ -9,7 +9,8 @@ use crate::vault::{ConfigChanged, NoteStore};
 
 impl AppShell {
     /// Merges `loaded` into the adopted settings and hands each reader its value; an equal one changes
-    /// nothing, and only a fault the last read did not have shows a notice. A switch the catalog
+    /// nothing. A new fault, or the banner's fault fixed, moves the banner on to the next untold one,
+    /// or closes it; a banner from elsewhere only gives way to a new fault. A switch the catalog
     /// does not declare is one more fault of the read: `settings` does not see the catalog.
     pub(crate) fn adopt_settings(
         &mut self,
@@ -19,7 +20,8 @@ impl AppShell {
     ) {
         let manifests = self.catalog.manifests();
         loaded.tell_undeclared(|id| manifests.iter().any(|manifest| manifest.id.name() == id));
-        let faults = self.settings.adopt(loaded);
+        let shown = self.notice.as_ref().map(|notice| notice.text.as_ref());
+        let moves_on = self.settings.adopt(loaded, shown);
         let adopted = self.settings.adopted().clone();
         self.apply_switches(&adopted.features, window, cx);
         let theme = settings::hand_out(&adopted, cx);
@@ -29,8 +31,8 @@ impl AppShell {
         } else {
             theme::install(theme, cx);
         }
-        if !faults.is_empty() {
-            self.show_notice(faults.join("; "), None, cx);
+        if moves_on {
+            self.clear_notice(cx);
         }
     }
 

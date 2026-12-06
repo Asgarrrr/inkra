@@ -75,7 +75,7 @@ fn key<'a>(object: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
 }
 
 fn wrong(key: &str, wanted: &str) -> String {
-    format!("{}: \"{key}\" is not {wanted}", label())
+    format!("{}: {key:?} is not {wanted}", label())
 }
 
 fn flag(value: Option<&Value>, name: &str) -> Read<bool> {
@@ -96,26 +96,31 @@ fn switches(members: &Map<String, Value>, base: &Switches, notices: &mut Vec<Str
     Switches(switches)
 }
 
+/// Each setting takes its key out of `object`: a key left names no setting, and changes nothing.
 async fn parse(
     fs: &dyn Fs,
     root: &Path,
-    object: &Map<String, Value>,
+    mut object: Map<String, Value>,
     base: &Settings,
     notices: &mut Vec<String>,
 ) -> Settings {
-    let theme = match key(object, "theme") {
+    let mut take = |name: &str| object.remove(name).filter(|value| !value.is_null());
+    let theme = match take("theme") {
         None => Ok(None),
-        Some(Value::String(name)) => resolve(fs, root, &Choice::from_setting(Some(name)), notices)
+        Some(Value::String(name)) => resolve(fs, root, &Choice::from_setting(Some(&name)), notices)
             .await
             .map(Some),
         Some(_) => Err(wrong("theme", "a name")),
     };
-    let wrap = flag(key(object, "code_block_wrap"), "code_block_wrap");
-    let features = match key(object, "features") {
+    let wrap = flag(take("code_block_wrap").as_ref(), "code_block_wrap");
+    let features = match take("features") {
         None => Ok(None),
-        Some(Value::Object(members)) => Ok(Some(switches(members, &base.features, notices))),
+        Some(Value::Object(members)) => Ok(Some(switches(&members, &base.features, notices))),
         Some(_) => Err(wrong("features", "an object")),
     };
+    for key in object.keys() {
+        notices.push(format!("{}: {key:?} names no setting", label()));
+    }
     Settings {
         theme: settle(theme, &base.theme, Chosen::default(), notices),
         code_block_wrap: settle(wrap, &base.code_block_wrap, false, notices),
@@ -133,7 +138,8 @@ impl Loaded {
     pub(crate) fn tell_undeclared(&mut self, declared: impl Fn(&str) -> bool) {
         let Self { settings, notices } = self;
         for id in settings.features.0.keys().filter(|id| !declared(id)) {
-            notices.push(format!("{}: \"features.{id}\" names no feature", label()));
+            let key = format!("features.{id}");
+            notices.push(format!("{}: {key:?} names no feature", label()));
         }
     }
 }
@@ -142,7 +148,7 @@ impl Loaded {
 pub(crate) async fn load(fs: &dyn Fs, root: &Path, base: &Settings) -> Loaded {
     let mut notices = Vec::new();
     let read = match object(fs, &path(root)).await {
-        Ok(Some(object)) => Ok(Some(parse(fs, root, &object, base, &mut notices).await)),
+        Ok(Some(object)) => Ok(Some(parse(fs, root, object, base, &mut notices).await)),
         Ok(None) => Ok(None),
         Err(notice) => Err(notice),
     };
@@ -175,8 +181,9 @@ pub(crate) struct SettingsStore {
     file: Settings,
     /// `file`, plus a pick the file has not echoed yet.
     adopted: Settings,
-    /// The last read's notices; a notice's text names its file, key and cause, so equal text is the same fault.
-    faults: Vec<String>,
+    /// The last read's notices, each with whether the banner, which holds one at a time, has told
+    /// it; a notice's text names its file, key and cause, so equal text is the same fault.
+    faults: Vec<(String, bool)>,
     /// Held: a newer reload drops it, so a stale one never lands.
     reload: Option<Task<()>>,
     /// The last write of the theme; the next one awaits it, so two picks land in order.
@@ -203,8 +210,9 @@ impl SettingsStore {
     }
 
     /// A three-way merge: a value changes only where the file changed since its last read. Returns
-    /// the faults the last read did not have, so a fault read again is not told twice.
-    pub(crate) fn adopt(&mut self, loaded: Loaded) -> Vec<String> {
+    /// whether the banner moves on: this read has a fault the last did not, or it fixed `shown`, the
+    /// banner's fault; a fault read again is not told twice.
+    pub(crate) fn adopt(&mut self, loaded: Loaded, shown: Option<&str>) -> bool {
         let Loaded {
             settings: read,
             notices,
@@ -223,13 +231,30 @@ impl SettingsStore {
         );
         merge(&mut self.adopted.features, &self.file.features, features);
         self.file = read;
-        let new = notices
-            .iter()
-            .filter(|notice| !self.faults.contains(notice))
-            .cloned()
+        let told = |text: &str| {
+            let fault = self.faults.iter().find(|(fault, _)| fault == text);
+            fault.map(|&(_, told)| told)
+        };
+        let fixed = shown.is_some_and(|shown| {
+            told(shown).is_some() && !notices.iter().any(|notice| notice == shown)
+        });
+        let new = notices.iter().any(|notice| told(notice).is_none());
+        let faults = notices
+            .into_iter()
+            .map(|notice| {
+                let told = told(&notice).unwrap_or(false);
+                (notice, told)
+            })
             .collect();
-        self.faults = notices;
-        new
+        self.faults = faults;
+        new || fixed
+    }
+
+    /// The last read's first fault not told yet, now told.
+    pub(crate) fn next_fault(&mut self) -> Option<String> {
+        let (fault, told) = self.faults.iter_mut().find(|(_, told)| !*told)?;
+        *told = true;
+        Some(fault.clone())
     }
 
     /// Adopts `chosen`, and writes it to `vault` after the previous write.
