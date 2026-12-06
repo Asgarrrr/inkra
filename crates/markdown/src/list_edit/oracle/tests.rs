@@ -72,6 +72,15 @@ fn a_blank_line_below_an_items_last_line_is_held_by_its_parent() {
     );
 }
 
+/// A blank line at the note's end past an item's last line is no item's: the `\n` the oracle
+/// appends to parse ends no block (D1).
+#[test]
+fn a_trailing_blank_line_is_held_by_no_item() {
+    let text = "10. b c\n\n";
+    let (items, _) = oracle(text);
+    assert_eq!(caret_item(text, &items, 8), None);
+}
+
 /// A `>` the parse reads as lazy text is no quote marker: the line is no bare marker (D8).
 #[test]
 fn a_lazy_line_whose_gt_is_text_is_no_fallback_line() {

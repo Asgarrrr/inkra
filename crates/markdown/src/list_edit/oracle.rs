@@ -131,9 +131,9 @@ pub(super) fn caret_item(text: &str, items: &[Read], line: usize) -> Option<usiz
 
 /// Where `item`'s block ends: its range's end without its last line ending (D1).
 fn block_end(text: &str, item: &Read) -> usize {
-    // The oracle parses `text` with a `\n` appended, so a range can end one byte past it.
-    let end = item.end.min(text.len() + 1);
-    end - usize::from(end > text.len() || text[..end].ends_with('\n'))
+    // The `\n` the oracle appends to parse is not the note's, so no range runs past the text.
+    let end = item.end.min(text.len());
+    end - usize::from(text[..end].ends_with('\n'))
 }
 
 /// The nearest item above `at` one level up.

@@ -1379,7 +1379,8 @@ frozen L3 branch's `notes.rs`, extended).
   judge's candidate, every candidate for `↩`, or where a Known limit names it. So a refusal the
   judge owes never fails P0b, and a too strict judge still does: its candidate is sound, P0a
   accepts it, and a limit must name it. P0a reads a blank caret line by D1's holder, as every
-  other line: an item's block ends before its range's last line ending (`caret_item`). It rejects
+  other line: an item's block ends before its range's last line ending in the note, the `\n` the
+  oracle appends to parse left out (`caret_item`). It rejects
   none of 1,417,781 commits on 200,000 notes, blank caret lines included. This is no count
   snapshot: P0b judges each refusal on its own note, so a refusal traded for another still fails.
   A Known limit keeps a predicate only where it names refusals of a candidate P0a accepts. The
