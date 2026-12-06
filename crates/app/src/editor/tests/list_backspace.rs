@@ -38,6 +38,27 @@ fn cmd_z_undoes_backspace_in_one_step(cx: &mut TestAppContext) {
     }
 }
 
+/// Each row: the note, the caret, the text and caret after `backspace`, and the caret after
+/// `cmd-z`: at the end of the lowest hunk's restored text, on a line below (D9).
+#[gpui::test]
+fn cmd_z_after_backspace_that_moves_lines_lands_on_the_lowest_hunk(cx: &mut TestAppContext) {
+    for (note, from, removed, landed, undone) in [
+        // Rule 1, a renumbering.
+        ("- a\n- \n  3. c", 6, "- a\n  1. c", 3, 11),
+        // Rule 3, a held line moved.
+        ("9. a\n10. b\n    c", 9, "9. a\n   b\n   c", 8, 15),
+    ] {
+        let (window, mut cx) = editor(cx, note, from);
+        cx.simulate_keystrokes("backspace");
+        let want = (removed.to_owned(), landed..landed, false);
+        assert_eq!(state(&window, &mut cx), want, "{note:?} at {from}");
+
+        cx.simulate_keystrokes("cmd-z");
+        let want = (note.to_owned(), undone..undone, false);
+        assert_eq!(state(&window, &mut cx), want, "{note:?} at {from}");
+    }
+}
+
 /// A child list right below the removed marker line restarts at `1` under the text above (D5).
 #[gpui::test]
 fn backspace_renumbers_the_child_list_it_hands_over(cx: &mut TestAppContext) {
