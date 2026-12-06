@@ -171,9 +171,14 @@ impl Viewport {
 
     /// As `new`, in the slot this viewport already holds in `buffer`: a restore takes none.
     pub(super) fn reset(&mut self, buffer: &mut Buffer) {
-        buffer.move_anchor(self.top.offset, TopLine::START.offset, Bias::Left);
-        self.top.below = TopLine::START.below;
+        self.settle(TopLine::START, buffer);
         self.pending = None;
+    }
+
+    /// The one write of the live top: it re-points the slot, never takes another.
+    fn settle(&mut self, top: TopLine, buffer: &mut Buffer) {
+        buffer.move_anchor(self.top.offset, top.offset, Bias::Left);
+        self.top.below = top.below;
     }
 
     /// A reveal replaces a waiting reveal or top line and keeps a waiting delta. A top line
@@ -232,8 +237,7 @@ impl Viewport {
             })
         );
         let top = self.landed(layout, y, buffer);
-        buffer.move_anchor(self.top.offset, top.offset, Bias::Left);
-        self.top.below = top.below;
+        self.settle(top, buffer);
         Resolution { y, revealed }
     }
 
