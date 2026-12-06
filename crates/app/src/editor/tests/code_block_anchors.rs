@@ -176,7 +176,7 @@ fn restore_reanchors(cx: &mut TestAppContext) {
     let old = anchors(window, &mut cx)[0];
     let view = ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(at(0), px(60.))],
     };
 
@@ -199,7 +199,7 @@ fn restore_reanchors(cx: &mut TestAppContext) {
 fn scrolled_at(start: ByteOffset) -> ViewState {
     ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(start, px(60.))],
     }
 }
@@ -275,7 +275,7 @@ fn a_parked_view_keeps_its_offsets_across_an_edit(cx: &mut TestAppContext) {
 fn a_saved_view_drops_scrolls() {
     let view = ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(at(0), px(60.))],
     };
 

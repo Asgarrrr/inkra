@@ -471,7 +471,7 @@ fn park_then_unpark_with_no_edit_is_the_view_captured(cx: &mut TestAppContext) {
     let view = capture(window, &mut cx);
     assert!(view.selection.reversed());
     assert!(matches!(view.selection.goal(), Goal::Column(_)));
-    assert_ne!(view.top, TopLine::default());
+    assert_ne!(view.top, TopLine::START);
 
     assert_eq!(park_and_unpark(window, &mut cx), view);
 }

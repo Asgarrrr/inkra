@@ -133,7 +133,10 @@ pub(crate) const BODY_COLUMN_CHARS: f32 = 70.;
 pub(crate) const EDITOR_MARGIN_MIN: Pixels = px(16.);
 
 /// The editor's room around its text: beside it on the `div`, above and below it in the scroll.
-pub(crate) const EDITOR_PADDING: Pixels = px(16.);
+pub(crate) const EDITOR_PADDING: Pixels = px(EDITOR_PADDING_F32);
+
+/// `EDITOR_PADDING` for a `const` that negates it: `Neg` on `Pixels` is not `const`.
+pub(crate) const EDITOR_PADDING_F32: f32 = 16.;
 
 /// Ships with macOS, the only platform today; a second platform makes this per-platform.
 pub(crate) const CODE_FONT_FAMILY: &str = "Menlo";

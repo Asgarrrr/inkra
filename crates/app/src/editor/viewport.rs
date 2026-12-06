@@ -6,7 +6,7 @@ use gpui::{Pixels, px};
 use inkra_text::{Anchor, Bias, Buffer, ByteOffset, Diff};
 
 use super::layout::DocumentLayout;
-use crate::theme::EDITOR_PADDING;
+use crate::theme::{EDITOR_PADDING, EDITOR_PADDING_F32};
 
 const MARGIN_LINES: f32 = 3.;
 
@@ -51,7 +51,7 @@ impl ScrollTo {
 }
 
 /// The text at the viewport's top, as a plain value: sessions, view states, tests.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TopLine {
     /// In the top row, its start once scrolled; the caret while a reveal waits.
     offset: ByteOffset,
@@ -60,6 +60,12 @@ pub(crate) struct TopLine {
 }
 
 impl TopLine {
+    /// The note's start, its padding above the first row: an unscrolled view.
+    pub(crate) const START: Self = Self {
+        offset: ByteOffset::new(0),
+        below: px(-EDITOR_PADDING_F32),
+    };
+
     fn mapped(self, diff: &Diff) -> Self {
         Self {
             offset: diff.map(self.offset, Bias::Left),
@@ -144,10 +150,9 @@ pub(super) struct Viewport {
 }
 
 impl Viewport {
-    /// At the note's start, its padding above the first row.
     pub(super) fn new(buffer: &mut Buffer) -> Self {
         Self {
-            top: TopLine::new(ByteOffset::new(0), -EDITOR_PADDING).park(buffer),
+            top: TopLine::START.park(buffer),
             pending: None,
         }
     }

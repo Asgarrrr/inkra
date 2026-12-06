@@ -11,6 +11,7 @@ use inkra_vault::{EntryId, Fs};
 
 use super::splits::{close, split};
 use super::{keys, open, select, start_trash, text_of, trash};
+use crate::editor::TopLine;
 use crate::feature::Registry;
 use crate::images::png;
 use crate::keymap::key_bindings;
@@ -89,15 +90,15 @@ pub(super) fn saved_tabs(fs: &MemFs) -> Option<Vec<SavedFileTab>> {
     Some(tabs.collect())
 }
 
-/// An unscrolled tab: its padding over the first row, as a negative `below`.
+/// An unscrolled tab.
 pub(super) fn tab(file: &str, tail: usize, head: usize) -> SavedFileTab {
     SavedFileTab {
         file: Some(file.to_owned()),
         view: Some(SavedView {
             tail,
             head,
-            top: 0,
-            below: -16.,
+            top: TopLine::START.offset().get(),
+            below: TopLine::START.below().into(),
         }),
     }
 }

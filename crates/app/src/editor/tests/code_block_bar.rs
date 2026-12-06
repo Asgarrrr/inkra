@@ -118,7 +118,7 @@ fn a_restored_scroll_shows_the_bar_until_the_linger(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let view = ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(at(0), px(60.))],
     };
     window
