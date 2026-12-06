@@ -1945,6 +1945,19 @@ are not built.
   reads without D8. On 105 of the 108 docs, 312 of 6,744 item lines sampled, both ends, both
   keys: 336 presses apply, none refuses, none breaks. Bench at 500 KB, the quietest run:
   `⇥` 5.24 → 5.29 ms with a 5.50 ms parse, so the check stays under 0.5 ms.
+- 2026-12-06: J2's review fixes. The 2026-12-05 count of refusals no known limit names held only
+  on notes without block forms, and P0b's predicates were broader than their spec text. P0b now
+  runs on `fallback_case` and on `fallback_case_with_code` (HTML blocks, fences, indented code,
+  tables), and each refusal it finds is a `Limit` variant whose cause `known_limit` checks; the
+  three keys share it (Known limits). The new block forms named `OpenBlockAbove`,
+  `LineBelowJoins` and `MarkerNarrows`. With them, 50,000 notes per seed, every caret, both keys:
+  0 unknown refusals on seeds 1–8 of `fallback_case` and 1–14 of `fallback_case_with_code`.
+  `proptest`'s `with_cases(2000)` ignores `PROPTEST_CASES`, so the soak ran each P0b 110 times:
+  220,000 cases for `⇥` and `⇧⇥` and 220,000 for `↩`, none failing. An adopted run that joins a
+  list takes its next numbers (D4). `ByItem` sorts a plan's lists, `↩`'s exit marks no transient
+  item (J2's harness: 0 rows change), and amendment 7's overturn is Open question 17. `BLOCKS`
+  now writes `ça é` with no task box, so the 60,000 varied notes changed: every caret, `⇥`
+  33,926 edits and 6,381 refusals, `⇧⇥` 142,234 edits and 17,938 refusals, 0 breaks.
 
 ## Deviations
 
