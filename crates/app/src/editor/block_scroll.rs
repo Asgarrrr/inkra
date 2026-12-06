@@ -8,6 +8,7 @@ use inkra_text::{Bias, ByteOffset};
 
 use super::EditorView;
 use super::layout::DocumentLayout;
+use super::viewport::ScrollTo;
 use crate::theme::CODE_BLOCK_SCROLL_MARGIN;
 
 /// How long a block's bar stays after it scrolls.
@@ -115,7 +116,7 @@ impl EditorView {
         match self.gesture.take(wants) {
             Some(Taker::Block) => {}
             Some(Taker::Page) if delta.y != px(0.) => {
-                self.viewport.scroll_by(-delta.y);
+                self.viewport.request(ScrollTo::By(-delta.y));
                 cx.notify();
                 return false;
             }

@@ -259,9 +259,11 @@ impl EditorView {
     pub(crate) fn view_state(&self, cx: &App) -> ViewState {
         ViewState {
             selection: self.input.state().selection().clone(),
-            top: self
-                .viewport
-                .capture(self.input.buffer().read(cx), self.cursor()),
+            top: self.viewport.capture(
+                self.input.buffer().read(cx),
+                self.cursor(),
+                self.input.last_layout().map(Rc::as_ref),
+            ),
             scrolls: self.scrolls.entries(),
         }
     }

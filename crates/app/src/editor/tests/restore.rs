@@ -9,6 +9,7 @@ use inkra_editor::{Goal, Selection};
 use inkra_text::Buffer;
 
 use super::{at, dispatching, geometry, notified_after_paint, tall_document};
+use crate::editor::viewport::ScrollTo;
 use crate::editor::{EditorView, TopLine, ViewState};
 use crate::text_input::InputHost;
 
@@ -90,6 +91,27 @@ fn a_restored_view_shows_its_top_line_on_the_first_paint(cx: &mut TestAppContext
     );
 }
 
+/// Line 120 on top, then a wheel of ten rows captured before its frame: the restore shows line 130.
+#[gpui::test]
+fn a_wheel_captured_before_its_frame_restores_where_it_scrolled(cx: &mut TestAppContext) {
+    let (window, mut cx) = scrolled(cx);
+    let (first, other) = two_notes(window, &mut cx);
+    let view = window
+        .update(&mut cx, |view, _, cx| {
+            view.viewport.request(ScrollTo::By(px(280.)));
+            view.view_state(cx)
+        })
+        .unwrap();
+    open(window, &mut cx, &other, None);
+
+    open(window, &mut cx, &first, Some(view));
+
+    let top = window
+        .update(&mut cx, |view, _, cx| view.top_y(cx))
+        .unwrap();
+    assert_eq!(top, px(28. * 130.));
+}
+
 /// Unscrolled, the padding shows over the first row; restored, it still does.
 #[gpui::test]
 fn an_unscrolled_view_comes_back_with_its_padding_on_top(cx: &mut TestAppContext) {
@@ -117,7 +139,7 @@ fn a_wrapped_top_row_keeps_its_offset_within_the_row(cx: &mut TestAppContext) {
             let layout = view.input.last_layout().unwrap().clone();
             let row_start = *layout.row_bounds(61).start();
             view.scroll_to_top(row_start, cx);
-            view.viewport.scroll_by(px(11.));
+            view.viewport.request(ScrollTo::By(px(11.)));
         })
         .unwrap();
     cx.run_until_parked();
@@ -293,7 +315,7 @@ fn a_restored_top_line_stops_at_the_end_of_a_row_that_got_shorter(cx: &mut TestA
             let layout = view.input.last_layout().unwrap().clone();
             let heading = layout.row_height(layout.row_for_offset(at(250)));
             view.scroll_to_top(at(250), cx);
-            view.viewport.scroll_by(heading - px(4.));
+            view.viewport.request(ScrollTo::By(heading - px(4.)));
         })
         .unwrap();
     cx.run_until_parked();

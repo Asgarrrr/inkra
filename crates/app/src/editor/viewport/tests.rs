@@ -53,12 +53,48 @@ fn a_top_line_never_replaces_a_waiting_reveal() {
 }
 
 #[test]
+fn a_wheel_behind_a_waiting_top_line_is_dropped() {
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
+
+    viewport.request(top(5));
+    viewport.request(ScrollTo::By(px(280.)));
+
+    assert_eq!(viewport.take_pending(), Some(top(5)));
+}
+
+#[test]
+fn two_wheels_before_a_frame_add_up() {
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
+
+    viewport.request(ScrollTo::By(px(30.)));
+    viewport.request(ScrollTo::By(px(-12.)));
+
+    assert_eq!(viewport.take_pending(), Some(ScrollTo::By(px(18.))));
+}
+
+#[test]
+fn a_top_line_replaces_a_waiting_wheel() {
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
+
+    viewport.request(ScrollTo::By(px(30.)));
+    viewport.request(top(5));
+
+    assert_eq!(viewport.take_pending(), Some(top(5)));
+}
+
+#[test]
 fn a_capture_reads_a_waiting_top_line() {
     let mut buffer = Buffer::new("line\n".repeat(20));
     let mut viewport = Viewport::new(&mut buffer);
     viewport.request(top(50));
 
-    assert_eq!(viewport.capture(&buffer, ByteOffset::new(7)), top_line(50));
+    assert_eq!(
+        viewport.capture(&buffer, ByteOffset::new(7), None),
+        top_line(50)
+    );
 }
 
 #[test]
@@ -67,7 +103,10 @@ fn a_capture_behind_a_waiting_reveal_puts_the_caret_on_top() {
     let mut viewport = Viewport::new(&mut buffer);
     viewport.request(ScrollTo::Cursor(Reveal::Center));
 
-    assert_eq!(viewport.capture(&buffer, ByteOffset::new(7)), top_line(7));
+    assert_eq!(
+        viewport.capture(&buffer, ByteOffset::new(7), None),
+        top_line(7)
+    );
 }
 
 /// Inserts a ten-byte line at 0: an offset past it moves by ten.

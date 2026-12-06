@@ -38,6 +38,8 @@ pub(super) enum ScrollTo {
     /// A restored view's top line, back at the top once the text is laid out.
     Top(TopLine),
     Cursor(Reveal),
+    /// A wheel's page delta, from the live top.
+    By(Pixels),
 }
 
 impl ScrollTo {
@@ -45,7 +47,7 @@ impl ScrollTo {
     fn mapped(self, diff: &Diff) -> Self {
         match self {
             Self::Top(top) => Self::Top(top.mapped(diff)),
-            cursor @ Self::Cursor(_) => cursor,
+            to @ (Self::Cursor(_) | Self::By(_)) => to,
         }
     }
 }
@@ -162,16 +164,15 @@ impl Viewport {
         buffer.forget(self.top.offset);
     }
 
-    /// A wheel's page delta; the next `resolve` clamps it and settles the anchor.
-    pub(super) fn scroll_by(&mut self, delta: Pixels) {
-        self.top.below += delta;
-    }
-
-    /// A reveal replaces any request; a top line only fills an empty slot.
+    /// A reveal replaces any request. A top line replaces a waiting wheel delta, never a waiting
+    /// top line or reveal. A wheel delta adds to a waiting one and is dropped behind a top line or
+    /// a reveal, which decides that frame's top.
     pub(super) fn request(&mut self, to: ScrollTo) {
-        if matches!(to, ScrollTo::Cursor(_)) || self.pending.is_none() {
-            self.pending = Some(to);
-        }
+        self.pending = Some(match (self.pending.take(), to) {
+            (Some(ScrollTo::By(waiting)), ScrollTo::By(delta)) => ScrollTo::By(waiting + delta),
+            (None | Some(ScrollTo::By(_)), to) | (_, to @ ScrollTo::Cursor(_)) => to,
+            (Some(landing), _) => landing,
+        });
     }
 
     #[cfg(test)]
@@ -200,11 +201,14 @@ impl Viewport {
             Some(ScrollTo::Cursor(how)) => {
                 reveal(how, layout, cursor, self.y(layout, buffer), height)
             }
+            Some(ScrollTo::By(delta)) => self.y(layout, buffer) + delta,
             None => self.y(layout, buffer),
         };
         let end = (layout.height() + EDITOR_PADDING - height).max(-EDITOR_PADDING);
         let y = y.clamp(-EDITOR_PADDING, end);
-        self.settle(layout, y, buffer);
+        let top = self.landed(layout, y, buffer);
+        buffer.move_anchor(self.top.offset, top.offset, Bias::Left);
+        self.top.below = top.below;
         Resolution { y, revealed }
     }
 
@@ -213,24 +217,39 @@ impl Viewport {
         layout.top_for_row(row) + self.top.below
     }
 
-    /// Keeps the anchor while `y` stays in its row, so a resize leaves the same text on top;
-    /// re-points it to the start of the row `y` falls in otherwise. `y` itself never moves.
-    fn settle(&mut self, layout: &DocumentLayout, y: Pixels, buffer: &mut Buffer) {
+    /// The top line at `y`: the anchor's offset while `y` stays in its row, so a resize leaves the
+    /// same text on top; the start of the row `y` falls in otherwise.
+    fn landed(&self, layout: &DocumentLayout, y: Pixels, buffer: &Buffer) -> TopLine {
         let mut offset = buffer.resolve(self.top.offset);
         let row = layout.row_for_y(y);
         if row != layout.row_for_offset(offset) {
             offset = *layout.row_bounds(row).start();
-            buffer.move_anchor(self.top.offset, offset, Bias::Left);
         }
-        self.top.below = y - layout.top_for_row(layout.row_for_offset(offset));
+        TopLine {
+            offset,
+            below: y - layout.top_for_row(layout.row_for_offset(offset)),
+        }
     }
 
-    /// What a capture keeps: a waiting request first, since the drawn frame predates it.
-    pub(super) fn capture(&self, buffer: &Buffer, cursor: ByteOffset) -> TopLine {
-        match &self.pending {
-            Some(ScrollTo::Top(top)) => *top,
-            Some(ScrollTo::Cursor(_)) => TopLine::at(cursor),
-            None => self.top.peek(buffer),
+    /// What a capture keeps: a waiting request first, since the drawn frame predates it. A wheel
+    /// delta lands on `layout`, the drawn one, kept from the padding to the last row's top: the
+    /// end clamp needs a height, and the restore's clamp is the same past that row.
+    pub(super) fn capture(
+        &self,
+        buffer: &Buffer,
+        cursor: ByteOffset,
+        layout: Option<&DocumentLayout>,
+    ) -> TopLine {
+        match (&self.pending, layout) {
+            (Some(ScrollTo::Top(top)), _) => *top,
+            (Some(ScrollTo::Cursor(_)), _) => TopLine::at(cursor),
+            (Some(ScrollTo::By(delta)), Some(layout)) => {
+                let last = layout.top_for_row(layout.row_count() - 1);
+                let y = (self.y(layout, buffer) + *delta).clamp(-EDITOR_PADDING, last);
+                self.landed(layout, y, buffer)
+            }
+            // A wheel needs a drawn frame, so a delta waits only beside a layout.
+            (Some(ScrollTo::By(_)), None) | (None, _) => self.top.peek(buffer),
         }
     }
 
