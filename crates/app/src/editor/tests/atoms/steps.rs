@@ -127,7 +127,11 @@ fn point_at(window: &Handle, cx: &mut VisualTestContext, x: f32, y: f32) -> Poin
 fn take(window: &Handle, cx: &mut VisualTestContext, then: Then, saved: &mut ViewState) {
     match then {
         Then::Nothing => {}
-        Then::Save => *saved = window.update(cx, |view, _, _| view.view_state()).unwrap(),
+        Then::Save => {
+            *saved = window
+                .update(cx, |view, _, cx| view.view_state(cx))
+                .unwrap();
+        }
         Then::Restore => window
             .update(cx, |view, _, cx| view.restore(saved.clone(), cx))
             .unwrap(),
@@ -172,7 +176,7 @@ fn check(
     let (window, mut cx) = editor(cx, text, caret);
     cx.write_to_clipboard(ClipboardItem::new_string("\n- c\n  ".to_owned()));
     let mut saved = window
-        .update(&mut cx, |view, _, _| view.view_state())
+        .update(&mut cx, |view, _, cx| view.view_state(cx))
         .unwrap();
     for (key, &then) in keys.iter().zip(thens) {
         cx.simulate_keystrokes(key);

@@ -96,9 +96,9 @@ fn zero_and_back_reuses_the_anchor(cx: &mut TestAppContext) {
     swipe_block(window, &mut cx, 0, 100.);
     assert_eq!(anchors(window, &mut cx), first);
     window
-        .update(&mut cx, |view, _, _| {
+        .update(&mut cx, |view, _, cx| {
             assert_x(view.block_x(0), 0.);
-            assert!(view.view_state().scrolls.is_empty());
+            assert!(view.view_state(cx).scrolls.is_empty());
         })
         .unwrap();
 

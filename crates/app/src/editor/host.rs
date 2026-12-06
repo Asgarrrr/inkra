@@ -22,7 +22,7 @@ impl InputHost for EditorView {
     /// Then drops the seed no parse took: a list command's diff that did not land (D10).
     fn after_edit(&mut self, _: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.reshape(window, cx);
-        self.reveal_cursor(Reveal::Minimal, cx);
+        self.reveal_cursor(Reveal::Minimal);
         parses::unseed(self.input.buffer(), cx);
     }
 
@@ -33,6 +33,6 @@ impl InputHost for EditorView {
         if !conceals.touched(&old).eq(conceals.touched(&new)) {
             self.reshape(window, cx);
         }
-        self.reveal_cursor(Reveal::Minimal, cx);
+        self.reveal_cursor(Reveal::Minimal);
     }
 }

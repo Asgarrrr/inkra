@@ -29,8 +29,8 @@ impl EditorView {
             state.move_to(buffer, start, false);
             state.move_to(buffer, end, true);
         });
-        // Over the gate's minimal reveal: the last reveal decides the offset, before any paint.
-        self.reveal_cursor(Reveal::Center, cx);
+        // Over the gate's minimal reveal: the last request decides the next prepaint's top.
+        self.reveal_cursor(Reveal::Center);
     }
 
     pub(super) fn move_vertically(

@@ -230,6 +230,25 @@ fn two_views_of_one_buffer_draw_the_same_marks(cx: &mut TestAppContext) {
     assert_eq!(runs(&b, &mut cx), [(4, true), (5, false)]);
 }
 
+/// `line\n` × 200: line `n` starts at `5n`. `b` holds the right half of the window; a real wheel
+/// scrolls it, then three lines typed at the top of `a` land above `b`'s viewport.
+#[gpui::test]
+fn typing_above_the_other_split_keeps_its_top_line(cx: &mut TestAppContext) {
+    let Split { a, b, mut cx, .. } = split(cx, &"line\n".repeat(200));
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(gpui::px(1500.), gpui::px(500.)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-28. * 50.))),
+        ..gpui::ScrollEvent::default()
+    });
+    let top = b.read_with(&cx, EditorView::offset_at_top);
+    assert!(top > at(0), "the wheel did not scroll the second split");
+
+    select(&a, 0..0, &mut cx);
+    type_in(&a, "new\nnew\nnew\n", &mut cx);
+
+    assert_eq!(b.read_with(&cx, EditorView::offset_at_top), top + 12);
+}
+
 #[gpui::test]
 fn pin_and_unpin_are_idempotent(cx: &mut TestAppContext) {
     let Split { a, b, mut cx, .. } = split(cx, "hello world");

@@ -183,7 +183,7 @@ fn a_restored_selection_lands_off_an_atom(cx: &mut TestAppContext) {
                 .update(&mut cx, |view, _, cx| {
                     let saved = ViewState {
                         selection,
-                        ..view.view_state()
+                        ..view.view_state(cx)
                     };
                     view.restore(saved, cx);
                 })

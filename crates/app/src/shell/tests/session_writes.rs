@@ -89,6 +89,7 @@ pub(super) fn saved_tabs(fs: &MemFs) -> Option<Vec<SavedFileTab>> {
     Some(tabs.collect())
 }
 
+/// An unscrolled tab: its padding over the first row, as a negative `below`.
 pub(super) fn tab(file: &str, tail: usize, head: usize) -> SavedFileTab {
     SavedFileTab {
         file: Some(file.to_owned()),
@@ -96,7 +97,7 @@ pub(super) fn tab(file: &str, tail: usize, head: usize) -> SavedFileTab {
             tail,
             head,
             top: 0,
-            below: 0.,
+            below: -16.,
         }),
     }
 }

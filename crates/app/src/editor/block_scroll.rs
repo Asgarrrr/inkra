@@ -80,8 +80,9 @@ impl Gesture {
 }
 
 impl EditorView {
-    /// `over` is the block under the pointer, as its start and `max`. True when the block took
-    /// the event, at its limit too, so the page never takes the rest of the gesture.
+    /// `over` is the block under the pointer, as its start and `max`. A gesture the page takes moves
+    /// the live top by its vertical delta. True when the block took the event, at its limit too, so
+    /// the page never takes the rest of the gesture.
     pub(super) fn on_wheel(
         &mut self,
         event: &ScrollEvent,
@@ -111,8 +112,14 @@ impl EditorView {
         } else {
             None
         };
-        if self.gesture.take(wants) != Some(Taker::Block) {
-            return false;
+        match self.gesture.take(wants) {
+            Some(Taker::Block) => {}
+            Some(Taker::Page) if delta.y != px(0.) => {
+                self.viewport.scroll_by(-delta.y);
+                cx.notify();
+                return false;
+            }
+            _ => return false,
         }
         let Some((start, max)) = over else {
             return true;

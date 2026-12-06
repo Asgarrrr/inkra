@@ -1,7 +1,5 @@
 //! A change from disk: the caret, the composition and the top line follow their text (F8).
 
-use std::rc::Rc;
-
 use gpui::{Context, Entity};
 use inkra_text::Buffer;
 
@@ -21,9 +19,7 @@ impl EditorView {
         if self.pinned.is_none() {
             self.input.map_through(diff, cx);
         }
-        // The layout before any reshape: the top line is read in the old text.
-        let layout = self.input.last_layout().map(Rc::as_ref);
-        self.viewport.reloaded(diff, layout);
+        self.viewport.reloaded(diff);
         cx.notify();
     }
 }

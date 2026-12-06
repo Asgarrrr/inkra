@@ -191,7 +191,7 @@ impl AppShell {
             // Not `shown.file()`: a tab whose trash is pending saves empty.
             let (file, view) = match (tab.place(), &group.shown) {
                 (None, Shown::Bound(bound)) => {
-                    (Some(bound.note), Some(bound.editor.read(cx).view_state()))
+                    (Some(bound.note), Some(bound.editor.read(cx).view_state(cx)))
                 }
                 (None, Shown::Image(image)) => (Some(*image), None),
                 (None, Shown::Empty | Shown::Trashing(_) | Shown::View(_)) => (None, None),

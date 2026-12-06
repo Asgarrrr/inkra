@@ -18,18 +18,29 @@ impl EditorView {
     ) {
         // Before the swap: the anchors resolve only in the buffer they were set in.
         let pinned = self.drop_pin(cx);
-        self.forget_scrolls(cx);
+        self.forget_anchors(cx);
         swap(&mut self.input, cx);
         if pinned {
             self.pinned = Some(self.park_selection(cx));
         }
         self.anchor_scrolls(scrolls, cx);
         self.is_selecting = false;
-        self.viewport = Viewport::default();
+        self.viewport = self
+            .input
+            .buffer()
+            .update(cx, |buffer, _| Viewport::new(buffer));
         // Never a reveal: the restored top line is where the reader left it.
         if let Some(top) = top {
             self.viewport.request(ScrollTo::Top(top));
         }
         cx.notify();
+    }
+
+    /// Before the view leaves its buffer: the block scrolls' anchors and the live top's resolve only there.
+    pub(super) fn forget_anchors(&self, cx: &mut App) {
+        self.forget_scrolls(cx);
+        self.input
+            .buffer()
+            .update(cx, |buffer, _| self.viewport.forget(buffer));
     }
 }

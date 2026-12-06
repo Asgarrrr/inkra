@@ -25,21 +25,9 @@ fn top(offset: usize) -> ScrollTo {
 }
 
 #[test]
-fn a_reveal_before_the_first_paint_waits_for_it() {
-    let mut viewport = Viewport::default();
-
-    assert!(!viewport.reveal(None, ByteOffset::new(0), Reveal::Center));
-
-    assert_eq!(
-        viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Center))
-    );
-    assert_eq!(viewport.handle().offset().y, px(0.));
-}
-
-#[test]
 fn a_reveal_replaces_a_waiting_top_line() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
 
     viewport.request(top(5));
     viewport.request(ScrollTo::Cursor(Reveal::Minimal));
@@ -52,7 +40,8 @@ fn a_reveal_replaces_a_waiting_top_line() {
 
 #[test]
 fn a_top_line_never_replaces_a_waiting_reveal() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
 
     viewport.request(ScrollTo::Cursor(Reveal::Center));
     viewport.request(top(5));
@@ -65,26 +54,20 @@ fn a_top_line_never_replaces_a_waiting_reveal() {
 
 #[test]
 fn a_capture_reads_a_waiting_top_line() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(top(50));
 
-    assert_eq!(viewport.capture(None, ByteOffset::new(7)), top_line(50));
+    assert_eq!(viewport.capture(&buffer, ByteOffset::new(7)), top_line(50));
 }
 
 #[test]
 fn a_capture_behind_a_waiting_reveal_puts_the_caret_on_top() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(ScrollTo::Cursor(Reveal::Center));
 
-    assert_eq!(viewport.capture(None, ByteOffset::new(7)), top_line(7));
-}
-
-#[test]
-fn an_unscrolled_capture_is_the_note_top() {
-    assert_eq!(
-        Viewport::default().capture(None, ByteOffset::new(7)),
-        TopLine::default()
-    );
+    assert_eq!(viewport.capture(&buffer, ByteOffset::new(7)), top_line(7));
 }
 
 /// Inserts a ten-byte line at 0: an offset past it moves by ten.
@@ -99,45 +82,27 @@ fn ten_bytes_at_the_start() -> Diff {
 
 #[test]
 fn a_reload_maps_a_waiting_top_line_through_the_diff() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(top(50));
 
-    viewport.reloaded(&ten_bytes_at_the_start(), None);
+    viewport.reloaded(&ten_bytes_at_the_start());
 
     assert_eq!(viewport.take_pending(), Some(top(60)));
 }
 
 #[test]
 fn a_reload_keeps_a_waiting_reveal() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(ScrollTo::Cursor(Reveal::Center));
 
-    viewport.reloaded(&ten_bytes_at_the_start(), None);
+    viewport.reloaded(&ten_bytes_at_the_start());
 
     assert_eq!(
         viewport.take_pending(),
         Some(ScrollTo::Cursor(Reveal::Center))
     );
-}
-
-/// Its fresh top line was read from a layout of the text before the first reload.
-#[test]
-fn a_second_reload_drops_its_top_line_for_the_waiting_one() {
-    let mut viewport = Viewport::default();
-    viewport.request(top(50));
-
-    viewport.follow(&ten_bytes_at_the_start(), Some(top_line(20)));
-
-    assert_eq!(viewport.take_pending(), Some(top(60)));
-}
-
-#[test]
-fn a_first_reload_maps_its_own_top_line() {
-    let mut viewport = Viewport::default();
-
-    viewport.follow(&ten_bytes_at_the_start(), Some(top_line(50)));
-
-    assert_eq!(viewport.take_pending(), Some(top(60)));
 }
 
 /// A top line on "one", nine pixels into its row, parked before `old` becomes `new`.

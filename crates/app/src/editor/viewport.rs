@@ -1,11 +1,12 @@
-//! Where the editor's text sits under its scroll, and the scroll waiting for a layout.
+//! The live top: the text at the viewport's top, kept as one anchor, and the scroll waiting for a layout.
 
 use std::ops::Range;
 
-use gpui::{Pixels, ScrollHandle, point, px};
+use gpui::{Pixels, px};
 use inkra_text::{Anchor, Bias, Buffer, ByteOffset, Diff};
 
 use super::layout::DocumentLayout;
+use crate::theme::EDITOR_PADDING;
 
 const MARGIN_LINES: f32 = 3.;
 
@@ -34,7 +35,7 @@ impl Reveal {
 /// A scroll decided before the geometry it needs; `resolve` applies it in prepaint.
 #[derive(Debug, PartialEq)]
 pub(super) enum ScrollTo {
-    /// A reload's or a restored view's top line, back at the top once the text is laid out.
+    /// A restored view's top line, back at the top once the text is laid out.
     Top(TopLine),
     Cursor(Reveal),
 }
@@ -49,12 +50,12 @@ impl ScrollTo {
     }
 }
 
-/// The text at the viewport's top, to put back there once the new text is laid out.
+/// The text at the viewport's top, as a plain value: sessions, view states, tests.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct TopLine {
-    /// The top row's start, or the caret while a reveal waits.
+    /// In the top row, its start once scrolled; the caret while a reveal waits.
     offset: ByteOffset,
-    /// How far the viewport's top sits below that row's top.
+    /// How far the viewport's top sits below that row's top; negative in the padding above row 0.
     below: Pixels,
 }
 
@@ -81,22 +82,35 @@ impl TopLine {
     }
 
     /// `Left`, as `mapped`: the offset must be a char boundary within `buffer`.
-    pub(super) fn park(self, buffer: &mut Buffer) -> ParkedTop {
-        ParkedTop {
+    pub(super) fn park(self, buffer: &mut Buffer) -> AnchoredTop {
+        AnchoredTop {
             offset: buffer.anchor(self.offset, Bias::Left),
             below: self.below,
         }
     }
+
+    pub(crate) fn new(offset: ByteOffset, below: Pixels) -> Self {
+        Self { offset, below }
+    }
+
+    pub(crate) fn offset(&self) -> ByteOffset {
+        self.offset
+    }
+
+    pub(crate) fn below(&self) -> Pixels {
+        self.below
+    }
 }
 
-/// A `TopLine` kept as an anchor while its view is not showing.
+/// A `TopLine` kept as an anchor, so an edit anywhere moves it with the text: a showing view's
+/// live top, or a parked view's.
 #[derive(Debug)]
-pub(super) struct ParkedTop {
+pub(super) struct AnchoredTop {
     offset: Anchor,
     below: Pixels,
 }
 
-impl ParkedTop {
+impl AnchoredTop {
     /// `below` is kept: restoring bounds it by the row's height in the new layout.
     pub(super) fn unpark(self, buffer: &mut Buffer) -> TopLine {
         TopLine {
@@ -114,69 +128,41 @@ impl ParkedTop {
     }
 }
 
-impl TopLine {
-    pub(crate) fn new(offset: ByteOffset, below: Pixels) -> Self {
-        Self { offset, below }
-    }
-
-    pub(crate) fn offset(&self) -> ByteOffset {
-        self.offset
-    }
-
-    pub(crate) fn below(&self) -> Pixels {
-        self.below
-    }
-}
-
 /// What `resolve` did this frame.
 pub(super) struct Resolution {
-    /// How far the offset moved.
-    pub(super) moved: Pixels,
+    /// How far the viewport's top sits below the text's top.
+    pub(super) y: Pixels,
     /// A waiting reveal was applied, so the caret's block still needs its own.
     pub(super) revealed: bool,
 }
 
-#[derive(Default)]
+/// One anchor slot in the bound buffer for the view's life on it: a scroll re-points it, never
+/// takes another (first-frame spec, D2).
 pub(super) struct Viewport {
-    /// Its `bounds` and `offset` are the viewport's; the parent `div` scrolls, not the element.
-    handle: ScrollHandle,
-    /// Text top at zero scroll, written only by `resolve`; `last_bounds` plus the offset would count the scroll twice.
-    text_top: Option<Pixels>,
+    top: AnchoredTop,
     pending: Option<ScrollTo>,
 }
 
 impl Viewport {
-    pub(super) fn handle(&self) -> &ScrollHandle {
-        &self.handle
-    }
-
-    /// From prepaint, against this frame's measured layout.
-    pub(super) fn resolve(
-        &mut self,
-        text_origin_y: Pixels,
-        layout: &DocumentLayout,
-        cursor: ByteOffset,
-    ) -> Resolution {
-        // The offset now is what translated this frame's origin (`elements/div.rs:2027`).
-        let before = self.handle.offset().y;
-        self.text_top = Some(text_origin_y - before);
-        let Some(to) = self.pending.take() else {
-            return Resolution {
-                moved: px(0.),
-                revealed: false,
-            };
-        };
-        let revealed = self.apply(&to, Some(layout), cursor);
-        // This frame's clamp already ran; unclamped, the next one would jump.
-        let after = self.handle.offset().y.max(-self.handle.max_offset().y);
-        self.set_y(after);
-        Resolution {
-            moved: after - before,
-            revealed,
+    /// At the note's start, its padding above the first row.
+    pub(super) fn new(buffer: &mut Buffer) -> Self {
+        Self {
+            top: TopLine::new(ByteOffset::new(0), -EDITOR_PADDING).park(buffer),
+            pending: None,
         }
     }
 
-    /// A reveal replaces any request; a reload's top line only fills an empty slot.
+    /// Before the view leaves `buffer`, which alone resolves the anchor; the viewport is dead after.
+    pub(super) fn forget(&self, buffer: &mut Buffer) {
+        buffer.forget(self.top.offset);
+    }
+
+    /// A wheel's page delta; the next `resolve` clamps it and settles the anchor.
+    pub(super) fn scroll_by(&mut self, delta: Pixels) {
+        self.top.below += delta;
+    }
+
+    /// A reveal replaces any request; a top line only fills an empty slot.
     pub(super) fn request(&mut self, to: ScrollTo) {
         if matches!(to, ScrollTo::Cursor(_)) || self.pending.is_none() {
             self.pending = Some(to);
@@ -188,151 +174,126 @@ impl Viewport {
         self.pending.take()
     }
 
-    /// Scrolls now when the geometry is current, else requests it for `resolve` in the next
-    /// prepaint; true when the geometry was current, moved or not.
-    pub(super) fn reveal(
+    /// From prepaint, against this frame's layout and height: applies a waiting request, clamps the
+    /// top between the padding above the text and the padding below it, then settles the anchor.
+    pub(super) fn resolve(
         &mut self,
-        layout: Option<&DocumentLayout>,
+        layout: &DocumentLayout,
+        height: Pixels,
         cursor: ByteOffset,
-        how: Reveal,
-    ) -> bool {
-        let viewport = self.handle.bounds();
-        // Bounds stay default() until the first prepaint; a waiting request means a stale layout.
-        let geometry = self
-            .text_top
-            .zip(layout)
-            .filter(|_| viewport.size.height > px(0.) && self.pending.is_none());
-        let Some((text_top, layout)) = geometry else {
-            self.request(ScrollTo::Cursor(how));
-            return false;
+        buffer: &mut Buffer,
+    ) -> Resolution {
+        let pending = self.pending.take();
+        let revealed = matches!(pending, Some(ScrollTo::Cursor(_)));
+        let y = match pending {
+            Some(ScrollTo::Top(top)) => {
+                let top = top.clipped(buffer);
+                let row = layout.row_for_offset(top.offset);
+                // Within its own row: one that got shorter (a heading now body text) would overshoot into the next.
+                layout.top_for_row(row) + top.below.min(layout.row_height(row))
+            }
+            Some(ScrollTo::Cursor(how)) => {
+                reveal(how, layout, cursor, self.y(layout, buffer), height)
+            }
+            None => self.y(layout, buffer),
         };
-
-        let row = layout.row_for_offset(cursor);
-        let top = text_top + layout.top_for_row(row);
-        let extent = top..top + layout.row_height(row);
-        let viewport = viewport.top()..viewport.bottom();
-
-        if let Some(offset) = how.offset(
-            extent,
-            viewport,
-            self.handle.offset().y,
-            layout.body_row_height(),
-        ) {
-            self.set_y(offset);
-        }
-        true
+        let end = (layout.height() + EDITOR_PADDING - height).max(-EDITOR_PADDING);
+        let y = y.clamp(-EDITOR_PADDING, end);
+        self.settle(layout, y, buffer);
+        Resolution { y, revealed }
     }
 
-    /// `layout` must describe the current text; true when it applied a reveal.
-    fn apply(
-        &mut self,
-        to: &ScrollTo,
-        layout: Option<&DocumentLayout>,
-        cursor: ByteOffset,
-    ) -> bool {
-        match to {
-            ScrollTo::Top(top) => {
-                self.restore_top(layout, top);
-                false
-            }
-            ScrollTo::Cursor(how) => self.reveal(layout, cursor, *how),
+    fn y(&self, layout: &DocumentLayout, buffer: &Buffer) -> Pixels {
+        let row = layout.row_for_offset(buffer.resolve(self.top.offset));
+        layout.top_for_row(row) + self.top.below
+    }
+
+    /// Keeps the anchor while `y` stays in its row, so a resize leaves the same text on top;
+    /// re-points it to the start of the row `y` falls in otherwise. `y` itself never moves.
+    fn settle(&mut self, layout: &DocumentLayout, y: Pixels, buffer: &mut Buffer) {
+        let mut offset = buffer.resolve(self.top.offset);
+        let row = layout.row_for_y(y);
+        if row != layout.row_for_offset(offset) {
+            offset = *layout.row_bounds(row).start();
+            buffer.move_anchor(self.top.offset, offset, Bias::Left);
         }
+        self.top.below = y - layout.top_for_row(layout.row_for_offset(offset));
     }
 
     /// What a capture keeps: a waiting request first, since the drawn frame predates it.
-    pub(super) fn capture(&self, layout: Option<&DocumentLayout>, cursor: ByteOffset) -> TopLine {
+    pub(super) fn capture(&self, buffer: &Buffer, cursor: ByteOffset) -> TopLine {
         match &self.pending {
             Some(ScrollTo::Top(top)) => *top,
             Some(ScrollTo::Cursor(_)) => TopLine::at(cursor),
-            None => self.top_line(layout).unwrap_or_default(),
+            None => self.top.peek(buffer),
         }
     }
 
-    /// A change from disk: requests the old top line, then maps any waiting request through `diff`.
-    pub(super) fn reloaded(&mut self, diff: &Diff, layout: Option<&DocumentLayout>) {
-        let fresh = self.top_line(layout);
-        self.follow(diff, fresh);
-    }
-
-    /// Request, then map: a waiting top line is already in the text before `diff`, so it wins.
-    fn follow(&mut self, diff: &Diff, fresh: Option<TopLine>) {
-        if let Some(top) = fresh {
-            self.request(ScrollTo::Top(top));
-        }
+    /// A change from disk: the anchor already moved with the text, a waiting top line did not.
+    pub(super) fn reloaded(&mut self, diff: &Diff) {
         self.pending = self.pending.take().map(|to| to.mapped(diff));
     }
+}
 
-    /// The top line in the text `layout` describes; `None` unscrolled.
-    fn top_line(&self, layout: Option<&DocumentLayout>) -> Option<TopLine> {
-        let offset = self.handle.offset().y;
-        if offset == px(0.) {
-            return None;
-        }
-        let layout = layout?;
-        let y = self.viewport_top()? - offset;
-        let row = layout.row_for_offset(layout.offset_for_position(point(px(0.), y)));
-        Some(TopLine {
-            offset: *layout.row_bounds(row).start(),
-            below: y - layout.top_for_row(row),
-        })
-    }
-
-    fn restore_top(&self, layout: Option<&DocumentLayout>, top: &TopLine) {
-        let (Some(layout), Some(viewport_top)) = (layout, self.viewport_top()) else {
-            return;
-        };
-        let row = layout.row_for_offset(top.offset);
-        // Within its own row: one that got shorter (a heading now body text) would overshoot into the next.
-        let below = top.below.min(layout.row_height(row));
-        let y = viewport_top - (layout.top_for_row(row) + below);
-        self.set_y(y.min(px(0.)));
-    }
-
-    /// Never scrolls horizontally.
-    fn set_y(&self, y: Pixels) {
-        self.handle.set_offset(point(self.handle.offset().x, y));
-    }
-
-    /// The viewport's top in the text's own y at zero scroll; `None` before the first paint.
-    fn viewport_top(&self) -> Option<Pixels> {
-        Some(self.handle.bounds().top() - self.text_top?)
-    }
+/// The top `y` that brings the cursor's row into view `how` asks, from the top `y` now.
+fn reveal(
+    how: Reveal,
+    layout: &DocumentLayout,
+    cursor: ByteOffset,
+    y: Pixels,
+    height: Pixels,
+) -> Pixels {
+    let row = layout.row_for_offset(cursor);
+    let top = layout.top_for_row(row);
+    // `minimal` and `center` speak a scroll container's offset: zero with the padding showing.
+    let line = EDITOR_PADDING + top..EDITOR_PADDING + top + layout.row_height(row);
+    let offset = -(y + EDITOR_PADDING);
+    how.offset(line, px(0.)..height, offset, layout.body_row_height())
+        .map_or(y, |offset| -offset - EDITOR_PADDING)
 }
 
 #[cfg(test)]
 impl Viewport {
-    fn drawn_top(&self) -> Pixels {
-        let Some(viewport_top) = self.viewport_top() else {
-            panic!("the editor has not been drawn");
-        };
-        viewport_top
+    /// Puts the row holding `offset` at the top, over any waiting request.
+    pub(super) fn scroll_row_to_top(
+        &mut self,
+        layout: &DocumentLayout,
+        offset: ByteOffset,
+        buffer: &mut Buffer,
+    ) {
+        let start = *layout.row_bounds(layout.row_for_offset(offset)).start();
+        buffer.move_anchor(self.top.offset, start, Bias::Left);
+        self.top.below = px(0.);
+        self.pending = None;
     }
 
-    /// Scrolls so the row holding `offset` starts at the viewport's top.
-    pub(super) fn scroll_row_to_top(&self, layout: &DocumentLayout, offset: ByteOffset) {
-        let row_top = layout.top_for_row(layout.row_for_offset(offset));
-        self.handle
-            .set_offset(point(px(0.), self.drawn_top() - row_top));
+    /// How far the viewport's top sits below the text's.
+    pub(super) fn top_y(&self, layout: &DocumentLayout, buffer: &Buffer) -> Pixels {
+        self.y(layout, buffer)
     }
 
     /// The offset at the viewport's top-left.
-    pub(super) fn offset_at_top(&self, layout: &DocumentLayout) -> ByteOffset {
-        let y = self.drawn_top() - self.handle.offset().y;
-        layout.offset_for_position(point(px(0.), y))
+    pub(super) fn offset_at_top(&self, layout: &DocumentLayout, buffer: &Buffer) -> ByteOffset {
+        layout.offset_for_position(gpui::point(px(0.), self.y(layout, buffer)))
     }
 
-    /// Whether the whole row holding `offset` lies inside the viewport.
-    pub(super) fn shows_row(&self, layout: &DocumentLayout, offset: ByteOffset) -> bool {
-        let top = self.drawn_top() - self.handle.offset().y;
-        let bottom = top + self.handle.bounds().size.height;
+    /// Whether the whole row holding `offset` lies inside a viewport `height` tall.
+    pub(super) fn shows_row(
+        &self,
+        layout: &DocumentLayout,
+        buffer: &Buffer,
+        offset: ByteOffset,
+        height: Pixels,
+    ) -> bool {
+        let top = self.y(layout, buffer);
         let row = layout.row_for_offset(offset);
         let row_top = layout.top_for_row(row);
-        top <= row_top && row_top + layout.row_height(row) <= bottom
+        top <= row_top && row_top + layout.row_height(row) <= top + height
     }
 }
 
 /// Offset that brings `line` into `viewport`, or `None` if already visible.
-/// Unscrolled coordinates; only the upper bound is clamped — the lower is gpui's own job.
+/// Unscrolled coordinates; only the upper bound is clamped — the lower is `resolve`'s end clamp.
 /// The margin counts lines of `line_height`, as Zed's `vertical_scroll_margin` does.
 fn minimal(
     line: Range<Pixels>,

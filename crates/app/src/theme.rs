@@ -132,6 +132,9 @@ pub(crate) const BODY_COLUMN_CHARS: f32 = 70.;
 /// What a narrow pane keeps on each side of the text (live-preview spec, D13).
 pub(crate) const EDITOR_MARGIN_MIN: Pixels = px(16.);
 
+/// The editor's room around its text: beside it on the `div`, above and below it in the scroll.
+pub(crate) const EDITOR_PADDING: Pixels = px(16.);
+
 /// Ships with macOS, the only platform today; a second platform makes this per-platform.
 pub(crate) const CODE_FONT_FAMILY: &str = "Menlo";
 
