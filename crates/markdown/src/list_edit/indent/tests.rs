@@ -538,3 +538,11 @@ fn tab_joins_no_list_inside_a_quote_in_the_new_parent() {
         "1. a\n   > - b\n   > - d\n   1. a|",
     )]);
 }
+
+/// The known hole (Known limits): `⇧⇥` commits a break. The lazy text `> r` reads as quoted `r`
+/// once its `>` lands at the outer quote's marker, and conditions 2 and 3 count by range. Pinned as
+/// it is today, for the lane that closes it (Open questions).
+#[test]
+fn known_hole_shift_tab_turns_a_lazy_gt_into_a_quote_marker() {
+    shift_tab(&[("> - a\n>   - > |q\n    > r", "> - a\n> - > |q\n  > r")]);
+}

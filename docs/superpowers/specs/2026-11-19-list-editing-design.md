@@ -1046,8 +1046,9 @@ A candidate holds when all four conditions hold. Each reads only the window (the
    gutter counts (`Gutter::depth`), and the ones that open inside its innermost item, which no
    gutter counts (D2, the inner quote part). On a marker line that item is the one opening there,
    so the quote an item's text opens holds its line wherever the item moves: `- a\n- > q|` with
-   `⇥` gives `- a\n  - > q|` (`Line::text_quotes`). So a line that enters or leaves any quote
-   fails. An empty
+   `⇥` gives `- a\n  - > q|` (`Line::text_quotes`). So a line that enters or leaves a quote's
+   range fails. A lazy `>` that turns between text and marker keeps every range, and passes: the
+   known hole (Known limits, Remaining). An empty
    marker line, with no text to keep, is checked too: its last container byte, a marker or an
    inner `>`, places it in the result. pulldown-cmark holds no empty marker line lazily, so
    `> p\n* ` leaves `* ` out of the quote, and the line fails. Only a blank line is skipped. Its
@@ -2143,6 +2144,16 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
 
 **Remaining.** The judge passes these, since the structure holds.
 
+- **The known hole: a lazy `>`.** The judge commits an edit that turns a lazy `>` between text
+  and quote marker. Conditions 2 and 3 count a line's quotes by range, and P0a's `containers` does
+  too. A lazy line stays inside the range either way, so neither sees it.
+  `> - a\n>   - > |q\n    > r` with `⇧⇥` gives `> - a\n> - > |q\n  > r`: the lazy text `> r`
+  becomes quoted `r`, its `>` now the outer quote's marker. `↩` breaks the same way, on the lane base too:
+  `2. > q\n   >    - > - x\n         - |> q` gives `2. > q\n   >    - > - x\n         -\n   |> q`.
+  Both pinned (`known_hole_shift_tab_turns_a_lazy_gt_into_a_quote_marker`,
+  `known_hole_enter_turns_a_lazy_gt_between_text_and_marker`). J2 commits fewer of these than the
+  lane base, which breaks on every one J2 breaks on and 552 more (Open question 18).
+
 - `⇥` then `⇧⇥` does not give back an empty item that holds lines: in `- a\n- a\n- |\n  - a`,
   `⇥` leaves the item transient and its child under `a`, and `⇧⇥` then moves the fallback item
   alone. P2 skips the case (Open questions).
@@ -2290,3 +2301,7 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     `shift_tab_adopts_an_empty_sibling_that_reads_as_a_heading_until_it_gets_text` and
     `shift_tab_adopts_an_empty_sibling_holding_a_line_that_commonmark_reads_as_a_headings_text`
     pin today's results.
+18. **The known hole: a lazy `>`** (Known limits, Remaining). Condition 3 and P0a's `containers`
+    would compare each kept line's parsed text start, mapped through the edit, instead of the
+    quotes whose range holds the line. That changes `↩` too, whose base breaks the same way. Open:
+    the next lane's.

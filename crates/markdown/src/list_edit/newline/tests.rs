@@ -331,3 +331,14 @@ fn trailing_blanks_above_held_lines_go_with_the_cut() {
 fn a_blank_line_above_a_quoted_first_item_drops_the_blank_after_its_quote() {
     check(&[("> para\n> 1. |abc", "> para\n>\n> 1. |abc")]);
 }
+
+/// The known hole (Known limits): `↩` commits a break, as on the lane base, where a lazy `>`
+/// turns between text and marker and conditions 2 and 3 count by range. Pinned as it is today, for
+/// the lane that closes it (Open questions).
+#[test]
+fn known_hole_enter_turns_a_lazy_gt_between_text_and_marker() {
+    check(&[(
+        "2. > q\n   >    - > - x\n         - |> q",
+        "2. > q\n   >    - > - x\n         -\n   |> q",
+    )]);
+}
