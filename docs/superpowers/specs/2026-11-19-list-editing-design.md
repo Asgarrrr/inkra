@@ -1369,9 +1369,9 @@ frozen L3 branch's `notes.rs`, extended).
   other line keeps its quotes and the count of items that hold it, whatever the edit. Every
   non-blank line the edit keeps whole, the caret's included, keeps its leaf kind as the oracle
   reads it, with the D8 exemption's reading: a bare marker line no item opens on is left out, and
-  a block it ends reads as a paragraph. P0a does not judge the kind of a line the edit splits, a
-  hunk writing a line break past its start, neither its head nor its tail (Known limits,
-  Remaining). P0a also
+  a block it ends reads as a paragraph. P0a does not judge the kind of a line a hunk writes a line
+  break on past its start: a line the edit splits, and a caret line whose break lands in its
+  lead of blanks and `>`s, whose text then moves whole (Known limits, Remaining). P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
@@ -2361,12 +2361,12 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     `↩` lane's, with the owner's word; P0a then judges a split line's head and tail.
 20. **P0b's blind spot.** P0b accepts a refusal whose candidate P0a rejects, so it does not see a
     wrong candidate the judge refuses: a planted `shift_item` that leaves held lines behind under
-    `⇥` passed P0b 20 of 20 times at J2's fourth review head, and failed 19 of 20 at the lane base.
+    `⇥` passed P0b 20 of 20 times at J2's fourth review head, and failed 19 of 20 at J2's second review head.
     The guards today are the pinned refusals (`indent/refusals.rs`, one of which catches that
     plant) and the xdiff comparison per lane. No hand-written predicate comes back. A refusal that
     judged no candidate is not checked either (`Some(Nothing) | None => {}` in `commits`). Open.
 21. **Irregular quote prefixes** (for the owner). On a quote prefix with a tab, or uneven spaces
-    before or between `>`s, a form no generator writes, the judge refuses sound edits: 310 rows
+    before or between `>`s, a form P0b's generators do not write, the judge refuses sound edits: 310 rows
     over 12 notes in the fourth review's sample (`j2/rev4/accept-prev.tsv`). It also commits
     breaking ones: the 750 `⇥` and `⇧⇥` rows in Known limits, Remaining. Open: whether J2's successor
     lanes generate these forms, and which way the judge reads them.
