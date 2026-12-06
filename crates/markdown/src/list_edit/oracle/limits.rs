@@ -34,14 +34,14 @@ pub(in crate::list_edit) enum Limit {
     /// A fallback item whose paragraph goes on below its line: the key ends that paragraph, so a
     /// line below changes.
     ParagraphBelowFallback,
-    /// The moved lines land in a block that runs to its item's end, or the item `⌫` removes ends
-    /// one: an HTML block, an open fence or a table.
+    /// The moved lines land in a block that runs to its item's end, or the item `⌫` removes, with
+    /// no previous sibling to end where it did, ends one: an HTML block, an open fence or a table.
     OpenBlockAbove,
-    /// `⌫` on a fallback item between a paragraph or the heading text it underlines and a paragraph
-    /// right below: the two join once its line goes.
+    /// `⌫` on a fallback item under text, above a paragraph line or a setext heading's text in its
+    /// quotes that no item opens on: the two join once its line goes.
     TextAroundFallback,
-    /// Below the item `⌫` removes, a line P0a does not judge: blanks and `>`s alone with a tab among
-    /// them, or a bare marker past `>`s on a line where no item opens.
+    /// A line the item `⌫` removes holds, when the removal shifts its lines, that P0a does not judge:
+    /// blanks and `>`s alone with a tab among them, or a bare marker past `>`s where no item opens.
     UnjudgedLine,
     /// The item `⌫` removes ends with indented code, and the first line past its block is indented
     /// code: once the item goes, the two read as one block.

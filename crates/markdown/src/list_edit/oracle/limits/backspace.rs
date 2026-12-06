@@ -6,12 +6,12 @@ use std::ops::Range;
 use pulldown_cmark::{Event, Parser, Tag};
 
 use super::super::{
-    Read, caret_item, is_empty_item, is_fallback_line, line_end, line_start, oracle, parent,
-    previous_sibling, subtree, text_starts,
+    Read, caret_item, containers, is_empty_item, is_fallback_line, line_end, line_start, oracle,
+    parent, previous_sibling, subtree, text_starts,
 };
 use super::{
-    Block, Limit, blocks, ends_open, fenced, first_line_from, is_bare, last_byte, last_line_before,
-    line_kind,
+    Block, Limit, bare, blocks, ends_open, fenced, first_line_from, is_bare, last_byte,
+    last_line_before, line_kind,
 };
 use crate::cmark::options;
 
@@ -48,12 +48,13 @@ pub(super) fn known_limit(text: &str, at: usize) -> Option<Limit> {
     let blocks = blocks(text);
     let line = line_start(text, at);
     if is_fallback_line(text, &items, (&blocks, &text_starts(text)), line) {
-        return text_around(text, &blocks, line).then_some(Limit::TextAroundFallback);
+        return text_below(text, &items, &blocks, line).then_some(Limit::TextAroundFallback);
     }
     let Removes::Item(item) = removed(text, &items, at) else {
         return None;
     };
     let past = past_block(text, &items, item);
+    let first = previous_sibling(&items, item).is_none();
     [
         (
             Limit::EmptyUnderParagraph,
@@ -61,11 +62,11 @@ pub(super) fn known_limit(text: &str, at: usize) -> Option<Limit> {
         ),
         (
             Limit::OpenBlockAbove,
-            past.is_some_and(|next| ends_open(text, &items, &blocks, item, next)),
+            first && past.is_some_and(|next| ends_open(text, &items, &blocks, item, next)),
         ),
         (
             Limit::UnjudgedLine,
-            unjudged_below(text, &items, line, past),
+            shifts(text, &items, item) && unjudged_held(text, &items, item, line),
         ),
         (
             Limit::IndentedCodeJoins,
@@ -76,15 +77,21 @@ pub(super) fn known_limit(text: &str, at: usize) -> Option<Limit> {
     .find_map(|(limit, holds)| holds.then_some(limit))
 }
 
-/// Whether the fallback line starting at `line` lies between a paragraph line, or the heading text
-/// it underlines, right above and a paragraph line right below.
-fn text_around(text: &str, blocks: &[(Range<usize>, Block)], line: usize) -> bool {
-    let above = line.checked_sub(1).map(|end| line_start(text, end));
+/// Whether the line right below the fallback line starting at `line`, which lies under text, is
+/// text in the same quotes that no item opens on: a paragraph line, or a setext heading's text.
+fn text_below(text: &str, items: &[Read], blocks: &[(Range<usize>, Block)], line: usize) -> bool {
     let below = line_end(text, line) + 1;
-    let kind = |line: usize| line_kind(text, blocks, line);
-    above.is_some_and(|above| matches!(kind(above), Some(Block::Paragraph | Block::Heading)))
-        && below < text.len()
-        && kind(below) == Some(Block::Paragraph)
+    let text_line = || match line_kind(text, blocks, below) {
+        Some(Block::Paragraph) => true,
+        Some(Block::Heading) => !bare(text, below).starts_with('#'),
+        _ => false,
+    };
+    below < text.len()
+        && !items
+            .iter()
+            .any(|item| line_start(text, item.marker) == below)
+        && text_line()
+        && containers(text, below).0 == containers(text, line).0
 }
 
 /// Whether removing `at`, which has no previous sibling to take its lines, leaves the first item
@@ -119,15 +126,52 @@ fn past_block(text: &str, items: &[Read], at: usize) -> Option<usize> {
         .filter(|&line| line < bound.min(text.len()))
 }
 
-/// Whether a line from below the caret's, starting at `caret`, to `past` holds no text P0a judges:
-/// blanks and `>`s alone, a tab among them, or past its `>`s a bare marker, read alone, on a line
-/// where no item opens.
-fn unjudged_below(text: &str, items: &[Read], caret: usize, past: Option<usize>) -> bool {
-    let last = past.unwrap_or(text.len());
+/// Whether rule 3 moves item `at`'s held lines: no previous sibling takes them at its own content
+/// column, and `at` is no empty item on the note's first line, whose lines stay.
+fn shifts(text: &str, items: &[Read], at: usize) -> bool {
+    let column = content_column(text, items, at);
+    let stays = line_start(text, items[at].marker) == 0 && is_empty_item(text, items, at);
+    !stays
+        && previous_sibling(items, at)
+            .is_none_or(|heir| content_column(text, items, heir) != column)
+}
+
+/// The column item `at`'s content starts at: past its marker and the blanks after it, or one past
+/// its marker when none or more than four columns of blanks follow it.
+fn content_column(text: &str, items: &[Read], at: usize) -> usize {
+    let marker = items[at].marker;
+    let line = &text[marker..line_end(text, marker)];
+    let width = line.find([' ', '\t']).unwrap_or(line.len());
+    let rest = &line[width..];
+    let start = marker + line.len() - rest.trim_start_matches([' ', '\t']).len();
+    let (after, column) = (column(text, marker + width), column(text, start));
+    if start == marker + line.len() || column - after > 4 {
+        after + 1
+    } else {
+        column
+    }
+}
+
+/// The column byte `at` lies at on its line, a tab running to the next multiple of four.
+fn column(text: &str, at: usize) -> usize {
+    text[line_start(text, at)..at].chars().fold(0, |column, c| {
+        if c == '\t' {
+            column / 4 * 4 + 4
+        } else {
+            column + 1
+        }
+    })
+}
+
+/// Whether a line item `at`, opening on the line starting at `caret`, holds below it has no text
+/// P0a judges: blanks and `>`s alone, a tab among them, or past its `>`s a bare marker, read alone,
+/// on a line where no item opens.
+fn unjudged_held(text: &str, items: &[Read], at: usize, caret: usize) -> bool {
+    let end = items[at].end;
     let starts = text[caret..]
         .match_indices('\n')
         .map(|(at, _)| caret + at + 1)
-        .take_while(|&line| line <= last && line < text.len());
+        .take_while(|&line| line < text.len() && line_end(text, line) < end);
     starts.into_iter().any(|line| {
         let whole = &text[line..line_end(text, line)];
         let rest = whole.trim_start_matches([' ', '\t', '>']);

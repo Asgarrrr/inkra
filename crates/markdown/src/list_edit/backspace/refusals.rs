@@ -43,6 +43,7 @@ fn each_known_limit_refuses_with_its_cause_named() {
         ("- |a\n  <div>\n<div>", Limit::OpenBlockAbove),
         ("- p\n  - |\n    c", Limit::TextAroundFallback),
         (">\t- a\n>\t  - |\n>\t    c", Limit::TextAroundFallback),
+        ("z\n- |\n  a\n- ", Limit::TextAroundFallback),
         ("> - |a\n>   >\t  >", Limit::UnjudgedLine),
         (">123) |b c\n>      > r\n  >     - ", Limit::UnjudgedLine),
         ("123) |    x\n    x", Limit::IndentedCodeJoins),
@@ -71,11 +72,18 @@ fn a_known_limit_holds_only_where_its_cause_does() {
         "- |a\n  ~~~\n  ~~~\n```\ny\n```",
         // A blank line ends the HTML block.
         "- |a\n  <div>\n\n<div>",
-        // No paragraph lies below the fallback line.
+        // The previous sibling takes the HTML block, and ends where the item did.
+        "- a\n- |b\n  <div>\n<div>",
+        // No paragraph lies below the fallback line; an item opens there, or a quote.
         "- p\n  - |",
+        "p\n- |\n- q",
+        "- p\n  - |\n  > q",
         // The quote line holds no tab, and the lazy line no marker.
         "> - |a\n>   >  >",
         ">123) |b c\n>      > r",
+        // The line with a tab lies past the item, or the shift moves no line.
+        "- P\n  - |b\n\n>\tx\n>\t\n> y",
+        "- a\n- |b\n  > q\n  >\t\n  > r",
         // A fence opens the code below, or closes the code the item ends with.
         "123) |    x\n\n```\ny\n```",
         "123) |```\n     x\n     ```\n    y",
