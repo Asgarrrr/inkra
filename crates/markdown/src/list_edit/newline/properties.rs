@@ -11,15 +11,15 @@ use super::continue_list;
 use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    blocks, caret_item, containers, empty_line_above_blank, is_fallback_line, kinds_kept,
+    Key, Limit, blocks, caret_item, containers, is_fallback_line, kinds_kept, known_limit,
     opens_fallback, oracle, outdented, quotes_kept, relaxed, required,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
 use crate::{ListEdit, Markdown, parse};
 use skips::{
-    blank_under_empty_marker, code_below, fallback_opens_above_held, paragraph_below_fallback,
-    splits_fence, splits_opener, splits_unread_box, unheld_quoted_code,
+    blank_under_empty_marker, code_below, fallback_opens_above_held, splits_fence, splits_opener,
+    splits_unread_box, unheld_quoted_code,
 };
 
 /// Each `\n` the hunks insert, as an offset in the edited text.
@@ -225,18 +225,17 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     let edit = continue_list(text, &markdown, ByteOffset::new(caret));
     let past_text = past_text_at_end(text, &markdown, caret);
     let Some(edit) = edit else {
-        let (items, _) = oracle(text);
+        let limit = known_limit(text, caret, Key::Enter);
         // A fallback item above a blank line is an empty item above one too.
-        let empty = empty_line_above_blank(text, &items, line_start(text, caret));
         let known = splits_opener(text, caret)
             || splits_fence(text, &markdown, caret)
             || blank_under_empty_marker(text, &markdown, caret)
             || unheld_quoted_code(text, &markdown, caret)
-            || empty;
+            || limit == Some(Limit::EmptyAboveBlank);
         // Where `↩` leaves an empty marker line above a fallback line or its paragraph; P1 holds
         // elsewhere.
         let opens_below = fallback_opens_above_held(text, &markdown, caret)
-            || paragraph_below_fallback(text, &markdown, caret)
+            || limit == Some(Limit::ParagraphBelowFallback)
             || code_below(text, &markdown, caret)
             || splits_unread_box(text, &markdown, caret);
         prop_assert!(

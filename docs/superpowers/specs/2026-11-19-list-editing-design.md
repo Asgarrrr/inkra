@@ -1359,14 +1359,32 @@ frozen L3 branch's `notes.rs`, extended).
   named after it.
 - **P0b, no dead keys.** On the generator without the block forms, whose notes read as written
   but for an empty marker that may read as no item (D8), every key that builds a candidate commits
-  one, except on the Known limits that are refusals. Each has a named predicate, and P0b allows a
-  refusal only where one of them holds:
-  - `empty_above_blank`: `⇧⇥` or D3's nested `↩` on an empty item above a blank line, a fallback
-    item's included;
+  one, except on the Known limits that are refusals. For `⇥` and `⇧⇥`, P0b also runs with HTML
+  blocks, fences open and closed, indented code and tables in those notes. Each limit has a named
+  predicate, and P0b allows a refusal only where one of them holds. The ones `⇥`, `⇧⇥` and `↩`
+  share are the variants of `Limit`, which `known_limit` reads for a key (`oracle/limits.rs`); on a
+  blank caret line it reads them at each item that holds the line, the item the key moves (D1):
+  - `Limit::EmptyAboveBlank`: `⇥`, `⇧⇥` or D3's nested `↩` on an empty item above a blank line, a
+    fallback item's included, or `⇧⇥` whose first adopted sibling is one;
+  - `Limit::EmptyUnderParagraph`: `⇥` or `⇧⇥` lands an empty item, the moved one or the first
+    adopted sibling, right under a paragraph line of the item that now holds it, and a non-blank
+    line follows its marker line;
+  - `Limit::ParagraphBelowFallback`: `↩` or `⇧⇥` on a fallback item whose paragraph, or setext
+    heading text, goes on below its line;
+  - `Limit::QuoteAboveQuote`: `⇧⇥` on an item whose block ends in a quote right above a quote that
+    opens at the next line;
+  - `Limit::OpenBlockAbove`: the line `⇥` moves, or the first line past the item `⇧⇥` moves, would
+    go on with a block the item above it ends with: an HTML block or a table right above it, or an
+    open fence;
+  - `Limit::LineBelowJoins`: the first line past the moved block, under `⇥`, reaches the new
+    parent's content column and no item held it there; under `⇧⇥`, it stands past its parent's
+    content column, and the block ends in a descendant or in indented code;
+  - `Limit::MarkerNarrows`: `⇧⇥` rewrites a marker, the item's own or an adopted sibling's, and
+    the line right past that item's block stands left of its content column by less than the
+    marker's width;
   - `fallback_opens_above_held`: `↩` leaves no paragraph for a fallback line right below to
     continue, and that line's paragraph goes on below it with a lazy line, or its next line, past
     blank lines, starts past its marker's column, inside the item it opens;
-  - `paragraph_below_fallback`: `↩` on a fallback item whose paragraph goes on below its line;
   - `code_below`: `↩` leaves no text on its new line above a line that continued the caret line's
     paragraph four columns or more past its holder's content column, or past its quote part's end
     when no item holds it, a tab's columns past that end included;
@@ -1387,8 +1405,9 @@ frozen L3 branch's `notes.rs`, extended).
     past `1` under text.
 
   Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge or
-  a wrong prediction makes a key dead. P1's continue half yields to the first four `↩` predicates,
-  the only refusals at a marker line's end past text.
+  a wrong prediction makes a key dead. P1's continue half yields to `fallback_opens_above_held`,
+  `Limit::ParagraphBelowFallback`, `code_below` and `splits_unread_box`, the only refusals at a
+  marker line's end past text.
 - **P1.** At a marker line's end with text, children and blank lines below included, `continue_list`
   commits rule 6, then `remove_markup` commits rule 1's first candidate. P1 asserts that both
   commit, so it cannot pass on a refusal. The text then comes back up to the laziness of the lines
@@ -1954,7 +1973,8 @@ are not built.
 
 With the judge (D10), a case that breaks the structure no longer commits. So most limits the
 reviews accepted are now **refusals**: the key takes its refusal there, and a test pins it. The
-ones the generator without the block forms reaches name P0b's predicate (Tests).
+ones the generator reaches name P0b's predicate (Tests); those `⇥`, `⇧⇥` and `↩` share are the
+variants of `Limit`, one per entry below.
 
 **Now refusals.**
 
@@ -1973,12 +1993,15 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   at most) reads as text (D6).
 - From L1's held-heading split: `"10. a\n\t# h\n\t9. a"` with `↩` at 8 (D2).
 - From L2: an empty item above a blank line holds nothing past it, since the parse ends it there.
-  So `⇧⇥` that would make it adopt siblings, and D3's nested `↩` on it, refuse
-  (`empty_above_blank`). `⇥` under it writes nothing by the owner's rule (D4).
+  So `⇧⇥` that would make it adopt siblings, and D3's nested `↩` on it, refuse. `⇥` under it
+  writes nothing by the owner's rule (D4). From J2, `⇥` on one moves the line past the blank line
+  into the new parent, and refuses: `- b\n- |\n\n  c` (`Limit::EmptyAboveBlank`).
 - From L2, unjudged until J2: `⇥` committed these, and the varied forms reach them. The judge
   now refuses each (`indent/refusals.rs`):
   - a marker narrowed from `10.` to `1.` moves the item's content column left, so a quote below
-    joins the item: `1. a\n10. a\n   >    > - a` at 5;
+    joins the item: `1. a\n10. a\n   >    > - a` at 5. From J2's census, `⇧⇥` reaches the same
+    cause through an adopted sibling it renumbers: in `1. p\n   - a|\n   123)     x\n       x`,
+    `1)` takes the last `x` out of code into its text (`Limit::MarkerNarrows`);
   - spaces inserted before a tab widen it, so a nested quote becomes code: `- a\n- a\n \t>  \t>`
     at 4;
   - the shift moves lazy fence lines from four columns past the quote's content to two past the
@@ -1987,21 +2010,23 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   - `⇧⇥` at 31 in `  > - - a\n  > 2. a\n\t>    - > q\n>\t\t>  \t-` breaks a quote.
 - From J2: `⇧⇥` on a nested fallback marker whose outer marker would open an item too, as
   `- a\n  2. - |`, refuses as `↩` does (D8).
-- From J2's refusal census, each a cause no candidate of the key's meaning holds; P0b names each
-  predicate (`oracle/limits.rs`, `indent/tests.rs`):
-  - An empty item holds no lazy line, so `⇧⇥` on a fallback item above one leaves it behind:
-    `9. a\n   1) |\nz`. Landing the lazy line on the new item's content column would hold where
-    the line keeps its quotes; that candidate is an open question, since `↩`'s exit shares the
-    plan (Open questions). A lazy line that lacks its quotes, as `> - a\n>   * |\nz`, has no
-    candidate: the key writes no `>` (`empty_between_text`).
-  - An empty item a move leaves under a paragraph reads as its text (D8), so the line below goes
-    on with that paragraph, or turns into text when it cannot interrupt one: `1. a\n2. |\nz` and
-    `1. a\n2. |\n   9. b` with `⇥`, `1. a\n   - b|\n   1) \n      123) c` with `⇧⇥`
-    (`empty_between_text`, on the caret's line or the adopted sibling's).
-  - `⇥` on an empty item above a blank line moves the line past it into the new parent:
-    `- b\n- |\n\n  c` (`empty_line_above_blank`, as for `⇧⇥`).
+- From J2's refusal census, each a cause no candidate of the key's meaning holds; P0b reads each
+  as a `Limit` variant (`oracle/limits.rs`; the refusals in `indent/refusals.rs`):
+  - An empty item a move leaves right under a paragraph reads as its text (D8), so the line below
+    goes on with that paragraph, or turns into text when it cannot interrupt one: `1. a\n2. |\nz`
+    and `1. a\n2. |\n   9. b` with `⇥`, `1. a\n   - b|\n   1) \n      123) c` with `⇧⇥`
+    (`Limit::EmptyUnderParagraph`). Where the item lands as a sibling in a child list, it opens:
+    `- a\n  - b\n- |\nz` commits.
   - A quote the outdented block ends with merges with a quote that opens right below it, once the
-    siblings below become its children: `- a\n  - b|\n    > q\n  > r` (`quote_above_quote`).
+    siblings below become its children: `- a\n  - b|\n    > q\n  > r` (`Limit::QuoteAboveQuote`).
+  - A block that runs to its item's end takes the lines a move lands below it: an HTML block or a
+    table right above them, or an open fence. `- a\n- <div>\n- |`, `- a\n- ```\n- |` and
+    `- <div>\n- |\n  - c` with `⇥`; `- p\n  - a|\n    ~~~\n  b` with `⇧⇥` (`Limit::OpenBlockAbove`).
+  - A line right past the moved block keeps its column, which the block reaches once moved. Under
+    `⇥` the new parent stays open past the block, so a line at its content column goes into it:
+    `1) a\n123) |b\n\n    x`, where `x` turns from code into the parent's text. Under `⇧⇥` a line
+    past its parent's content column lands in the block's last item or its indented code:
+    `* p\n  1. |a\n     *     x\n    x` (`Limit::LineBelowJoins`).
 - From L3: the lines below a deleted empty marker line would continue the paragraph above lazily,
   as `- a\n- |\nz` does. Rule 1's second candidate keeps the line blank instead (D5).
 - From L3: an empty sibling above a blank line neither gives nor takes held lines, so
@@ -2023,13 +2048,17 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   - P0b does not measure prefixes the generator never writes, so their refusals are no measured
     dead keys: continuation text that looks like a marker, `1. a|\n   10. a`. It refuses; it never
     commits a wrong structure.
-  - `↩` on a fallback item whose paragraph goes on below its line ends that paragraph, so a line
-    below can turn into code or leave its holder: `para\n* |\n    x`, `- a\n  * |\nlazy`
-    (`paragraph_below_fallback`).
+  - `↩` or `⇧⇥` on a fallback item whose paragraph goes on below its line ends that paragraph, so a
+    line below can turn into code, leave its holder, or open as an item: `para\n* |\n    x`,
+    `- a\n  * |\nlazy` with `↩`; `9. a\n   1) |\nz`, and `- a\n  * |\n  - \n    a`, where the
+    `-` underlines the heading until `⇧⇥` makes it an item that holds `a`
+    (`Limit::ParagraphBelowFallback`). For `⇧⇥`, landing the lazy line on the new item's content
+    column is an open question (Open questions); a lazy line that lacks its quotes, as
+    `> - a\n>   * |\nz`, has no candidate: the key writes no `>`.
   - A split that leaves no text on its new line above a line that continued the paragraph at four
     columns or more past its holder's content column turns that line into indented code:
     `- a\n  b|\n      c` (`code_below`). The plain `\n` does the same.
-  - A fallback item above a blank line is an empty item above one (`empty_above_blank`).
+  - A fallback item above a blank line is an empty item above one (`Limit::EmptyAboveBlank`).
   - A task box before a heading's text is no box to the parse, so a split inside it leaves `[`
     alone: `- [| ] b c\n  - ` (`splits_unread_box`).
 - From L3: an HTML block runs to a blank line, so text left as an HTML block takes the lines below:
@@ -2125,7 +2154,8 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   they do not compare commits unchecked. Blank lines and paragraph merges under one holder are left
   out by design (D10). P0a, against the independent oracle, is the guard.
 - **A too strict judge** makes keys feel dead. P0b measures it on the generator without the block
-  forms, and fails on any refusal there.
+  forms, with HTML blocks, fences, indented code and tables for `⇥` and `⇧⇥`, and fails on any
+  refusal there that no Known limit names.
 - **A refused `⌫` deletes a grapheme**, so `- b` becomes `-b`: the defect this spec set out to
   remove (Why). Decision 2 of 2026-11-27 accepts it in the rare refused case.
 - **An unsound window.** A window that ends too early lets a reading below it commit unchecked.

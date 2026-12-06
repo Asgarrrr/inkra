@@ -38,10 +38,15 @@ const MARKERS: [&str; 8] = ["-", "*", "1.", "9.", "10.", "99.", "1)", "123)"];
 const FENCE: &str = "```";
 
 /// The texts that open a block of their own, or under a text line change it (`===` and `---` are
-/// setext underlines there), written with no box; with `Row::Table`, the block forms.
-const BLOCKS: [&str; 9] = [
-    "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x",
+/// setext underlines there), written with no box, and multi-byte text; with `Row::Table`, the block
+/// forms.
+const BLOCKS: [&str; 10] = [
+    "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x", "ça é",
 ];
+
+/// The block forms a moved line can land in or end: an HTML block, a closed and an open fence, and
+/// indented code; with `Row::Table`, tables.
+const CODE_BLOCKS: [&str; 4] = ["<div>", FENCE, "~~~", "    x"];
 
 /// The lines of a quote held in an item: plain with its middle line empty, a tab or no blank past
 /// the `>`, nested, a line showing fewer `>`s or none, and items inside it.
@@ -58,23 +63,25 @@ const QUOTED: [&[&str]; 7] = [
 /// Texts whose first byte is an escape's backslash, which pulldown-cmark's text event leaves out.
 const ESCAPED: [&str; 2] = ["\\*d", "\\[x]"];
 
-fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Value = Row> {
+fn row(
+    markers: &[&'static str],
+    blocks: &'static [&'static str],
+    varied: bool,
+) -> impl Strategy<Value = Row> {
     let mut texts = vec!["a", "b c", ""];
     if varied {
         texts.extend(ESCAPED);
     }
     let mut lines = texts.clone();
-    if blocks {
-        texts.extend(BLOCKS.iter().chain(&["ça é"]));
-        lines.extend(BLOCKS.iter().chain(&["ça é"]));
-    }
+    texts.extend(blocks);
+    lines.extend(blocks);
     let text = prop::sample::select(texts);
     let marker = prop::sample::select(markers.to_vec());
     let task = prop::sample::select(vec!["", "", "[ ] ", "[x] "]);
-    let weight = u32::from(blocks);
+    let weight = u32::from(!blocks.is_empty());
     prop_oneof![
-        4 => (0..4usize, marker, task, text).prop_map(|(level, marker, task, text)| {
-            let task = if BLOCKS.contains(&text) { "" } else { task };
+        4 => (0..4usize, marker, task, text).prop_map(move |(level, marker, task, text)| {
+            let task = if blocks.contains(&text) { "" } else { task };
             Row::Item(level, marker, task, text)
         }),
         2 => (1..4usize, prop::sample::select(lines.clone()))
@@ -250,41 +257,46 @@ impl Reading {
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, false), Reading::AsWritten)
+    case_of(&MARKERS, (&[], false), Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS[..2], (false, false), Reading::AsWritten)
+    case_of(&MARKERS[..2], (&[], false), Reading::AsWritten)
 }
 
 /// A note as `case` makes them, where an empty marker under a paragraph may read as no item: a
 /// fallback item (D8).
 pub(super) fn fallback_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, false), Reading::Fallbacks)
+    case_of(&MARKERS, (&[], false), Reading::Fallbacks)
+}
+
+/// A note as `fallback_case` makes them, with HTML blocks, fences, indented code and tables.
+pub(super) fn fallback_case_with_code() -> impl Strategy<Value = (String, usize)> {
+    case_of(&MARKERS, (&CODE_BLOCKS, false), Reading::Fallbacks)
 }
 
 /// A note as `fallback_case` makes them, with the varied forms.
 pub(super) fn varied_fallback_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, true), Reading::Fallbacks)
+    case_of(&MARKERS, (&[], true), Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
 /// and tables; kept however it reads.
 pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (true, false), Reading::Any)
+    case_of(&MARKERS, (&BLOCKS, false), Reading::Any)
 }
 
 /// A note as `case_with_blocks` makes them, with the varied forms.
 pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (true, true), Reading::Any)
+    case_of(&MARKERS, (&BLOCKS, true), Reading::Any)
 }
 
-/// Notes of `markers`, with the block forms when `blocks` and the varied forms when `varied`, kept
-/// as `reading` says.
+/// Notes of `markers`, with the texts `blocks` adds and the varied forms when `varied`, kept as
+/// `reading` says.
 fn case_of(
     markers: &[&'static str],
-    (blocks, varied): (bool, bool),
+    (blocks, varied): (&'static [&'static str], bool),
     reading: Reading,
 ) -> impl Strategy<Value = (String, usize)> {
     (

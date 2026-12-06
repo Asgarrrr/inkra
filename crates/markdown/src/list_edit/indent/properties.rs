@@ -10,9 +10,9 @@ use super::{indent_items, outdent_items};
 use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Read, blocks, caret_item, containers, empty_above_blank, empty_between_text,
-    empty_line_above_blank, indented, is_fallback_line, kinds_kept, oracle, outdented, parent,
-    previous_sibling, quote_above_quote, quotes_kept, read_in, relaxed, subtree,
+    Key, Read, blocks, caret_item, containers, empty_above_blank, indented, is_fallback_line,
+    kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, read_in,
+    relaxed,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
@@ -208,43 +208,25 @@ fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError>
     structure(text, at, edit, want)
 }
 
-/// P0b: a key that builds a candidate commits it with one parse, but on a known limit: an empty
-/// item above a blank line, or between two text lines, a fallback item's included; and for `⇧⇥`,
-/// a quote the moved block ends with above another, or an empty sibling below it under its text.
-/// On a blank line, the oracle cannot name the item that moves.
-fn commits(command: Command, outdent: bool, text: &str, at: usize) -> Result<(), TestCaseError> {
+/// P0b: a key that builds a candidate commits it with one parse, but on a known limit.
+fn commits(key: Key, text: &str, at: usize) -> Result<(), TestCaseError> {
+    let command = if key == Key::Tab {
+        indent_items
+    } else {
+        outdent_items
+    };
     COPIES.set(0);
-    let edit = command(text, &parse(text), caret(at));
-    match edit {
+    match command(text, &parse(text), caret(at)) {
         Some(ItemEdit::Edit(_)) => {
             prop_assert_eq!(COPIES.get(), 1, "{:?} at {}", text, at);
         }
         Some(ItemEdit::Nothing) if COPIES.get() > 0 => {
-            let line = line_start(text, at);
-            let (items, quotes) = oracle(text);
-            let empty = |line| {
-                empty_line_above_blank(text, &items, line) || empty_between_text(text, &items, line)
-            };
-            // The item that moves: a fallback item on its own line, else the caret item.
-            let caret_item = caret_item(text, &items, line);
-            let marker_line = match caret_item {
-                Some(item) if !is_fallback_line(text, &items, &blocks(text), line) => {
-                    line_start(text, items[item].marker)
-                }
-                _ => line,
-            };
-            let moved = caret_item.filter(|_| outdent);
-            let known = is_blank(text, line)
-                || empty(marker_line)
-                || moved.is_some_and(|item| {
-                    let below = items.get(subtree(&items, item).end);
-                    quote_above_quote(text, &items, &quotes, item)
-                        || below.is_some_and(|below| {
-                            below.depth == items[item].depth
-                                && empty(line_start(text, below.marker))
-                        })
-                });
-            prop_assert!(known, "{:?} at {} refused", text, at);
+            prop_assert!(
+                known_limit(text, at, key).is_some(),
+                "{:?} at {} refused",
+                text,
+                at
+            );
         }
         Some(ItemEdit::Nothing) | None => {}
     }
@@ -302,7 +284,7 @@ fn a_refusal_on_a_held_line_is_known_by_its_items_marker_line() {
             indent_items(text, &parse(text), caret(at)),
             Some(ItemEdit::Nothing)
         );
-        commits(indent_items, false, text, at).unwrap();
+        commits(Key::Tab, text, at).unwrap();
     }
 }
 
@@ -328,9 +310,11 @@ proptest! {
     }
 
     #[test]
-    fn tab_and_shift_tab_refuse_only_on_a_known_limit((text, at) in notes::fallback_case()) {
-        commits(indent_items, false, &text, at)?;
-        commits(outdent_items, true, &text, at)?;
+    fn tab_and_shift_tab_refuse_only_on_a_known_limit(
+        (text, at) in prop_oneof![notes::fallback_case(), notes::fallback_case_with_code()]
+    ) {
+        commits(Key::Tab, &text, at)?;
+        commits(Key::ShiftTab, &text, at)?;
     }
 
     #[test]

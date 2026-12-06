@@ -14,7 +14,7 @@ mod limits;
 mod relaxed;
 
 pub(super) use leaves::{blocks, is_fallback_line, kinds_kept};
-pub(super) use limits::{empty_between_text, quote_above_quote};
+pub(super) use limits::{Key, Limit, known_limit};
 pub(super) use relaxed::{opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
