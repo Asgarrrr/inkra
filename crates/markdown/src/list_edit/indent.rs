@@ -147,7 +147,7 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
 }
 
 /// The index past the items whose markers stand before byte `end`.
-fn block_end(doc: Doc<'_>, end: usize) -> usize {
+pub(super) fn block_end(doc: Doc<'_>, end: usize) -> usize {
     let items = &doc.markdown.structure.items;
     items.partition_point(|item| item.marker.get() < end)
 }

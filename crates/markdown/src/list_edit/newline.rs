@@ -220,11 +220,11 @@ fn continuation(line: &Line<'_>, item: usize, step: u64) -> Continuation {
         Content::Empty | Content::Indented => " ",
     };
     let (mut out, content) = prefix.push_marker((Kind::at(doc.text, at), step), blanks);
-    let task = line
-        .gutter
-        .and_then(|gutter| gutter.item.as_ref())
-        .and_then(|item| item.task.as_ref());
-    if task.is_some() {
+    if doc
+        .markdown
+        .task_at(ByteOffset::new(line.range.start))
+        .is_some()
+    {
         out.push_str("[ ] ");
     }
     Continuation {

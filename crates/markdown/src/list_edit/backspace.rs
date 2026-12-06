@@ -4,7 +4,7 @@
 use inkra_text::ByteOffset;
 
 use super::check::{Candidate, Plan, first_holding};
-use super::indent::{adopt, empty_line, joined_list, mark_empty};
+use super::indent::{adopt, block_end, empty_line, joined_list, mark_empty};
 use super::plans::Batch;
 use super::{Doc, Kind, Line, ListEdit, hunk};
 use crate::Markdown;
@@ -33,11 +33,7 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     if line.is_blank_past(caret) {
         return empty_marker_line(&line, item, marker);
     }
-    let task = line
-        .gutter
-        .and_then(|gutter| gutter.item.as_ref())
-        .and_then(|part| part.task.as_ref());
-    if let Some(task) = task {
+    if let Some(task) = markdown.task_at(ByteOffset::new(line.range.start)) {
         // Text follows the box, so a blank does too (rule 2).
         let gone = task.checkbox.start.get()..task.checkbox.end.get() + 1;
         let hunks = vec![hunk(gone, String::new())];
@@ -158,7 +154,7 @@ fn hand_over(line: &Line<'_>, item: usize, (heir, to): (Option<Heir>, Indent)) -
     let mut batch = Batch::default();
     batch.remove(item, heir.map(Heir::item));
     batch.lines(line.held(item), to - doc.content_indent(item));
-    let block = items.partition_point(|at| at.marker < items[item].end);
+    let block = block_end(doc, items[item].end.get());
     mark_empty(doc, item + 1..block, &mut batch);
     batch
 }
@@ -183,7 +179,7 @@ fn restart_child_list(
             && empty_line(doc, child).is_none()
     });
     if right_below && !joins_heirs_list(doc, heir, item, child) {
-        let block = items.partition_point(|at| at.marker < items[item].end);
+        let block = block_end(doc, items[item].end.get());
         let by = to - doc.content_indent(item);
         adopt(
             doc,
