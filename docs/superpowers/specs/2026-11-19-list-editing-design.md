@@ -1185,9 +1185,10 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
   is then its planned parent: `1. a\n1. |\n   - b` with `⇥` gives `1. a\n   1. |\n      - b`,
   where `b` is `a`'s child until the item gets text. When the item opens, it is checked as any
   other. `⇥` and `⇧⇥` mark each empty item their batch moves, the caret's or one in a moved block
-  (D4): a move can leave any of them under a paragraph. This overturns J1 amendment 7's "only `⇥`
-  on an empty item marks one": `⇧⇥` on `- p\n  - a|\n  - ` gives `- p\n- a|\n  - `, where the
-  adopted empty item reads as `a`'s text. `⇧⇥`
+  (D4): a move can leave any of them under a paragraph. J2 built this against J1 amendment 7's
+  "only `⇥` on an empty item marks one", pending the owner's answer to Open question 17: `⇧⇥` on
+  `- p\n  - a|\n  - ` gives `- p\n- a|\n  - `, where the adopted empty item reads as `a`'s
+  heading underline. `↩`'s exit marks none. `⇧⇥`
   and `↩` on a fallback item mark none: the item they make sits at its holder's marker column,
   where pulldown-cmark 0.13.6 opens it, since it continues no paragraph there
   (`firstpass.rs:2150-2156`; J1 amendment 7). Any other fallback line falls under R2: it may open
@@ -2223,3 +2224,20 @@ variants of `Limit`, one per entry below.
 16. **`⇥` then `⇧⇥` on an empty item that holds lines.** In `- a\n- a\n- |\n  - a`, `⇥` makes the
     item transient, so its child goes to `a`; `⇧⇥` then moves the fallback item alone, and the
     child stays under `a`. P2 skips the case (Known limits). Accept it? Open: the owner's.
+17. **`⇧⇥` adopting an empty sibling (J1 amendment 7).** J1 amendment 7 lets only `⇥` on an empty
+    item mark it transient; J2 marks every empty item a `⇥` or `⇧⇥` batch moves, siblings `⇧⇥`
+    adopts included (D10, condition 1). The builder made that change, not the owner. Two inputs:
+    - `- p\n  - a|\n  - ` with `⇧⇥` gives `- p\n- a|\n  - `. This is the ordinary case the
+      change is for. Inkra shows `a` as an item with an empty child below it. Another
+      `CommonMark` tool reads the empty marker as a setext underline, so it shows `a` as a level-2
+      heading inside the item, and no child. The next letter typed after the marker makes it a
+      child in both. Under amendment 7 the judge refused it, and `⇧⇥` wrote nothing.
+    - `- p\n  - a|\n  - \n    b` with `⇧⇥` gives `- p\n- a|\n  - \n    b`. Inkra, by D8, shows
+      the empty item as `a`'s child holding `b`. Another `CommonMark` tool shows `a` as a level-2
+      heading and `b` as a paragraph of `a`'s item, with no empty item, until text follows the
+      marker. Under amendment 7 the judge refused it too.
+    Keep J2's marking for both, keep it for the first only, or restore amendment 7? Open: the
+    owner's. The tests
+    `shift_tab_adopts_an_empty_sibling_that_reads_as_a_heading_until_it_gets_text` and
+    `shift_tab_adopts_an_empty_sibling_holding_a_line_that_commonmark_reads_as_a_headings_text`
+    pin today's results.

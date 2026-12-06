@@ -324,10 +324,21 @@ fn tab_and_shift_tab_refuse_what_the_moved_empty_item_or_quote_would_join() {
 /// `⇧⇥` leaves an adopted empty item under the outdented item's paragraph, which its plan marks.
 #[test]
 fn shift_tab_leaves_an_adopted_empty_item_in_the_transient_reading() {
-    shift_tab(&[
-        ("- p\n  - a|\n  - ", "- p\n- a|\n  - "),
-        ("- p\n  - a|\n  9. \n     a", "- p\n- a|\n  1. \n     a"),
-    ]);
+    shift_tab(&[("- p\n  - a|\n  9. \n     a", "- p\n- a|\n  1. \n     a")]);
+}
+
+/// Today's answer to Open question 17: the adopted empty item reads as `a`'s heading underline
+/// until it gets text.
+#[test]
+fn shift_tab_adopts_an_empty_sibling_that_reads_as_a_heading_until_it_gets_text() {
+    shift_tab(&[("- p\n  - a|\n  - ", "- p\n- a|\n  - ")]);
+}
+
+/// Today's answer to Open question 17: the adopted empty item holds `b` by D8's reading, while
+/// `CommonMark` reads `a` as a heading and `b` as its text until the item gets text.
+#[test]
+fn shift_tab_adopts_an_empty_sibling_holding_a_line_that_commonmark_reads_as_a_headings_text() {
+    shift_tab(&[("- p\n  - a|\n  - \n    b", "- p\n- a|\n  - \n    b")]);
 }
 
 /// `⇥` on an empty item under a paragraph makes the transient heading, which its plan marks (D8).
