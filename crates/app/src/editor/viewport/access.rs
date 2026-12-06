@@ -1,9 +1,9 @@
 //! What tests read of a `Viewport`, and the one scroll they set directly.
 
 use gpui::{Pixels, px};
-use inkra_text::{Anchor, Bias, Buffer, ByteOffset};
+use inkra_text::{Anchor, Buffer, ByteOffset};
 
-use super::Viewport;
+use super::{TopLine, Viewport};
 use crate::editor::layout::DocumentLayout;
 
 impl Viewport {
@@ -15,8 +15,7 @@ impl Viewport {
         buffer: &mut Buffer,
     ) {
         let start = *layout.row_bounds(layout.row_for_offset(offset)).start();
-        buffer.move_anchor(self.top.offset, start, Bias::Left);
-        self.top.below = px(0.);
+        self.settle(TopLine::at(start), buffer);
         self.pending = None;
     }
 

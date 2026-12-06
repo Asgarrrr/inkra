@@ -3,10 +3,10 @@ use proptest::prelude::*;
 use super::*;
 
 const LINE: f32 = 28.;
-const VIEWPORT: Range<f32> = 0. ..280.;
+const VIEWPORT: f32 = 280.;
 
-fn viewport() -> Range<Pixels> {
-    px(VIEWPORT.start)..px(VIEWPORT.end)
+fn height() -> Pixels {
+    px(VIEWPORT)
 }
 
 fn line(n: f32) -> Range<Pixels> {
@@ -214,74 +214,61 @@ fn a_parked_top_line_forgets_its_anchor() {
 
 #[test]
 fn a_visible_line_does_not_scroll() {
-    assert_eq!(minimal(line(5.), viewport(), px(0.), px(LINE)), None);
+    assert_eq!(minimal(line(5.), px(0.), height(), px(LINE)), px(0.));
 }
 
 #[test]
 fn a_line_above_the_viewport_comes_down_to_the_margin() {
-    let offset = px(-20. * LINE);
-    let revealed = minimal(line(10.), viewport(), offset, px(LINE)).unwrap();
-    assert_eq!(revealed, px(-(10. - 3.) * LINE));
+    let revealed = minimal(line(10.), px(20. * LINE), height(), px(LINE));
+    assert_eq!(revealed, px((10. - 3.) * LINE));
 }
 
 #[test]
 fn a_line_below_the_viewport_comes_up_to_the_margin() {
-    let revealed = minimal(line(20.), viewport(), px(0.), px(LINE)).unwrap();
-    assert_eq!(revealed, px(VIEWPORT.end - 3. * LINE - 21. * LINE));
+    let revealed = minimal(line(20.), px(0.), height(), px(LINE));
+    assert_eq!(revealed, px(21. * LINE + 3. * LINE - VIEWPORT));
 }
 
 #[test]
 fn a_short_viewport_clamps_the_margin_instead_of_honouring_it() {
-    let short = px(0.)..px(4. * LINE);
-    let revealed = minimal(line(20.), short.clone(), px(0.), px(LINE)).unwrap();
+    let short = px(4. * LINE);
+    let revealed = minimal(line(20.), px(0.), short, px(LINE));
 
     // (4 - 1) / 2 = 1.5 lines of margin, not the 3 asked for.
-    assert_eq!(revealed, px(4. * LINE - 1.5 * LINE - 21. * LINE));
-    let top = px(20. * LINE) + revealed;
-    assert!(top >= short.start && top + px(LINE) <= short.end);
+    assert_eq!(revealed, px(21. * LINE + 1.5 * LINE - 4. * LINE));
+    let row = px(20. * LINE) - revealed;
+    assert!(row >= px(0.) && row + px(LINE) <= short);
 }
 
 #[test]
 fn a_viewport_shorter_than_a_line_settles_instead_of_oscillating() {
-    let cramped = px(0.)..px(10.);
-    let first = minimal(line(20.), cramped.clone(), px(0.), px(LINE)).unwrap();
-    assert_eq!(minimal(line(20.), cramped, first, px(LINE)), None);
+    let cramped = px(10.);
+    let first = minimal(line(20.), px(0.), cramped, px(LINE));
+    assert_eq!(minimal(line(20.), first, cramped, px(LINE)), first);
 }
 
 #[test]
-fn a_viewport_exactly_one_line_tall_has_one_valid_offset() {
-    let exact = px(0.)..px(LINE);
-    let revealed = minimal(line(20.), exact.clone(), px(0.), px(LINE)).unwrap();
-    assert_eq!(revealed, px(-20. * LINE));
-    assert_eq!(minimal(line(20.), exact, revealed, px(LINE)), None);
+fn a_viewport_exactly_one_line_tall_has_one_valid_top() {
+    let exact = px(LINE);
+    let revealed = minimal(line(20.), px(0.), exact, px(LINE));
+    assert_eq!(revealed, px(20. * LINE));
+    assert_eq!(minimal(line(20.), revealed, exact, px(LINE)), revealed);
 }
 
-#[test]
-fn revealing_near_the_start_stops_at_the_top() {
-    let revealed = minimal(line(1.), viewport(), px(-10. * LINE), px(LINE)).unwrap();
-    assert_eq!(revealed, px(0.));
-}
-
-/// The two cases proptest shrank to before the strategy changed; the second lands an ulp apart.
+/// The two cases proptest shrank to before the strategy changed; the second landed an ulp apart.
 #[test]
 fn revealing_settles_on_the_two_recorded_cases() {
-    for (line_top, line_height, viewport_top, viewport_height) in [
-        (6806.963, 101.4898, 0., 0.),
-        (6479.671, 72.42129, 809.26965, 417.5722),
-    ] {
+    for (line_top, line_height, viewport_height) in
+        [(6806.963, 101.4898, 0.), (6479.671, 72.42129, 417.5722)]
+    {
         let line = px(line_top)..px(line_top + line_height);
-        let viewport = px(viewport_top)..px(viewport_top + viewport_height);
-        let margin = px(line_height);
+        let (height, margin) = (px(viewport_height), px(line_height));
 
-        let revealed = minimal(line.clone(), viewport.clone(), px(0.), margin).unwrap();
+        let revealed = minimal(line.clone(), px(0.), height, margin);
 
-        assert!(
-            revealed <= px(0.),
-            "scrolled above the document start: {revealed:?}"
-        );
         assert_eq!(
-            minimal(line, viewport, revealed, margin),
-            None,
+            minimal(line, revealed, height, margin),
+            revealed,
             "did not settle"
         );
     }
@@ -289,23 +276,17 @@ fn revealing_settles_on_the_two_recorded_cases() {
 
 proptest! {
     #[test]
-    fn revealing_settles_and_never_scrolls_past_the_start(
+    fn revealing_settles(
         line_top in 0f32..10_000.,
         row_height in 1f32..200.,
         margin_line_height in 1f32..200.,
-        viewport_top in 0f32..2_000.,
         viewport_height in 0f32..2_000.,
-        offset in -10_000f32..=0.,
+        y in -16f32..10_000.,
     ) {
         let line = px(line_top)..px(line_top + row_height);
-        let viewport = px(viewport_top)..px(viewport_top + viewport_height);
+        let (height, margin) = (px(viewport_height), px(margin_line_height));
 
-        let margin = px(margin_line_height);
-        let revealed = minimal(line.clone(), viewport.clone(), px(offset), margin);
-        let Some(revealed) = revealed else {
-            return Ok(());
-        };
-        prop_assert!(revealed <= px(0.), "scrolled above the document start: {revealed:?}");
-        prop_assert_eq!(minimal(line, viewport, revealed, margin), None, "did not settle");
+        let revealed = minimal(line.clone(), px(y), height, margin);
+        prop_assert_eq!(minimal(line, revealed, height, margin), revealed, "did not settle");
     }
 }
