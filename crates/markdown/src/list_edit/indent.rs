@@ -132,12 +132,7 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
     };
     let target = doc.content_indent(parent);
     let items = &doc.markdown.structure.items;
-    let joined = doc
-        .last_child(parent)
-        // A list inside a quote the run is not in is no list it can join.
-        .filter(|&child| {
-            doc.is_gutter_item(child) && blank_after(doc, child, items[parent].end.get())
-        });
+    let joined = joined_child(doc, parent, items[parent].end.get());
     let kind = joined.map(|child| Kind::at(doc.text, items[child].marker.get()));
     // The run follows the child it joins, or the item an earlier run moved that child under.
     let mut previous = joined.map(|child| batch.parent_of(child).unwrap_or(Who::Old(child)));
@@ -177,14 +172,18 @@ fn ends_at_blank(doc: Doc<'_>, at: usize) -> bool {
         .is_some_and(|line| line.below().next().is_some_and(|below| below.is_blank()))
 }
 
-/// Whether only blank lines follow `child`'s block up to `end`, so a run placed there joins
-/// `child`'s list.
-fn blank_after(doc: Doc<'_>, child: usize, end: usize) -> bool {
-    let items = &doc.markdown.structure.items;
-    doc.line_at(items[child].end.get())
-        .below()
-        .take_while(|line| line.range.start < end)
-        .all(|line| line.is_blank())
+/// The child `holder`'s block ends with, when only blank lines follow its block up to `until`, so
+/// items placed there join its list (R1). A list inside a quote they are not in is none they join.
+fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<usize> {
+    let child = doc.last_child(holder)?;
+    let end = doc.markdown.structure.items[child].end.get();
+    let blank_after = || {
+        doc.line_at(end)
+            .below()
+            .take_while(|line| line.range.start < until)
+            .all(|line| line.is_blank())
+    };
+    (doc.is_gutter_item(child) && blank_after()).then_some(child)
 }
 
 /// Where a run outdented: beside which parent, its last item, and the step its numbers reached.
@@ -283,9 +282,7 @@ fn adopt(
     // The list `last`'s block ends with goes on into the adopted one, when only blank lines part
     // them and they share a kind (R1).
     let first = line_start(doc.text, items[siblings.start].marker.get());
-    let joined = doc
-        .last_child(last)
-        .filter(|&child| doc.is_gutter_item(child) && blank_after(doc, child, first))
+    let joined = joined_child(doc, last, first)
         .filter(|&child| kind(child).byte() == kind(siblings.start).byte());
     let mut previous = joined.map(Who::Old);
     for step in 0.. {
