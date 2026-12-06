@@ -112,6 +112,32 @@ fn a_wheel_captured_before_its_frame_restores_where_it_scrolled(cx: &mut TestApp
     assert_eq!(top, px(28. * 130.));
 }
 
+/// A wheel ten rows down pushes the caret's line 125 above the top; the frame reveals it from
+/// there. A capture taken before that frame restores the same top.
+#[gpui::test]
+fn a_wheel_and_a_reveal_captured_before_their_frame_restore_where_it_draws(
+    cx: &mut TestAppContext,
+) {
+    let (window, mut cx) = scrolled(cx);
+    let (first, other) = two_notes(window, &mut cx);
+    let view = window
+        .update(&mut cx, |view, window, cx| {
+            view.select_range(at(625)..at(625), window, cx);
+            view.viewport.request(ScrollTo::By(px(280.)));
+            view.viewport.request(ScrollTo::Cursor(Reveal::Minimal));
+            view.view_state(cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let (drawn_top, _) = drawn(window, &mut cx);
+    open(window, &mut cx, &other, None);
+
+    open(window, &mut cx, &first, Some(view));
+
+    assert_eq!(drawn(window, &mut cx).0, drawn_top);
+    assert_eq!(drawn_top, px(28. * 125. - 84.));
+}
+
 /// The capture lands the wheel as the frame would: at the start, not 300 px above it.
 #[gpui::test]
 fn a_wheel_above_the_start_captured_before_its_frame_is_the_start(cx: &mut TestAppContext) {

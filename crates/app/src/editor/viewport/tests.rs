@@ -24,6 +24,10 @@ fn top(offset: usize) -> ScrollTo {
     ScrollTo::Top(top_line(offset))
 }
 
+fn scroll(by: f32, reveal: Option<Reveal>) -> Pending {
+    Pending::Scroll { by: px(by), reveal }
+}
+
 #[test]
 fn a_reveal_replaces_a_waiting_top_line() {
     let mut buffer = Buffer::new("line\n".repeat(20));
@@ -34,7 +38,7 @@ fn a_reveal_replaces_a_waiting_top_line() {
 
     assert_eq!(
         viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Minimal))
+        Some(scroll(0., Some(Reveal::Minimal)))
     );
 }
 
@@ -48,7 +52,7 @@ fn a_top_line_never_replaces_a_waiting_reveal() {
 
     assert_eq!(
         viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Center))
+        Some(scroll(0., Some(Reveal::Center)))
     );
 }
 
@@ -60,7 +64,7 @@ fn a_wheel_behind_a_waiting_top_line_is_dropped() {
     viewport.request(top(5));
     viewport.request(ScrollTo::By(px(280.)));
 
-    assert_eq!(viewport.take_pending(), Some(top(5)));
+    assert_eq!(viewport.take_pending(), Some(Pending::Top(top_line(5))));
 }
 
 #[test]
@@ -71,7 +75,7 @@ fn two_wheels_before_a_frame_add_up() {
     viewport.request(ScrollTo::By(px(30.)));
     viewport.request(ScrollTo::By(px(-12.)));
 
-    assert_eq!(viewport.take_pending(), Some(ScrollTo::By(px(18.))));
+    assert_eq!(viewport.take_pending(), Some(scroll(18., None)));
 }
 
 #[test]
@@ -82,7 +86,30 @@ fn a_top_line_replaces_a_waiting_wheel() {
     viewport.request(ScrollTo::By(px(30.)));
     viewport.request(top(5));
 
-    assert_eq!(viewport.take_pending(), Some(top(5)));
+    assert_eq!(viewport.take_pending(), Some(Pending::Top(top_line(5))));
+}
+
+#[test]
+fn a_wheel_and_a_reveal_compose_in_either_order() {
+    for wheel_first in [true, false] {
+        let mut buffer = Buffer::new("line\n".repeat(20));
+        let mut viewport = Viewport::new(&mut buffer);
+        let (wheel, reveal) = (ScrollTo::By(px(30.)), ScrollTo::Cursor(Reveal::Minimal));
+        let (first, second) = if wheel_first {
+            (wheel, reveal)
+        } else {
+            (reveal, wheel)
+        };
+
+        viewport.request(first);
+        viewport.request(second);
+
+        assert_eq!(
+            viewport.take_pending(),
+            Some(scroll(30., Some(Reveal::Minimal))),
+            "wheel first: {wheel_first}"
+        );
+    }
 }
 
 #[test]
@@ -127,7 +154,7 @@ fn a_reload_maps_a_waiting_top_line_through_the_diff() {
 
     viewport.reloaded(&ten_bytes_at_the_start());
 
-    assert_eq!(viewport.take_pending(), Some(top(60)));
+    assert_eq!(viewport.take_pending(), Some(Pending::Top(top_line(60))));
 }
 
 #[test]
@@ -140,7 +167,7 @@ fn a_reload_keeps_a_waiting_reveal() {
 
     assert_eq!(
         viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Center))
+        Some(scroll(0., Some(Reveal::Center)))
     );
 }
 

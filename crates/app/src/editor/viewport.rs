@@ -32,7 +32,7 @@ impl Reveal {
     }
 }
 
-/// A scroll decided before the geometry it needs; `resolve` applies it in prepaint.
+/// A scroll decided before the geometry it needs; `request` merges it into the `Pending`.
 #[derive(Debug, PartialEq)]
 pub(super) enum ScrollTo {
     /// A restored view's top line, back at the top once the text is laid out.
@@ -42,12 +42,20 @@ pub(super) enum ScrollTo {
     By(Pixels),
 }
 
-impl ScrollTo {
+/// What waits for the next frame. A top line is absolute, so it holds no delta and a wheel behind
+/// it is lost; a wheel's delta and a reveal compose, the reveal running from the scrolled top.
+#[derive(Debug, PartialEq)]
+pub(super) enum Pending {
+    Top(TopLine),
+    Scroll { by: Pixels, reveal: Option<Reveal> },
+}
+
+impl Pending {
     /// The caret needs no mapping here: `map_through` already moved it.
     fn mapped(self, diff: &Diff) -> Self {
         match self {
             Self::Top(top) => Self::Top(top.mapped(diff)),
-            to @ (Self::Cursor(_) | Self::By(_)) => to,
+            scroll @ Self::Scroll { .. } => scroll,
         }
     }
 }
@@ -148,7 +156,9 @@ pub(super) struct Resolution {
 /// takes another (first-frame spec, D2).
 pub(super) struct Viewport {
     top: AnchoredTop,
-    pending: Option<ScrollTo>,
+    pending: Option<Pending>,
+    /// The last frame's, for a capture that lands a waiting request before the next one.
+    height: Pixels,
 }
 
 impl Viewport {
@@ -156,6 +166,7 @@ impl Viewport {
         Self {
             top: TopLine::START.park(buffer),
             pending: None,
+            height: px(0.),
         }
     }
 
@@ -171,24 +182,45 @@ impl Viewport {
         self.pending = None;
     }
 
-    /// A reveal replaces any request. A top line replaces a waiting wheel delta, never a waiting
-    /// top line or reveal. A wheel delta adds to a waiting one and is dropped behind a top line or
-    /// a reveal, which decides that frame's top.
+    /// A reveal replaces a waiting reveal or top line and keeps a waiting delta. A top line
+    /// replaces a waiting delta, never a waiting reveal or top line. A delta adds to a waiting
+    /// delta, beside any reveal, and is lost behind a waiting top line.
     pub(super) fn request(&mut self, to: ScrollTo) {
-        self.pending = Some(match (self.pending.take(), to) {
-            (Some(ScrollTo::By(waiting)), ScrollTo::By(delta)) => ScrollTo::By(waiting + delta),
-            (None | Some(ScrollTo::By(_)), to) | (_, to @ ScrollTo::Cursor(_)) => to,
-            (Some(landing), _) => landing,
+        let waiting = self.pending.take().unwrap_or(Pending::Scroll {
+            by: px(0.),
+            reveal: None,
+        });
+        self.pending = Some(match (waiting, to) {
+            (top @ Pending::Top(_), ScrollTo::Top(_) | ScrollTo::By(_)) => top,
+            (Pending::Top(_), ScrollTo::Cursor(how)) => Pending::Scroll {
+                by: px(0.),
+                reveal: Some(how),
+            },
+            (Pending::Scroll { reveal: None, .. }, ScrollTo::Top(top)) => Pending::Top(top),
+            (
+                scroll @ Pending::Scroll {
+                    reveal: Some(_), ..
+                },
+                ScrollTo::Top(_),
+            ) => scroll,
+            (Pending::Scroll { by, .. }, ScrollTo::Cursor(how)) => Pending::Scroll {
+                by,
+                reveal: Some(how),
+            },
+            (Pending::Scroll { by, reveal }, ScrollTo::By(more)) => Pending::Scroll {
+                by: by + more,
+                reveal,
+            },
         });
     }
 
     #[cfg(test)]
-    pub(super) fn take_pending(&mut self) -> Option<ScrollTo> {
+    pub(super) fn take_pending(&mut self) -> Option<Pending> {
         self.pending.take()
     }
 
-    /// From prepaint, against this frame's layout and height: applies a waiting request, clamps the
-    /// top between the padding above the text and the padding below it, then settles the anchor.
+    /// From prepaint, against this frame's layout and height: lands a waiting request, then
+    /// settles the anchor.
     pub(super) fn resolve(
         &mut self,
         layout: &DocumentLayout,
@@ -196,27 +228,39 @@ impl Viewport {
         cursor: ByteOffset,
         buffer: &mut Buffer,
     ) -> Resolution {
-        let pending = self.pending.take();
-        let revealed = matches!(pending, Some(ScrollTo::Cursor(_)));
-        let y = match pending {
-            Some(ScrollTo::Top(top)) => {
+        self.height = height;
+        let y = self.land(layout, cursor, buffer);
+        let revealed = matches!(
+            self.pending.take(),
+            Some(Pending::Scroll {
+                reveal: Some(_),
+                ..
+            })
+        );
+        let top = self.landed(layout, y, buffer);
+        buffer.move_anchor(self.top.offset, top.offset, Bias::Left);
+        self.top.below = top.below;
+        Resolution { y, revealed }
+    }
+
+    /// The top `y` the waiting request lands on, clamped between the padding above the text and
+    /// the padding below it. A reveal runs from the scrolled top, clamped first as a frame would.
+    fn land(&self, layout: &DocumentLayout, cursor: ByteOffset, buffer: &Buffer) -> Pixels {
+        let end = (layout.height() + EDITOR_PADDING - self.height).max(-EDITOR_PADDING);
+        let clamp = |y: Pixels| y.clamp(-EDITOR_PADDING, end);
+        clamp(match &self.pending {
+            Some(Pending::Top(top)) => {
                 let top = top.clipped(buffer);
                 let row = layout.row_for_offset(top.offset);
                 // Within its own row: one that got shorter (a heading now body text) would overshoot into the next.
                 layout.top_for_row(row) + top.below.min(layout.row_height(row))
             }
-            Some(ScrollTo::Cursor(how)) => {
-                reveal(how, layout, cursor, self.y(layout, buffer), height)
+            Some(Pending::Scroll { by, reveal: how }) => {
+                let y = clamp(self.y(layout, buffer) + *by);
+                how.map_or(y, |how| reveal(how, layout, cursor, y, self.height))
             }
-            Some(ScrollTo::By(delta)) => self.y(layout, buffer) + delta,
             None => self.y(layout, buffer),
-        };
-        let end = (layout.height() + EDITOR_PADDING - height).max(-EDITOR_PADDING);
-        let y = y.clamp(-EDITOR_PADDING, end);
-        let top = self.landed(layout, y, buffer);
-        buffer.move_anchor(self.top.offset, top.offset, Bias::Left);
-        self.top.below = top.below;
-        Resolution { y, revealed }
+        })
     }
 
     fn y(&self, layout: &DocumentLayout, buffer: &Buffer) -> Pixels {
@@ -238,9 +282,9 @@ impl Viewport {
         }
     }
 
-    /// What a capture keeps: a waiting request first, since the drawn frame predates it. A wheel
-    /// delta lands on `layout`, the drawn one, kept from the padding to the last row's top: the
-    /// end clamp needs a height, and the restore's clamp is the same past that row.
+    /// What a capture keeps: a waiting request first, since the drawn frame predates it. A delta
+    /// or a reveal lands on `layout`, the drawn one, at the last frame's height, as `resolve`
+    /// would land it.
     pub(super) fn capture(
         &self,
         buffer: &Buffer,
@@ -248,21 +292,25 @@ impl Viewport {
         layout: Option<&DocumentLayout>,
     ) -> TopLine {
         match (&self.pending, layout) {
-            (Some(ScrollTo::Top(top)), _) => *top,
-            (Some(ScrollTo::Cursor(_)), _) => TopLine::at(cursor),
-            (Some(ScrollTo::By(delta)), Some(layout)) => {
-                let last = layout.top_for_row(layout.row_count() - 1);
-                let y = (self.y(layout, buffer) + *delta).clamp(-EDITOR_PADDING, last);
-                self.landed(layout, y, buffer)
+            (Some(Pending::Top(top)), _) => *top,
+            (Some(Pending::Scroll { .. }), Some(layout)) => {
+                self.landed(layout, self.land(layout, cursor, buffer), buffer)
             }
+            // Not drawn yet: no height to reveal in, so the caret goes on top.
+            (
+                Some(Pending::Scroll {
+                    reveal: Some(_), ..
+                }),
+                None,
+            ) => TopLine::at(cursor),
             // A wheel needs a drawn frame, so a delta waits only beside a layout.
-            (Some(ScrollTo::By(_)), None) | (None, _) => self.top.peek(buffer),
+            (Some(Pending::Scroll { reveal: None, .. }), None) | (None, _) => self.top.peek(buffer),
         }
     }
 
     /// A change from disk: the anchor already moved with the text, a waiting top line did not.
     pub(super) fn reloaded(&mut self, diff: &Diff) {
-        self.pending = self.pending.take().map(|to| to.mapped(diff));
+        self.pending = self.pending.take().map(|pending| pending.mapped(diff));
     }
 }
 
@@ -281,50 +329,6 @@ fn reveal(
     let offset = -(y + EDITOR_PADDING);
     how.offset(line, px(0.)..height, offset, layout.body_row_height())
         .map_or(y, |offset| -offset - EDITOR_PADDING)
-}
-
-#[cfg(test)]
-impl Viewport {
-    /// Puts the row holding `offset` at the top, over any waiting request.
-    pub(super) fn scroll_row_to_top(
-        &mut self,
-        layout: &DocumentLayout,
-        offset: ByteOffset,
-        buffer: &mut Buffer,
-    ) {
-        let start = *layout.row_bounds(layout.row_for_offset(offset)).start();
-        buffer.move_anchor(self.top.offset, start, Bias::Left);
-        self.top.below = px(0.);
-        self.pending = None;
-    }
-
-    pub(super) fn anchor(&self) -> Anchor {
-        self.top.offset
-    }
-
-    /// How far the viewport's top sits below the text's.
-    pub(super) fn top_y(&self, layout: &DocumentLayout, buffer: &Buffer) -> Pixels {
-        self.y(layout, buffer)
-    }
-
-    /// The offset at the viewport's top-left.
-    pub(super) fn offset_at_top(&self, layout: &DocumentLayout, buffer: &Buffer) -> ByteOffset {
-        layout.offset_for_position(gpui::point(px(0.), self.y(layout, buffer)))
-    }
-
-    /// Whether the whole row holding `offset` lies inside a viewport `height` tall.
-    pub(super) fn shows_row(
-        &self,
-        layout: &DocumentLayout,
-        buffer: &Buffer,
-        offset: ByteOffset,
-        height: Pixels,
-    ) -> bool {
-        let top = self.y(layout, buffer);
-        let row = layout.row_for_offset(offset);
-        let row_top = layout.top_for_row(row);
-        top <= row_top && row_top + layout.row_height(row) <= top + height
-    }
 }
 
 /// Offset that brings `line` into `viewport`, or `None` if already visible.
@@ -369,5 +373,7 @@ fn center(line: Range<Pixels>, viewport: Range<Pixels>, offset: Pixels) -> Optio
     (target != offset).then_some(target)
 }
 
+#[cfg(test)]
+mod access;
 #[cfg(test)]
 mod tests;
