@@ -271,7 +271,7 @@ fn enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line() {
         .expect("rule 6 commits");
     let (entered, landed) = edited(text, &enter);
     assert_eq!(entered, "- a\n\n- \n  - > q\n    >\n    > r");
-    let back = remove_markup(&entered, &parse(&entered), ByteOffset::new(landed))
-        .expect("rule 1 commits");
+    let back =
+        remove_markup(&entered, &parse(&entered), ByteOffset::new(landed)).expect("rule 1 commits");
     assert_eq!(edited(&entered, &back), (text.to_owned(), pressed + 1));
 }
