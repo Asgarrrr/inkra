@@ -1449,8 +1449,10 @@ frozen L3 branch's `notes.rs`, extended).
   `↩` moved. `↩` writes the container prefix before a
   moved lazy line, by design (D2, rule 6), and `⌫` keeps it: `- a|\nb` gives `- a\n  b` back. For
   lazy lines P1 compares the text with each moved lazy line's prefix stripped, and P0a still checks
-  the structure. P1 restores the caret too, except when rule 6 wrote the marker line after blank
-  lines: the caret then ends on the last blank line.
+  the structure. P1 asserts the caret exactly: the offset `↩` was pressed at, plus the blank lines
+  `↩` put the item past, since rule 1 puts the caret at the end of the line above the removed
+  item, blank or not, and a second `⌫` removes that blank line (L3'; Open question 22). Pinned by
+  `enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line`.
 - **P5, the container prefix.** Every `\n` a committed edit inserts is followed by the container
   prefix of its line. The oracle puts each such line, once text follows it, in the quotes and items
   the command meant. The judge checks kept lines at runtime (condition 3); P5 covers the new and
@@ -2386,3 +2388,7 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     over 12 notes in the fourth review's sample (`j2/rev4/accept-prev.tsv`). It also commits
     breaking ones: the 750 `⇥` and `⇧⇥` rows in Known limits, Remaining. Open: whether J2's successor
     lanes generate these forms, and which way the judge reads them.
+22. **`⌫` on an empty item past blank lines** (for the owner). After `↩` wrote an item past blank
+    lines, `⌫` on it leaves the caret at the end of the last blank line, not at the text `↩` was
+    pressed after. The default is no travel across blank lines: a second `⌫` removes the blank
+    line. Open: whether `⌫` should bring the caret back to that text.

@@ -260,3 +260,18 @@ fn an_edit_that_moves_no_line_is_one_hunk() {
         assert_eq!(edit.map(|edit| edit.hunks.len()), Some(1), "{case:?}");
     }
 }
+
+/// `↩` past a blank line, then `⌫`, gives the text back with the caret at the end of the line
+/// above the removed item: the blank one, past `↩`'s caret (D5, P1; Open question 22).
+#[test]
+fn enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line() {
+    let text = "- a\n\n  - > q\n    >\n    > r";
+    let pressed = 3;
+    let enter = crate::list_edit::continue_list(text, &parse(text), ByteOffset::new(pressed))
+        .expect("rule 6 commits");
+    let (entered, landed) = edited(text, &enter);
+    assert_eq!(entered, "- a\n\n- \n  - > q\n    >\n    > r");
+    let back = remove_markup(&entered, &parse(&entered), ByteOffset::new(landed))
+        .expect("rule 1 commits");
+    assert_eq!(edited(&entered, &back), (text.to_owned(), pressed + 1));
+}
