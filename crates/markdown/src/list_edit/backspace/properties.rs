@@ -7,9 +7,8 @@ use proptest::prelude::*;
 use super::remove_markup;
 use crate::list_edit::check::{Candidate, Plan, Removed, first_holding};
 use crate::list_edit::oracle::{
-    Read, blocks, caret_item, caret_text, containers, holders_kept, is_empty_item,
-    is_fallback_line, kinds_kept, meant_held, oracle, previous_sibling, quotes_kept, relaxed,
-    subtree, text_kind_kept, text_starts,
+    Read, Removes, caret_text, containers, holders_kept, kinds_kept, meant_held, oracle,
+    previous_sibling, quotes_kept, relaxed, removed, subtree, text_kind_kept,
 };
 use crate::list_edit::{Doc, continue_list, hunk, notes};
 use crate::spans::{line_end, line_start};
@@ -29,32 +28,6 @@ fn text_start(text: &str, at: usize) -> usize {
         return line.text_start();
     }
     line.empty_fallback().map_or(at, |empty| empty.text_start)
-}
-
-/// What `⌫` at `at` removes.
-enum Removes {
-    /// No item opens on the caret's line.
-    NoItem,
-    /// Markup that leaves the items: a fallback item's marker, or a task's box.
-    Markup,
-    /// The item that opens on the caret's line.
-    Item(usize),
-}
-
-fn removed(text: &str, items: &[Read], at: usize) -> Removes {
-    let line = line_start(text, at);
-    if is_fallback_line(text, items, (&blocks(text), &text_starts(text)), line) {
-        return Removes::Markup;
-    }
-    let Some(item) =
-        caret_item(text, items, line).filter(|&item| line_start(text, items[item].marker) == line)
-    else {
-        return Removes::NoItem;
-    };
-    if !is_empty_item(text, items, item) && text[items[item].marker..at].contains('[') {
-        return Removes::Markup;
-    }
-    Removes::Item(item)
 }
 
 /// The items `⌫` at `at` means: the removed item gone, its descendants up one level when it has no

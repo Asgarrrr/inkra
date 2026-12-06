@@ -1,4 +1,4 @@
-//! The known limits where `⇥` and `⇧⇥` refuse a candidate P0a cannot judge wrong, each as the
+//! The known limits where `⇥`, `⇧⇥` and `⌫` refuse a candidate P0a cannot judge wrong, each as the
 //! oracle reads its cause (list editing spec, Known limits): P0b lets a key refuse such a
 //! candidate only on one of them.
 
@@ -13,29 +13,43 @@ use super::{
 };
 use crate::cmark::options;
 
+mod backspace;
+
+pub(in crate::list_edit) use backspace::{Removes, removed};
+
 /// A key whose refusals P0b reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::list_edit) enum Key {
     Tab,
     ShiftTab,
+    Backspace,
 }
 
 /// A Known limit with a predicate: one that names refusals of candidates P0a accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::list_edit) enum Limit {
-    /// An empty item a move leaves right under a paragraph reads as its text, so the line below
+    /// An empty item a key leaves right under a paragraph reads as its text, so the line below
     /// goes on with that paragraph, or turns into text.
     EmptyUnderParagraph,
     /// A fallback item whose paragraph goes on below its line: the key ends that paragraph, so a
     /// line below changes.
     ParagraphBelowFallback,
-    /// The moved lines land in a block that runs to its item's end: an HTML block, an open fence or
-    /// a table.
+    /// The moved lines land in a block that runs to its item's end, or the item `⌫` removes ends
+    /// one: an HTML block, an open fence or a table.
     OpenBlockAbove,
+    /// `⌫` on a fallback item between a paragraph or the heading text it underlines and a paragraph
+    /// right below: the two join once its line goes.
+    TextAroundFallback,
+    /// Below the item `⌫` removes, a line P0a does not judge: blanks and `>`s alone with a tab among
+    /// them, or a bare marker past `>`s on a line where no item opens.
+    UnjudgedLine,
 }
 
 /// The known limit `key` at byte `at` of `text` meets, when it meets one.
 pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Option<Limit> {
+    if key == Key::Backspace {
+        return backspace::known_limit(text, at);
+    }
     let (items, _) = oracle(text);
     let blocks = blocks(text);
     let line = line_start(text, at);
