@@ -5,10 +5,10 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 
 use super::remove_markup;
-use crate::list_edit::check::{Candidate, Plan, Removed, first_holding};
+use crate::list_edit::check::{Candidate, Plan, Removed, first_holding, judging};
 use crate::list_edit::oracle::{
-    Read, Removes, caret_text, containers, holders_kept, kinds_kept, meant_held, oracle,
-    previous_sibling, quotes_kept, relaxed, removed, subtree, text_kind_kept,
+    Key, Read, Removes, caret_text, containers, holders_kept, kinds_kept, known_limit, meant_held,
+    oracle, previous_sibling, quotes_kept, relaxed, removed, subtree, text_kind_kept,
 };
 use crate::list_edit::{Doc, continue_list, hunk, notes};
 use crate::spans::{line_end, line_start};
@@ -105,6 +105,23 @@ fn committed(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError
     relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
     quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
     holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
+}
+
+/// P0b: `⌫` that judges a candidate commits one, but where P0a rejects every candidate it judged
+/// or a known limit names the refusal.
+fn commits(text: &str, at: usize) -> Result<(), TestCaseError> {
+    let (edit, judged) = judging(|| backspace_at(text, at));
+    if edit.is_none() && !judged.is_empty() {
+        let rejects =
+            |edit: &ListEdit| matches!(committed(text, at, edit), Err(TestCaseError::Fail(_)));
+        prop_assert!(
+            judged.iter().all(rejects) || known_limit(text, at, Key::Backspace).is_some(),
+            "{:?} at {} refused",
+            text,
+            at
+        );
+    }
+    Ok(())
 }
 
 /// One round of P1 at `end`: `↩`, then `⌫` on the new item, which P0a judges; the text they give,
@@ -322,6 +339,20 @@ fn p0a_reads_no_holder_from_a_list_that_ends_in_a_lines_lead() {
     }
 }
 
+/// P0b accepts a refusal of a candidate P0a accepts where a known limit names it, one per `Limit`.
+#[test]
+fn p0b_accepts_a_refusal_a_known_limit_names() {
+    for case in [
+        "- |b\n- ",
+        "- |~~~\n```\nx\n```",
+        "- p\n  - |\n    c",
+        "> - |a\n>   >\t  >",
+    ] {
+        let at = case.find('|').expect("a caret");
+        commits(&case.replacen('|', "", 1), at).unwrap();
+    }
+}
+
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
     remove_markup(text, &parse(text), ByteOffset::new(at))
 }
@@ -342,6 +373,13 @@ proptest! {
         if let Some(edit) = backspace_at(&text, at) {
             committed(&text, at, &edit)?;
         }
+    }
+
+    #[test]
+    fn backspace_refuses_only_on_a_known_limit(
+        (text, at) in prop_oneof![notes::fallback_case(), notes::fallback_case_with_code()],
+    ) {
+        commits(&text, text_start(&text, at))?;
     }
 
     #[test]
