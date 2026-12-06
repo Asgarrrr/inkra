@@ -620,7 +620,7 @@ editor does not bind it a second time. `InputHost` gains one method:
 ```rust
 /// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed. A host that
 /// returns `Edit` has seeded its parse (D10).
-fn backspace_markup(&mut self, cx: &mut App) -> Markup {
+fn backspace_markup(&self, cx: &mut App) -> Markup {
     Markup::Plain
 }
 
@@ -629,17 +629,18 @@ pub(crate) enum Markup {
     Plain,
     /// The parse lags the text: edit nothing (D9).
     Stale,
-    /// The list edit, and the version it was built at.
-    Edit(Version, ListEdit),
+    /// The list edit's diff, and its caret in the text before it.
+    Edit { diff: Diff, caret: ByteOffset },
 }
 ```
 
-The shared handler applies the hunks as a `Diff` at the returned version through `apply_diff`,
-then places the `ListEdit`'s caret as D9 does. It never touches `Parses`: the host
-fills the seed in `backspace_markup` and clears it in `after_edit` (D10). With `Plain`
-it calls `EditorState::backspace` as today. With `Stale` it returns before it takes a lease, so the
-key edits nothing, as `newline` does. `EditorView`'s returns `parsed_at` and `remove_markup`'s
-`ListEdit`, or `Plain` when `remove_markup` returns `None`. `NameField` takes the default. The
+The shared handler lands the diff through `land`, which `newline` shares: `apply_diff`, then the
+caret as D9 places it. It never touches `Parses`: the host seeds the parse in `backspace_markup`
+and clears it in `after_edit` (D10). With `Plain` it calls `EditorState::backspace` as today. With
+`Stale` it returns before it takes a lease, so the key edits nothing, as `newline` does.
+`EditorView`'s builds the diff from `remove_markup`'s `ListEdit` through `seeded`, as `↩` does, so
+the parse goes to the seed and never travels to the handler. It returns `Plain` when
+`remove_markup` returns `None`. `NameField` takes the default. The
 trait already has two implementers, so this adds no trait with one. `impl InputHost for EditorView`
 lives in `editor/host.rs`: one more method breaks `editor/mod.rs`'s line ceiling.
 

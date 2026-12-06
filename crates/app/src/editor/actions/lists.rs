@@ -1,16 +1,16 @@
 //! The list commands' handlers: each asks `inkra-markdown` for a `ListEdit` on the cached parse
 //! and applies it as one step (list editing spec, D9).
 
-use std::mem;
 use std::ops::Range;
 
 use gpui::{App, Context, Window};
 use inkra_markdown::{ItemEdit, ListEdit, Markdown};
-use inkra_text::{Bias, ByteOffset, Diff, Hunk, Version};
+use inkra_text::{ByteOffset, Diff, Hunk, Version};
 
 use super::{IndentItem, Newline, OutdentItem};
 use crate::editor::{EditorView, parses};
 use crate::text_input::InputHost;
+use crate::text_input::actions::land;
 
 impl EditorView {
     /// A selection, marked text or no list rule takes the plain `\n`; a stale parse edits nothing,
@@ -37,12 +37,7 @@ impl EditorView {
             (self.seeded(parsed_at, edit, cx), caret)
         });
         self.edit_buffer(window, cx, |state, buffer, now| match edit {
-            Some((diff, caret)) => {
-                if state.apply_diff(buffer, &diff) {
-                    let caret = diff.map(caret, Bias::Right);
-                    state.move_to(buffer, caret, false);
-                }
-            }
+            Some((diff, caret)) => land(state, buffer, &diff, caret),
             None => state.insert(buffer, now, "\n"),
         });
     }
@@ -106,19 +101,19 @@ impl EditorView {
     }
 
     /// `edit`'s diff at `parsed_at`, its parse seeded for the version the diff lands at (D10).
-    pub(super) fn seeded(&self, parsed_at: Version, mut edit: ListEdit, cx: &mut App) -> Diff {
-        self.seed(parsed_at, &mut edit, cx);
-        Diff::new(parsed_at, edit.hunks)
-    }
-
-    /// Moves `edit`'s parse into the seed for the version its hunks land at (D10).
-    pub(in crate::editor) fn seed(&self, parsed_at: Version, edit: &mut ListEdit, cx: &mut App) {
+    pub(in crate::editor) fn seeded(
+        &self,
+        parsed_at: Version,
+        edit: ListEdit,
+        cx: &mut App,
+    ) -> Diff {
         let buffer = self.input.buffer();
         let grown: isize = edit.hunks.iter().map(Hunk::growth).sum();
         let len = buffer.read(cx).text().len().saturating_add_signed(grown);
         // No hunks, no lease: `after_edit` would never drop the seed.
         if !edit.hunks.is_empty() {
-            parses::seed(buffer, parsed_at, (mem::take(&mut edit.parsed), len), cx);
+            parses::seed(buffer, parsed_at, (edit.parsed, len), cx);
         }
+        Diff::new(parsed_at, edit.hunks)
     }
 }

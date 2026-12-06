@@ -2,7 +2,7 @@
 
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 use inkra_editor::{EditorState, LogicalMovement};
-use inkra_text::{Bias, Diff};
+use inkra_text::{Bias, Buffer, ByteOffset, Diff};
 
 use super::{InputHost, Markup};
 
@@ -70,15 +70,16 @@ pub(crate) fn backspace<V: InputHost>(view: &mut V, window: &mut Window, cx: &mu
             state.backspace(buffer, now);
         }),
         Markup::Stale => {}
-        Markup::Edit(version, edit) => {
-            let diff = Diff::new(version, edit.hunks);
-            view.edit_buffer(window, cx, |state, buffer, _| {
-                if state.apply_diff(buffer, &diff) {
-                    let caret = diff.map(edit.caret, Bias::Right);
-                    state.move_to(buffer, caret, false);
-                }
-            });
-        }
+        Markup::Edit { diff, caret } => view.edit_buffer(window, cx, |state, buffer, _| {
+            land(state, buffer, &diff, caret);
+        }),
+    }
+}
+
+/// A list edit's `diff` as one step, then its `caret`, an offset before the diff (D9).
+pub(crate) fn land(state: &mut EditorState, buffer: &mut Buffer, diff: &Diff, caret: ByteOffset) {
+    if state.apply_diff(buffer, diff) {
+        state.move_to(buffer, diff.map(caret, Bias::Right), false);
     }
 }
 

@@ -38,7 +38,7 @@ impl InputHost for EditorView {
     }
 
     /// A selection and marked text take the plain key (list editing spec, D5).
-    fn backspace_markup(&mut self, cx: &mut App) -> Markup {
+    fn backspace_markup(&self, cx: &mut App) -> Markup {
         let state = self.input.state();
         if !state.selection().is_empty() || state.marked_range().is_some() {
             return Markup::Plain;
@@ -48,10 +48,13 @@ impl InputHost for EditorView {
             return Markup::Stale;
         };
         let edit = inkra_markdown::remove_markup(buffer.text(), self.markdown(), state.cursor());
-        let Some(mut edit) = edit else {
+        let Some(edit) = edit else {
             return Markup::Plain;
         };
-        self.seed(parsed_at, &mut edit, cx);
-        Markup::Edit(parsed_at, edit)
+        let caret = edit.caret;
+        Markup::Edit {
+            diff: self.seeded(parsed_at, edit, cx),
+            caret,
+        }
     }
 }

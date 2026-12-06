@@ -19,8 +19,7 @@ use gpui::{
     Window,
 };
 use inkra_editor::{EditorState, Selection};
-use inkra_markdown::ListEdit;
-use inkra_text::{Bias, Buffer, ByteOffset, Diff, Utf16Offset, Version};
+use inkra_text::{Bias, Buffer, ByteOffset, Diff, Utf16Offset};
 
 use crate::editor::layout::DocumentLayout;
 use crate::one_line::one_line;
@@ -189,17 +188,13 @@ impl TextInput {
 }
 
 /// What `⌫` does in a host (list editing spec, D5).
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one value per key, moved to the handler and never stored, as `ItemEdit`"
-)]
 pub(crate) enum Markup {
     /// Delete a grapheme.
     Plain,
     /// The parse lags the text: edit nothing (D9).
     Stale,
-    /// The list edit, and the version it was built at.
-    Edit(Version, ListEdit),
+    /// The list edit's diff, and its caret in the text before it.
+    Edit { diff: Diff, caret: ByteOffset },
 }
 
 /// The view that owns a `TextInput`. Two implementers: `EditorView`, `NameField`.
@@ -213,7 +208,7 @@ pub(crate) trait InputHost: Render + Sized {
 
     /// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed. A host that
     /// returns `Edit` has seeded its parse (D10).
-    fn backspace_markup(&mut self, _: &mut App) -> Markup {
+    fn backspace_markup(&self, _: &mut App) -> Markup {
         Markup::Plain
     }
 
