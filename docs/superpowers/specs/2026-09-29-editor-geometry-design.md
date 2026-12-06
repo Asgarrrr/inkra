@@ -2,6 +2,13 @@
 
 Date: 2026-09-29. Status: **built** (As built, at the end).
 
+**Superseded in part, 2026-12-06**, by `2026-12-05-first-frame-design.md`, As built (F1). The
+scroll no longer lives in a `ScrollHandle`, in pixels: the live top, one buffer anchor and a
+`below`, is its truth, and `TextElement` resolves it in prepaint. `top_line` from pixels,
+`text_top`, `viewport_top`, `Resolution::moved`, `reloaded`'s fresh top line and `follow` are
+gone. `Viewport::reveal` no longer scrolls at once: every reveal is a request. `minimal` and
+`center` stay as written here.
+
 A refactor from the architecture review. Behaviour stays identical. A
 keystroke still shapes the note once (`docs/roadmap.md`, Measurements).
 

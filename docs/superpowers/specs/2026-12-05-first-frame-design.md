@@ -1,6 +1,6 @@
 # The first frame shapes one screen
 
-Status: **proposed 2026-12-05**, not built. Red-teamed twice (`R-FIRST-FRAME.md`,
+Status: **proposed 2026-12-05**; F1 built 2026-12-06 (As built), F2 to F4 not built. Red-teamed twice (`R-FIRST-FRAME.md`,
 `R-FIRST-FRAME-2.md`), revised with spikes S-A4, S-A5 and S-A6.
 From the design audit of 2026-12-05: spikes S-A, S-A2 to S-A6, the reviews R-S-A and
 R-FIRST-FRAME, the lane R-MD-DISPLAY and the trial gpui bump. Their reports are untracked, in the
@@ -914,6 +914,46 @@ unmeasured, each settled by a case of the gate harness:
 - A prose line's rows kept beside its anchor (Known limit 3, open question 5).
 
 ## As built
+
+### F1. The live top owns the scroll (2026-12-06)
+
+Built on pinned gpui and the whole-note layout, as the slice says. `Buffer::move_anchor`
+re-points a live slot; `Buffer::anchor_slots` counts every slot taken, for the slot test.
+`Viewport` holds `AnchoredTop` and the waiting `ScrollTo`. `TextElement` is as tall as the
+`div`'s content box and resolves the wheel's delta and the request in prepaint, against this
+frame's layout and height. The text paints at the element's top less the live top's `y`, pixel
+snapped. The `div` keeps its horizontal padding (`theme::EDITOR_PADDING`); its vertical padding
+is the clamp's room: `y` lies in `[-padding, height + padding - viewport]`, or `-padding` when
+the note fits. After the clamp, the anchor stays while `y` falls in its row, so a resize keeps
+the same text on top; otherwise it moves to the start of the row `y` falls in.
+
+Criteria: `a_narrowed_window_keeps_the_top_row_s_text_on_top` and
+`typing_above_the_other_split_keeps_its_top_line` fail on the base and pass;
+`a_thousand_scrolls_take_no_anchor_slot` fails when a scroll takes a new anchor (1002 slots
+against 1). Evidence: the main checkout's `target/audit/2026-12-05/f1/`.
+
+Deviations:
+
+1. **`reloaded` stays, reduced to mapping a waiting `Top` through the diff.** The anchor follows
+   the text by itself; a request made before the reload still holds an offset in the old text.
+   `follow` and the fresh top line are gone.
+2. **Parking goes through `capture`, not the live anchor as is.** A park must honour a waiting
+   request, which the live anchor does not hold yet. The live anchor is forgotten on the swap.
+3. **`overflow_y_hidden`, not `overflow_hidden`.** The same mask; it keeps today's x semantics of
+   `overflow_y_scroll` in taffy, so no width moves.
+4. **The text's bounds stay as tall as the text** (`layout.height()`), not the viewport: hit
+   tests, the IME's `element_bounds` and `last_bounds` keep their meaning.
+5. **An unscrolled capture is `{ 0, -padding }`**, where the old one was `TopLine::default()`,
+   which restored a tall note 16 px scrolled. A session written before holds `below: 0` for an
+   unscrolled tab; it now restores 16 px down, once.
+6. **The wheel clamps in prepaint**, as D5 says; Zed clamps at the event. The page's hitbox is
+   the `div`'s mask, Zed's the editor's hitbox: the same area here.
+7. **`a_reveal_with_no_viewport_height_waits_for_a_frame_with_one` is deleted**: `resolve` runs
+   only in prepaint, with the element's height, so its state cannot arise.
+8. **`is_shaped_from` stays.** D3 removes it with the screen build (F2); F1 keeps the whole-note
+   reuse.
+9. **`Entity::update` on the buffer in prepaint** (Unverified, below) runs in every frame of the
+   suite with no re-entry.
 
 ## Unverified
 

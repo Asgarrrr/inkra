@@ -80,6 +80,10 @@ line.
 
 ### D2. Height is measured, not counted
 
+**Superseded 2026-12-06** by `2026-12-05-first-frame-design.md`, As built (F1). `TextElement` is
+as tall as the editor's area and scrolls its text itself; `request_measured_layout`, the stash
+keyed by width and `Measured` are gone. Prepaint shapes at the width the element was given.
+
 `TextElement::request_layout` computes `line_height * buffer.line_count()`
 today. With wrap, the height depends on the width, which taffy decides. So the
 element uses `window.request_measured_layout` (`window.rs:5060`), as gpui's own
