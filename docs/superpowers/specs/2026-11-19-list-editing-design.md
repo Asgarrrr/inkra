@@ -573,8 +573,10 @@ starts past `1` renumbers from `1`, as D4 does for adopted siblings: it cannot i
 paragraph now above it. An empty first child keeps its number, since it reads as text there anyway
 (D8), so `↩` then `⌫` on `- a|\n  9. ` gives it back (L3'). The removed item's empty descendants are
 transient, as `⇥`'s moved empty items are, so `- a\n- |\n  - \na` gives `- a|\n  - \na`, where
-the `- ` reads as `a`'s setext underline (L3'). An empty fallback item's line marks the empty items
-below it transient too, up to its holder's block end, so `- a\n  - |\n  - ` gives `- a|\n  - `.
+the `- ` reads as `a`'s setext underline (L3'). An empty fallback item's line marks one item
+transient: the empty item whose marker line is right below it, the one item that can become the
+underline once the line goes. So `- a\n  - |\n  - ` gives `- a|\n  - `. An empty item further
+down stays judged, so `z\n- |\na\n\n- ` refuses: `z` and `a` would join (Known limits).
 
 The renumbering deviates from that sentence in two ways (L3'). Where no paragraph stands above the
 list, nothing renumbers: rule 1's first candidate after a blank line, its second candidate, and an
@@ -1457,9 +1459,24 @@ frozen L3 branch's `notes.rs`, extended).
     the first non-blank line past its block is indented code, so the two read as one block, as
     `123) |    x\n    x`. P0a does not compare block identity.
 
-  The predicates are broad: on the same census they also name 258 of 13,701 commits, 168 of them
-  `UnjudgedLine`'s. On a commit, `⌫`'s P0b runs P0a too, so the quoted items and indented code the
-  refusal generators write reach P0a's check. The other `⌫` Known
+  On a commit, `⌫`'s P0b runs P0a too, so the quoted items and indented code the refusal
+  generators write reach P0a's check.
+
+  P0b's reach for `⌫`. On its generators, 1,000 runs of 2,000 cases, it failed once (L3', round
+  14, `03ecad59`): in `    x\n123) |\n    x\n- > q…` the empty item stands between two indented
+  code blocks, the judge refuses their join, and no cause names it, since `IndentedCodeJoins`
+  reads only an item that holds the code. Open. It does not hold beyond the generators. On the xdiff corpus, 245 refusals of a
+  candidate P0a accepts stay unnamed, all in forms the generators cannot write, in four shapes:
+  - 154, a quoted item with a lazy bare marker below it, past no `>`, as `>>* |a\n \t-`;
+  - 59, a line below with a tab in its quote prefix, as ` * |a\n \t>- > q`;
+  - 14, the caret on the inner of two markers on one line, as ` >\t- - |a\n\t-`;
+  - 18, other irregular prefixes and leads, as `   a\n >  - |\n>       1. a`.
+
+  The causes are predicates over the old text, and they are not exact: on the census they hold on
+  258 of 13,701 commits, 168 of them `UnjudgedLine`'s. An over-broad cause can hide a refusal of
+  another cause in the same shape. Next lane's: the generators write those four shapes, and P0b
+  checks each cause's mechanism on the refused candidate's result, so a cause that holds on a
+  commit fails. The other `⌫` Known
   limits are refusals whose every candidate P0a rejects, each pinned in `backspace/refusals.rs`:
   `- \n\n- |\n  c`, `1. |a\n2. b` until L4, and `- |<div>\n- b`. P0a rejects `starts_past_one`'s
   candidate, since `2. b` turns into text, so it needs no variant.
@@ -2112,9 +2129,11 @@ the `list-backspace-hands-over` scene. L4 is not built.
   The red team's older gap, a line that leaves an item in a nested quote, is pinned as a known
   hole (Open question 25).
 - 2026-12-06: L3', the re-check's fixes. The soak of 1,000 runs of 2,000 cases per property found
-  two refusal classes on `⌫`. An empty fallback item's line now marks the empty items below it
-  transient, as an item's removal marks its empty descendants (D5, D8), so the judge commits
-  where the empty item below turns into the underline. Indented code that joins indented code
+  two refusal classes on `⌫`. An empty fallback item's line now marks one item transient, the
+  empty item whose marker line is right below it (D5, D8), so the judge commits where that item
+  turns into the underline. A first version marked every empty item below up to the holder's block
+  end; condition 4 starts past each transient item, so a far empty item hid a join under the line,
+  as in `z\n- |\na\n\n- `. Indented code that joins indented code
   past the item is a new cause, `Limit::IndentedCodeJoins`. `UnjudgedLine`, `OpenBlockAbove` and
   `TextAroundFallback` read narrower causes, each with a negative pin, and P0b for `⌫` runs P0a on
   its commits. The no-heir and parent-heir forms of Open question 25 are pinned.
@@ -2238,7 +2257,9 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
 - From L3': `⌫` on a fallback line under text joins that text with the line right below, a
   paragraph line or a setext heading's text in its quotes that no item opens on:
   `- p\n  - |\n    c` and `>\t- a\n>\t  - |\n>\t    c` would give `- p\n    c`, and
-  `z\n- |\n  a\n- ` would put `a` in `z`'s heading (`Limit::TextAroundFallback`).
+  `z\n- |\n  a\n- ` would put `a` in `z`'s heading (`Limit::TextAroundFallback`). An empty item
+  further down does not change that: `z\n- |\na\n\n- `, `- p\n  - |\n    c\n\n  - ` and
+  `z\n- |\na\n\nb\n\nc\n\n- ` refuse too (D5).
 - From L3': a block the removed item ends would take the lines below once the item goes, where no
   previous sibling takes the block and ends where the item did: an open fence, as
   `- |~~~\n```\nx\n````, or an HTML block, as `- |a\n  <div>\n<div>` (`Limit::OpenBlockAbove`).
@@ -2246,8 +2267,20 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   merge.
 - From L3': indented code the removed item ends with joins indented code past its block, as
   `123) |    x\n    x` would give one block (`Limit::IndentedCodeJoins`). Condition 4 sees the
-  second block go. Indented code above the removed item joins too, and the judge commits that:
-  `    x\n-     |x` gives `    x\n|    x`, since condition 4 starts past the removed item.
+  second block go. The limit reads the old text alone, so it is not exact. On
+  `> 123) |    x\n    y` the judge commits `> |    x\n    y`: the quoted code and the code past
+  the quote stay two blocks, and the limit still names the input. On
+  `123) |a\n     - b\n\n           x\n\n    y` at 5 the judge refuses, since `y` turns into `b`'s
+  paragraph, and the limit names it for a join that does not happen. P0a rejects that candidate,
+  so P0b's verdict holds either way.
+- From L3': nothing above the removed item is judged, so a line that keeps its kind may join a
+  block above it. Condition 4 starts past the removed item, and P0a compares no block identity.
+  The judge commits each of these joins: indented code into indented code, `    x\n-     |x`
+  gives `    x\n|    x`; code into an open fence above, `- ```\n  x\n-     |y` gives
+  `- ```\n  x\n  |    y`, where `y` becomes a line of the fence; HTML into HTML,
+  `- <div>\n- |<p>` gives `- <div>\n  |<p>`, one HTML block; an item's text into a paragraph,
+  `p\n- |a` gives `p\n|a`. A change of kind refuses: `p\n- |=` would turn `p` into a heading, and
+  `- ```\n- |a` would turn `a` into code; P0a rejects both candidates. Open question 26.
 - From L3': on a line of blanks and `>`s alone, with a tab among them, the removal's shift reads
   the tab anew, so the line can change its quotes or its kind, as `> - |a\n>   >\t  >` would. P0a
   judges no such line, and none that turns into a fallback line, as `  >     - ` below
@@ -2531,4 +2564,11 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     condition 3 count gutter items alone, so they do not see it, and `⌫` commits it where tabs
     shift columns, with a sibling heir, a parent heir or none (Known limits, both `known_hole_`
     pins in `backspace/tests.rs`). Counting every item that
-    holds a kept line, gutter or not, would probably close it in both. Open: the next lane's.
+    holds a kept line, gutter or not, would probably close it in both. Open: the next lane's,
+    "judge reach": non-gutter holders in condition 3 and P0a, block identity above the removed
+    item (Open question 26), and P0b's generators and mechanisms (Tests, P0b).
+26. **Same-kind joins of code** (for the owner). `⌫` refuses the forward join, where the removed
+    item's indented code would join indented code below, as `123) |    x\n    x`
+    (`Limit::IndentedCodeJoins`). It commits the upward join, where its code joins indented code
+    above, as `    x\n-     |x` gives `    x\n|    x` (Known limits). Recommendation: keep both
+    until the next lane gives same-kind joins one rule.
