@@ -14,8 +14,8 @@ fn backspace_removes_an_empty_item_with_its_line(cx: &mut TestAppContext) {
     assert_eq!(state(&window, &mut cx), ("- a".to_owned(), 3..3, false));
 }
 
-/// Each row: the note, the caret, the text and caret after `backspace`, and the caret after
-/// `cmd-z`: an edit of one hunk puts it back where it was (D9).
+/// Each row: the note, the caret, and the text and caret after `backspace`. `cmd-z` gives the note
+/// and the caret back: an edit of one hunk puts the caret back where it was (D9).
 #[gpui::test]
 fn cmd_z_undoes_backspace_in_one_step(cx: &mut TestAppContext) {
     for (note, from, removed, landed) in [

@@ -50,8 +50,9 @@ pub(super) struct Plan {
     /// the lines below it (J1 amendment 1).
     pub(super) opened: Vec<ByteOffset>,
     /// Old empty items that may read as no item until text arrives: each one a `⇥` or `⇧⇥` batch
-    /// moves, a moved item's descendants and the siblings `⇧⇥` adopts included, since the move can
-    /// leave it under a paragraph (D4, D8).
+    /// moves, a moved item's descendants and the siblings `⇧⇥` adopts included, and the
+    /// descendants of an item `⌫` removes, since the edit can leave it under a paragraph (D4, D5,
+    /// D8).
     pub(super) transient: ByItem<usize>,
 }
 

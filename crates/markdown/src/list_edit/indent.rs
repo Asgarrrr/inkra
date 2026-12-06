@@ -152,8 +152,8 @@ pub(super) fn block_end(doc: Doc<'_>, end: usize) -> usize {
     items.partition_point(|item| item.marker.get() < end)
 }
 
-/// Marks each empty item of `items`, which the batch moves, transient: a move can leave it under a
-/// paragraph, where it reads as no item until text arrives (D8).
+/// Marks each empty item of `items`, which the batch moves or whose ancestor it removes, transient:
+/// the edit can leave it under a paragraph, where it reads as no item until text arrives (D8).
 pub(super) fn mark_empty(doc: Doc<'_>, items: Range<usize>, batch: &mut Batch) {
     for at in items.filter(|&at| empty_line(doc, at).is_some()) {
         batch.transient(at);
