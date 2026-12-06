@@ -1433,9 +1433,9 @@ frozen L3 branch's `notes.rs`, extended).
     quote, or inside its code indent;
   - `splits_fence`: `↩` splits a fence's run, or a line whose rest, read alone, opens a fence;
   - `uninterruptible_below`: D5's rule 3 leaves text that an empty item, or a list past `1`,
-    right below cannot interrupt;
+    right below cannot interrupt; on L3' the empty item's case commits (Known limits);
   - `lazy_under_deeper`: D5's rule 1 gives a held line to an item whose paragraph it would
-    continue lazily;
+    continue lazily; on L3' it commits (Known limits);
   - until L4 only, `starts_past_one`: after the removal, the removed item's next sibling starts
     past `1` under text.
 
@@ -2040,6 +2040,10 @@ are not built.
   appends to parse, so a blank line at the note's end is no item's, as D1 reads it. P0b's blind
   spot to a wrong candidate the judge refuses is recorded (Open question 20), and so are
   irregular quote prefixes (Open question 21).
+- 2026-12-06: L3', `⌫` on the judge. Two of L3's Known limits commit now. `uninterruptible_below`
+  with an empty item below commits through D8's exemption: the text reads as a setext heading over
+  the bare marker until that item gets text. `lazy_under_deeper` takes rule 1's second candidate,
+  which keeps the line blank.
 
 ## Deviations
 
@@ -2149,10 +2153,13 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   as `- a\n- |\nz` does. Rule 1's second candidate keeps the line blank instead (D5).
 - From L3: an empty sibling above a blank line neither gives nor takes held lines, so
   `- \n\n- |\n  c` would leave `c` a paragraph (`empty_sibling_above_blank`).
-- From L3: D5's rule 3 would leave text that an empty item or a list past `1` below cannot
-  interrupt, as `- |b\n  - \n  - c`, where `b` reads as a heading (`uninterruptible_below`).
-- From L3: a held line D5's rule 1 moves under a deeper paragraph would continue it lazily
-  (`lazy_under_deeper`).
+- From L3, gone on L3': D5's rule 3 leaves text that an empty item below cannot interrupt, as
+  `- |b\n  - \n  - c`, which gives `|b\n- \n- c`. The parse reads `b` over the bare `- ` as a
+  setext heading, as D8's first reading says, until the item gets text; the judge's one exemption
+  accepts it, and so does P0a (`text_over_an_empty_item_commits_through_the_d8_exemption`).
+- From L3, gone on L3': a held line D5's rule 1 moves under a deeper paragraph would continue it
+  lazily. Rule 1's second candidate keeps the line blank, so `- a\n  - b\n- |\n  c` gives
+  `- a\n  - b\n|\n  c` (`a_held_line_under_a_deeper_paragraph_takes_the_blank_line`).
 - From L3, until L4: a removal that leaves the next sibling starting past `1` under text, as
   `1. |a\n2. b` (`starts_past_one`). L4 renumbers it, and the limit goes.
 - From J1's review, on fallback lines (D8):

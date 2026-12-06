@@ -150,6 +150,26 @@ fn p0a_judges_neither_line_a_backspace_joins() {
     assert_eq!(first_holding(doc, [candidate]), None);
 }
 
+/// L3's `uninterruptible_below` commits: `b` over the bare `- ` reads as a setext heading until that
+/// item gets text, which D8's exemption accepts.
+#[test]
+fn text_over_an_empty_item_commits_through_the_d8_exemption() {
+    let text = "- b\n  - \n  - c";
+    let edit = backspace_at(text, 2).expect("a commit");
+    assert_eq!(edited(text, &edit), ("b\n- \n- c".to_owned(), 0));
+    committed(text, 2, &edit).unwrap();
+}
+
+/// L3's `lazy_under_deeper` commits: rule 1's second candidate keeps the line blank, so `c` stays
+/// `a`'s paragraph instead of continuing `b`'s.
+#[test]
+fn a_held_line_under_a_deeper_paragraph_takes_the_blank_line() {
+    let text = "- a\n  - b\n- \n  c";
+    let edit = backspace_at(text, 12).expect("a commit");
+    assert_eq!(edited(text, &edit), ("- a\n  - b\n\n  c".to_owned(), 10));
+    committed(text, 12, &edit).unwrap();
+}
+
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
     remove_markup(text, &parse(text), ByteOffset::new(at))
 }
