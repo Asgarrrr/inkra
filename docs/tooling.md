@@ -98,8 +98,27 @@ the local install together, after `check.sh` is green.
 
 ## Build profiles
 
-`Cargo.toml` has no `[profile]`: neither candidate measured on 2026-11-10 made
-`check.sh` faster. Each config got 3 timed runs, cache warm. "no-op" changes
+`[profile.dev.package."*"] opt-level = 1` compiles every dependency, gpui included,
+with optimizations; the workspace crates stay at `opt-level = 0`. The test profile
+inherits it. Measured on 2026-12-06, each config on a fresh target dir, machine loaded:
+
+| config | cold `cargo test --no-run` (s) | touch, rebuild (s) | `cargo test --workspace` run (s) |
+|---|---|---|---|
+| default | 42 | 4–5 | 88, 89 |
+| dependencies `opt-level = 1` | 59 | 3–5 | 22, 29 |
+| dependencies `opt-level = 2` | 71 | 3–5 | 21 |
+| dependencies `debug = false` | 51 | 4–5 | 86 |
+
+- The suite's time was in one test, `only_the_first_thousand_sources_are_read`: 54 s of
+  the 88. It draws the backlinks panel's 1001 rows once per landed batch, and the
+  profile shows unoptimized taffy and gpui layout. Optimizing the dependencies cuts
+  that work, not the tests' logic: overflow checks and debug assertions are unchanged.
+- The cold build pays ~17 s once per target dir; an edit cycle rebuilds no dependency.
+  `opt-level = 2` adds 12 s more for no gain.
+- Backtraces into gpui may lose inlined frames; our own frames are unoptimized.
+
+Earlier, on 2026-11-10, neither candidate below made `check.sh` faster. Each config
+got 3 timed runs, cache warm. "no-op" changes
 nothing; "touch" touches `crates/text/src/lib.rs` first, an edit cycle.
 
 | config | no-op (s) | touch (s) |

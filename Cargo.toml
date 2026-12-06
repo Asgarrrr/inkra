@@ -40,3 +40,7 @@ allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
+
+# Dependencies only; the workspace stays at opt-level 0. See docs/tooling.md.
+[profile.dev.package."*"]
+opt-level = 1
