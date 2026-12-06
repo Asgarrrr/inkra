@@ -20,19 +20,22 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
     let line = doc.line_at(caret);
     let Some(item) = line.item() else {
         // An empty fallback item's line goes, as rule 1's first candidate (D8).
-        let empty = (!line.in_code()).then(|| line.empty_fallback()).flatten()?;
-        return (caret == empty.text_start)
-            .then(|| first_holding(doc, [line_goes(&line, Batch::default())]))
-            .flatten();
+        if line.in_code() {
+            return None;
+        }
+        let empty = line.empty_fallback()?;
+        if caret != empty.text_start {
+            return None;
+        }
+        return first_holding(doc, [line_goes(&line, Batch::default())]);
     };
     if caret != line.text_start() {
         return None;
     }
-    let items = &markdown.structure.items;
-    let marker = items[item].marker.get();
     if line.is_blank_past(caret) {
-        return empty_marker_line(&line, item, marker);
+        return empty_marker_line(&line, item);
     }
+    let marker = markdown.structure.items[item].marker.get();
     if let Some(task) = markdown.task_at(ByteOffset::new(line.range.start)) {
         // Text follows the box, so a blank does too (rule 2).
         let gone = task.checkbox.start.get()..task.checkbox.end.get() + 1;
@@ -57,9 +60,10 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
 
 /// Rule 1: an empty marker line goes, its held lines to the item above. On its parent's marker
 /// line, its marker alone goes, its lines to the parent (L2 amendment 1).
-fn empty_marker_line(line: &Line<'_>, item: usize, marker: usize) -> Option<ListEdit> {
+fn empty_marker_line(line: &Line<'_>, item: usize) -> Option<ListEdit> {
     let doc = line.doc;
     let items = &doc.markdown.structure.items;
+    let marker = items[item].marker.get();
     let parent = items[item].parent();
     if let Some(parent) = parent
         .filter(|&parent| line_start(doc.text, items[parent].marker.get()) == line.range.start)
