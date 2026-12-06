@@ -202,9 +202,12 @@ an outside save landing between the read and the rename (milliseconds) is replac
 
 A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
 shows only the notices the last read did not have. A notice's text names its file, its key and
-its cause, so equal text is the same fault read again; no notice holds two faults. At launch and ⌘O the last read is none, so
-every fault speaks. A fault that goes away and comes back speaks again. A dismissed notice stays
-dismissed, and another notice stays, while the files under `.inkra/` keep changing.
+its cause, so equal text is the same fault read again. No notice holds two faults: the banner
+shows one fault, the first of those the last read did not have. The read's other faults wait.
+The next one shows when the banner is dismissed, or when a reload fixes the fault it shows.
+A waiting fault that a reload fixes never shows. At launch and ⌘O the last read is none, so every fault
+speaks, one after another. A fault that goes away and comes back speaks again. A dismissed
+notice stays dismissed, and another notice stays, while the files under `.inkra/` keep changing.
 
 ## Deviations from Zed
 
@@ -230,7 +233,7 @@ The code (merged 2026-11-05, #94 and #88–#93, then #100) differs from the text
 - `follows_system` lives in the Global.
 - `install` replaces `apply`, and it pins the window appearance.
 - `parse_color` is stricter than `Rgba::try_from`.
-- Several notices join with "; ".
+- A read's notices show one at a time (Errors); until 2026-12, they joined with "; " on one banner.
 - A root `Rescan` also reloads the config.
 - `SettingsStore` (`settings.rs`) is a plain struct on `AppShell`. It holds the file's last
   read and the adopted settings. A reload changes a field only where the file changed (a

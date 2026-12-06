@@ -196,14 +196,14 @@ fn adopt_changes_only_what_the_file_changed() {
     // As `pick` does.
     store.adopted.theme = light.clone();
 
-    store.adopt(clean(last()));
+    store.adopt(clean(last()), None);
     assert_eq!(store.adopted().theme, light, "a stale or broken read");
 
     let switched = Settings {
         features: switches(&[("x", true)]),
         ..last()
     };
-    store.adopt(clean(switched.clone()));
+    store.adopt(clean(switched.clone()), None);
     assert_eq!(store.adopted().features, switched.features);
     assert_eq!(store.adopted().theme, light, "another key's edit");
 
@@ -211,14 +211,17 @@ fn adopt_changes_only_what_the_file_changed() {
         theme: light.clone(),
         ..switched
     };
-    store.adopt(clean(echo.clone()));
+    store.adopt(clean(echo.clone()), None);
     assert_eq!(*store.file(), echo);
     assert_eq!(*store.adopted(), echo);
 
-    store.adopt(clean(Settings {
-        theme: Chosen::default(),
-        ..echo
-    }));
+    store.adopt(
+        clean(Settings {
+            theme: Chosen::default(),
+            ..echo
+        }),
+        None,
+    );
     assert_eq!(store.adopted().theme, Chosen::default(), "the file's theme");
 }
 

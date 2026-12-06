@@ -110,6 +110,9 @@ impl AppShell {
                         .debug_selector(|| "notice-dismiss".into())
                         .on_click(cx.listener(|shell, _, _, cx| {
                             shell.notice = None;
+                            if let Some(fault) = shell.settings.next_fault() {
+                                shell.show_notice(fault, None, cx);
+                            }
                             cx.notify();
                         })),
                 ),
