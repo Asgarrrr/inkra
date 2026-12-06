@@ -154,14 +154,14 @@ fn block_end(doc: Doc<'_>, end: usize) -> usize {
 
 /// Marks each empty item of `items`, which the batch moves, transient: a move can leave it under a
 /// paragraph, where it reads as no item until text arrives (D8).
-fn mark_empty(doc: Doc<'_>, items: Range<usize>, batch: &mut Batch) {
+pub(super) fn mark_empty(doc: Doc<'_>, items: Range<usize>, batch: &mut Batch) {
     for at in items.filter(|&at| empty_line(doc, at).is_some()) {
         batch.transient(at);
     }
 }
 
 /// Item `at`'s marker line, when it holds no text past its item part.
-fn empty_line(doc: Doc<'_>, at: usize) -> Option<Line<'_>> {
+pub(super) fn empty_line(doc: Doc<'_>, at: usize) -> Option<Line<'_>> {
     let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
     (line.item() == Some(at) && line.is_blank_past(line.text_start())).then_some(line)
 }

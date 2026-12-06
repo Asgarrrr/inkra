@@ -1,12 +1,10 @@
 //! `⌫` at a marker line's text start: one step of list markup goes, and the item's lines go where
 //! its text goes (list editing spec, D5, D7, D8).
 
-use std::ops::Range;
-
 use inkra_text::ByteOffset;
 
 use super::check::{Candidate, Plan, first_holding};
-use super::indent::adopt;
+use super::indent::{adopt, empty_line, mark_empty};
 use super::plans::Batch;
 use super::{Doc, Kind, Line, ListEdit, hunk};
 use crate::Markdown;
@@ -119,9 +117,10 @@ fn line_above_is_blank(line: &Line<'_>) -> bool {
         .is_none_or(|end| line.doc.line_at(end).is_blank())
 }
 
-/// Item `item` removed, `heir` taking its held lines at the indent `to` (D5, D7). When
-/// `renumbers`, a child list right below its marker line that does not go on a list of the heir's
-/// restarts at `1`: it now follows text, which a list past `1` cannot interrupt.
+/// Item `item` removed, `heir` taking its held lines at the indent `to`, its empty descendants
+/// transient (D5, D7, D8). When `renumbers`, a child list right below its marker line that does
+/// not go on a list of the heir's restarts at `1`: it now follows text, which a list past `1`
+/// cannot interrupt. An empty first child keeps its number: it reads as text there anyway (D8).
 fn hand_over(
     line: &Line<'_>,
     item: usize,
@@ -134,17 +133,18 @@ fn hand_over(
     let mut batch = Batch::default();
     batch.remove(item, heir);
     batch.lines(line.held(item), by);
+    let block = items.partition_point(|at| at.marker < items[item].end);
+    mark_empty(doc, item + 1..block, &mut batch);
     let below = line.below().next().map(|below| below.range.start);
     let child = item + 1;
     let right_below = items.get(child).is_some_and(|first| {
         first.parent() == Some(item)
             && Some(line_start(doc.text, first.marker.get())) == below
             && doc.is_gutter_item(child)
+            && empty_line(doc, child).is_none()
     });
     if renumbers && right_below && !joins_heirs_list(doc, heir, item, child) {
-        let block = items.partition_point(|at| at.marker < items[item].end);
-        let siblings: Range<usize> = child..block;
-        adopt(doc, siblings, (heir, None), (to, by), &mut batch);
+        adopt(doc, child..block, (heir, None), (to, by), &mut batch);
     }
     batch
 }
@@ -169,5 +169,9 @@ fn candidate(hunks: Vec<inkra_text::Hunk>, caret: usize, plan: Plan) -> Candidat
     }
 }
 
+#[cfg(test)]
+mod properties;
+#[cfg(test)]
+mod refusals;
 #[cfg(test)]
 mod tests;

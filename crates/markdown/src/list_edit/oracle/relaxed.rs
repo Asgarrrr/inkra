@@ -5,7 +5,10 @@
 use inkra_text::Hunk;
 
 use super::leaves::kept_lines;
-use super::{Read, blocks, containers, is_fallback_line, line_start, oracle, text_starts};
+use super::{
+    Read, blocks, containers, is_fallback_line, line_start, oracle, parent, previous_sibling,
+    text_starts,
+};
 use crate::ListEdit;
 use crate::testing::landing;
 
@@ -160,16 +163,13 @@ pub(in crate::list_edit) fn holders_kept(
         {
             continue;
         }
-        let holder = items
-            .iter()
-            .filter(|item| {
+        let holder = (0..items.len())
+            .filter(|&at| {
+                let item = &items[at];
                 item.gutter && line_start(text, item.marker) <= start && start < item.end
             })
-            .max_by_key(|item| item.depth);
-        let meant = holder.map_or(0, |item| {
-            let at = want.iter().rposition(|meant| meant.marker == item.marker);
-            at.map_or(item.depth + 1, |at| read[at].0 + usize::from(!read[at].1))
-        });
+            .max_by_key(|&at| items[at].depth);
+        let meant = holder.map_or(0, |at| held_by(&items, (want, &read), at));
         let (quotes, _) = containers(text, start);
         let got = containers(new, to);
         if got != (quotes, meant) {
@@ -180,4 +180,19 @@ pub(in crate::list_edit) fn holders_kept(
         }
     }
     Ok(())
+}
+
+/// How many items are meant to hold a line item `at` holds: one past its meant depth, none where it
+/// reads a fallback. An item `want` lacks, one `⌫` removes, gives its lines to its previous
+/// sibling, else its parent (D5).
+fn held_by(items: &[Read], (want, read): (&[Read], &[(usize, bool)]), at: usize) -> usize {
+    match want
+        .iter()
+        .rposition(|meant| meant.marker == items[at].marker)
+    {
+        Some(meant) => read[meant].0 + usize::from(!read[meant].1),
+        None => previous_sibling(items, at)
+            .or_else(|| parent(items, at))
+            .map_or(0, |heir| held_by(items, (want, read), heir)),
+    }
 }

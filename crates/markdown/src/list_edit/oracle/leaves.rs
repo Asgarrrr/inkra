@@ -177,7 +177,8 @@ pub(in crate::list_edit) fn text_starts(text: &str) -> Vec<usize> {
 }
 
 /// Each line of `text` with text past its blanks and `>`s that the edit keeps whole: no hunk writes
-/// on it past them, and none splits it, writing a line break past its start (D10, P0a).
+/// on it past them, none splits it, writing a line break past its start, and none joins it,
+/// removing the line break at either end (D10, P0a).
 pub(in crate::list_edit) fn kept_lines(
     text: &str,
     edit: &ListEdit,
@@ -201,7 +202,7 @@ pub(in crate::list_edit) fn kept_lines(
 
 /// Every non-blank line kept whole, the caret's included, keeps its leaf kind, with the D8
 /// exemption's reading: a fallback line is left out where the result reads one too. A line the
-/// edit splits is not judged, neither its head nor its tail (D10, P0a).
+/// edit splits or joins is not judged, neither its head nor its tail (D10, P0a).
 pub(in crate::list_edit) fn kinds_kept(
     text: &str,
     caret: usize,
@@ -234,6 +235,37 @@ pub(in crate::list_edit) fn kinds_kept(
         }
     }
     Ok(())
+}
+
+/// The caret's line keeps its leaf kind where the edit keeps its last byte and the caret stands
+/// before it: `⌫` writes before the text, which the line keeps (D5, P0a).
+pub(in crate::list_edit) fn text_kind_kept(
+    text: &str,
+    caret: usize,
+    edit: &ListEdit,
+    new: &str,
+) -> Result<(), String> {
+    let line = line_start(text, caret);
+    let Some(last) = last_byte(text, line).filter(|&last| last >= caret) else {
+        return Ok(());
+    };
+    if edit
+        .hunks
+        .iter()
+        .any(|hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last))
+    {
+        return Ok(());
+    }
+    let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(new));
+    transient(text, &oracle(text).0, &mut old_blocks);
+    transient(new, &oracle(new).0, &mut new_blocks);
+    let to = line_start(new, landing(edit, last));
+    if line_kind(text, &old_blocks, line) == line_kind(new, &new_blocks, to) {
+        return Ok(());
+    }
+    Err(format!(
+        "the caret's line of {text:?} at {caret} gave {new:?}: its leaf kind changed"
+    ))
 }
 
 /// Whether `line`, past its blanks, is a list marker and nothing else.

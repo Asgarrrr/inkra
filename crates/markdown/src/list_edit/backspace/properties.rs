@@ -1,0 +1,174 @@
+//! Properties of `⌫` at a marker line's text start over generated notes, checked against the
+//! pulldown-cmark oracle (list editing spec, Tests: P0a).
+
+use inkra_text::ByteOffset;
+use proptest::prelude::*;
+
+use super::remove_markup;
+use crate::list_edit::check::{Candidate, Plan, Removed, first_holding};
+use crate::list_edit::oracle::{
+    Read, blocks, caret_item, containers, holders_kept, is_empty_item, is_fallback_line,
+    kinds_kept, oracle, parent, previous_sibling, quotes_kept, relaxed, subtree, text_kind_kept,
+    text_starts,
+};
+use crate::list_edit::{Doc, hunk, notes};
+use crate::spans::{line_end, line_start};
+use crate::testing::{apply, edited, landing};
+use crate::{ListEdit, parse};
+
+/// The text start of the line holding `at`, where `⌫` acts: past its markers, or a fallback
+/// item's.
+fn text_start(text: &str, at: usize) -> usize {
+    let markdown = parse(text);
+    let line = Doc {
+        text,
+        markdown: &markdown,
+    }
+    .line_at(at);
+    if line.item().is_some() {
+        return line.text_start();
+    }
+    line.empty_fallback().map_or(at, |empty| empty.text_start)
+}
+
+/// The item `⌫` at `at` removes: the one that opens on the caret's line, but on a fallback line or
+/// at a task's box, which leave the items. `Err` when no item opens there.
+fn removed(text: &str, items: &[Read], at: usize) -> Result<Option<usize>, ()> {
+    let line = line_start(text, at);
+    if is_fallback_line(text, items, (&blocks(text), &text_starts(text)), line) {
+        return Ok(None);
+    }
+    let item = caret_item(text, items, line)
+        .filter(|&item| line_start(text, items[item].marker) == line)
+        .ok_or(())?;
+    let task = !is_empty_item(text, items, item) && text[items[item].marker..at].contains('[');
+    Ok((!task).then_some(item))
+}
+
+/// The items `⌫` at `at` means: the removed item gone, its descendants up one level when it has no
+/// previous sibling (D5). `None` when no item opens on the caret's line.
+fn meant(text: &str, at: usize) -> Option<Vec<Read>> {
+    let (items, _) = oracle(text);
+    let Some(item) = removed(text, &items, at).ok()? else {
+        return Some(items);
+    };
+    let mut want = items.clone();
+    if previous_sibling(&items, item).is_none() {
+        for read in &mut want[item + 1..subtree(&items, item).end] {
+            read.depth -= 1;
+        }
+    }
+    want.remove(item);
+    Some(want)
+}
+
+/// The caret's text, where the edit keeps it, keeps its quotes and goes to the removed item's heir:
+/// its previous sibling, else its parent (D5).
+fn text_held(text: &str, at: usize, edit: &ListEdit, new: &str) -> Result<(), TestCaseError> {
+    let rest = &text[at..line_end(text, at)];
+    let Some(last) = rest.rfind(|c: char| !c.is_whitespace()).map(|len| at + len) else {
+        return Ok(());
+    };
+    let gone =
+        |hunk: &inkra_text::Hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last);
+    let (items, _) = oracle(text);
+    let Ok(Some(item)) = removed(text, &items, at) else {
+        return Ok(());
+    };
+    if edit.hunks.iter().any(gone) {
+        return Ok(());
+    }
+    let heir = previous_sibling(&items, item).or_else(|| parent(&items, item));
+    let meant = heir.map_or(0, |heir| items[heir].depth + 1);
+    let (quotes, _) = containers(text, line_start(text, at));
+    let to = line_start(new, landing(edit, last));
+    prop_assert_eq!(
+        containers(new, to),
+        (quotes, meant),
+        "the caret's text of {:?} at {} gave {:?}",
+        text,
+        at,
+        new
+    );
+    Ok(())
+}
+
+/// P0a: `edit.parsed` is the parse of the result, every kept line and the caret's text keep their
+/// leaf kind, their quotes and their meant holder, and the items read as `⌫` means them (D10, R1
+/// and R2).
+fn committed(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> {
+    let (new, _) = edited(text, edit);
+    prop_assert!(
+        edit.parsed == parse(&new),
+        "{:?} at {} gave {:?}: a stale parse",
+        text,
+        at,
+        new
+    );
+    kinds_kept(text, at, edit, &new).map_err(TestCaseError::fail)?;
+    text_kind_kept(text, at, edit, &new).map_err(TestCaseError::fail)?;
+    let Some(want) = meant(text, at) else {
+        return Err(TestCaseError::fail(format!(
+            "{text:?} at {at} meant nothing and gave {new:?}"
+        )));
+    };
+    let new = apply(text, &edit.hunks);
+    text_held(text, at, edit, &new)?;
+    relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
+    quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
+    holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
+}
+
+/// After `⌫` removes the `\n` before an empty marker line, P0a judges neither line it joins: a
+/// candidate that turns the heading above into text passes it, and the judge refuses it.
+#[test]
+fn p0a_judges_neither_line_a_backspace_joins() {
+    let text = "#\n- a";
+    let joined = ListEdit {
+        hunks: vec![hunk(1..4, String::new())],
+        caret: ByteOffset::new(1),
+        parsed: parse("#a"),
+    };
+    assert_eq!(kinds_kept(text, 4, &joined, "#a"), Ok(()));
+    let markdown = parse(text);
+    let candidate = Candidate {
+        hunks: joined.hunks,
+        caret: joined.caret,
+        plan: Plan {
+            removed: [Removed {
+                item: 0,
+                heir: None,
+            }]
+            .into(),
+            ..Plan::default()
+        },
+    };
+    let doc = Doc {
+        text,
+        markdown: &markdown,
+    };
+    assert_eq!(first_holding(doc, [candidate]), None);
+}
+
+fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
+    remove_markup(text, &parse(text), ByteOffset::new(at))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 4096,
+        max_local_rejects: 4096,
+        ..ProptestConfig::with_cases(2000)
+    })]
+
+    #[test]
+    fn backspace_commits_the_structure_it_means(
+        (text, at) in notes::case_with_blocks(),
+        start in any::<bool>(),
+    ) {
+        let at = if start { text_start(&text, at) } else { at };
+        if let Some(edit) = backspace_at(&text, at) {
+            committed(&text, at, &edit)?;
+        }
+    }
+}

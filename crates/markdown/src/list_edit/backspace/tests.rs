@@ -66,6 +66,7 @@ fn an_empty_marker_lines_held_lines_go_to_the_item_above() {
         ("1.   a\n2. |\n   - c", "1.   a|\n     - c"),
         ("> - a\n> - |\n>   - c", "> - a|\n>   - c"),
         ("- a\n- |\n  ```\n  x\n  ```", "- a|\n  ```\n  x\n  ```"),
+        ("- a\n- |\n  - \na", "- a|\n  - \na"),
     ]);
 }
 
@@ -80,6 +81,7 @@ fn an_ordered_child_list_under_text_renumbers_from_one() {
         ("- a\n- |\n  9. c\n  10. d", "- a|\n  1. c\n  2. d"),
         ("- a\n- |\n  10. c\n      x", "- a|\n  1. c\n     x"),
         ("- a\n\n- |\n  3. c", "- a\n|\n  3. c"),
+        ("- a\n- |\n  9. ", "- a|\n  9. "),
     ]);
 }
 
