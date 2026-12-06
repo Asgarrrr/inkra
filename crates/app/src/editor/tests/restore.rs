@@ -112,6 +112,38 @@ fn a_wheel_captured_before_its_frame_restores_where_it_scrolled(cx: &mut TestApp
     assert_eq!(top, px(28. * 130.));
 }
 
+/// The capture lands the wheel as the frame would: at the start, not 300 px above it.
+#[gpui::test]
+fn a_wheel_above_the_start_captured_before_its_frame_is_the_start(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &tall_document());
+    cx.run_until_parked();
+
+    let view = window
+        .update(&mut cx, |view, _, cx| {
+            view.viewport.request(ScrollTo::By(px(-300.)));
+            view.view_state(cx)
+        })
+        .unwrap();
+
+    assert_eq!(view.top, TopLine::START);
+}
+
+/// Past the end, the capture keeps `below` within a row (first-frame spec, D2); the restore's end
+/// clamp lands it where the frame would have.
+#[gpui::test]
+fn a_wheel_past_the_end_captured_before_its_frame_stays_within_a_row(cx: &mut TestAppContext) {
+    let (window, mut cx) = scrolled(cx);
+
+    let view = window
+        .update(&mut cx, |view, _, cx| {
+            view.viewport.request(ScrollTo::By(px(100_000.)));
+            view.view_state(cx)
+        })
+        .unwrap();
+
+    assert!(view.top.below() >= px(0.) && view.top.below() < px(geometry::LINE_HEIGHT));
+}
+
 /// A restore onto the bound buffer, as a back step or a tab switch on one note ends, re-points the
 /// live top's anchor (first-frame spec, D2).
 #[gpui::test]
