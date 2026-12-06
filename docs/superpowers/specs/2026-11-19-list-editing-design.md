@@ -1902,6 +1902,19 @@ are not built.
   the plan and an edit with no hunks for `⇥` and `⇧⇥`, and mark what J2, L3' and L4 add. Open
   question 13 records that the join commits unnamed since the simplification. Amendments carry
   their slice, and decisions other than 2026-11-19's their date (Citations).
+- 2026-12-05: J2, `⇥` and `⇧⇥` through the judge (design audit 2026-12-05). The 1,481 `⇧⇥` breaks
+  P0a found on 60,000 varied notes were the oracle's: it read a D8 fallback line as no item. With
+  the fallback meaning, a lazy `>` read as text, an absent item's children one level up, every
+  quote opener kept and every kept line's holder checked, the oracle finds none. On those notes,
+  every caret: `⇥` 34,015 → 34,194 edits, 6,572 → 6,393 refusals; `⇧⇥` 141,844 → 143,574 edits,
+  18,239 → 17,990 refusals, 1,481 → 0 breaks. Of 2,094 refusals no known limit named on 20,000
+  `fallback_case` notes, three causes were rules (each moved empty item is transient, condition 4
+  starts past a transient item's lines, R1's join stops at a block between) and four are Known
+  limits with a P0b predicate each; none is left. S-E's harness: no `↩` row changes, and 554
+  `⇧⇥` rows go from no hunks to an edit, 176 of which it flags, all a transient item its oracle
+  reads without D8. On 105 of the 108 docs, 312 of 6,744 item lines sampled, both ends, both
+  keys: 336 presses apply, none refuses, none breaks. Bench at 500 KB, the quietest run:
+  `⇥` 5.24 → 5.29 ms with a 5.50 ms parse, so the check stays under 0.5 ms.
 
 ## Deviations
 
