@@ -3,12 +3,12 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Parser};
+use pulldown_cmark::{Event, Parser, Tag};
 
 use super::leaves::{Block, blocks, last_byte, line_kind};
 use super::{
-    Read, caret_item, empty_line_above_blank, is_empty_item, is_fallback_line, line_end,
-    line_start, oracle, previous_sibling, subtree,
+    Read, caret_item, containers, empty_above_blank, empty_line_above_blank, is_empty_item,
+    is_fallback_line, line_end, line_start, oracle, parent, previous_sibling, subtree,
 };
 use crate::cmark::options;
 
@@ -51,10 +51,26 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
     let line = line_start(text, at);
     let fallback = is_fallback_line(text, &items, &blocks, line);
     if key == Key::Enter {
+        // D3's `↩` on a nested empty item, a fallback item's included, moves it as `⇧⇥` does: the
+        // item would take the lines past the blank line. On a top-level one it ends the item, so
+        // the line past the blank line goes into the item above.
+        let opening = items
+            .iter()
+            .rposition(|item| line_start(text, item.marker) == line);
+        let takes = opening.is_some_and(|at| {
+            empty_above_blank(text, &items, at)
+                && match parent(&items, at) {
+                    Some(_) => rest(text, &items, at).is_some(),
+                    None => joins_above(text, &items, line),
+                }
+        });
         return [
             (
                 Limit::EmptyAboveBlank,
-                empty_line_above_blank(text, &items, line),
+                takes
+                    || opening.is_none()
+                        && caret_item(text, &items, line).is_some()
+                        && fallback_above_blank(text, &items, line),
             ),
             (
                 Limit::ParagraphBelowFallback,
@@ -64,37 +80,39 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
         .into_iter()
         .find_map(|(limit, holds)| holds.then_some(limit));
     }
-    // On a blank line the key moves the line's holder (D1), which the oracle reads as any item
-    // holding the line: the limit is the one met at that item's marker.
+    // On a blank line the key moves the line's holder (D1): the limit is the one met at its marker.
     if is_blank(&text[line..line_end(text, line)]) {
-        return items
-            .iter()
-            .rev()
-            .filter(|item| item.gutter && line_start(text, item.marker) < line && line < item.end)
-            .find_map(|item| known_limit(text, item.marker, key));
+        return caret_item(text, &items, line)
+            .and_then(|holder| known_limit(text, items[holder].marker, key));
     }
     let outdent = key == Key::ShiftTab;
     // The item that moves: a fallback item on its own line, else the caret item.
     let item = caret_item(text, &items, line).filter(|_| !fallback);
     let marker_line = item.map_or(line, |item| line_start(text, items[item].marker));
     // The sibling `⇧⇥` makes the item's child first.
-    let adopted = item.filter(|_| outdent).and_then(|item| {
-        let below = subtree(&items, item).end;
-        items
-            .get(below)
-            .is_some_and(|below| below.depth == items[item].depth)
-            .then_some(below)
-    });
-    let above_blank = empty_line_above_blank(text, &items, marker_line)
-        || adopted.is_some_and(|adopted| {
-            empty_line_above_blank(text, &items, line_start(text, items[adopted].marker))
-        });
+    let adopted = item
+        .filter(|_| outdent)
+        .and_then(|item| adopted(&items, item));
+    let above_blank = match (key, item) {
+        // The line past the blank line goes into the new parent.
+        (Key::Tab, Some(item)) => {
+            empty_line_above_blank(text, &items, marker_line)
+                && line_below_joins(text, &items, &blocks, key, item)
+        }
+        // The item would take the lines past the blank line in its parent.
+        (_, Some(item)) => {
+            empty_line_above_blank(text, &items, marker_line) && rest(text, &items, item).is_some()
+        }
+        (_, None) => fallback_above_blank(text, &items, line),
+    };
     let owner = |item: usize| previous_sibling(&items, item);
     let under_paragraph = match (key, item) {
-        (Key::Tab, Some(item)) => owner(item)
-            .is_some_and(|owner| lands_under_paragraph(text, &items, &blocks, item, owner)),
-        (_, Some(item)) => adopted
-            .is_some_and(|adopted| lands_under_paragraph(text, &items, &blocks, adopted, item)),
+        (Key::Tab, Some(item)) => owner(item).is_some_and(|owner| {
+            lands_under_paragraph(text, &items, &blocks, (item, owner), false)
+        }),
+        (_, Some(item)) => adopted.is_some_and(|adopted| {
+            lands_under_paragraph(text, &items, &blocks, (adopted, item), true)
+        }),
         _ => false,
     };
     let open_block = match (key, item) {
@@ -130,25 +148,138 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
     .find_map(|(limit, holds)| holds.then_some(limit))
 }
 
-/// Whether the empty item `at` lands right under a paragraph line `owner` holds, once the move ends
-/// `owner`'s block above it, and a non-blank line follows its marker line.
+/// Whether the line starting at `line` is a fallback item above a blank line with a line past the
+/// blank lines in its holder, which the item, once it opens, cannot hold.
+fn fallback_above_blank(text: &str, items: &[Read], line: usize) -> bool {
+    let holder = |line: usize| {
+        items.iter().rposition(|item| {
+            item.gutter && line_start(text, item.marker) < line && line < item.end
+        })
+    };
+    empty_line_above_blank(text, items, line)
+        && first_line_from(text, line_end(text, line) + 1)
+            .is_some_and(|next| holder(next) == holder(line))
+}
+
+/// Whether the first non-blank line past the line starting at `line` would go into the top-level
+/// item whose block holds the last non-blank line above, were `line` blank: it stands at that
+/// item's content column or past it, and that item does not hold it.
+fn joins_above(text: &str, items: &[Read], line: usize) -> bool {
+    let root = last_line_before(text, line).and_then(|above| {
+        items.iter().position(|item| {
+            item.depth == 0 && line_start(text, item.marker) <= above && above < item.end
+        })
+    });
+    // An empty item whose block is its marker line alone ends at a blank line too.
+    let root = root.filter(|&root| {
+        !is_empty_item(text, items, root)
+            || items[root].end > line_end(text, items[root].marker) + 1
+    });
+    let next = first_line_from(text, line_end(text, line) + 1);
+    root.zip(next).is_some_and(|(root, next)| {
+        column(text, lead_end(text, next)) >= content_column(text, &items[root])
+            && next >= items[root].end
+    })
+}
+
+/// The sibling right below item `at`'s block, which `⇧⇥` on `at` makes its first child.
+fn adopted(items: &[Read], at: usize) -> Option<usize> {
+    let below = subtree(items, at).end;
+    items
+        .get(below)
+        .is_some_and(|below| below.depth == items[at].depth)
+        .then_some(below)
+}
+
+/// Whether the item `at`, a bare marker, lands right under a paragraph line `owner` holds in its
+/// own quotes, once the move ends `owner`'s block above it, and a line below changes once it reads
+/// as text. Under `⇧⇥`, `at` is an adopted sibling, and the siblings below it move with it.
 fn lands_under_paragraph(
     text: &str,
     items: &[Read],
     blocks: &[(Range<usize>, Block)],
-    at: usize,
-    owner: usize,
+    (at, owner): (usize, usize),
+    siblings: bool,
 ) -> bool {
     let line = line_start(text, items[at].marker);
     let Some(above) = line.checked_sub(1).map(|end| line_start(text, end)) else {
         return false;
     };
-    is_empty_item(text, items, at)
+    is_bare(text, items[at].marker)
         && line_kind(text, blocks, above) == Some(Block::Paragraph)
         && caret_item(text, items, above) == Some(owner)
-        && text
-            .get(line_end(text, line) + 1..)
-            .is_some_and(|below| !is_blank(&below[..line_end(below, 0)]))
+        && containers(text, above).0 == containers(text, line).0
+        && below_changes(text, items, blocks, at, siblings)
+}
+
+/// Whether a line below the bare item `at`'s marker line changes once `at` reads as text: an item
+/// with text that moves with `at` turns into text, and a line that is no paragraph a bare item
+/// from `at` down holds goes on with the paragraph. A bare item that moves with `at` reads as text
+/// too (D8), so the line below it is read as well.
+fn below_changes(
+    text: &str,
+    items: &[Read],
+    blocks: &[(Range<usize>, Block)],
+    at: usize,
+    siblings: bool,
+) -> bool {
+    let quotes = text[line_start(text, items[at].marker)..items[at].marker]
+        .matches('>')
+        .count();
+    let rest = |line: usize| &text[quoted_rest(text, line, quotes)..line_end(text, line)];
+    let mut bare = vec![at];
+    let mut read = vec![rest(line_start(text, items[at].marker))];
+    let mut below = line_end(text, items[at].marker) + 1;
+    while below < text.len() && !is_blank(&text[below..line_end(text, below)]) {
+        let opening = items
+            .iter()
+            .rposition(|item| line_start(text, item.marker) == below);
+        let moves = opening.is_some_and(|item| {
+            siblings && items[item].list == items[at].list
+                || parent(items, item).is_some_and(|parent| bare.contains(&parent))
+        });
+        read.push(rest(below));
+        let next = line_end(text, below) + 1;
+        // The line after it, which can make it a table's header row.
+        let after = (next < text.len()).then(|| rest(next));
+        match opening {
+            // An item that stays keeps its list.
+            Some(_) if !moves => return false,
+            Some(item) if is_bare(text, items[item].marker) => bare.push(item),
+            Some(_) => return goes_on_with_text(&read, after),
+            // A paragraph a bare item holds merges with the one above, under its heir.
+            None => {
+                let held = caret_item(text, items, below).is_some_and(|by| bare.contains(&by));
+                let merges = held && line_kind(text, blocks, below) == Some(Block::Paragraph);
+                return !merges && goes_on_with_text(&read, after);
+            }
+        }
+        below = line_end(text, below) + 1;
+    }
+    false
+}
+
+/// Whether nothing follows the marker at `marker` on its line, a box included: under a paragraph
+/// such an item cannot open, and reads as text (D8).
+fn is_bare(text: &str, marker: usize) -> bool {
+    !text[marker..line_end(text, marker)]
+        .trim_end()
+        .contains([' ', '\t'])
+}
+
+/// Whether `lines`, each one line's text past its blanks, read right below a paragraph line and
+/// above `after`, go on with that paragraph to the last: none opens a block that can interrupt
+/// one, or underlines it.
+fn goes_on_with_text(lines: &[&str], after: Option<&str>) -> bool {
+    let read = lines.join("\n");
+    let last = "p\n".len() + read.len() - lines.last().map_or(0, |line| line.len());
+    let source = format!("p\n{read}\n{}\n", after.unwrap_or_default());
+    Parser::new_ext(&source, options())
+        .into_offset_iter()
+        .find(|(event, _)| matches!(event, Event::Start(_)))
+        .is_some_and(|(event, range)| {
+            matches!(event, Event::Start(Tag::Paragraph)) && range.end > last
+        })
 }
 
 /// Whether the paragraph, or the setext heading's text, holding the line starting at `line` goes
@@ -181,7 +312,8 @@ fn rest(text: &str, items: &[Read], at: usize) -> Option<usize> {
 }
 
 /// Whether the last non-blank line above the line starting at `next` is `owner`'s own, in a block
-/// the line at `next` would go on with: an HTML block or a table right above it, or an open fence.
+/// the line at `next` would go on with: an HTML block right above it, a table right above it when
+/// no item opens at `next`, since an item ends a table, or an open fence.
 fn ends_open(
     text: &str,
     items: &[Read],
@@ -193,9 +325,13 @@ fn ends_open(
         return false;
     };
     let adjacent = line_end(text, last) + 1 == next;
+    let opens = items
+        .iter()
+        .any(|item| line_start(text, item.marker) == next);
     caret_item(text, items, last) == Some(owner)
         && match line_kind(text, blocks, last) {
-            Some(Block::Html | Block::Table) => adjacent,
+            Some(Block::Html) => adjacent,
+            Some(Block::Table) => adjacent && !opens,
             Some(Block::Code) => last_byte(text, last)
                 .and_then(|at| blocks.iter().find(|(range, _)| range.contains(&at)))
                 .is_some_and(|(range, _)| fenced(text, range) && !closed(text, range)),
@@ -311,6 +447,11 @@ fn narrows(text: &str, items: &[Read], at: usize) -> bool {
 
 /// The column of the first non-blank byte of the line starting at `line` past `quotes` `>`s.
 fn text_column(text: &str, line: usize, quotes: usize) -> usize {
+    column(text, quoted_rest(text, line, quotes))
+}
+
+/// The first non-blank byte of the line starting at `line` past `quotes` `>`s.
+fn quoted_rest(text: &str, line: usize, quotes: usize) -> usize {
     let mut at = line;
     let mut left = quotes;
     for (offset, c) in text[line..line_end(text, line)].char_indices() {
@@ -321,7 +462,7 @@ fn text_column(text: &str, line: usize, quotes: usize) -> usize {
             _ => break,
         }
     }
-    column(text, at)
+    at
 }
 
 /// The first non-blank line from the line starting at `line` on.

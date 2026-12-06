@@ -5,7 +5,7 @@ use super::tests::{Command, at};
 use super::{indent_items, outdent_items};
 use crate::list_edit::check::COPIES;
 use crate::list_edit::oracle::{Key, Limit, known_limit};
-use crate::{ItemEdit, parse};
+use crate::{ItemEdit, continue_list, parse};
 
 /// The command `key` runs.
 fn command(key: Key) -> Command {
@@ -82,10 +82,19 @@ fn each_known_limit_refuses_with_its_cause_named() {
         assert_eq!(COPIES.get(), 1, "{text:?}: judged no candidate");
         assert_eq!(known_limit(text, caret, key), Some(limit), "{text:?}");
     }
-    for (text, caret) in [("para\n* \n    x", 7), ("- a\n  * \nlazy", 7)] {
+    for (text, caret, limit) in [
+        ("para\n* \n    x", 7, Limit::ParagraphBelowFallback),
+        ("- a\n  * \nlazy", 7, Limit::ParagraphBelowFallback),
+        // D3 ends the top-level empty item, so the fence past the blank line goes into `a`.
+        (
+            "- a\n- a\n- \n\n  ```\n  x\n  ```",
+            10,
+            Limit::EmptyAboveBlank,
+        ),
+    ] {
         assert_eq!(
             known_limit(text, caret, Key::Enter),
-            Some(Limit::ParagraphBelowFallback),
+            Some(limit),
             "{text:?}"
         );
     }
@@ -104,6 +113,17 @@ fn a_known_limit_holds_only_where_its_cause_does() {
         (Key::Tab, "- a\n- ```\n  x\n  ```\n- ", 22),
         // A blank line ends the HTML block above.
         (Key::Tab, "- a\n- <div>\n\n- ", 15),
+        // Nothing lies past the blank line below the empty item.
+        (Key::Tab, "- a\n- \n\n", 6),
+        (Key::ShiftTab, "- a\n  - \n\n", 8),
+        // The lines the item that reads as text holds stay a quote.
+        (Key::Tab, "9. b c\n99. \n    >q\n    >r", 11),
+        // An item with a box opens under a paragraph.
+        (Key::Tab, "1. [ ] b c\n99. [x] \n    123) [ ] a\n99. a", 19),
+        // An item ends the table above it.
+        (Key::Tab, "- a\n  | x |\n  | - |\n- ", 22),
+        // On a blank line the key moves the line's holder, `c`; `a` alone meets a limit.
+        (Key::Tab, "- <div>\n- a\n  - b\n  - c\n\n    more", 24),
     ] {
         let edit = command(key)(text, &parse(text), at(caret)..at(caret));
         assert!(
@@ -111,6 +131,15 @@ fn a_known_limit_holds_only_where_its_cause_does() {
             "{text:?}: {edit:?}"
         );
         assert_eq!(known_limit(text, caret, key), None, "{text:?}");
+    }
+    // `↩` on a top-level empty item, or fallback item, ends it: nothing lies past the blank line,
+    // or no item above takes the line there.
+    for (text, caret) in [("- \n", 2), ("y x\n123) \n\n1) [ ] a", 9)] {
+        assert!(
+            continue_list(text, &parse(text), at(caret)).is_some(),
+            "{text:?}"
+        );
+        assert_eq!(known_limit(text, caret, Key::Enter), None, "{text:?}");
     }
 }
 

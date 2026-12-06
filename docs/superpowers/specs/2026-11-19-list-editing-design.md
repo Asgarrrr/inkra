@@ -1377,19 +1377,24 @@ frozen L3 branch's `notes.rs`, extended).
   blocks, fences open and closed, indented code and tables in those notes. Each limit has a named
   predicate, and P0b allows a refusal only where one of them holds. The ones `⇥`, `⇧⇥` and `↩`
   share are the variants of `Limit`, which `known_limit` reads for a key (`oracle/limits.rs`); on a
-  blank caret line it reads them at each item that holds the line, the item the key moves (D1):
-  - `Limit::EmptyAboveBlank`: `⇥`, `⇧⇥` or D3's nested `↩` on an empty item above a blank line, a
-    fallback item's included, or `⇧⇥` whose first adopted sibling is one;
-  - `Limit::EmptyUnderParagraph`: `⇥` or `⇧⇥` lands an empty item, the moved one or the first
-    adopted sibling, right under a paragraph line of the item that now holds it, and a non-blank
-    line follows its marker line;
+  blank caret line it reads them at the line's holder, the item the key moves (D1):
+  - `Limit::EmptyAboveBlank`: an empty item above a blank line, a fallback item's included, and a
+    line past the blank line it would take or let go. Under `⇥`, that line reaches the new
+    parent's content column and no item held it there. Under `⇧⇥` and D3's nested `↩`, the item's
+    parent holds that line. Under D3's `↩` on a top-level item, the line stands at or past the
+    content column of the top-level item above, which holds it once the empty item ends;
+  - `Limit::EmptyUnderParagraph`: `⇥` or `⇧⇥` lands a bare marker, the moved item or the first
+    adopted sibling, right under a paragraph line of the item that now holds it, in its own quotes,
+    and a line below changes once the marker reads as text: an item with text that moves with it
+    turns into text, or a line that is no paragraph a bare item from it down holds goes on with
+    the paragraph;
   - `Limit::ParagraphBelowFallback`: `↩` or `⇧⇥` on a fallback item whose paragraph, or setext
     heading text, goes on below its line;
   - `Limit::QuoteAboveQuote`: `⇧⇥` on an item whose block ends in a quote right above a quote that
     opens at the next line;
   - `Limit::OpenBlockAbove`: the line `⇥` moves, or the first line past the item `⇧⇥` moves, would
-    go on with a block the item above it ends with: an HTML block or a table right above it, or an
-    open fence;
+    go on with a block the item above it ends with: an HTML block right above it, a table right
+    above it when no item opens on the line, or an open fence;
   - `Limit::LineBelowJoins`: the first line past the moved block, under `⇥`, reaches the new
     parent's content column and no item held it there; under `⇧⇥`, it stands past its parent's
     content column, and the block ends in a descendant or in indented code;
@@ -2020,9 +2025,12 @@ variants of `Limit`, one per entry below.
   at most) reads as text (D6).
 - From L1's held-heading split: `"10. a\n\t# h\n\t9. a"` with `↩` at 8 (D2).
 - From L2: an empty item above a blank line holds nothing past it, since the parse ends it there.
-  So `⇧⇥` that would make it adopt siblings, and D3's nested `↩` on it, refuse. `⇥` under it
-  writes nothing by the owner's rule (D4). From J2, `⇥` on one moves the line past the blank line
-  into the new parent, and refuses: `- b\n- |\n\n  c` (`Limit::EmptyAboveBlank`).
+  So `⇧⇥` that would make it take the lines past the blank line in its parent, and D3's nested
+  `↩` on it, refuse. `⇥` under it writes nothing by the owner's rule (D4). From J2, `⇥` on one
+  moves the line past the blank line into the new parent, and refuses: `- b\n- |\n\n  c`. D3's
+  `↩` on a top-level one ends it, so the line past the blank line goes into the item above:
+  `- a\n- a\n- |\n\n  ```\n  x\n  ```` (`Limit::EmptyAboveBlank`). With nothing past the blank
+  line, each key commits: `- a\n- |\n\n` with `⇥`, `- a\n  - |\n\n` with `⇧⇥`.
 - From L2, unjudged until J2: `⇥` committed these, and the varied forms reach them. The judge
   now refuses each (`indent/refusals.rs`):
   - a marker narrowed from `10.` to `1.` moves the item's content column left, so a quote below
@@ -2043,12 +2051,16 @@ variants of `Limit`, one per entry below.
     goes on with that paragraph, or turns into text when it cannot interrupt one: `1. a\n2. |\nz`
     and `1. a\n2. |\n   9. b` with `⇥`, `1. a\n   - b|\n   1) \n      123) c` with `⇧⇥`
     (`Limit::EmptyUnderParagraph`). Where the item lands as a sibling in a child list, it opens:
-    `- a\n  - b\n- |\nz` commits.
+    `- a\n  - b\n- |\nz` commits. So does an item with a box, and one whose lines below stay what
+    they were: `1. [ ] b c\n99. [x] |\n    123) [ ] a\n99. a` and `9. b c\n99. |\n    >q\n    >r`
+    with `⇥`.
   - A quote the outdented block ends with merges with a quote that opens right below it, once the
     siblings below become its children: `- a\n  - b|\n    > q\n  > r` (`Limit::QuoteAboveQuote`).
-  - A block that runs to its item's end takes the lines a move lands below it: an HTML block or a
-    table right above them, or an open fence. `- a\n- <div>\n- |`, `- a\n- ```\n- |` and
-    `- <div>\n- |\n  - c` with `⇥`; `- p\n  - a|\n    ~~~\n  b` with `⇧⇥` (`Limit::OpenBlockAbove`).
+  - A block that runs to its item's end takes the lines a move lands below it: an HTML block right
+    above them, a table right above a line that opens no item, or an open fence.
+    `- a\n- <div>\n- |`, `- a\n- ```\n- |` and `- <div>\n- |\n  - c` with `⇥`;
+    `- p\n  - a|\n    ~~~\n  b` with `⇧⇥` (`Limit::OpenBlockAbove`). An item ends a table, so `⇥`
+    lands one below a table: `- a\n  | x |\n  | - |\n- |` commits.
   - A line right past the moved block keeps its column, which the block reaches once moved. Under
     `⇥` the new parent stays open past the block, so a line at its content column goes into it:
     `1) a\n123) |b\n\n    x`, where `x` turns from code into the parent's text. Under `⇧⇥` a line
