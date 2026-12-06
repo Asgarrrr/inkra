@@ -104,12 +104,15 @@ impl Check<'_> {
             std::iter::successors(Some(innermost), |&at| items[at].parent()).collect();
         chain.reverse();
         let mut quotes = (old.structure.quotes.iter())
-            .filter(|quote| quote.start <= marker && marker < quote.end)
+            .filter(|quote| quote.contains(&marker))
             .peekable();
         let (mut gutter, mut kept, mut deepest) = (true, false, None);
         for at in chain {
             let item_marker = items[at].marker;
-            while quotes.next_if(|quote| quote.start < item_marker).is_some() {
+            while quotes
+                .next_if(|quote| quote.contains(&item_marker))
+                .is_some()
+            {
                 gutter &= !kept;
             }
             let mut who = Some(Who::Old(at));

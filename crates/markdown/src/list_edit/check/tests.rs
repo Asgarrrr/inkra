@@ -78,6 +78,13 @@ fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
     assert_eq!(fails("- a\n\n  q", &quoted), [2, 3]);
 }
 
+/// The inner quote's opener survives at a mapped offset, but nested one level shallower.
+#[test]
+fn a_quote_kept_one_level_shallower_fails_the_quotes() {
+    let outer_gone = candidate(vec![edit(0..2, "")], Plan::default());
+    assert!(fails("> > a", &outer_gone).contains(&2));
+}
+
 /// Condition 1 reads the list of an ordered item whose number a hunk writes: `3)` starts a list.
 #[test]
 fn a_rewritten_number_that_starts_a_list_fails_the_items() {

@@ -84,7 +84,7 @@ impl<'a> Nesting<'a> {
         let past = quotes.partition_point(|at| at.start.get() <= quote);
         let later = quotes[past..]
             .iter()
-            .take_while(|at| at.start.get() < range.end)
+            .take_while(|at| range.contains(&at.start.get()))
             .count();
         lines::quotes(&Line::new(self.doc, range, gutter)).saturating_sub(later)
     }
