@@ -4,7 +4,7 @@ use futures::executor::block_on;
 use inkra_vault::mem_fs::MemFs;
 use serde_json::{Value, json};
 
-use super::{Loaded, Settings, SettingsStore, Switches, load, write_theme};
+use super::{Loaded, QUOTED, Settings, SettingsStore, Switches, load, quoted, write_theme};
 use crate::theme::builtin;
 use crate::theme::store::{Choice, Chosen, MAX_CONFIG_BYTES};
 
@@ -264,6 +264,52 @@ fn a_wrong_type_names_the_file_and_the_key() {
         ),
     ] {
         assert_eq!(loaded(&with(text), &last()).notices, [notice]);
+    }
+}
+
+/// Both fault paths that name a switch: a line break in its id stays escaped, on the banner's one line.
+#[test]
+fn a_key_with_a_line_break_is_written_escaped() {
+    for (text, notice) in [
+        (
+            r#"{"features":{"a\nb":"on"}}"#,
+            r#".inkra/settings.json: "features.a\nb" is not true or false"#,
+        ),
+        (
+            r#"{"features":{"a\nb":true}}"#,
+            r#".inkra/settings.json: "features.a\nb" names no feature"#,
+        ),
+    ] {
+        let mut loaded = loaded(&with(text), &Settings::default());
+        loaded.tell_undeclared(|_| false);
+        assert_eq!(loaded.notices, [notice], "{text}");
+    }
+}
+
+/// Each prefix shifts the cut, so at least two of the three fall inside an `é` written as two chars.
+#[test]
+fn a_key_of_the_quoted_width_stays_whole_and_one_char_more_is_clipped() {
+    let whole = "k".repeat(QUOTED);
+    assert_eq!(quoted(&whole), format!("\"{whole}\""));
+    assert_eq!(quoted(&format!("{whole}k")), format!("\"{whole}…\""));
+}
+
+#[test]
+fn a_long_key_is_clipped_by_grapheme_and_keeps_the_cause() {
+    for prefix in ["", "x", "xx"] {
+        let id = format!("{prefix}{}", "e\u{301}".repeat(200));
+        let mut loaded = loaded(
+            &with(&json!({"features": {id.clone(): true}}).to_string()),
+            &Settings::default(),
+        );
+        loaded.tell_undeclared(|_| false);
+        let [notice] = loaded.notices.as_slice() else {
+            panic!("one notice: {:?}", loaded.notices);
+        };
+        assert!(
+            notice.ends_with(r#"e\u{301}…" names no feature"#),
+            "{prefix:?}: {notice}"
+        );
     }
 }
 

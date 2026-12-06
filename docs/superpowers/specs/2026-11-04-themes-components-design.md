@@ -200,6 +200,10 @@ an outside save landing between the read and the rename (milliseconds) is replac
 | `settings.json` does not read, or a key has the wrong type | at launch, defaults; on reload, every adopted value kept; one notice per value |
 | a `features` entry names no feature of the catalog (a typo, a core item such as `files`) | the entry switches nothing; one notice per entry, `.inkra/settings.json: "features.backlink" names no feature`. The shell, which holds the catalog, adds it to the read's notices before `SettingsStore` adopts them |
 
+A notice quotes a key escaped, so a line break in it stays on the banner's one line. Past 24
+chars, escapes counted, the key is clipped by grapheme and ends with `…`: the notice's cause
+stays in sight at the default window size, both docks open.
+
 A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
 shows only the notices the last read did not have. A notice's text names its file, its key and
 its cause, so equal text is the same fault read again. No notice holds two faults: the banner

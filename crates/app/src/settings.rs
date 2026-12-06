@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Context, Global, Task};
+use inkra_text::{Bias, clip_grapheme};
 use inkra_vault::{CONFIG_DIR, Fs};
 use serde_json::{Map, Value};
 
@@ -74,8 +75,27 @@ fn key<'a>(object: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     object.get(key).filter(|value| !value.is_null())
 }
 
+/// The most chars of a key a notice quotes, escapes counted: the banner is one line, cut at its end.
+const QUOTED: usize = 24;
+
+/// `key` quoted on one line; past `QUOTED`, clipped by grapheme, so the notice's cause stays in sight.
+fn quoted(key: &str) -> String {
+    let mut width = 0;
+    let cut = key.char_indices().find_map(|(at, c)| {
+        width += c.escape_debug().count();
+        (width > QUOTED).then_some(at)
+    });
+    match cut {
+        None => format!("{key:?}"),
+        Some(at) => {
+            let kept = &key[..clip_grapheme(key, at, Bias::Left)];
+            format!("{:?}", format!("{kept}…"))
+        }
+    }
+}
+
 fn wrong(key: &str, wanted: &str) -> String {
-    format!("{}: \"{key}\" is not {wanted}", label())
+    format!("{}: {} is not {wanted}", label(), quoted(key))
 }
 
 fn flag(value: Option<&Value>, name: &str) -> Read<bool> {
@@ -133,7 +153,8 @@ impl Loaded {
     pub(crate) fn tell_undeclared(&mut self, declared: impl Fn(&str) -> bool) {
         let Self { settings, notices } = self;
         for id in settings.features.0.keys().filter(|id| !declared(id)) {
-            notices.push(format!("{}: \"features.{id}\" names no feature", label()));
+            let key = quoted(&format!("features.{id}"));
+            notices.push(format!("{}: {key} names no feature", label()));
         }
     }
 }
