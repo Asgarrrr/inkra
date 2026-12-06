@@ -1986,6 +1986,19 @@ are not built.
   property, 220,000 cases each, found no failure, but the review's 320 runs found 8: right
   refusals `EmptyUnderParagraph` misses, since it reads down to the first line no item opens on
   (the next entry).
+- 2026-12-06: J2's third review fixes. P0b's limit predicates failed both ways: too broad, then
+  too narrow. P0b now accepts a refusal where P0a rejects the judge's candidate, or where a known
+  limit names it (Tests, P0b). On 100,000 notes per generator, seed 11, `EmptyAboveBlank` named
+  6,034 refusals, each P0a-rejected, and `MarkerNarrows` none; under `↩` neither limit was needed.
+  Their predicates went. The other five each named a refusal P0a accepts, or one on a blank caret
+  line: `OpenBlockAbove` 184 and 1,438, `QuoteAboveQuote` 0 and 1,830, `EmptyUnderParagraph` 44,
+  `ParagraphBelowFallback` 10, `LineBelowJoins` 0 and 13. P0a rejects none of 1,303,125 commits
+  on a line with text and 24 of 114,656 on a blank line, so it judges no blank caret line. On
+  seed 12, after the change, 6,884 refusals no limit names, each P0a-rejected. Planted bugs each
+  fail P0b on its first run: condition 3 without `text_quotes`, condition 3 failing every quoted
+  line, every `⇧⇥` on an ordered item refused, D3's exit refused. A mover that writes ordered
+  markers two columns short fails ten pinned `⇥` and `⇧⇥` tests, and P0b only on a blank caret
+  line. The lazy `>` hole is recorded (Known limits, Open question 18).
 
 ## Deviations
 
