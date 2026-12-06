@@ -90,21 +90,6 @@ pub(super) fn fallback_opens_above_held(text: &str, markdown: &Markdown, caret: 
     false
 }
 
-/// Whether the caret is on a fallback item whose paragraph goes on below its line: `↩` ends that
-/// paragraph there, so a line below that continued it can turn into code or leave its holder, and
-/// the judge refuses (Known limits).
-pub(super) fn paragraph_below_fallback(text: &str, markdown: &Markdown, caret: usize) -> bool {
-    let line = Doc { text, markdown }.line_at(caret);
-    let Some(empty) = line.empty_fallback().filter(|_| line.item().is_none()) else {
-        return false;
-    };
-    markdown
-        .structure
-        .leaves
-        .iter()
-        .any(|leaf| leaf.range.start.get() <= empty.marker && line.range.end < leaf.range.end.get())
-}
-
 /// Whether `↩` would leave no text on its new line above a line that continues the caret line's
 /// paragraph, indented four columns or more past the content column that holds it: the paragraph
 /// ends, so that line turns into indented code, and the judge refuses (Known limits).

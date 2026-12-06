@@ -75,14 +75,15 @@ impl Check<'_> {
         if opener(moved, is_before).is_some() {
             return true;
         }
+        let holder = moved
+            .holder_from(is_before.checked_sub(1))
+            .map(|at| assignment.who(at));
         // The lines of a removed item's marker line go where its other lines go.
         let old = opener(line, was_before)
             .or_else(|| line.holder_from(was_before.checked_sub(1)))
             .map(Who::Old);
-        let holder = moved
-            .holder_from(is_before.checked_sub(1))
-            .map(|at| assignment.who(at));
-        holder == self.intended(old, moved.range.start)
+        let start = moved.range.start;
+        holder == self.past_transient(assignment, self.intended(old, start), start)
     }
 
     /// The holder the plan means for a line starting at `start` in the result, once held by
@@ -182,9 +183,10 @@ fn anchor(line: &Line<'_>) -> usize {
     line.range.start + head.trim_end_matches([' ', '\t']).len() - 1
 }
 
-/// How many quotes hold `line`: those its gutter counts, and those inside its holder.
+/// How many quotes hold `line`'s text: those its gutter counts, and those inside its innermost
+/// item, the one its own text opens included.
 fn quotes(line: &Line<'_>) -> usize {
-    line.gutter.map_or(0, |gutter| gutter.depth) + line.inner_quotes()
+    line.gutter.map_or(0, |gutter| gutter.depth) + line.text_quotes()
 }
 
 /// The first item whose marker lies on `line`, `before` items opening above it.

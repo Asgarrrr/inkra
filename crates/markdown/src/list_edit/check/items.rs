@@ -14,6 +14,8 @@ pub(super) struct Assignment {
     above: usize,
     /// Each result item's item in the plan from `above` on, by index.
     who: Vec<Who>,
+    /// The transient items the result reads as no item, sorted.
+    absent: Vec<usize>,
 }
 
 impl Assignment {
@@ -69,9 +71,24 @@ impl Check<'_> {
         if !expected.all(|(absent, _)| fallback_at(self.new, absent)) {
             return None;
         }
+        let mut present: Vec<usize> = who
+            .iter()
+            .filter_map(|&who| match who {
+                Who::Old(at) => Some(at),
+                Who::New(_) | Who::Fallback(_) => None,
+            })
+            .collect();
+        present.sort_unstable();
+        let absent = plan
+            .transient
+            .iter()
+            .copied()
+            .filter(|at| present.binary_search(at).is_err())
+            .collect();
         let assignment = Assignment {
             above: opened.start,
             who,
+            absent,
         };
         opened
             .into_iter()
@@ -86,7 +103,24 @@ impl Check<'_> {
         let who = assignment.who(at);
         let line = line_start(self.new.text, item.marker.get());
         let parent = item.parent().map(|parent| assignment.who(parent));
-        parent == self.parent(who, line) && self.follows(assignment, who, at)
+        let meant = self.past_transient(assignment, self.parent(who, line), line);
+        parent == meant && self.follows(assignment, who, at)
+    }
+
+    /// `holder`, or past each transient item the result reads as no item, the parent the plan
+    /// means for it: such an item leaves its lines and children to that parent (D8).
+    pub(super) fn past_transient(
+        &self,
+        assignment: &Assignment,
+        mut holder: Option<Who>,
+        line: usize,
+    ) -> Option<Who> {
+        while let Some(Who::Old(at)) = holder
+            && assignment.absent.binary_search(&at).is_ok()
+        {
+            holder = self.parent(Who::Old(at), line);
+        }
+        holder
     }
 
     /// The parent the plan means for `who`, its marker on the result's line starting at `line`. An

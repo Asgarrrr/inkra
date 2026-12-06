@@ -120,7 +120,7 @@ fn a_line_another_item_holds_does_not_end_it() {
         heir: None,
     };
     let plan = Plan {
-        removed: vec![removed],
+        removed: [removed].into(),
         ..Plan::default()
     };
     assert_eq!(
@@ -155,7 +155,7 @@ fn a_line_under_more_items_does_not_end_it() {
         previous: None,
     };
     let plan = Plan {
-        changed: vec![Changed::placed(0, placed)],
+        changed: [Changed::placed(0, placed)].into(),
         added: vec![added],
         ..Plan::default()
     };

@@ -6,3 +6,9 @@
 # everyone who runs the test benefits from these saved cases.
 cc e74c6fdc8210a15f1fb888bbf63e188fd984f4765750fb6ecdfca5e6ab52155d # shrinks to (text, caret) = ("- a\n- a\n- a\n1. ça é\n- a", 18)
 cc c1b87e074420cfb4a99bfbc20651b2604b6aa4b154427a3e55467c17e59fa7af # shrinks to (text, at) = ("> - a\n> - \n>   1. ça é\n>      [a]: /u", 11)
+cc 6b18b6f21eef848452312568092080f30ceca4eb79fa96810f6e6a095b5f503c # shrinks to (text, caret) = ("- a\n  - a\n  b c", 12)
+cc 0ec6cbbcde70042455566d519146e94b59a89ff056fb183a07616648f75f2813 # shrinks to (text, at) = ("- a\n  - a\n  - a\n- a", 10)
+cc abd216cff19e07c7a037e0d8063a9f3dfd70523647e65792c37a562a87647edc # shrinks to (text, at) = ("1. a\n   - a\n1. a", 12)
+cc 6ea0af9c8b48e559b812f8db23711111d6aa030d66af1611b61c45907fb09f5b # shrinks to (text, caret) = ("- a\n- a\n  ```\n  x\n  ```\n  ```\n  x\n  ```", 16)
+cc 330c6011940df594c3138f04e2138813af87d889a200502d0090f5a2e4a8ef40 # shrinks to (text, caret) = ("- a\n  ```\n  x\n  ```", 13)
+cc b622a5ff96005f2f85f91d3433bac72a3a067223dee3f39191874c7974d9f820 # shrinks to (text, at) = ("1. a\n   - a\n   - a\n1. a\n- a", 12)

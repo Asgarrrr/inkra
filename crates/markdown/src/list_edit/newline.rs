@@ -8,6 +8,7 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Candidate, Plan, first_holding};
 use super::indent::{outdent_fallback, outdent_run};
+use super::plans::Batch;
 use super::shift::Moves;
 use super::{Doc, Kind, Line, ListEdit, blanks, hunk, plans};
 use crate::Markdown;
@@ -42,14 +43,12 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
             return None;
         }
         // Nested under a holder, it outdents as `⇧⇥` does (D3, D8).
-        let Some(holder) = holder else {
+        if holder.is_none() {
             return first_holding(doc, [leave(&line, Plan::default())]);
-        };
-        let mut moves = Moves::default();
-        outdent_fallback(&line, &empty, &mut moves);
-        let hunks = moves.hunks(doc);
-        let marker = plans::landing(&hunks, empty.marker);
-        let plan = plans::outdented_fallback(doc, holder, marker);
+        }
+        let mut batch = Batch::default();
+        outdent_fallback(&line, &empty, &mut batch);
+        let (hunks, plan) = batch.written(doc);
         candidate(hunks, empty.text_start, plan)
     } else if let Some(at) = holder {
         split(&line, caret, Some(doc.content_indent(at)))
@@ -138,10 +137,9 @@ fn exit(line: &Line<'_>, item: usize) -> Candidate {
         let hunks = vec![hunk(marker..line.range.end, String::new())];
         return candidate(hunks, line.range.end, plans::removed(item));
     }
-    let mut moves = Moves::default();
-    outdent_run(doc, &[item], &[item], None, &mut moves);
-    let hunks = moves.hunks(doc);
-    let plan = plans::outdented(doc, item, &hunks);
+    let mut batch = Batch::default();
+    outdent_run(doc, &[item], &[item], None, &mut batch);
+    let (hunks, plan) = batch.written(doc);
     candidate(hunks, line.text_start(), plan)
 }
 

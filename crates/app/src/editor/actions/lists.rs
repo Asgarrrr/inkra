@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use gpui::{App, Context, Window};
-use inkra_markdown::{ListEdit, Markdown};
+use inkra_markdown::{ItemEdit, ListEdit, Markdown};
 use inkra_text::{Bias, ByteOffset, Diff, Hunk, Version};
 
 use super::{IndentItem, Newline, OutdentItem};
@@ -67,11 +67,11 @@ impl EditorView {
         self.move_items(inkra_markdown::outdent_items, false, window, cx);
     }
 
-    /// `apply_diff` maps the selection, its head included (D9); an edit with no hunks takes no
-    /// lease, as `toggle_task`'s does.
+    /// `apply_diff` maps the selection, its head included (D9); `Nothing` takes no lease, as
+    /// `toggle_task`'s edit with no hunks does.
     fn move_items(
         &mut self,
-        command: fn(&str, &Markdown, Range<ByteOffset>) -> Option<ListEdit>,
+        command: fn(&str, &Markdown, Range<ByteOffset>) -> Option<ItemEdit>,
         tab: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -88,10 +88,9 @@ impl EditorView {
         } else {
             None
         };
-        let edit = edit.map(|(parsed_at, edit)| self.seeded(parsed_at, edit, cx));
         match edit {
-            Some(diff) if diff.hunks().is_empty() => {}
-            Some(diff) => {
+            Some((parsed_at, ItemEdit::Edit(edit))) => {
+                let diff = self.seeded(parsed_at, edit, cx);
                 self.edit_buffer(window, cx, |state, buffer, _| {
                     state.apply_diff(buffer, &diff)
                 });
@@ -101,7 +100,7 @@ impl EditorView {
                     state.insert(buffer, now, "\t");
                 });
             }
-            None => {}
+            Some((_, ItemEdit::Nothing)) | None => {}
         }
     }
 

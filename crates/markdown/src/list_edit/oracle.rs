@@ -10,10 +10,12 @@ use crate::cmark::options;
 use crate::testing::landing;
 
 mod leaves;
+mod limits;
 mod relaxed;
 
-pub(super) use leaves::{blocks, is_fallback_line, last_byte, line_kind, transient};
-pub(super) use relaxed::{lead_end, opens_fallback, relaxed, required};
+pub(super) use leaves::{blocks, is_fallback_line, kinds_kept};
+pub(super) use limits::{Key, Limit, known_limit};
+pub(super) use relaxed::{opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {
@@ -112,17 +114,26 @@ pub(super) fn containers(text: &str, line: usize) -> (usize, usize) {
 pub(super) const FRESH: usize = usize::MAX;
 
 /// The item a command acts on for the line starting at `line`: the innermost gutter item opening
-/// on it, else the innermost holding it.
+/// on it, else its holder: the last item whose marker lies before it, walked up through its parents
+/// until a gutter item ends past it (D1).
 pub(super) fn caret_item(text: &str, items: &[Read], line: usize) -> Option<usize> {
-    let gutter = |item: &&Read| item.gutter;
     let opening = items
         .iter()
-        .rposition(|item| gutter(&item) && line_start(text, item.marker) == line);
+        .rposition(|item| item.gutter && line_start(text, item.marker) == line);
     opening.or_else(|| {
-        items.iter().rposition(|item| {
-            gutter(&item) && line_start(text, item.marker) < line && line < item.end
-        })
+        let mut at = items.iter().rposition(|item| item.marker < line)?;
+        while !(items[at].gutter && line < block_end(text, &items[at])) {
+            at = parent(items, at)?;
+        }
+        Some(at)
     })
+}
+
+/// Where `item`'s block ends: its range's end without its last line ending (D1).
+fn block_end(text: &str, item: &Read) -> usize {
+    // The `\n` the oracle appends to parse is not the note's, so no range runs past the text.
+    let end = item.end.min(text.len());
+    end - usize::from(text[..end].ends_with('\n'))
 }
 
 /// The nearest item above `at` one level up.
@@ -277,7 +288,7 @@ pub(super) fn quotes_kept(text: &str, edit: &ListEdit, new: &str) -> Result<(), 
         let (to, nesting) = (landing(edit, quote.start), level(&old_quotes, quote.start));
         if !new_quotes
             .iter()
-            .any(|new| new.contains(&to) && level(&new_quotes, new.start) == nesting)
+            .any(|new| new.start == to && level(&new_quotes, new.start) == nesting)
         {
             return Err(format!(
                 "quote at {} lost: {text:?} gave {new:?}",
@@ -310,3 +321,6 @@ pub(super) fn is_empty_item(text: &str, items: &[Read], at: usize) -> bool {
         .trim()
         .is_empty()
 }
+
+#[cfg(test)]
+mod tests;

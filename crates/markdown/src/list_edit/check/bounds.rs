@@ -17,7 +17,14 @@ impl Check<'_> {
             return true;
         };
         let (old, new) = (self.old.markdown, self.new.markdown);
-        let after = line_end(self.old.text, last.range.end.get()) + 1;
+        // A transient item may read as no item and hand its lines on; conditions 1 and 3 read them.
+        let edited = self
+            .plan
+            .transient
+            .iter()
+            .map(|&at| old.structure.items[at].end.get())
+            .fold(last.range.end.get(), usize::max);
+        let after = line_end(self.old.text, edited) + 1;
         // A split leaf ends below the last hunk's line; condition 3 reads it (J1 amendment 3).
         let split = lines::leaf_at(&old.structure.leaves, after)
             .filter(|leaf| leaf.range.start.get() < after);

@@ -13,9 +13,9 @@ use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
     previous_sibling, quotes_kept, relaxed, subtree,
 };
-use crate::parse;
 use crate::spans::{line_end, line_start};
 use crate::testing::apply;
+use crate::{ItemEdit, parse};
 
 /// The start of each line a selection from `start` to `end` touches: the first, then each that
 /// starts before `end`.
@@ -143,9 +143,14 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
     let touched = touched(text, &items, &lines);
     let selection = ByteOffset::new(at)..ByteOffset::new(end);
     let command = if indent { indent_items } else { outdent_items };
-    let Some(edit) = command(text, &parse(text), selection) else {
-        prop_assert!(touched.is_empty(), "{:?} from {} to {}", text, at, end);
-        return Ok(());
+    let edit = match command(text, &parse(text), selection) {
+        None => {
+            prop_assert!(touched.is_empty(), "{:?} from {} to {}", text, at, end);
+            return Ok(());
+        }
+        // A refusal writes nothing, and nothing breaks.
+        Some(ItemEdit::Nothing) => return Ok(()),
+        Some(ItemEdit::Edit(edit)) => edit,
     };
     // An empty item reads as no item until typed (Risks).
     let empty = |at: usize| is_empty_item(text, &items, at);
