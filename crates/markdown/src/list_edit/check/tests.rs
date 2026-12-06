@@ -478,3 +478,39 @@ fn a_number_written_over_a_bullet_that_starts_a_list_fails_the_items() {
     let rewrite = candidate(vec![edit(4..5, "1.")], numbered);
     assert!(fails("- a\n- b", &rewrite).contains(&1));
 }
+
+/// Condition 4 starts past a transient item's lines: read as no item, as `⇧⇥` leaves it under the
+/// outdented item's paragraph, it hands them to its planned parent, which condition 3 reads (D8).
+#[test]
+fn condition_4_starts_past_a_transient_items_lines() {
+    let text = "- p\n  - a\n  9. \n     a";
+    let hunks = || vec![edit(4..6, ""), edit(12..14, "1.")];
+    let changed = || {
+        let outdented = Place {
+            parent: None,
+            previous: Some(Who::Old(0)),
+        };
+        let under = Place {
+            parent: Some(Who::Old(1)),
+            previous: None,
+        };
+        vec![
+            Changed {
+                takes: Some(Who::Old(0)),
+                ..Changed::placed(1, outdented)
+            },
+            rewritten(2, 10, under),
+        ]
+    };
+    let marked = Plan {
+        changed: changed(),
+        transient: vec![2],
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
+    let unmarked = Plan {
+        changed: changed(),
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), unmarked)), [3, 4]);
+}

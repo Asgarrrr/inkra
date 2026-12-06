@@ -4,8 +4,6 @@
 mod cases;
 mod skips;
 
-use std::ops::Range;
-
 use inkra_text::{ByteOffset, Hunk};
 use proptest::prelude::*;
 
@@ -13,9 +11,8 @@ use super::continue_list;
 use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Read, blocks, caret_item, containers, empty_above_blank, is_empty_marker, is_fallback_line,
-    last_byte, lead_end, line_kind, opens_fallback, oracle, outdented, quotes_kept, relaxed,
-    required, transient,
+    blocks, caret_item, containers, empty_line_above_blank, is_fallback_line, kinds_kept,
+    opens_fallback, oracle, outdented, quotes_kept, relaxed, required,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
@@ -160,16 +157,6 @@ fn continued(
     Ok(())
 }
 
-/// Whether no hunk writes on the line from `line` to `end` past its blanks and `>`s, as the oracle
-/// reads a kept line.
-fn kept(text: &str, edit: &ListEdit, line: usize, end: usize) -> bool {
-    let lead = lead_end(&text[..end], line);
-    edit.hunks.iter().all(|hunk| {
-        let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
-        stop < line || start > end || (start >= line && stop <= lead)
-    })
-}
-
 /// P0a: a committed edit gives the structure `↩` means, every kept line keeps its leaf kind and
 /// its containers, and `edit.parsed` is the parse of the result; then P5.
 fn committed(
@@ -189,37 +176,13 @@ fn committed(
         new
     );
     intended_structure(text, caret, edit, &new)?;
+    kinds_kept(text, caret, edit, &new).map_err(TestCaseError::fail)?;
 
-    let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(&new));
-    let (old_items, new_items) = (oracle(text).0, oracle(&new).0);
-    let (old_left, new_left) = (
-        transient(text, &old_items, &mut old_blocks),
-        transient(&new, &new_items, &mut new_blocks),
-    );
     let caret_line = line_start(text, caret);
     let mut start = 0;
     while start < text.len() {
         let end = line_end(text, start);
         let fail = || format!("line {start} of {text:?} at {caret} gave {new:?}");
-        if let Some(last) = last_byte(text, start).filter(|_| kept(text, edit, start, end))
-            && start != caret_line
-            && !text[start..end].trim_matches([' ', '\t', '>']).is_empty()
-        {
-            let to = landing(edit, last);
-            // A fallback line is an empty marker line, left out where the result reads one too.
-            let fallback = |left: &[Range<usize>], at| left.iter().any(|range| range.contains(&at));
-            let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
-                fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
-            };
-            let left =
-                empty(text, &old_items, &old_left, last) && empty(&new, &new_items, &new_left, to);
-            prop_assert!(
-                left || line_kind(text, &old_blocks, start)
-                    == line_kind(&new, &new_blocks, line_start(&new, to)),
-                "{}: its leaf kind changed",
-                fail()
-            );
-        }
         // Every other line keeps its quotes and the count of items holding it.
         let touched = edit.hunks.iter().any(|hunk| {
             let range = hunk.range.start.get()..hunk.range.end.get();
@@ -263,18 +226,8 @@ fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     let past_text = past_text_at_end(text, &markdown, caret);
     let Some(edit) = edit else {
         let (items, _) = oracle(text);
-        let line = line_start(text, caret);
         // A fallback item above a blank line is an empty item above one too.
-        let blank_below = text.get(line_end(text, line) + 1..).is_some_and(|below| {
-            below[..line_end(below, 0)]
-                .trim_matches([' ', '\t', '>'])
-                .is_empty()
-        });
-        let empty = items
-            .iter()
-            .rposition(|item| line_start(text, item.marker) == line)
-            .is_some_and(|at| empty_above_blank(text, &items, at))
-            || blank_below && is_fallback_line(text, &items, &blocks(text), line);
+        let empty = empty_line_above_blank(text, &items, line_start(text, caret));
         let known = splits_opener(text, caret)
             || splits_fence(text, &markdown, caret)
             || blank_under_empty_marker(text, &markdown, caret)

@@ -524,6 +524,9 @@ source.
   - their blocks take the width shift to the new parent's content column (D7);
   - an ordered run of them renumbers from `1`, since a list that starts past `1` cannot interrupt
     the new parent's paragraph. `- a\n  1. b\n  2. c` with `⇧⇥` on `b` gives `- a\n- b\n  1. c`.
+    It goes on the list the outdented item's block ends with, when they share a kind and only
+    blank lines part them (R1): a block between, as the code in
+    `- a\n  - b|\n    1. x\n\n  ```\n  y\n  ```\n  9. c`, starts a list of its own.
   - a list whose markers stand past an inner `>` is no adopted sibling: the quote opens in the
     parent, so its lines move with the rest of the block. `- a\n  - b\n  > 1. c` with `⇧⇥` on `b`
     gives `- a\n- b\n  > 1. c`.
@@ -942,7 +945,10 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
   `Line::holder` on both parses.
 - `Plan::transient` lists the planned items that may read as no item until text arrives (D8, the
-  exemption). Its one producer is `⇥` on an empty item (J1 amendment 7).
+  exemption). `⇥` and `⇧⇥` mark each empty item their batch moves (J2). The judge cannot derive
+  the list from the result: with any item read as no item handing its lines on, the window and the
+  whole-note judge disagree on `- a\n  - a\n  b c` with `↩` writing `\n    ` at 13 (J2, open
+  question 1 of the design audit).
 
 ### The leaves
 
@@ -1037,7 +1043,9 @@ A candidate holds when all four conditions hold. Each reads only the window (the
 4. **The boundaries.** Past the last hunk's line, the entries of `items` (marker and end),
    `quotes`, `leaves`, `code_blocks` and `skipped` that start there equal the old ones, shifted by
    the edit's growth. So two blocks that merge, or a boundary that moves, fail here, where every
-   line could keep its kind.
+   line could keep its kind. A transient item's lines are conditions 1 and 3's, so the condition
+   starts past the last of them (J2): `⇧⇥` on `- p\n  - a|\n  9. \n     a` gives
+   `- p\n- a|\n  1. \n     a`, where the item reads as `a`'s text and hands `a` on.
 
 **The narrowing** (2026-11-28). The four conditions read one window, a span of the old text and
 the same span of the result. The judge computes it once per candidate, from the hunks, the plan
@@ -1166,7 +1174,10 @@ the transient reading, and `⇥` on `- p\n- |` enters it.
   requires that the result reads a fallback item on its line, and its children's intended parent
   is then its planned parent: `1. a\n1. |\n   - b` with `⇥` gives `1. a\n   1. |\n      - b`,
   where `b` is `a`'s child until the item gets text. When the item opens, it is checked as any
-  other. Only `⇥` on an empty item marks one (D4). `⇧⇥`
+  other. `⇥` and `⇧⇥` mark each empty item their batch moves, the caret's or one in a moved block
+  (D4): a move can leave any of them under a paragraph. This overturns J1 amendment 7's "only `⇥`
+  on an empty item marks one": `⇧⇥` on `- p\n  - a|\n  - ` gives `- p\n- a|\n  - `, where the
+  adopted empty item reads as `a`'s text. `⇧⇥`
   and `↩` on a fallback item mark none: the item they make sits at its holder's marker column,
   where pulldown-cmark 0.13.6 opens it, since it continues no paragraph there
   (`firstpass.rs:2150-2156`; J1 amendment 7). Any other fallback line falls under R2: it may open
@@ -1963,6 +1974,21 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   - `⇧⇥` at 31 in `  > - - a\n  > 2. a\n\t>    - > q\n>\t\t>  \t-` breaks a quote.
 - From J2: `⇧⇥` on a nested fallback marker whose outer marker would open an item too, as
   `- a\n  2. - |`, refuses as `↩` does (D8).
+- From J2's refusal census, each a cause no candidate of the key's meaning holds; P0b names each
+  predicate (`oracle/limits.rs`, `indent/tests.rs`):
+  - An empty item holds no lazy line, so `⇧⇥` on a fallback item above one leaves it behind:
+    `9. a\n   1) |\nz`. Landing the lazy line on the new item's content column would hold where
+    the line keeps its quotes; that candidate is an open question, since `↩`'s exit shares the
+    plan (Open questions). A lazy line that lacks its quotes, as `> - a\n>   * |\nz`, has no
+    candidate: the key writes no `>` (`empty_between_text`).
+  - An empty item a move leaves under a paragraph reads as its text (D8), so the line below goes
+    on with that paragraph, or turns into text when it cannot interrupt one: `1. a\n2. |\nz` and
+    `1. a\n2. |\n   9. b` with `⇥`, `1. a\n   - b|\n   1) \n      123) c` with `⇧⇥`
+    (`empty_between_text`, on the caret's line or the adopted sibling's).
+  - `⇥` on an empty item above a blank line moves the line past it into the new parent:
+    `- b\n- |\n\n  c` (`empty_line_above_blank`, as for `⇧⇥`).
+  - A quote the outdented block ends with merges with a quote that opens right below it, once the
+    siblings below become its children: `- a\n  - b|\n    > q\n  > r` (`quote_above_quote`).
 - From L3: the lines below a deleted empty marker line would continue the paragraph above lazily,
   as `- a\n- |\nz` does. Rule 1's second candidate keeps the line blank instead (D5).
 - From L3: an empty sibling above a blank line neither gives nor takes held lines, so
@@ -2014,6 +2040,10 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
   plain key stays the fallback at a text start is open (Open questions).
 
 **Remaining.** The judge passes these, since the structure holds.
+
+- `⇥` then `⇧⇥` does not give back an empty item that holds lines: in `- a\n- a\n- |\n  - a`,
+  `⇥` leaves the item transient and its child under `a`, and `⇧⇥` then moves the fallback item
+  alone. P2 skips the case (Open questions).
 
 - The transient heading (D8): the judge's one exemption, accepted by decision 3 of 2026-11-19
   (Risks). `↩` can make one from a lazy line it moves under the new item: `- a|\nb\n  -` gives
@@ -2132,3 +2162,11 @@ ones the generator without the block forms reaches name P0b's predicate (Tests).
     harm than the refused candidate (Known limits; design audit 2026-12-05, MD-LIST-4). Keep the
     plain key there, or a fallback that keeps the line's indentation? And tables inside items,
     which make 120 of the 123 refusals on the 80 docs? Open: the owner's.
+15. **A lazy line below a fallback item under `⇧⇥`.** `9. a\n   1) |\nz` refuses, since an empty
+    item holds no lazy line (Known limits). Landing each lazy line the new item takes on its
+    content column gives `9. a\n10. |\n    z`, which holds. `↩`'s exit shares that plan (D3), so
+    the rule would also turn `↩`'s refusal on `- a\n  * |\nlazy` into `- a\n- |\n  lazy`. Land the
+    line for both keys, for `⇧⇥` alone, or keep the refusal? Open: the owner's.
+16. **`⇥` then `⇧⇥` on an empty item that holds lines.** In `- a\n- a\n- |\n  - a`, `⇥` makes the
+    item transient, so its child goes to `a`; `⇧⇥` then moves the fallback item alone, and the
+    child stays under `a`. P2 skips the case (Known limits). Accept it? Open: the owner's.

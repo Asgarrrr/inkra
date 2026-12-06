@@ -10,10 +10,12 @@ use crate::cmark::options;
 use crate::testing::landing;
 
 mod leaves;
+mod limits;
 mod relaxed;
 
-pub(super) use leaves::{blocks, is_fallback_line, last_byte, line_kind, transient};
-pub(super) use relaxed::{lead_end, opens_fallback, relaxed, required};
+pub(super) use leaves::{blocks, is_fallback_line, kinds_kept};
+pub(super) use limits::{empty_between_text, quote_above_quote};
+pub(super) use relaxed::{opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {
@@ -260,6 +262,21 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
         && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
 }
 
+/// Whether the line starting at `line` holds an empty item above a blank line: an item's marker
+/// line, or a fallback line, whose next line is blank (Known limits).
+pub(super) fn empty_line_above_blank(text: &str, items: &[Read], line: usize) -> bool {
+    let blank_below = text.get(line_end(text, line) + 1..).is_some_and(|below| {
+        below[..line_end(below, 0)]
+            .trim_matches([' ', '\t', '>'])
+            .is_empty()
+    });
+    items
+        .iter()
+        .rposition(|item| line_start(text, item.marker) == line)
+        .is_some_and(|at| empty_above_blank(text, items, at))
+        || blank_below && is_fallback_line(text, items, &blocks(text), line)
+}
+
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.
 pub(super) fn quotes_kept(text: &str, edit: &ListEdit, new: &str) -> Result<(), String> {
     let (_, old_quotes) = oracle(text);
@@ -277,7 +294,7 @@ pub(super) fn quotes_kept(text: &str, edit: &ListEdit, new: &str) -> Result<(), 
         let (to, nesting) = (landing(edit, quote.start), level(&old_quotes, quote.start));
         if !new_quotes
             .iter()
-            .any(|new| new.contains(&to) && level(&new_quotes, new.start) == nesting)
+            .any(|new| new.start == to && level(&new_quotes, new.start) == nesting)
         {
             return Err(format!(
                 "quote at {} lost: {text:?} gave {new:?}",
@@ -310,3 +327,6 @@ pub(super) fn is_empty_item(text: &str, items: &[Read], at: usize) -> bool {
         .trim()
         .is_empty()
 }
+
+#[cfg(test)]
+mod tests;

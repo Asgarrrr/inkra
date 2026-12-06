@@ -132,7 +132,9 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
     let joined = doc
         .last_child(parent)
         // A list inside a quote the run is not in is no list it can join.
-        .filter(|&child| doc.is_gutter_item(child) && ends_block(doc, child, parent));
+        .filter(|&child| {
+            doc.is_gutter_item(child) && blank_after(doc, child, items[parent].end.get())
+        });
     let kind = joined.map(|child| Kind::at(doc.text, items[child].marker.get()));
     // The run follows the child it joins, or the item an earlier run moved that child under.
     let mut previous = joined.map(|child| batch.parent_of(child).unwrap_or(Who::Old(child)));
@@ -146,10 +148,22 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
         shift_item(doc, at, target, marker, batch);
         let parent = Some(Who::Old(parent));
         batch.place(at, Place { parent, previous }, None);
-        if empty_line(doc, at).is_some() {
-            batch.transient(at);
-        }
+        mark_empty(doc, at..block_end(doc, items[at].end.get()), batch);
         previous = Some(Who::Old(at));
+    }
+}
+
+/// The index past the items whose markers stand before byte `end`.
+fn block_end(doc: Doc<'_>, end: usize) -> usize {
+    let items = &doc.markdown.structure.items;
+    items.partition_point(|item| item.marker.get() < end)
+}
+
+/// Marks each empty item of `items`, which the batch moves, transient: a move can leave it under a
+/// paragraph, where it reads as no item until text arrives (D8).
+fn mark_empty(doc: Doc<'_>, items: Range<usize>, batch: &mut Batch) {
+    for at in items.filter(|&at| empty_line(doc, at).is_some()) {
+        batch.transient(at);
     }
 }
 
@@ -165,11 +179,10 @@ fn ends_at_blank(doc: Doc<'_>, at: usize) -> bool {
         .is_some_and(|line| line.below().next().is_some_and(|below| below.is_blank()))
 }
 
-/// Whether only blank lines follow `child`'s block in `parent`'s, so a run placed after it joins
+/// Whether only blank lines follow `child`'s block up to `end`, so a run placed there joins
 /// `child`'s list.
-fn ends_block(doc: Doc<'_>, child: usize, parent: usize) -> bool {
+fn blank_after(doc: Doc<'_>, child: usize, end: usize) -> bool {
     let items = &doc.markdown.structure.items;
-    let end = items[parent].end.get();
     doc.line_at(items[child].end.get())
         .below()
         .take_while(|line| line.range.start < end)
@@ -229,6 +242,7 @@ pub(super) fn outdent_run(
     let end = next.map_or(items[parent].end.get(), |at| {
         line_start(doc.text, marker(at))
     });
+    mark_empty(doc, run[0]..block_end(doc, end), batch);
     let rest = doc
         .line_at(items[last].end.get())
         .below()
@@ -265,10 +279,12 @@ fn adopt(
     let mut sibling = Some(siblings.start);
     let mut next = None;
     let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
-    // The list `last`'s block ends with goes on into the adopted one when they share a kind (R1).
+    // The list `last`'s block ends with goes on into the adopted one, when only blank lines part
+    // them and they share a kind (R1).
+    let first = line_start(doc.text, items[siblings.start].marker.get());
     let mut previous = doc
         .last_child(last)
-        .filter(|&child| doc.is_gutter_item(child) && ends_block(doc, child, last))
+        .filter(|&child| doc.is_gutter_item(child) && blank_after(doc, child, first))
         .filter(|&child| kind(child) == kind(siblings.start))
         .map(Who::Old);
     for step in 0.. {
@@ -300,8 +316,8 @@ fn adopt(
 }
 
 /// `⇧⇥` on an empty fallback item: it outdents to its holder's marker indent, with its holder's
-/// kind, and the rest of its holder's block takes the move of its content; with no holder, it
-/// stays (D7, D8).
+/// kind, and the rest of its holder's block takes the move of its content, a lazy line to its
+/// content column; with no holder, it stays (D7, D8).
 pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch) {
     let doc = line.doc;
     let Some(holder) = line.holder() else {

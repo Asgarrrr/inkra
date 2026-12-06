@@ -6,8 +6,11 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
-use super::{Read, line_end, line_start};
+use super::relaxed::lead_end;
+use super::{Read, is_empty_marker, line_end, line_start, oracle};
+use crate::ListEdit;
 use crate::cmark::options;
+use crate::testing::landing;
 
 /// A leaf block's kind, as the oracle names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,12 +151,82 @@ pub(in crate::list_edit) fn is_fallback_line(
     let text_block = last_byte(text, line)
         .and_then(|at| kind_at(blocks, at))
         .is_some_and(|block| matches!(block, Block::Paragraph | Block::Heading));
-    is_bare_marker(&text[line..line_end(text, line)]) && !opens && text_block
+    let end = line_end(text, line);
+    // A `>` the parse reads as text, as on a lazy line, is no quote marker: the text starts the
+    // marker. A setext underline is no text, and its `>`s are quote markers.
+    let rest = text_start(text, line..end).map_or_else(
+        || text[line..end].trim_start_matches([' ', '\t', '>']),
+        |from| &text[from..end],
+    );
+    is_bare_marker(rest) && !opens && text_block
 }
 
-/// Whether `line`, past its blanks and `>`s, is a list marker and nothing else.
+/// The first byte of text the parse reads in `line`, a line's range.
+fn text_start(text: &str, line: Range<usize>) -> Option<usize> {
+    let source = format!("{text}\n");
+    Parser::new_ext(&source, options())
+        .into_offset_iter()
+        .find_map(|(event, range)| {
+            (matches!(event, Event::Text(_)) && line.contains(&range.start)).then_some(range.start)
+        })
+}
+
+/// Whether no hunk writes on the line from `line` to `end` past its blanks and `>`s, as the oracle
+/// reads a kept line.
+fn kept(text: &str, edit: &ListEdit, line: usize, end: usize) -> bool {
+    let lead = lead_end(&text[..end], line);
+    edit.hunks.iter().all(|hunk| {
+        let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
+        stop < line || start > end || (start >= line && stop <= lead)
+    })
+}
+
+/// Every kept non-blank line but the caret's keeps its leaf kind, with the D8 exemption's reading:
+/// a fallback line is left out where the result reads one too (D10, P0a).
+pub(in crate::list_edit) fn kinds_kept(
+    text: &str,
+    caret: usize,
+    edit: &ListEdit,
+    new: &str,
+) -> Result<(), String> {
+    let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(new));
+    let (old_items, new_items) = (oracle(text).0, oracle(new).0);
+    let (old_left, new_left) = (
+        transient(text, &old_items, &mut old_blocks),
+        transient(new, &new_items, &mut new_blocks),
+    );
+    let fallback = |left: &[Range<usize>], at| left.iter().any(|range| range.contains(&at));
+    let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
+        fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
+    };
+    let caret_line = line_start(text, caret);
+    let mut start = 0;
+    while start < text.len() {
+        let end = line_end(text, start);
+        if let Some(last) = last_byte(text, start).filter(|_| kept(text, edit, start, end))
+            && start != caret_line
+            && !text[start..end].trim_matches([' ', '\t', '>']).is_empty()
+        {
+            let to = landing(edit, last);
+            let left =
+                empty(text, &old_items, &old_left, last) && empty(new, &new_items, &new_left, to);
+            if !left
+                && line_kind(text, &old_blocks, start)
+                    != line_kind(new, &new_blocks, line_start(new, to))
+            {
+                return Err(format!(
+                    "line {start} of {text:?} at {caret} gave {new:?}: its leaf kind changed"
+                ));
+            }
+        }
+        start = end + 1;
+    }
+    Ok(())
+}
+
+/// Whether `line`, past its blanks, is a list marker and nothing else.
 fn is_bare_marker(line: &str) -> bool {
-    let rest = line.trim_matches([' ', '\t', '>']);
+    let rest = line.trim_matches([' ', '\t']);
     let digits = rest.trim_end_matches(['.', ')']);
     matches!(rest, "-" | "*" | "+")
         || (rest.len() == digits.len() + 1

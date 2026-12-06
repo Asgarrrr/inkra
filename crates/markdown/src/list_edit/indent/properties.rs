@@ -1,5 +1,5 @@
 //! Properties of `⇥` and `⇧⇥` at a caret over generated notes, checked against the pulldown-cmark
-//! oracle (list editing spec, Tests: P0, P2, P3).
+//! oracle (list editing spec, Tests: P0a, P0b, P2, P3).
 
 use std::ops::Range;
 
@@ -7,45 +7,62 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 
 use super::{indent_items, outdent_items};
+use crate::list_edit::check::COPIES;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, relaxed,
+    Read, blocks, caret_item, containers, empty_above_blank, empty_between_text,
+    empty_line_above_blank, indented, is_fallback_line, kinds_kept, oracle, outdented, parent,
+    previous_sibling, quote_above_quote, quotes_kept, read_in, relaxed, subtree,
 };
 use crate::spans::{line_end, line_start};
-use crate::testing::{apply, edited};
-use crate::{ItemEdit, ListEdit, parse};
+use crate::testing::{apply, edited, landing};
+use crate::{ItemEdit, ListEdit, Markdown, parse};
+
+type Command = fn(&str, &Markdown, Range<ByteOffset>) -> Option<ItemEdit>;
 
 fn caret(at: usize) -> Range<ByteOffset> {
     ByteOffset::new(at)..ByteOffset::new(at)
 }
 
-/// A command's edit, the oracle's items, and the caret item among them.
-type Touched = (ListEdit, Vec<Read>, Option<usize>);
-
-/// The edit the command commits and the caret item the oracle reads; `None` when it writes
-/// nothing, a refusal included.
-fn touched(
-    command: fn(&str, &crate::Markdown, Range<ByteOffset>) -> Option<ItemEdit>,
-    text: &str,
-    at: usize,
-) -> Result<Option<Touched>, TestCaseError> {
-    // A blank line's holder is D1's, which the oracle does not restate.
-    let line = line_start(text, at);
-    prop_assume!(
-        !text[line..line_end(text, line)]
-            .trim_matches([' ', '\t', '>'])
-            .is_empty()
-    );
-    let Some(ItemEdit::Edit(edit)) = command(text, &parse(text), caret(at)) else {
-        return Ok(None);
-    };
-    let (items, _) = oracle(text);
-    let item = caret_item(text, &items, line);
-    Ok(Some((edit, items, item)))
+/// Whether the line starting at `line` is blank: its holder is D1's, which the oracle does not
+/// restate.
+fn is_blank(text: &str, line: usize) -> bool {
+    text[line..line_end(text, line)]
+        .trim_matches([' ', '\t', '>'])
+        .is_empty()
 }
 
-/// P0: the items keep their depth, and where a hunk writes a marker its list, but those the
+/// The edit `command` commits at `at`; `None` when it writes nothing, a refusal included.
+fn committed(command: Command, text: &str, at: usize) -> Result<Option<ListEdit>, TestCaseError> {
+    prop_assume!(!is_blank(text, line_start(text, at)));
+    match command(text, &parse(text), caret(at)) {
+        Some(ItemEdit::Edit(edit)) => Ok(Some(edit)),
+        _ => Ok(None),
+    }
+}
+
+/// What holds whatever the edit means: `edit.parsed` is the parse of the result, and every kept
+/// line keeps its leaf kind. Returns the oracle's items and the caret item among them.
+fn kept(
+    text: &str,
+    at: usize,
+    edit: &ListEdit,
+) -> Result<(Vec<Read>, Option<usize>), TestCaseError> {
+    let (new, _) = edited(text, edit);
+    prop_assert!(
+        edit.parsed == parse(&new),
+        "{:?} at {} gave {:?}: a stale parse",
+        text,
+        at,
+        new
+    );
+    kinds_kept(text, at, edit, &new).map_err(TestCaseError::fail)?;
+    let (items, _) = oracle(text);
+    let item = caret_item(text, &items, line_start(text, at));
+    Ok((items, item))
+}
+
+/// P0a: the items keep their depth, and where a hunk writes a marker its list, but those the
 /// command moves; every quote still opens (D10, R1 and R2).
 fn structure(
     text: &str,
@@ -54,57 +71,97 @@ fn structure(
     want: Option<Vec<Read>>,
 ) -> Result<(), TestCaseError> {
     let Some(want) = want else {
-        prop_assert!(edit.hunks.is_empty(), "{:?} gave {:?}", text, edit.hunks);
-        return Ok(());
+        return Err(TestCaseError::fail(format!(
+            "{text:?} at {at} meant nothing and gave {:?}",
+            edit.hunks
+        )));
     };
     let new = apply(text, &edit.hunks);
     relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
-    quotes_kept(text, edit, &new).map_err(TestCaseError::fail)
+    quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
+    holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
+}
+
+/// Every kept non-blank line but the caret's keeps its quotes, and is held by as many items as its
+/// innermost holder is meant deep, plus one; a fallback line in either text may open an item or
+/// not, and an item meant on a line that reads a fallback in `new` holds nothing (R2, D8).
+fn holders_kept(
+    text: &str,
+    at: usize,
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+) -> Result<(), String> {
+    let (items, _) = oracle(text);
+    let (new_items, _) = oracle(new);
+    let (old_blocks, new_blocks) = (blocks(text), blocks(new));
+    let read = read_in(edit, new, want);
+    let caret_line = line_start(text, at);
+    let mut start = 0;
+    while start < text.len() {
+        let end = line_end(text, start);
+        let lead = start + text[start..end].len()
+            - text[start..end].trim_start_matches([' ', '\t', '>']).len();
+        let touched = edit.hunks.iter().any(|hunk| {
+            let (from, to) = (hunk.range.start.get(), hunk.range.end.get());
+            !(to < start || from > end || (from >= start && to <= lead))
+        });
+        let to = line_start(new, landing(edit, lead));
+        let fallback = is_fallback_line(text, &items, &old_blocks, start)
+            || is_fallback_line(new, &new_items, &new_blocks, to);
+        if start != caret_line && lead < end && !touched && !fallback {
+            let holder = items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| {
+                    item.gutter && line_start(text, item.marker) <= start && start < item.end
+                })
+                .max_by_key(|(_, item)| item.depth);
+            let meant = holder.map_or(0, |(_, item)| {
+                let at = want.iter().rposition(|meant| meant.marker == item.marker);
+                at.map_or(item.depth + 1, |at| read[at].0 + usize::from(!read[at].1))
+            });
+            let (quotes, _) = containers(text, start);
+            let got = containers(new, to);
+            if got != (quotes, meant) {
+                return Err(format!(
+                    "line {start} of {text:?} at {at} gave {new:?}: held {got:?}, meant {:?}",
+                    (quotes, meant)
+                ));
+            }
+        }
+        start = end + 1;
+    }
+    Ok(())
 }
 
 /// `⇥` makes the caret item a child of its previous sibling, with its descendants.
-fn indents(text: &str, at: usize) -> Result<(), TestCaseError> {
-    let Some((edit, items, item)) = touched(indent_items, text, at)? else {
-        return Ok(());
-    };
+fn indents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> {
+    let (items, item) = kept(text, at, edit)?;
     let Some(item) = item else {
-        prop_assert!(
-            edit.hunks.is_empty(),
-            "{:?} at {} gave {:?}",
-            text,
-            at,
-            edit.hunks
-        );
-        return Ok(());
+        return Err(TestCaseError::fail(format!(
+            "{text:?} at {at}: no caret item"
+        )));
     };
     // An empty item above a blank line holds no child: nothing moves (owner decision, 2026-11-25).
     let above = previous_sibling(&items, item);
     let want = indented(text, &items, item)
         .filter(|_| !above.is_some_and(|above| empty_above_blank(text, &items, above)));
-    // A first child cannot interrupt its parent's paragraph while empty (Risks).
-    let joins = want
-        .as_ref()
-        .is_some_and(|want| items.iter().any(|old| old.list == want[item].list));
-    prop_assume!(joins || !is_empty_item(text, &items, item));
-    structure(text, at, &edit, want)
+    structure(text, at, edit, want)
 }
 
-/// `⇧⇥` makes the caret item a sibling of its parent, and the siblings below it its children.
-fn outdents(text: &str, at: usize) -> Result<(), TestCaseError> {
-    let Some((edit, items, item)) = touched(outdent_items, text, at)? else {
-        return Ok(());
-    };
+/// `⇧⇥` makes the caret item a sibling of its parent, and the siblings below it its children; a
+/// fallback item opens beside its holder (D8).
+fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> {
+    let (items, item) = kept(text, at, edit)?;
     // P3: with no item, nothing.
     let Some(item) = item else {
-        prop_assert!(
-            edit.hunks.is_empty(),
-            "{:?} at {} gave {:?}",
-            text,
-            at,
-            edit.hunks
-        );
-        return Ok(());
+        return Err(TestCaseError::fail(format!(
+            "{text:?} at {at}: no caret item"
+        )));
     };
+    let line = line_start(text, at);
+    let fallback = is_fallback_line(text, &items, &blocks(text), line);
     // P3: no non-blank byte outside the markers it rewrites.
     let blank = |text: &str| text.bytes().all(|byte| matches!(byte, b' ' | b'\t'));
     let marker = |text: &str| {
@@ -115,9 +172,10 @@ fn outdents(text: &str, at: usize) -> Result<(), TestCaseError> {
     for hunk in &edit.hunks {
         let range = hunk.range.start.get()..hunk.range.end.get();
         let removed = &text[range.clone()];
+        let read = items.iter().any(|old| old.marker == range.start);
         let rewrites = marker(removed)
             && marker(&hunk.text)
-            && items.iter().any(|old| old.marker == range.start);
+            && (read || fallback && line_start(text, range.start) == line);
         prop_assert!(
             removed != hunk.text,
             "{:?} at {} wrote {:?}",
@@ -133,36 +191,78 @@ fn outdents(text: &str, at: usize) -> Result<(), TestCaseError> {
             hunk
         );
     }
-    let shared = parent(&items, item).is_some_and(|parent| {
-        line_start(text, items[parent].marker) == line_start(text, items[item].marker)
-    });
-    let want = outdented(text, &items, item).filter(|_| !shared);
-    // An empty item above a blank line cannot hold the siblings it adopts (Known limits); an empty
-    // first child cannot interrupt a paragraph (Risks).
-    prop_assume!(!empty_above_blank(text, &items, item));
-    let below = (item + 1..items.len()).find(|&next| items[next].depth <= items[item].depth);
-    prop_assume!(!below.is_some_and(|below| is_empty_item(text, &items, below)));
-    structure(text, at, &edit, want)
+    let want = if fallback {
+        // The oracle reads no item on the line, so its caret item is the holder.
+        let mut want = items.clone();
+        want.insert(
+            items.partition_point(|read| read.marker < line),
+            items[item],
+        );
+        Some(want)
+    } else {
+        let shared = parent(&items, item).is_some_and(|parent| {
+            line_start(text, items[parent].marker) == line_start(text, items[item].marker)
+        });
+        outdented(text, &items, item).filter(|_| !shared)
+    };
+    structure(text, at, edit, want)
+}
+
+/// P0b: a key that builds a candidate commits it with one parse, but on a known limit: an empty
+/// item above a blank line, or between two text lines, a fallback item's included; and for `⇧⇥`,
+/// a quote the moved block ends with above another, or an empty sibling below it under its text.
+/// On a blank line, the oracle cannot name the item that moves.
+fn commits(command: Command, outdent: bool, text: &str, at: usize) -> Result<(), TestCaseError> {
+    COPIES.set(0);
+    let edit = command(text, &parse(text), caret(at));
+    match edit {
+        Some(ItemEdit::Edit(_)) => {
+            prop_assert_eq!(COPIES.get(), 1, "{:?} at {}", text, at);
+        }
+        Some(ItemEdit::Nothing) if COPIES.get() > 0 => {
+            let line = line_start(text, at);
+            let (items, quotes) = oracle(text);
+            let empty = |line| {
+                empty_line_above_blank(text, &items, line) || empty_between_text(text, &items, line)
+            };
+            let moved = caret_item(text, &items, line).filter(|_| outdent);
+            let known = is_blank(text, line)
+                || empty(line)
+                || moved.is_some_and(|item| {
+                    let below = items.get(subtree(&items, item).end);
+                    quote_above_quote(text, &items, &quotes, item)
+                        || below.is_some_and(|below| {
+                            below.depth == items[item].depth
+                                && empty(line_start(text, below.marker))
+                        })
+                });
+            prop_assert!(known, "{:?} at {} refused", text, at);
+        }
+        Some(ItemEdit::Nothing) | None => {}
+    }
+    Ok(())
 }
 
 /// P2: on a bullet list, `⇥` then `⇧⇥` gives the text back.
 fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
-    let (items, _) = oracle(text);
-    // A blank line's holder is D1's, which moves with the edit.
     let line = line_start(text, at);
-    if text[line..line_end(text, line)]
-        .trim_matches([' ', '\t', '>'])
-        .is_empty()
-    {
+    if is_blank(text, line) {
         return Ok(());
     }
     let Some(ItemEdit::Edit(edit)) = indent_items(text, &parse(text), caret(at)) else {
         return Ok(());
     };
-    // An empty first child reads as no item until typed (Risks), so `⇧⇥` leaves its block behind.
-    let item = caret_item(text, &items, line_start(text, at));
-    prop_assume!(!item.is_some_and(|item| is_empty_item(text, &items, item)));
     let (indented, landed) = edited(text, &edit);
+    // Read as no item, the transient item leaves the lines below it at the columns `⇥` gave them:
+    // `⇧⇥` moves its fallback item alone (D8, Known limits).
+    let (items, _) = oracle(text);
+    if let Some(item) = caret_item(text, &items, line) {
+        let (marker, end) = (items[item].marker, items[item].end.min(text.len()));
+        let held = !text[line_end(text, marker).min(end)..end].trim().is_empty();
+        let moved = line_start(&indented, landing(&edit, marker));
+        let (new_items, _) = oracle(&indented);
+        prop_assume!(!held || !is_fallback_line(&indented, &new_items, &blocks(&indented), moved));
+    }
     let back = match outdent_items(&indented, &parse(&indented), caret(landed)) {
         Some(ItemEdit::Edit(back)) => Some(apply(&indented, &back.hunks)),
         Some(ItemEdit::Nothing) => Some(indented.clone()),
@@ -187,13 +287,23 @@ proptest! {
     })]
 
     #[test]
-    fn tab_keeps_the_structure_it_means((text, at) in notes::case()) {
-        indents(&text, at)?;
+    fn tab_commits_the_structure_it_means((text, at) in notes::case_with_blocks()) {
+        if let Some(edit) = committed(indent_items, &text, at)? {
+            indents(&text, at, &edit)?;
+        }
     }
 
     #[test]
-    fn shift_tab_keeps_the_structure_it_means((text, at) in notes::case()) {
-        outdents(&text, at)?;
+    fn shift_tab_commits_the_structure_it_means((text, at) in notes::case_with_blocks()) {
+        if let Some(edit) = committed(outdent_items, &text, at)? {
+            outdents(&text, at, &edit)?;
+        }
+    }
+
+    #[test]
+    fn tab_and_shift_tab_refuse_only_on_a_known_limit((text, at) in notes::fallback_case()) {
+        commits(indent_items, false, &text, at)?;
+        commits(outdent_items, true, &text, at)?;
     }
 
     #[test]

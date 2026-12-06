@@ -4,7 +4,7 @@
 
 use inkra_text::Hunk;
 
-use super::{Read, blocks, is_fallback_line, oracle};
+use super::{Read, blocks, is_fallback_line, line_start, oracle};
 use crate::ListEdit;
 use crate::testing::landing;
 
@@ -56,6 +56,32 @@ pub(in crate::list_edit) fn required(
         .collect()
 }
 
+/// Each item of `want` as `new` reads it: its depth, and whether it is absent, on a line that reads
+/// a fallback in `new`. An absent item's descendants go one level up, to its parent, as the D8
+/// reading puts them (R2).
+pub(in crate::list_edit) fn read_in(
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+) -> Vec<(usize, bool)> {
+    let fallbacks = fallback_markers(new, &oracle(new).0, None);
+    // A rewritten marker lands past its hunk, so the meant item is found by its line.
+    let landed = |marker: usize| lead_end(new, line_start(new, landing(edit, marker)));
+    let mut lifted: Vec<usize> = Vec::new();
+    let mut out = Vec::with_capacity(want.len());
+    for item in want {
+        while lifted.last().is_some_and(|&depth| depth >= item.depth) {
+            lifted.pop();
+        }
+        let absent = fallbacks.contains(&landed(item.marker));
+        out.push((item.depth - lifted.len(), absent));
+        if absent {
+            lifted.push(item.depth);
+        }
+    }
+    out
+}
+
 /// Whether `new`'s items read as `want`, items of `text` as the command means them with their
 /// markers there, once `edit` applies: each at the depth meant, and, where a hunk writes its
 /// marker, after the item meant (R1). The items `required` leaves out may open or not; one `want`
@@ -68,9 +94,9 @@ pub(in crate::list_edit) fn relaxed(
     caret_line: usize,
 ) -> Result<(), String> {
     let got = required(text, edit, new, caret_line);
-    let absent = fallback_markers(new, &oracle(new).0, None);
-    let meant: Vec<Read> = (want.iter().copied())
-        .filter(|item| !absent.contains(&landing(edit, item.marker)))
+    let meant: Vec<Read> = (want.iter().zip(read_in(edit, new, want)))
+        .filter(|(_, (_, absent))| !absent)
+        .map(|(item, (depth, _))| Read { depth, ..*item })
         .collect();
     // A hunk's text starts past the growth of the other hunks that end before it.
     let written = |at: usize| {

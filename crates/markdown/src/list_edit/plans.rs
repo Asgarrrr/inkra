@@ -152,7 +152,12 @@ impl Batch {
         let plan = Plan {
             changed,
             added: added.collect(),
-            transient: self.transient,
+            transient: {
+                let mut transient = self.transient;
+                transient.sort_unstable();
+                transient.dedup();
+                transient
+            },
             ..Plan::default()
         };
         (hunks, plan)

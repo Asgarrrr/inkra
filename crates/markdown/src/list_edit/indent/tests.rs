@@ -291,6 +291,45 @@ fn an_empty_marker_the_parse_reads_as_no_item() {
     );
 }
 
+/// An empty item holds no lazy line, so the one below a fallback item would leave its holder: the
+/// judge refuses (Known limits).
+#[test]
+fn shift_tab_on_a_fallback_item_above_a_lazy_line_writes_nothing() {
+    for case in [
+        "9. a\n   1) |\nz",
+        "- a\n  - p\n    * |\n  q",
+        "> - a\n>   * |\nz",
+    ] {
+        assert_eq!(run(outdent_items, case), Some(case.to_owned()), "{case:?}");
+    }
+    shift_tab(&[("- a\n  - p\n    * |\n    q", "- a\n  - p\n  - |\n    q")]);
+}
+
+/// An empty item that a move leaves under a paragraph reads as its text, so the line below would go
+/// on with that paragraph, or past a blank line join the new parent; and a quote the moved block
+/// ends with would merge with one right below it: the judge refuses (Known limits).
+#[test]
+fn tab_and_shift_tab_refuse_what_the_moved_empty_item_or_quote_would_join() {
+    for case in ["1. a\n2. |\nz", "1. a\n2. |\n   9. b", "- b\n- |\n\n  c"] {
+        assert_eq!(run(indent_items, case), Some(case.to_owned()), "{case:?}");
+    }
+    for case in [
+        "1. a\n   - b|\n   1) \n      123) c",
+        "- a\n  - b|\n    > q\n  > r",
+    ] {
+        assert_eq!(run(outdent_items, case), Some(case.to_owned()), "{case:?}");
+    }
+}
+
+/// `⇧⇥` leaves an adopted empty item under the outdented item's paragraph, which its plan marks.
+#[test]
+fn shift_tab_leaves_an_adopted_empty_item_in_the_transient_reading() {
+    shift_tab(&[
+        ("- p\n  - a|\n  - ", "- p\n- a|\n  - "),
+        ("- p\n  - a|\n  9. \n     a", "- p\n- a|\n  1. \n     a"),
+    ]);
+}
+
 /// `⇥` on an empty item under a paragraph makes the transient heading, which its plan marks (D8).
 #[test]
 fn tab_on_an_empty_item_under_a_paragraph_enters_the_transient_reading() {
@@ -378,6 +417,10 @@ fn shift_tab_joins_the_adopted_run_to_the_list_its_block_ends_with() {
     shift_tab(&[
         ("- a\n  - b|\n    1. x\n  9. c", "- a\n- b|\n  1. x\n  1. c"),
         ("- a\n  - b|\n    1) x\n  9) c", "- a\n- b|\n  1) x\n  1) c"),
+        (
+            "- a\n  - b|\n    1. x\n\n  ```\n  y\n  ```\n  9. c",
+            "- a\n- b|\n  1. x\n\n  ```\n  y\n  ```\n  1. c",
+        ),
     ]);
 }
 
