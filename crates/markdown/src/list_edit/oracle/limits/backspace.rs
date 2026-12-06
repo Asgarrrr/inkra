@@ -66,7 +66,7 @@ pub(super) fn known_limit(text: &str, at: usize) -> Option<Limit> {
         ),
         (
             Limit::UnjudgedLine,
-            shifts(text, &items, item) && unjudged_held(text, &items, item, line),
+            shifts(text, &items, item) && unjudged_held(text, &items, (item, line), past),
         ),
         (
             Limit::IndentedCodeJoins,
@@ -163,15 +163,24 @@ fn column(text: &str, at: usize) -> usize {
     })
 }
 
-/// Whether a line item `at`, opening on the line starting at `caret`, holds below it has no text
-/// P0a judges: blanks and `>`s alone, a tab among them, or past its `>`s a bare marker, read alone,
-/// on a line where no item opens.
-fn unjudged_held(text: &str, items: &[Read], at: usize, caret: usize) -> bool {
-    let end = items[at].end;
+/// Whether a line below the caret's, starting at `caret`, that item `at`'s moved lines hold or can
+/// take in has no text P0a judges: blanks and `>`s alone, a tab among them, or past its `>`s a bare
+/// marker, read alone, on a line where no item opens. Those lines run to `past`, or with none to
+/// the end of `at`'s parent.
+fn unjudged_held(
+    text: &str,
+    items: &[Read],
+    (at, caret): (usize, usize),
+    past: Option<usize>,
+) -> bool {
+    // Item ends count the `\n` the oracle appends to parse.
+    let bound = parent(items, at).map_or(text.len() + 1, |parent| items[parent].end);
     let starts = text[caret..]
         .match_indices('\n')
         .map(|(at, _)| caret + at + 1)
-        .take_while(|&line| line < text.len() && line_end(text, line) < end);
+        .take_while(|&line| {
+            line < text.len() && past.map_or(line_end(text, line) < bound, |past| line <= past)
+        });
     starts.into_iter().any(|line| {
         let whole = &text[line..line_end(text, line)];
         let rest = whole.trim_start_matches([' ', '\t', '>']);

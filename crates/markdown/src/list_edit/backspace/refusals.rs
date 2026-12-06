@@ -46,6 +46,10 @@ fn each_known_limit_refuses_with_its_cause_named() {
         ("z\n- |\n  a\n- ", Limit::TextAroundFallback),
         ("> - |a\n>   >\t  >", Limit::UnjudgedLine),
         (">123) |b c\n>      > r\n  >     - ", Limit::UnjudgedLine),
+        (
+            "123) |a\n     ```\n     x\n     ```\n     - \n  \t>\t  \t>",
+            Limit::UnjudgedLine,
+        ),
         ("123) |    x\n    x", Limit::IndentedCodeJoins),
         (
             "- \n  123) |a\n\n           x\n      y",
