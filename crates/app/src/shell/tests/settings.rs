@@ -244,6 +244,30 @@ fn a_save_failure_stays_over_a_waiting_fault_when_config_changes(cx: &mut TestAp
     assert_eq!(notice(&window, &mut visual), Some(failed));
 }
 
+/// Two keys that share a long start are two faults: equal text is the same fault (themes spec, Errors).
+#[gpui::test]
+fn a_long_switch_typed_after_another_with_its_start_is_told(cx: &mut TestAppContext) {
+    let (fs, window, mut visual) =
+        shell_with(cx, Registry::new(&fakes::CATALOG, &Switches::default()));
+    fs.insert_file(
+        SETTINGS,
+        r#"{"features":{"a_very_long_feature_name_one":false}}"#,
+    );
+    visual.run_until_parked();
+    click(&mut visual, "notice-dismiss");
+
+    fs.insert_file(
+        SETTINGS,
+        r#"{"features":{"a_very_long_feature_name_two":false}}"#,
+    );
+    visual.run_until_parked();
+
+    assert_eq!(
+        notice(&window, &mut visual).as_deref(),
+        Some(r#".inkra/settings.json: "features.a_very_long_feature_name_two" names no feature"#)
+    );
+}
+
 /// A typo reads as a boolean, so only the catalog can tell it names nothing (feature registry spec, D7).
 #[gpui::test]
 fn a_switch_that_names_no_feature_is_told(cx: &mut TestAppContext) {

@@ -201,9 +201,9 @@ an outside save landing between the read and the rename (milliseconds) is replac
 | a `features` entry names no feature of the catalog (a typo, a core item such as `files`) | the entry switches nothing; one notice per entry, `.inkra/settings.json: "features.backlink" names no feature`. The shell, which holds the catalog, adds it to the read's notices before `SettingsStore` adopts them |
 | a top-level key no setting declares (such as `code_wrap`, for `code_block_wrap`) | the key changes nothing; one notice per key, `.inkra/settings.json: "code_wrap" names no setting`. The declared keys are the ones `settings::parse` takes out of the file's object: no second list. Open question O7 of the feature registry spec |
 
-A notice quotes a key escaped, so a line break in it stays on the banner's one line. Past 24
-chars, escapes counted, the key is clipped by grapheme and ends with `…`: the notice's cause
-stays in sight at the default window size, both docks open.
+A notice quotes a key escaped, so a line break in it stays on the banner's one line. The key is
+never clipped: two keys that share a start are two faults. A long key's tail, with the cause,
+is cut by the banner's ellipsis, as for every notice.
 
 A read's faults speak once. A read's notices are part of what `SettingsStore` adopts: a reload
 shows only the notices the last read did not have. A notice's text names its file, its key and
