@@ -964,18 +964,36 @@ Deviations:
    reuse.
 9. **`Entity::update` on the buffer in prepaint** (Unverified, below) runs in every frame of the
    suite with no re-entry.
-10. **A wheel's delta waits in the request slot, as `ScrollTo::By`** (D5 says it adds to the live
+10. **A wheel's delta waits in the request slot, beside a reveal** (D5 says it adds to the live
     top's `below`). `AnchoredTop` holds only a settled top, so a capture before the next frame
-    never reads a `below` outside D2's range. `request` merges by one rule: a reveal replaces any
-    request; a top line replaces a waiting delta, never a waiting top line or reveal; a delta
-    adds to a waiting delta and is dropped behind a waiting top line or reveal, which decides that
-    frame's top. A capture lands a waiting delta on the drawn layout, as `resolve` would, kept
-    from the padding to the last row's top. Tests:
-    `a_wheel_captured_before_its_frame_restores_where_it_scrolled` (3388 px against 3640 on the
-    old path), `a_wheel_behind_a_waiting_top_line_is_dropped`.
+    never reads a `below` outside D2's range. The slot is `Pending`: `Top(TopLine)`, or
+    `Scroll { by, reveal: Option<Reveal> }`. A top line is absolute, so it holds no delta; a delta
+    and a reveal compose. Chosen over one enum of three requests, which made a wheel and a reveal
+    exclude each other and lost the wheel. `request`'s rule: a reveal replaces a waiting reveal or
+    top line and keeps a waiting delta; a top line replaces a waiting delta, never a waiting reveal
+    or top line; a delta adds to a waiting delta, beside any reveal, and is lost only behind a
+    waiting top line. `resolve` scrolls by the delta, clamps as a frame does, then reveals from
+    that top, as D5 says. A capture lands a waiting delta or reveal through the same path, at the
+    last frame's height (`Viewport::height`); with no layout drawn, a reveal puts the caret on top.
+    A wheel then a key never share a frame: gpui draws a dirty window before it dispatches a key
+    (`Window::dispatch_key_event`). Tests, the first five failing on the slot that excluded them
+    (3360 px drawn against 3640 or 3416; 3500 restored against 3360 drawn):
+    `a_wheel_then_a_drag_move_in_one_frame_scrolls`, `a_drag_move_then_a_wheel_in_one_frame_scrolls`,
+    `a_key_then_a_wheel_in_one_frame_scroll_the_page`,
+    `a_key_then_a_wheel_in_one_frame_reveal_from_the_scrolled_top`,
+    `a_wheel_and_a_reveal_captured_before_their_frame_restore_where_it_draws`; and
+    `a_wheel_captured_before_its_frame_restores_where_it_scrolled` (3388 px against 3640 when the
+    delta sat in `below`), `a_wheel_behind_a_waiting_top_line_is_dropped`.
 11. **A restore resets the live top in place** (`Viewport::reset`), as D2 now says: the old path
     forgot the slot and took a new one on every back step or tab switch on one note.
     `a_thousand_restores_onto_one_note_take_no_anchor_slot` fails on the old path (1001 against 1).
+12. **`Viewport::forget` takes `&self`**, as the block scrolls' `forget_anchors` does: gpui's
+    `on_release` gives `&mut EditorView`, so the release cannot move the viewport out.
+    `open_buffer` moves the old viewport out with `mem::replace` and forgets it.
+13. **A bind onto another buffer takes one slot, and a parked view takes its own.** Back and
+    forward cross notes through `open_buffer`, and `⌃Tab` parks the view it leaves. The lane's
+    proof is the editor-level restore test (deviation 11). Slots are tombstoned and never reused
+    (`text/src/buffer/anchors.rs`), an older design this lane does not change.
 
 ## Unverified
 
