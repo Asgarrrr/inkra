@@ -1,6 +1,7 @@
 //! The list commands' handlers: each asks `inkra-markdown` for a `ListEdit` on the cached parse
 //! and applies it as one step (list editing spec, D9).
 
+use std::mem;
 use std::ops::Range;
 
 use gpui::{App, Context, Window};
@@ -105,14 +106,19 @@ impl EditorView {
     }
 
     /// `edit`'s diff at `parsed_at`, its parse seeded for the version the diff lands at (D10).
-    pub(super) fn seeded(&self, parsed_at: Version, edit: ListEdit, cx: &mut App) -> Diff {
+    pub(super) fn seeded(&self, parsed_at: Version, mut edit: ListEdit, cx: &mut App) -> Diff {
+        self.seed(parsed_at, &mut edit, cx);
+        Diff::new(parsed_at, edit.hunks)
+    }
+
+    /// Moves `edit`'s parse into the seed for the version its hunks land at (D10).
+    pub(in crate::editor) fn seed(&self, parsed_at: Version, edit: &mut ListEdit, cx: &mut App) {
         let buffer = self.input.buffer();
         let grown: isize = edit.hunks.iter().map(Hunk::growth).sum();
         let len = buffer.read(cx).text().len().saturating_add_signed(grown);
         // No hunks, no lease: `after_edit` would never drop the seed.
         if !edit.hunks.is_empty() {
-            parses::seed(buffer, parsed_at, (edit.parsed, len), cx);
+            parses::seed(buffer, parsed_at, (mem::take(&mut edit.parsed), len), cx);
         }
-        Diff::new(parsed_at, edit.hunks)
     }
 }

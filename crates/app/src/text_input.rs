@@ -19,7 +19,8 @@ use gpui::{
     Window,
 };
 use inkra_editor::{EditorState, Selection};
-use inkra_text::{Bias, Buffer, ByteOffset, Diff, Utf16Offset};
+use inkra_markdown::ListEdit;
+use inkra_text::{Bias, Buffer, ByteOffset, Diff, Utf16Offset, Version};
 
 use crate::editor::layout::DocumentLayout;
 use crate::one_line::one_line;
@@ -187,6 +188,20 @@ impl TextInput {
     }
 }
 
+/// What `⌫` does in a host (list editing spec, D5).
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one value per key, moved to the handler and never stored, as `ItemEdit`"
+)]
+pub(crate) enum Markup {
+    /// Delete a grapheme.
+    Plain,
+    /// The parse lags the text: edit nothing (D9).
+    Stale,
+    /// The list edit, and the version it was built at.
+    Edit(Version, ListEdit),
+}
+
 /// The view that owns a `TextInput`. Two implementers: `EditorView`, `NameField`.
 pub(crate) trait InputHost: Render + Sized {
     fn input(&self) -> &TextInput;
@@ -195,6 +210,12 @@ pub(crate) trait InputHost: Render + Sized {
     fn after_edit(&mut self, edited: bool, window: &mut Window, cx: &mut Context<Self>);
     /// After every `move_cursor`; `old` is the selection before the move.
     fn after_move(&mut self, old: Range<ByteOffset>, window: &mut Window, cx: &mut Context<Self>);
+
+    /// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed. A host that
+    /// returns `Edit` has seeded its parse (D10).
+    fn backspace_markup(&mut self, _: &mut App) -> Markup {
+        Markup::Plain
+    }
 
     /// The only path that mutates the text, and the only edit stamp: the executor clock, which
     /// tests advance. The lease notifies the buffer's observers on drop; it is dropped before

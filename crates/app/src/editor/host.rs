@@ -1,13 +1,14 @@
-//! `EditorView` as the host of its `TextInput`: the hooks around every edit and move.
+//! `EditorView` as the host of its `TextInput`: the hooks around every edit and move, and what
+//! `⌫` removes in a list.
 
 use std::ops::Range;
 
-use gpui::{Context, Window};
+use gpui::{App, Context, Window};
 use inkra_text::ByteOffset;
 
 use super::viewport::Reveal;
 use super::{EditorView, parses};
-use crate::text_input::{InputHost, TextInput};
+use crate::text_input::{InputHost, Markup, TextInput};
 
 impl InputHost for EditorView {
     fn input(&self) -> &TextInput {
@@ -34,5 +35,23 @@ impl InputHost for EditorView {
             self.reshape(window, cx);
         }
         self.reveal_cursor(Reveal::Minimal);
+    }
+
+    /// A selection and marked text take the plain key (list editing spec, D5).
+    fn backspace_markup(&mut self, cx: &mut App) -> Markup {
+        let state = self.input.state();
+        if !state.selection().is_empty() || state.marked_range().is_some() {
+            return Markup::Plain;
+        }
+        let buffer = self.input.buffer().read(cx);
+        let Some(parsed_at) = self.parsed_at.filter(|&at| at == buffer.version()) else {
+            return Markup::Stale;
+        };
+        let edit = inkra_markdown::remove_markup(buffer.text(), self.markdown(), state.cursor());
+        let Some(mut edit) = edit else {
+            return Markup::Plain;
+        };
+        self.seed(parsed_at, &mut edit, cx);
+        Markup::Edit(parsed_at, edit)
     }
 }
