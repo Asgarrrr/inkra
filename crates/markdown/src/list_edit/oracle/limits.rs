@@ -9,7 +9,7 @@ use pulldown_cmark::{Event, Parser, Tag};
 use super::leaves::{Block, blocks, last_byte, line_kind};
 use super::{
     Read, caret_item, containers, is_fallback_line, line_end, line_start, oracle, parent,
-    previous_sibling, subtree,
+    previous_sibling, subtree, text_starts,
 };
 use crate::cmark::options;
 
@@ -44,7 +44,7 @@ pub(in crate::list_edit) fn known_limit(text: &str, at: usize, key: Key) -> Opti
         return caret_item(text, &items, line)
             .and_then(|holder| known_limit(text, items[holder].marker, key));
     }
-    let fallback = is_fallback_line(text, &items, &blocks, line);
+    let fallback = is_fallback_line(text, &items, (&blocks, &text_starts(text)), line);
     let outdent = key == Key::ShiftTab;
     // The item that moves: a fallback item on its own line, else the caret item.
     let item = caret_item(text, &items, line).filter(|_| !fallback);

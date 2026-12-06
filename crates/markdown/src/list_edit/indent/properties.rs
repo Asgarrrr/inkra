@@ -12,7 +12,7 @@ use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Key, Read, blocks, caret_item, containers, empty_above_blank, indented, is_fallback_line,
     kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, read_in,
-    relaxed,
+    relaxed, text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
@@ -93,6 +93,7 @@ fn holders_kept(
     let (items, _) = oracle(text);
     let (new_items, _) = oracle(new);
     let (old_blocks, new_blocks) = (blocks(text), blocks(new));
+    let (old_texts, new_texts) = (text_starts(text), text_starts(new));
     let read = read_in(edit, new, want);
     let caret_line = line_start(text, at);
     let mut start = 0;
@@ -105,8 +106,8 @@ fn holders_kept(
             !(to < start || from > end || (from >= start && to <= lead))
         });
         let to = line_start(new, landing(edit, lead));
-        let fallback = is_fallback_line(text, &items, &old_blocks, start)
-            || is_fallback_line(new, &new_items, &new_blocks, to);
+        let fallback = is_fallback_line(text, &items, (&old_blocks, &old_texts), start)
+            || is_fallback_line(new, &new_items, (&new_blocks, &new_texts), to);
         if start != caret_line && lead < end && !touched && !fallback {
             let holder = items
                 .iter()
@@ -159,7 +160,7 @@ fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError>
         )));
     };
     let line = line_start(text, at);
-    let fallback = is_fallback_line(text, &items, &blocks(text), line);
+    let fallback = is_fallback_line(text, &items, (&blocks(text), &text_starts(text)), line);
     // P3: no non-blank byte outside the markers it rewrites.
     let blank = |text: &str| text.bytes().all(|byte| matches!(byte, b' ' | b'\t'));
     let marker = |text: &str| {
@@ -261,7 +262,15 @@ fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
         let held = !text[line_end(text, marker).min(end)..end].trim().is_empty();
         let moved = line_start(&indented, landing(&edit, marker));
         let (new_items, _) = oracle(&indented);
-        prop_assume!(!held || !is_fallback_line(&indented, &new_items, &blocks(&indented), moved));
+        prop_assume!(
+            !held
+                || !is_fallback_line(
+                    &indented,
+                    &new_items,
+                    (&blocks(&indented), &text_starts(&indented)),
+                    moved
+                )
+        );
     }
     let back = match outdent_items(&indented, &parse(&indented), caret(landed)) {
         Some(ItemEdit::Edit(back)) => Some(apply(&indented, &back.hunks)),

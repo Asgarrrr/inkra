@@ -13,7 +13,7 @@ mod leaves;
 mod limits;
 mod relaxed;
 
-pub(super) use leaves::{blocks, is_fallback_line, kinds_kept};
+pub(super) use leaves::{blocks, is_fallback_line, kinds_kept, text_starts};
 pub(super) use limits::{Key, Limit, known_limit};
 pub(super) use relaxed::{opens_fallback, read_in, relaxed, required};
 

@@ -2,6 +2,7 @@ use inkra_text::ByteOffset;
 
 use super::{
     blocks, caret_item, indented, is_fallback_line, oracle, quotes_kept, read_in, relaxed,
+    text_starts,
 };
 use crate::list_edit::hunk;
 use crate::testing::apply;
@@ -84,7 +85,14 @@ fn a_trailing_blank_line_is_held_by_no_item() {
 /// A `>` the parse reads as lazy text is no quote marker: the line is no bare marker (D8).
 #[test]
 fn a_lazy_line_whose_gt_is_text_is_no_fallback_line() {
-    let fallback = |text: &str| is_fallback_line(text, &oracle(text).0, &blocks(text), 4);
+    let fallback = |text: &str| {
+        is_fallback_line(
+            text,
+            &oracle(text).0,
+            (&blocks(text), &text_starts(text)),
+            4,
+        )
+    };
     assert!(fallback("> a\n> 9."));
     assert!(!fallback("> a\n    > 9."));
 }

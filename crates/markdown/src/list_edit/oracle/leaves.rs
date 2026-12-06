@@ -118,11 +118,12 @@ pub(in crate::list_edit) fn transient(
     items: &[Read],
     blocks: &mut [(Range<usize>, Block)],
 ) -> Vec<Range<usize>> {
+    let texts = text_starts(text);
     let mut out = Vec::new();
     let mut start = 0;
     while start <= text.len() {
         let end = line_end(text, start);
-        if is_fallback_line(text, items, blocks, start) {
+        if is_fallback_line(text, items, (blocks, &texts), start) {
             out.push(start..end + 1);
         }
         start = end + 1;
@@ -138,11 +139,11 @@ pub(in crate::list_edit) fn transient(
 }
 
 /// Whether the line starting at `line` is a bare marker no item opens on, read as paragraph or
-/// heading text: a marker in HTML or code is no markdown marker.
+/// heading text: a marker in HTML or code is no markdown marker. `texts` are `text_starts(text)`.
 pub(in crate::list_edit) fn is_fallback_line(
     text: &str,
     items: &[Read],
-    blocks: &[(Range<usize>, Block)],
+    (blocks, texts): (&[(Range<usize>, Block)], &[usize]),
     line: usize,
 ) -> bool {
     let opens = items
@@ -154,21 +155,24 @@ pub(in crate::list_edit) fn is_fallback_line(
     let end = line_end(text, line);
     // A `>` the parse reads as text, as on a lazy line, is no quote marker: the text starts the
     // marker. A setext underline is no text, and its `>`s are quote markers.
-    let rest = text_start(text, line..end).map_or_else(
-        || text[line..end].trim_start_matches([' ', '\t', '>']),
-        |from| &text[from..end],
-    );
+    let rest = texts
+        .iter()
+        .find(|&&at| (line..end).contains(&at))
+        .map_or_else(
+            || text[line..end].trim_start_matches([' ', '\t', '>']),
+            |&from| &text[from..end],
+        );
     is_bare_marker(rest) && !opens && text_block
 }
 
-/// The first byte of text the parse reads in `line`, a line's range.
-fn text_start(text: &str, line: Range<usize>) -> Option<usize> {
+/// The start of each text event the parse reads, in event order: a line's first one in its range
+/// is where its text starts.
+pub(in crate::list_edit) fn text_starts(text: &str) -> Vec<usize> {
     let source = format!("{text}\n");
     Parser::new_ext(&source, options())
         .into_offset_iter()
-        .find_map(|(event, range)| {
-            (matches!(event, Event::Text(_)) && line.contains(&range.start)).then_some(range.start)
-        })
+        .filter_map(|(event, range)| matches!(event, Event::Text(_)).then_some(range.start))
+        .collect()
 }
 
 /// Whether the line from `line` to `end` is kept whole: no hunk writes on it past its blanks and

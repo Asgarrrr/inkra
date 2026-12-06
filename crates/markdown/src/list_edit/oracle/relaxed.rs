@@ -4,7 +4,7 @@
 
 use inkra_text::Hunk;
 
-use super::{Read, blocks, is_fallback_line, line_start, oracle};
+use super::{Read, blocks, is_fallback_line, line_start, oracle, text_starts};
 use crate::ListEdit;
 use crate::testing::landing;
 
@@ -15,10 +15,12 @@ pub(in crate::list_edit) fn lead_end(text: &str, line: usize) -> usize {
 
 /// The marker of each fallback line of `text`, but the one starting at `except`.
 fn fallback_markers(text: &str, items: &[Read], except: Option<usize>) -> Vec<usize> {
-    let blocks = blocks(text);
+    let (blocks, texts) = (blocks(text), text_starts(text));
     let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1));
     starts
-        .filter(|&line| Some(line) != except && is_fallback_line(text, items, &blocks, line))
+        .filter(|&line| {
+            Some(line) != except && is_fallback_line(text, items, (&blocks, &texts), line)
+        })
         .map(|line| lead_end(text, line))
         .collect()
 }
@@ -33,7 +35,7 @@ pub(in crate::list_edit) fn opens_fallback(
 ) -> bool {
     let items = oracle(text).0;
     let marker = landing(edit, lead_end(text, line));
-    is_fallback_line(text, &items, &blocks(text), line)
+    is_fallback_line(text, &items, (&blocks(text), &text_starts(text)), line)
         && oracle(new).0.iter().any(|item| item.marker == marker)
 }
 
