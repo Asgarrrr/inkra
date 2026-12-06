@@ -4,6 +4,7 @@
 use gpui::{ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, WindowHandle, point, px};
 
 use super::code_block_scroll::{block, swipe_block};
+use super::geometry::PADDING;
 use super::{assert_x, at, close, dispatching, tall_document};
 use crate::editor::EditorView;
 use crate::editor::layout::painted_clips;
@@ -27,17 +28,17 @@ fn a_wrapping_block_has_no_scroll(cx: &mut TestAppContext) {
     swipe_block(window, &mut cx, 0, -100.);
 
     window
-        .update(&mut cx, |view, _, _| {
+        .update(&mut cx, |view, _, cx| {
             assert_x(view.block_x(0), 0.);
-            assert_eq!(view.viewport.handle().offset(), point(px(0.), px(0.)));
+            assert_eq!(view.top_y(cx), -px(PADDING));
         })
         .unwrap();
     close(&mut cx);
 }
 
-fn scroll_y(window: WindowHandle<EditorView>, cx: &mut gpui::VisualTestContext) -> f32 {
+fn top_y(window: WindowHandle<EditorView>, cx: &mut gpui::VisualTestContext) -> f32 {
     window
-        .update(cx, |view, _, _| f32::from(view.scroll_y()))
+        .update(cx, |view, _, cx| f32::from(view.top_y(cx)))
         .unwrap()
 }
 
@@ -61,7 +62,7 @@ fn a_vertical_tick_over_a_wrapping_block_scrolls_the_page(cx: &mut TestAppContex
     });
     cx.run_until_parked();
 
-    assert_x(px(scroll_y(window, &mut cx)), -30.);
+    assert_x(px(top_y(window, &mut cx)), 30. - PADDING);
     close(&mut cx);
 }
 

@@ -8,6 +8,31 @@ impl Buffer {
     /// If `offset` is past the end or splits a char — a real `assert!`, since no slicing underneath would catch it in release.
     #[must_use]
     pub fn anchor(&mut self, offset: ByteOffset, bias: Bias) -> Anchor {
+        self.assert_anchorable(offset);
+        self.anchors.push(Some(AnchorState { offset, bias }));
+        Anchor(self.anchors.len() - 1)
+    }
+
+    /// Re-points a live anchor in place: a holder that moves one anchor takes no new slot.
+    ///
+    /// # Panics
+    /// As `anchor` for `offset`, and as `resolve` for `anchor`.
+    pub fn move_anchor(&mut self, anchor: Anchor, offset: ByteOffset, bias: Bias) {
+        self.assert_anchorable(offset);
+        let Some(state) = self.anchors.get_mut(anchor.0).and_then(Option::as_mut) else {
+            panic!("anchor {} is not live in this buffer", anchor.0);
+        };
+        *state = AnchorState { offset, bias };
+    }
+
+    /// Every slot ever taken, forgotten ones included: the table only grows.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn anchor_slots(&self) -> usize {
+        self.anchors.len()
+    }
+
+    fn assert_anchorable(&self, offset: ByteOffset) {
         assert!(
             offset.get() <= self.text.len(),
             "anchor offset {offset} past end of buffer"
@@ -16,8 +41,6 @@ impl Buffer {
             self.text.is_char_boundary(offset.get()),
             "anchor offset {offset} not a char boundary"
         );
-        self.anchors.push(Some(AnchorState { offset, bias }));
-        Anchor(self.anchors.len() - 1)
     }
 
     /// # Panics

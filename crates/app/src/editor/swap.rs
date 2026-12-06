@@ -4,11 +4,12 @@ use gpui::{App, Context, Pixels};
 use inkra_text::ByteOffset;
 
 use super::EditorView;
-use super::viewport::{ScrollTo, TopLine, Viewport};
+use super::viewport::{ScrollTo, TopLine};
 use crate::text_input::TextInput;
 
 impl EditorView {
-    /// Leaves the bound buffer's anchors, lets `swap` change the input, then lands on the buffer bound after it.
+    /// Leaves the bound buffer's anchors, lets `swap` change the input, then lands on the buffer
+    /// bound after it. The caller has already moved the viewport there.
     pub(super) fn swap_view(
         &mut self,
         top: Option<TopLine>,
@@ -25,11 +26,18 @@ impl EditorView {
         }
         self.anchor_scrolls(scrolls, cx);
         self.is_selecting = false;
-        self.viewport = Viewport::default();
         // Never a reveal: the restored top line is where the reader left it.
         if let Some(top) = top {
             self.viewport.request(ScrollTo::Top(top));
         }
         cx.notify();
+    }
+
+    /// Before the view is released: the block scrolls' anchors and the live top's resolve only in its buffer.
+    pub(super) fn forget_anchors(&self, cx: &mut App) {
+        self.forget_scrolls(cx);
+        self.input
+            .buffer()
+            .update(cx, |buffer, _| self.viewport.forget(buffer));
     }
 }

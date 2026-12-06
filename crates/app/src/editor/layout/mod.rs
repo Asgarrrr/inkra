@@ -244,7 +244,7 @@ impl DocumentLayout {
     }
 
     /// Clamped: a click below a short document, a drag past the view and a visible span's ends all pass a `y` outside the rows.
-    fn row_for_y(&self, y: Pixels) -> usize {
+    pub(crate) fn row_for_y(&self, y: Pixels) -> usize {
         if y <= px(0.) {
             return 0;
         }

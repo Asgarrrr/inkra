@@ -412,7 +412,9 @@ pub(super) fn view_of(
     window: &WindowHandle<AppShell>,
     cx: &mut TestAppContext,
 ) -> (Range<ByteOffset>, ByteOffset) {
-    editor(window, cx).update(cx, |editor, _| (editor.selected(), editor.offset_at_top()))
+    editor(window, cx).update(cx, |editor, cx| {
+        (editor.selected(), editor.offset_at_top(cx))
+    })
 }
 
 pub(super) fn select(
@@ -503,7 +505,7 @@ pub(super) fn scroll_to(
         editor.scroll_to_top(ByteOffset::new(offset), cx);
     });
     cx.run_until_parked();
-    editor(window, cx).update(cx, |editor, _| editor.offset_at_top())
+    editor(window, cx).update(cx, |editor, cx| editor.offset_at_top(cx))
 }
 
 pub(super) fn trash(window: &WindowHandle<AppShell>, cx: &mut TestAppContext, id: EntryId) {

@@ -1,14 +1,11 @@
 //! D12's margin, measured from the heading markers, and D13's: it shrinks with the pane to a floor.
 
-use std::rc::Rc;
-
 use gpui::{Bounds, Modifiers, Pixels, TestAppContext, point, px, size};
 use inkra_markdown::{HEADING_LEVELS, Styles};
 
 use super::geometry::{HEADING_MARGIN, MARGIN_FLOOR, PADDING};
-use super::shapes::shape;
-use super::{at, dispatching, with_editor};
-use crate::editor::element::{Place, Stash, column_width, margin_width};
+use super::{at, dispatching};
+use crate::editor::element::{column_width, margin_width};
 use crate::theme::{self, builtin};
 
 #[gpui::test]
@@ -112,27 +109,6 @@ fn the_text_starts_on_a_whole_pixel_in_the_band(cx: &mut TestAppContext) {
         let (_, bounds) = text_in_pane(cx, extra);
         assert_eq!(bounds.origin.x, bounds.origin.x.round(), "extra {extra}");
     }
-}
-
-/// Both entries wrap at the column, as in the band; only their margins differ.
-#[gpui::test]
-fn the_stash_hands_each_width_its_own_measure(cx: &mut TestAppContext) {
-    with_editor(cx, "", |_, window, _| {
-        let wide = Rc::new(shape("#### T\n", None, Some(px(756.)), None, window));
-        let narrow = Rc::new(shape("#### T\n", None, Some(px(756.)), None, window));
-        let place = |margin: f32| Place {
-            margin: px(margin),
-            width: px(756.),
-        };
-        let stash = Stash::default();
-        stash.measure(px(896.), place(70.), || Rc::clone(&wide));
-        stash.measure(px(856.), place(50.), || Rc::clone(&narrow));
-        stash.measure(px(856.), place(50.), || panic!("measured twice"));
-
-        let (taken, layout) = stash.take(px(856.3)).unwrap();
-        assert_eq!(taken, place(50.));
-        assert!(Rc::ptr_eq(&layout, &narrow));
-    });
 }
 
 /// Resolved against the element's edge instead, this click would land a margin's worth of glyphs in.

@@ -2,7 +2,7 @@
 
 use gpui::{TestAppContext, point, px};
 
-use super::geometry::{H1_LINE_HEIGHT as H1, LINE_HEIGHT, MARGIN, TEXT_TOP, VIEWPORT};
+use super::geometry::{H1_LINE_HEIGHT as H1, LINE_HEIGHT, MARGIN, VIEWPORT};
 use super::{at, dispatching};
 use crate::text_input::InputHost;
 
@@ -196,7 +196,7 @@ fn typing_a_hash_grows_the_line_and_undo_shrinks_it(cx: &mut TestAppContext) {
 }
 
 /// The margin counts body lines, as Zed's `vertical_scroll_margin` does, even with the caret on an H1:
-/// the heading's bottom is at `TEXT_TOP + 60 × 28 + 44 = 1740`, so the offset is `1080 − 84 − 1740 = −744`.
+/// the heading's bottom is at `60 × 28 + 44 = 1724`, so the top is `1724 + 84 − 1080 = 728`.
 #[gpui::test]
 fn the_reveal_margin_stays_in_body_lines_on_a_heading(cx: &mut TestAppContext) {
     // Lines below the heading keep gpui's end-of-document clamp from masking the margin.
@@ -207,11 +207,11 @@ fn the_reveal_margin_stays_in_body_lines_on_a_heading(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(&["down"; 60].join(" "));
     cx.run_until_parked();
     window
-        .update(&mut cx, |view, _, _| {
+        .update(&mut cx, |view, _, cx| {
             // Goal x 0 lands after `# `: the body never maps into the marker (D12).
             assert_eq!(view.cursor(), at(122));
-            let expected = VIEWPORT - MARGIN - (TEXT_TOP + 60. * LINE_HEIGHT + H1);
-            assert_eq!(view.viewport.handle().offset().y, px(expected));
+            let expected = 60. * LINE_HEIGHT + H1 + MARGIN - VIEWPORT;
+            assert_eq!(view.top_y(cx), px(expected));
         })
         .unwrap();
 }

@@ -240,6 +240,12 @@ Opus quality pass, then `./scripts/check.sh` and a render.
 
 ## As built (S0)
 
+**Superseded in part, 2026-12-06**, by `2026-12-05-first-frame-design.md`, As built (F1): the
+prepaint shift, `Resolution::moved` and the only-child invariant are gone, since the element owns
+the scroll. `a_reveal_with_no_viewport_height_waits_for_a_frame_with_one` is deleted: `resolve`
+runs only in prepaint, with the element's own height, so no viewport resolves without one. The
+lever below is shipped. `ParkedTop` is `AnchoredTop`, the live top's type.
+
 Plan: `docs/superpowers/plans/2026-09-29-tabs-s0.md`. Built as planned, with
 these deviations:
 

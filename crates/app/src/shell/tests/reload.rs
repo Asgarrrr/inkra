@@ -138,7 +138,10 @@ fn a_reload_keeps_the_top_lines_text_at_the_top(cx: &mut TestAppContext) {
     let line_120 = ByteOffset::new(old.find("line 120\n").expect("line 120"));
     view.update(cx, |view, cx| view.scroll_to_top(line_120, cx));
     cx.run_until_parked();
-    assert_eq!(view.read_with(cx, |view, _| view.offset_at_top()), line_120);
+    assert_eq!(
+        view.read_with(cx, crate::editor::EditorView::offset_at_top),
+        line_120
+    );
 
     let new = format!("{}{old}", numbered("new", 30));
     fs.insert_file(A, new.as_str());
@@ -146,7 +149,7 @@ fn a_reload_keeps_the_top_lines_text_at_the_top(cx: &mut TestAppContext) {
 
     assert_eq!(shown_text(&window, cx), new);
     assert_eq!(
-        view.read_with(cx, |view, _| view.offset_at_top()),
+        view.read_with(cx, crate::editor::EditorView::offset_at_top),
         ByteOffset::new(new.find("line 120\n").expect("line 120"))
     );
 }
@@ -193,12 +196,12 @@ fn two_reloads_before_a_render_keep_the_top_lines_text_at_the_top(cx: &mut TestA
 
     assert_eq!(shown_text(&window, cx), second);
     assert_eq!(
-        view.read_with(cx, |view, _| view.offset_at_top()),
+        view.read_with(cx, crate::editor::EditorView::offset_at_top),
         ByteOffset::new(second.find("line 120\n").expect("line 120"))
     );
 }
 
-/// gpui's clamp decides the offset, not the restore; the claim is that nothing panics.
+/// The end clamp decides the top, not the anchor past the new end, and nothing panics.
 #[gpui::test]
 fn a_reload_that_shrinks_the_note_below_the_viewport_does_not_panic(cx: &mut TestAppContext) {
     let old = numbered("line", 200);
@@ -207,11 +210,14 @@ fn a_reload_that_shrinks_the_note_below_the_viewport_does_not_panic(cx: &mut Tes
     let line_190 = ByteOffset::new(old.find("line 190\n").expect("line 190"));
     view.update(cx, |view, cx| view.scroll_to_top(line_190, cx));
     cx.run_until_parked();
-    assert!(view.read_with(cx, |view, _| view.scroll_y()) < gpui::px(0.));
+    assert!(view.read_with(cx, crate::editor::EditorView::top_y) > gpui::px(0.));
 
     fs.insert_file(A, "short\n");
     cx.run_until_parked();
 
     assert_eq!(shown_text(&window, cx), "short\n");
-    assert_eq!(view.read_with(cx, |view, _| view.scroll_y()), gpui::px(0.));
+    assert_eq!(
+        view.read_with(cx, crate::editor::EditorView::top_y),
+        -crate::theme::EDITOR_PADDING
+    );
 }

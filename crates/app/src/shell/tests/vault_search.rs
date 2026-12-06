@@ -172,6 +172,15 @@ fn vault_search(
         .expect("vault search is open")
 }
 
+fn caret_in_view(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
+    let editor = editor(window, cx);
+    window
+        .update(cx, |_, window, cx| {
+            editor.read(cx).caret_in_view(window, cx)
+        })
+        .unwrap()
+}
+
 #[gpui::test]
 fn a_hit_far_down_a_long_note_opens_selected_and_in_view(cx: &mut TestAppContext) {
     let fs = Arc::new(MemFs::new());
@@ -185,11 +194,14 @@ fn a_hit_far_down_a_long_note_opens_selected_and_in_view(cx: &mut TestAppContext
     visual.simulate_keystrokes("down enter");
 
     assert_eq!(showing(&window, &mut visual), Some(b));
-    editor(&window, &mut visual).update(&mut visual, |editor, _| {
+    editor(&window, &mut visual).update(&mut visual, |editor, cx| {
         assert_eq!(editor.selected(), range_of(&long, "plan"));
-        assert!(editor.scroll_y() < px(0.), "the note opened at its top");
-        assert!(editor.caret_in_view(), "the caret is outside the viewport");
+        assert!(editor.top_y(cx) > px(0.), "the note opened at its top");
     });
+    assert!(
+        caret_in_view(&window, &mut visual),
+        "the caret is outside the viewport"
+    );
     assert!(editor_focused(&window, &mut visual));
 }
 
@@ -214,8 +226,11 @@ fn a_hit_in_the_note_showing_selects_without_rebinding(cx: &mut TestAppContext) 
     editor(&window, &mut visual).update(&mut visual, |editor, _| {
         assert_eq!(editor.buffer().entity_id(), before);
         assert_eq!(editor.selected(), range_of(&long, "plan"));
-        assert!(editor.caret_in_view(), "the caret is outside the viewport");
     });
+    assert!(
+        caret_in_view(&window, &mut visual),
+        "the caret is outside the viewport"
+    );
     assert!(editor_focused(&window, &mut visual));
     visual.simulate_keystrokes("cmd-z");
     editor(&window, &mut visual).update(&mut visual, |editor, cx| {

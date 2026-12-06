@@ -172,28 +172,39 @@ fn the_goal_column_survives_a_short_row(cx: &mut TestAppContext) {
     assert_eq!(back, at(101 + 50), "column 50 again, on the next line");
 }
 
-/// Asserted inside the same update as the edit, before any draw, so the only
-/// layout the reveal could have used is the one the gate shaped.
+/// The gate shapes the wrap inside the edit's update; the next prepaint reveals the new row from
+/// that layout. Lines below keep the end clamp from masking the margin.
 #[gpui::test]
-fn an_edit_that_wraps_reveals_the_new_row_before_the_next_paint(cx: &mut TestAppContext) {
+fn an_edit_that_wraps_reveals_the_new_row_on_the_next_frame(cx: &mut TestAppContext) {
     // 40 one-row lines, then a 69-char line: one more word start at 68 wraps it.
-    let text = format!("{}{}b", "x\n".repeat(40), one_row());
+    let text = format!("{}{}b\n{}", "x\n".repeat(40), one_row(), "x\n".repeat(40));
     let (window, mut cx) = dispatching(cx, &text);
     cx.run_until_parked();
-    cx.simulate_keystrokes("cmd-down");
+    cx.simulate_keystrokes("cmd-up");
+    cx.simulate_keystrokes(&["down"; 40].join(" "));
+    cx.simulate_keystrokes("cmd-right");
     cx.run_until_parked();
 
     window
         .update(&mut cx, |view, window, cx| {
-            assert_eq!(view.input.last_layout().unwrap().row_count(), 41);
+            let layout = view.input.last_layout().unwrap();
+            assert_eq!(layout.row_for_offset(view.cursor()), 40);
             view.replace_text_in_range(None, "bb", window, cx);
 
             let layout = view.input.last_layout().unwrap();
-            assert_eq!(layout.row_count(), 42, "the edit wrapped the last line");
-            assert_eq!(layout.row_for_offset(view.cursor()), 41);
-            let row_bottom = PADDING + LINE_HEIGHT * 42.;
-            let expected = VIEWPORT - MARGIN - row_bottom;
-            assert_eq!(view.viewport.handle().offset().y, px(expected));
+            assert_eq!(
+                layout.row_for_offset(view.cursor()),
+                41,
+                "the edit wrapped the line"
+            );
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    window
+        .update(&mut cx, |view, _, cx| {
+            let row_bottom = LINE_HEIGHT * 42.;
+            assert_eq!(view.top_y(cx), px(row_bottom + MARGIN - VIEWPORT));
         })
         .unwrap();
 }
@@ -216,7 +227,7 @@ fn pasting_a_long_url_reveals_its_last_row(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-v");
 
     window
-        .update(&mut cx, |view, _, _| {
+        .update(&mut cx, |view, _, cx| {
             let layout = view.input.last_layout().unwrap();
             let row = layout.row_for_offset(view.cursor());
             assert!(row > 61, "the URL wrapped onto rows past line 60");
@@ -224,9 +235,9 @@ fn pasting_a_long_url_reveals_its_last_row(cx: &mut TestAppContext) {
                 clippy::cast_precision_loss,
                 reason = "a count far below 2^24 converts to f32 exactly"
             )]
-            let row_bottom = PADDING + LINE_HEIGHT * (row as f32 + 1.);
-            let expected = VIEWPORT - MARGIN - row_bottom;
-            assert_eq!(view.viewport.handle().offset().y, px(expected));
+            let row_bottom = LINE_HEIGHT * (row as f32 + 1.);
+            let expected = row_bottom + MARGIN - VIEWPORT;
+            assert_eq!(view.top_y(cx), px(expected));
         })
         .unwrap();
 }

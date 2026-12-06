@@ -18,7 +18,7 @@ use crate::shell::AppShell;
 use crate::test_support;
 
 fn selection(window: &WindowHandle<AppShell>, cx: &mut TestAppContext) -> Selection {
-    editor(window, cx).update(cx, |editor, _| editor.view_state().selection)
+    editor(window, cx).update(cx, |editor, cx| editor.view_state(cx).selection)
 }
 
 fn caret(window: &WindowHandle<AppShell>, cx: &mut TestAppContext) -> ByteOffset {
@@ -26,7 +26,7 @@ fn caret(window: &WindowHandle<AppShell>, cx: &mut TestAppContext) -> ByteOffset
 }
 
 fn top(window: &WindowHandle<AppShell>, cx: &mut TestAppContext) -> ByteOffset {
-    editor(window, cx).update(cx, |editor, _| editor.offset_at_top())
+    editor(window, cx).update(cx, |editor, cx| editor.offset_at_top(cx))
 }
 
 #[gpui::test]

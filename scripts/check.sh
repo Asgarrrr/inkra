@@ -53,6 +53,7 @@ inkra-highlight inkra-text normal
 inkra-highlight inkra-editor dev
 inkra-highlight inkra-markdown normal
 inkra-app inkra-text normal
+inkra-app inkra-text dev
 inkra-app inkra-editor normal
 inkra-app inkra-vault normal
 inkra-app inkra-vault dev

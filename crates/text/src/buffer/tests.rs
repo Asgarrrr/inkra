@@ -1185,6 +1185,57 @@ mod anchors {
         let _ = buf.resolve(anchor);
     }
 
+    #[test]
+    fn moving_an_anchor_takes_no_slot_and_forgetting_frees_none() {
+        let mut buf = Buffer::new("abc");
+        let anchor = buf.anchor(at(1), Bias::Left);
+        assert_eq!(buf.anchor_slots(), 1);
+        buf.move_anchor(anchor, at(3), Bias::Right);
+        assert_eq!(buf.anchor_slots(), 1);
+        buf.forget(anchor);
+        assert_eq!(buf.anchor_slots(), 1);
+        let _ = buf.anchor(at(0), Bias::Left);
+        assert_eq!(buf.anchor_slots(), 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "past end of buffer")]
+    fn moving_an_anchor_past_the_end_is_refused() {
+        let mut buf = Buffer::new("abc");
+        let anchor = buf.anchor(at(1), Bias::Left);
+        buf.move_anchor(anchor, at(4), Bias::Left);
+    }
+
+    #[test]
+    #[should_panic(expected = "not a char boundary")]
+    fn moving_an_anchor_into_a_char_is_refused() {
+        let mut buf = Buffer::new("é");
+        let anchor = buf.anchor(at(0), Bias::Left);
+        buf.move_anchor(anchor, at(1), Bias::Left);
+    }
+
+    #[test]
+    #[should_panic(expected = "not live in this buffer")]
+    fn moving_a_forgotten_anchor_is_refused() {
+        let mut buf = Buffer::new("abc");
+        let anchor = buf.anchor(at(1), Bias::Left);
+        buf.forget(anchor);
+        buf.move_anchor(anchor, at(2), Bias::Left);
+    }
+
+    #[derive(Debug, Clone)]
+    enum Step {
+        Op(Op),
+        Move(usize, Bias),
+    }
+
+    fn step_strategy() -> impl Strategy<Value = Step> {
+        prop_oneof![
+            3 => history_op_strategy().prop_map(Step::Op),
+            1 => (any::<usize>(), bias_strategy()).prop_map(|(at, bias)| Step::Move(at, bias)),
+        ]
+    }
+
     struct Tracked {
         anchor: Anchor,
         bias: Bias,
@@ -1421,6 +1472,30 @@ mod anchors {
                     "anchor {:?} did not come home",
                     entry.anchor
                 );
+            }
+        }
+
+        /// A view re-points one slot per scroll: it must resolve as a slot taken there would.
+        #[test]
+        fn a_moved_anchor_resolves_as_a_fresh_one_would(
+            steps in prop::collection::vec(step_strategy(), 0..32)
+        ) {
+            let mut buf = Buffer::new("héllo\n日本");
+            let mut tracked = Vec::new();
+            let moved = buf.anchor(at(0), Bias::Left);
+            let mut fresh = buf.anchor(at(0), Bias::Left);
+
+            for step in steps {
+                match step {
+                    Step::Op(op) => run(&mut buf, &mut tracked, op),
+                    Step::Move(offset, bias) => {
+                        let offset = ByteOffset::new(boundary(buf.text(), offset));
+                        buf.move_anchor(moved, offset, bias);
+                        buf.forget(fresh);
+                        fresh = buf.anchor(offset, bias);
+                    }
+                }
+                prop_assert_eq!(buf.resolve(moved), buf.resolve(fresh), "in {:?}", buf.text());
             }
         }
 

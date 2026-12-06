@@ -296,8 +296,9 @@ fn cmd_enter_in_vault_search_opens_the_hit_in_a_new_tab_with_it_selected(cx: &mu
     cx.simulate_keystrokes("down cmd-enter");
 
     assert_eq!(tab_files(&window, &mut cx), (vec![Some(a), Some(b)], 1));
-    let selected =
-        editor(&window, &mut cx).update(&mut cx, |editor, _| editor.view_state().selection.range());
+    let selected = editor(&window, &mut cx).update(&mut cx, |editor, cx| {
+        editor.view_state(cx).selection.range()
+    });
     assert_eq!(selected, at(5)..at(9));
     check(&window, &mut cx);
 }
