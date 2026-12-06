@@ -151,8 +151,9 @@ as the editor's area and stops using `request_measured_layout`.
   place through a new `Buffer::move_anchor(anchor, offset, bias)`; it never takes a new one.
   `Buffer::anchor` pushes a slot and `forget` tombstones it forever, and `shift_anchors` walks
   every slot on every edit (`text/src/buffer/anchors.rs:19,34,65`). A slot per scroll would leak.
-- `swap_view` and dropping the view forget the slot. A view holds one slot in its life per
-  buffer it shows, so tombstones grow with views opened, not with scrolls.
+- A restore onto the bound buffer (a back step, a tab switch on one note) re-points the slot too.
+  Only `open_buffer` onto another buffer and dropping the view forget it. A view takes one slot
+  each time it binds a buffer, so tombstones grow with notes opened, not with scrolls or restores.
 - `ParkedTop` already is `{ Anchor, below }`. It becomes the live top's type, renamed
   `AnchoredTop`. Parking a view moves it as is; nothing converts.
 - `TopLine` stays the plain value: the session file, `view_state`, `capture`, tests.
@@ -918,7 +919,8 @@ unmeasured, each settled by a case of the gate harness:
 ### F1. The live top owns the scroll (2026-12-06)
 
 Built on pinned gpui and the whole-note layout, as the slice says. `Buffer::move_anchor`
-re-points a live slot; `Buffer::anchor_slots` counts every slot taken, for the slot test.
+re-points a live slot; `Buffer::anchor_slots`, behind `test-support`, counts every slot taken,
+for the slot tests.
 `Viewport` holds `AnchoredTop` and the waiting `ScrollTo`. `TextElement` is as tall as the
 `div`'s content box and resolves the wheel's delta and the request in prepaint, against this
 frame's layout and height. The text paints at the element's top less the live top's `y`, pixel
@@ -950,9 +952,10 @@ Deviations:
    `overflow_y_scroll` in taffy, so no width moves.
 4. **The text's bounds stay as tall as the text** (`layout.height()`), not the viewport: hit
    tests, the IME's `element_bounds` and `last_bounds` keep their meaning.
-5. **An unscrolled capture is `{ 0, -padding }`**, where the old one was `TopLine::default()`,
-   which restored a tall note 16 px scrolled. A session written before holds `below: 0` for an
-   unscrolled tab; it now restores 16 px down, once.
+5. **An unscrolled capture is `TopLine::START`, `{ 0, -padding }`**, where the old one was
+   `TopLine::default()`, which restored a tall note 16 px scrolled. A session written before
+   holds `below: 0` for an unscrolled tab. That tab now restores 16 px down and stays there until
+   the user scrolls it: each capture keeps the drawn top, `{ 0, 0 }`.
 6. **The wheel clamps in prepaint**, as D5 says; Zed clamps at the event. The page's hitbox is
    the `div`'s mask, Zed's the editor's hitbox: the same area here.
 7. **`a_reveal_with_no_viewport_height_waits_for_a_frame_with_one` is deleted**: `resolve` runs
@@ -961,6 +964,18 @@ Deviations:
    reuse.
 9. **`Entity::update` on the buffer in prepaint** (Unverified, below) runs in every frame of the
    suite with no re-entry.
+10. **A wheel's delta waits in the request slot, as `ScrollTo::By`** (D5 says it adds to the live
+    top's `below`). `AnchoredTop` holds only a settled top, so a capture before the next frame
+    never reads a `below` outside D2's range. `request` merges by one rule: a reveal replaces any
+    request; a top line replaces a waiting delta, never a waiting top line or reveal; a delta
+    adds to a waiting delta and is dropped behind a waiting top line or reveal, which decides that
+    frame's top. A capture lands a waiting delta on the drawn layout, as `resolve` would, kept
+    from the padding to the last row's top. Tests:
+    `a_wheel_captured_before_its_frame_restores_where_it_scrolled` (3388 px against 3640 on the
+    old path), `a_wheel_behind_a_waiting_top_line_is_dropped`.
+11. **A restore resets the live top in place** (`Viewport::reset`), as D2 now says: the old path
+    forgot the slot and took a new one on every back step or tab switch on one note.
+    `a_thousand_restores_onto_one_note_take_no_anchor_slot` fails on the old path (1001 against 1).
 
 ## Unverified
 
