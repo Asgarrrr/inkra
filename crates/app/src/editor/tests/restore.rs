@@ -9,7 +9,7 @@ use inkra_editor::{Goal, Selection};
 use inkra_text::Buffer;
 
 use super::{at, dispatching, geometry, notified_after_paint, tall_document};
-use crate::editor::viewport::ScrollTo;
+use crate::editor::viewport::{Reveal, ScrollTo};
 use crate::editor::{EditorView, TopLine, ViewState};
 use crate::text_input::InputHost;
 
@@ -110,6 +110,59 @@ fn a_wheel_captured_before_its_frame_restores_where_it_scrolled(cx: &mut TestApp
         .update(&mut cx, |view, _, cx| view.top_y(cx))
         .unwrap();
     assert_eq!(top, px(28. * 130.));
+}
+
+/// A restore onto the bound buffer, as a back step or a tab switch on one note ends, re-points the
+/// live top's anchor (first-frame spec, D2).
+#[gpui::test]
+fn a_thousand_restores_onto_one_note_take_no_anchor_slot(cx: &mut TestAppContext) {
+    let (window, mut cx) = scrolled(cx);
+    let slots = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |view, _, cx| view.buffer().read(cx).anchor_slots())
+            .unwrap()
+    };
+    let views = [
+        capture(window, &mut cx),
+        ViewState {
+            selection: Selection::at(at(0)),
+            top: TopLine::START,
+            scrolls: Vec::new(),
+        },
+    ];
+    let before = slots(&mut cx);
+
+    for step in 0..1000 {
+        let view = views[step % 2].clone();
+        window
+            .update(&mut cx, |editor, _, cx| editor.restore(view, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    assert_eq!(slots(&mut cx), before);
+    assert_eq!(capture(window, &mut cx), views[1]);
+}
+
+/// The reveal waited for the view left; a top line never replaces a reveal, so one kept would win.
+#[gpui::test]
+fn a_restore_lands_over_a_reveal_waiting_for_the_view_left(cx: &mut TestAppContext) {
+    let (window, mut cx) = scrolled(cx);
+    let view = ViewState {
+        selection: Selection::at(at(0)),
+        ..capture(window, &mut cx)
+    };
+    let (before, _) = drawn(window, &mut cx);
+
+    window
+        .update(&mut cx, |editor, _, cx| {
+            editor.viewport.request(ScrollTo::Cursor(Reveal::Minimal));
+            editor.restore(view, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(drawn(window, &mut cx).0, before);
 }
 
 /// Unscrolled, the padding shows over the first row; restored, it still does.

@@ -117,6 +117,13 @@ impl EditorView {
         );
         // Reset, not compared: versions are per buffer, so two notes can share one.
         self.parsed_at = None;
+        let left = std::mem::replace(
+            &mut self.viewport,
+            buffer.update(cx, |buffer, _| Viewport::new(buffer)),
+        );
+        self.input
+            .buffer()
+            .update(cx, |buffer, _| left.forget(buffer));
         // Clears the layout too: a hit test would read the old note's geometry.
         self.swap_view(
             top,
@@ -247,6 +254,9 @@ impl EditorView {
             top,
             scrolls,
         } = view.clipped(self.input.buffer().read(cx));
+        self.input
+            .buffer()
+            .update(cx, |buffer, _| self.viewport.reset(buffer));
         self.swap_view(
             Some(top),
             &scrolls,

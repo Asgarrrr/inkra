@@ -164,6 +164,13 @@ impl Viewport {
         buffer.forget(self.top.offset);
     }
 
+    /// As `new`, in the slot this viewport already holds in `buffer`: a restore takes none.
+    pub(super) fn reset(&mut self, buffer: &mut Buffer) {
+        buffer.move_anchor(self.top.offset, TopLine::START.offset, Bias::Left);
+        self.top.below = TopLine::START.below;
+        self.pending = None;
+    }
+
     /// A reveal replaces any request. A top line replaces a waiting wheel delta, never a waiting
     /// top line or reveal. A wheel delta adds to a waiting one and is dropped behind a top line or
     /// a reveal, which decides that frame's top.
