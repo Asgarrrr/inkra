@@ -27,3 +27,4 @@ cc 4ce3ca4ce49d91a1c766e897c13da41aa1cf7544f01860eaac68c8524ef03358 # shrinks to
 cc 3942498b7aa7c8be4487003ac9a16df58d44ed415192a196d7319b8b9ce4ed86 # shrinks to (text, at) = ("- a\n  - [a]: /u\n  | a |\n  | - |\n  9. ", 4)
 cc b80352841030db0e0bedc3bddc98d9b1b41bdd07ebb8a002b9e39dfc76005707 # shrinks to (text, at) = ("- a\n  ```\n  x\n  ```\n  - a\n    * \n  a", 26)
 cc 62973b5300543aae3713ab58dea17817f409010292096e1b55f824400c63b5b9 # shrinks to (text, at) = ("> - a\n>   * \nz", 6)
+cc b4fe300cf3da4790ab03dc8f088c1b7e165b5c7de0e54eb0e7285803395ffbf9 # shrinks to (text, at) = ("- > q\n  >\n  > r\n- > q\n  >\n  > r\n- > q\n  >\n  > r", 16)
