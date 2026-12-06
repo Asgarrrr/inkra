@@ -245,7 +245,7 @@ pub(super) fn outdent_run(
         .line_at(items[last].end.get())
         .below()
         .take_while(|line| line.range.start < end);
-    batch.moves.lines(rest, by);
+    batch.lines(rest, by);
     // Its siblings below, or a child list of the parent right below it (amendment 3); a list
     // inside a quote that opens in the parent moves with the rest, as its lines do.
     let below = items.partition_point(|item| item.marker.get() < items[last].end.get());
@@ -297,12 +297,10 @@ fn adopt(
         }
         next = Some(value + 1);
         let start = line_start(doc.text, items[at].marker.get());
-        batch
-            .moves
-            .line(start, (target - doc.marker_indent(at)) - by);
+        batch.line(start, (target - doc.marker_indent(at)) - by);
         let marker = kind(at).moved(joined.map(kind), step);
         let (_, shift) = rewrite(doc, at, target, marker, batch);
-        batch.moves.lines(doc.line_at(start).held(at), shift - by);
+        batch.lines(doc.line_at(start).held(at), shift - by);
         let parent = Some(Who::Old(last));
         batch.renumber(at, Place { parent, previous });
         previous = Some(Who::Old(at));
@@ -319,7 +317,7 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch
         return;
     };
     let target = doc.marker_indent(holder);
-    batch.moves.line(
+    batch.line(
         line.range.start,
         -(line.indent(empty.marker) - target).max(0),
     );
@@ -331,12 +329,8 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch
     // An empty marker line's content starts one past its marker (`CommonMark` 5.2).
     let content = line.content_at(target, marker, " ");
     let rest = line.below().take_while(|below| below.range.start < end);
-    batch
-        .moves
-        .lines(rest, content - doc.content_indent(holder));
-    batch
-        .moves
-        .marker(doc.text, empty.marker, marker.0.nth(marker.1));
+    batch.lines(rest, content - doc.content_indent(holder));
+    batch.marker(doc.text, empty.marker, marker.0.nth(marker.1));
     batch.fallback(holder, empty.marker);
 }
 
@@ -351,10 +345,8 @@ fn shift_item(
 ) -> Indent {
     let (content, shift) = rewrite(doc, at, target, marker, batch);
     let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
-    batch
-        .moves
-        .line(line.range.start, target - doc.marker_indent(at));
-    batch.moves.lines(line.held(at), shift);
+    batch.line(line.range.start, target - doc.marker_indent(at));
+    batch.lines(line.held(at), shift);
     content
 }
 
@@ -370,9 +362,7 @@ fn rewrite(
     let at_marker = doc.markdown.structure.items[at].marker.get();
     let blanks = &doc.text[doc.marker(at).blanks];
     let content = doc.line_at(at_marker).content_at(target, marker, blanks);
-    batch
-        .moves
-        .marker(doc.text, at_marker, marker.0.nth(marker.1));
+    batch.marker(doc.text, at_marker, marker.0.nth(marker.1));
     (content, content - doc.content_indent(at))
 }
 
