@@ -31,26 +31,40 @@ fn text_start(text: &str, at: usize) -> usize {
     line.empty_fallback().map_or(at, |empty| empty.text_start)
 }
 
-/// The item `⌫` at `at` removes: the one that opens on the caret's line, but on a fallback line or
-/// at a task's box, which leave the items. `Err` when no item opens there.
-fn removed(text: &str, items: &[Read], at: usize) -> Result<Option<usize>, ()> {
+/// What `⌫` at `at` removes.
+enum Removes {
+    /// No item opens on the caret's line.
+    NoItem,
+    /// Markup that leaves the items: a fallback item's marker, or a task's box.
+    Markup,
+    /// The item that opens on the caret's line.
+    Item(usize),
+}
+
+fn removed(text: &str, items: &[Read], at: usize) -> Removes {
     let line = line_start(text, at);
     if is_fallback_line(text, items, (&blocks(text), &text_starts(text)), line) {
-        return Ok(None);
+        return Removes::Markup;
     }
-    let item = caret_item(text, items, line)
-        .filter(|&item| line_start(text, items[item].marker) == line)
-        .ok_or(())?;
-    let task = !is_empty_item(text, items, item) && text[items[item].marker..at].contains('[');
-    Ok((!task).then_some(item))
+    let Some(item) =
+        caret_item(text, items, line).filter(|&item| line_start(text, items[item].marker) == line)
+    else {
+        return Removes::NoItem;
+    };
+    if !is_empty_item(text, items, item) && text[items[item].marker..at].contains('[') {
+        return Removes::Markup;
+    }
+    Removes::Item(item)
 }
 
 /// The items `⌫` at `at` means: the removed item gone, its descendants up one level when it has no
 /// previous sibling (D5). `None` when no item opens on the caret's line.
 fn meant(text: &str, at: usize) -> Option<Vec<Read>> {
     let (items, _) = oracle(text);
-    let Some(item) = removed(text, &items, at).ok()? else {
-        return Some(items);
+    let item = match removed(text, &items, at) {
+        Removes::NoItem => return None,
+        Removes::Markup => return Some(items),
+        Removes::Item(item) => item,
     };
     let mut want = items.clone();
     if previous_sibling(&items, item).is_none() {
@@ -77,12 +91,12 @@ fn text_held(text: &str, at: usize, edit: &ListEdit, new: &str) -> Result<(), Te
     let (items, _) = oracle(text);
     let held = containers(text, line_start(text, at));
     let meant = match removed(text, &items, at) {
-        Ok(Some(item)) => {
+        Removes::Item(item) => {
             let heir = previous_sibling(&items, item).or_else(|| parent(&items, item));
             (held.0, heir.map_or(0, |heir| items[heir].depth + 1))
         }
-        Ok(None) => held,
-        Err(()) => return Ok(()),
+        Removes::Markup => held,
+        Removes::NoItem => return Ok(()),
     };
     let to = line_start(new, landing(edit, last));
     prop_assert_eq!(
@@ -134,18 +148,15 @@ fn p0a_judges_neither_line_a_backspace_joins() {
     };
     assert_eq!(kinds_kept(text, 4, &joined, "#a"), Ok(()));
     let markdown = parse(text);
-    let candidate = Candidate {
-        hunks: joined.hunks,
-        caret: joined.caret,
-        plan: Plan {
-            removed: [Removed {
-                item: 0,
-                heir: None,
-            }]
-            .into(),
-            ..Plan::default()
-        },
+    let plan = Plan {
+        removed: [Removed {
+            item: 0,
+            heir: None,
+        }]
+        .into(),
+        ..Plan::default()
     };
+    let candidate = Candidate::new(joined.hunks, 1, plan);
     let doc = Doc {
         text,
         markdown: &markdown,
