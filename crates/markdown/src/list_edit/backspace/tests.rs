@@ -85,6 +85,13 @@ fn an_ordered_child_list_under_text_renumbers_from_one() {
     ]);
 }
 
+/// A child list that goes on the heir's last list of its kind keeps its numbers: it follows that
+/// list, not text (D5, R1).
+#[test]
+fn a_child_list_that_joins_the_heirs_list_keeps_its_numbers() {
+    check(&[("- a\n  1. x\n- |\n  3. c", "- a\n  1. x|\n  3. c")]);
+}
+
 /// Rule 1's second candidate: the first made `z` a lazy line of `a`, so the line stays blank (D5).
 #[test]
 fn an_empty_marker_line_above_a_lazy_line_stays_blank() {
