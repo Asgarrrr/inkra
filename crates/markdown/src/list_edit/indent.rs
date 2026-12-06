@@ -174,7 +174,7 @@ fn ends_at_blank(doc: Doc<'_>, at: usize) -> bool {
 
 /// The child `holder`'s block ends with, when only blank lines follow its block up to `until`, so
 /// items placed there join its list (R1). A list inside a quote they are not in is none they join.
-pub(super) fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<usize> {
+fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<usize> {
     let child = doc.last_child(holder)?;
     let end = doc.markdown.structure.items[child].end.get();
     let blank_after = || {
@@ -184,6 +184,18 @@ pub(super) fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<
             .all(|line| line.is_blank())
     };
     (doc.is_gutter_item(child) && blank_after()).then_some(child)
+}
+
+/// `joined_child` when it shares `first`'s kind: the list `first` opens goes on into its list
+/// (R1).
+pub(super) fn joined_list(
+    doc: Doc<'_>,
+    holder: usize,
+    until: usize,
+    first: usize,
+) -> Option<usize> {
+    let kind = |at: usize| Kind::at(doc.text, doc.markdown.structure.items[at].marker.get()).byte();
+    joined_child(doc, holder, until).filter(|&child| kind(child) == kind(first))
 }
 
 /// Where a run outdented: beside which parent, its last item, and the step its numbers reached.
@@ -257,11 +269,8 @@ pub(super) fn outdent_run(
     });
     if adopted {
         let siblings = below..next.unwrap_or(items.len());
-        let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
-        // The list `last`'s block ends with goes on into the adopted one, when only blank lines
-        // part them and they share a kind (R1).
-        let first = line_start(doc.text, items[below].marker.get());
-        let joined = joined_child(doc, last, first).filter(|&child| kind(child) == kind(below));
+        let until = line_start(doc.text, items[below].marker.get());
+        let joined = joined_list(doc, last, until, below);
         adopt(doc, siblings, (Some(last), joined), (content, by), batch);
     }
     (

@@ -4,7 +4,7 @@
 use inkra_text::ByteOffset;
 
 use super::check::{Candidate, Plan, first_holding};
-use super::indent::{adopt, empty_line, mark_empty};
+use super::indent::{adopt, empty_line, joined_list, mark_empty};
 use super::plans::Batch;
 use super::{Doc, Kind, Line, ListEdit, hunk};
 use crate::Markdown;
@@ -198,13 +198,11 @@ fn restart_child_list(
 /// Whether the child list starting at `child` goes on the list the heir's block ends with: the
 /// previous sibling's last child list, of one kind, with only blank lines between.
 fn joins_heirs_list(doc: Doc<'_>, heir: Option<Heir>, item: usize, child: usize) -> bool {
-    let items = &doc.markdown.structure.items;
     let Some(Heir::Sibling(heir)) = heir else {
         return false;
     };
-    let kind = |at: usize| Kind::at(doc.text, items[at].marker.get()).byte();
-    let first = line_start(doc.text, items[item].marker.get());
-    super::indent::joined_child(doc, heir, first).is_some_and(|last| kind(last) == kind(child))
+    let until = line_start(doc.text, doc.markdown.structure.items[item].marker.get());
+    joined_list(doc, heir, until, child).is_some()
 }
 
 fn candidate(hunks: Vec<inkra_text::Hunk>, caret: usize, plan: Plan) -> Candidate {
