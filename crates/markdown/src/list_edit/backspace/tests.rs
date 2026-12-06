@@ -282,3 +282,15 @@ fn enter_past_a_blank_line_then_backspace_leaves_the_caret_on_the_blank_line() {
         remove_markup(&entered, &parse(&entered), ByteOffset::new(landed)).expect("rule 1 commits");
     assert_eq!(edited(&entered, &back), (text.to_owned(), pressed + 1));
 }
+
+/// The known hole (Open question 25): condition 3 and P0a count gutter items alone, so a line that
+/// leaves an item inside a nested quote goes unseen. `2.` hands its lines to its sibling `1.`, and
+/// as the tabs before their `>`s shift, `q` leaves `c`; P0a accepts the edit. Pinned as it is
+/// today.
+#[test]
+fn known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote() {
+    check(&[(
+        "> \t1. \n \t> 2. |a\n>   \t> - c\n>\t\t> \t> q",
+        "> \t1. \n \t>     |a\n>   \t > - c\n>\t\t > \t> q",
+    )]);
+}

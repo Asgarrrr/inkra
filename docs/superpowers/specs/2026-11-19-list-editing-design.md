@@ -3,9 +3,9 @@
 Date: 2026-11-19. Status: **approved**, revised after a red-team review (History), on 2026-11-27
 by D10, checked list edits, and realigned on the code as built on 2026-12-04. L1 (`↩`), L2 (`⇥`
 and `⇧⇥`, #86), J1 (the judge and `↩`, #87) and the narrowing (#88) are on `main`. The
-simplification (2026-11-29), the quote part's end (2026-12-04) and J2, which judges `⇥` and `⇧⇥`
-(2026-12-05), are built, not yet on `main` (History). Not built: L3', `⌫` on the judge; L4,
-renumbering (Slices).
+simplification (2026-11-29), the quote part's end (2026-12-04), J2, which judges `⇥` and `⇧⇥`
+(2026-12-05), and L3', `⌫` on the judge (2026-12-06), are built, not yet on `main` (History). Not
+built: L4, renumbering (Slices).
 The owner approved the scope ("chantier A") on 2026-11-19, and decided every Open question the same
 day.
 
@@ -557,8 +557,7 @@ An ordered item that changes level renumbers the siblings it leaves and the ones
 
 ## D5. `⌫` at the text start
 
-Not built: L3' builds it on the judge (Slices). Until then `⌫` is the plain key everywhere, and
-`list-editing-l3` holds the frozen L3.
+L3' builds it on the judge, not yet on `main` (Slices). `list-editing-l3` holds the frozen L3.
 
 `remove_markup(text, markdown, caret) -> Option<ListEdit>`, for an empty selection with the caret
 at a marker line's text start, a fallback item's included. `None` means the plain key: no rule
@@ -950,8 +949,11 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
   as for any line (below). A `Who::Old` that names a removed item is a plan bug. `ByItem` sorts
   a plan's removals, changes and transient items by construction; debug builds assert that it
   names no item twice.
-- **A line's intended holder is derived**, never listed. Start from its old holder. While that
-  holder is removed, take its `heir`. Then, when an added or changed item `takes` that holder and
+- **A line's intended holder is derived**, never listed. Start from its old chain: the items that
+  hold it or open on it, outermost first, and the quotes between them. Read each removed item as
+  its `heir`, or drop it when it has none. The holder is the deepest item left that no quote below
+  a kept item takes out of the gutter (L3'; D1). So `- |a\n  > - b\n  >   c` gives `c` to `b`,
+  whose quote leads once `a` goes. Then, when an added or changed item `takes` that holder and
   its marker lies above the line, the line goes to the lowest such item. So `↩` rule 6's new item
   takes the caret item's lines below it, `⇧⇥`'s last outdented item takes its old parent's, and
   `⌫` names its removed item's `heir`.
@@ -1393,7 +1395,10 @@ frozen L3 branch's `notes.rs`, extended).
   lead of blanks and `>`s, whose text then moves whole (Known limits, Remaining). Nor does it judge
   the two lines a removed line break joins, as `⌫` on an empty marker line removes one. For `⌫`,
   P0a judges the caret's text, which the key keeps past the markup it removes: its leaf kind, its
-  quotes, and its holder, the removed item's heir (L3'). P0a also
+  quotes, and its holder, the removed item's heir (L3'). It reads the holders of a kept line, the
+  caret's text included, from the line's old containers, each removed item replaced by its
+  previous sibling or dropped with its list, by the gutter rule. A container holds a line only past
+  the line's lead: pulldown-cmark can end a list inside the next line's lead. P0a also
   asserts that `edit.parsed` equals `parse` of the applied text. A refusal passes P0a, so the
   property skips for cases that now refuse go; a skip stays only for a Known limit that remains,
   named after it.
@@ -1429,8 +1434,30 @@ frozen L3 branch's `notes.rs`, extended).
     go on with a block the item above it ends with: an HTML block right above it, a table right
     above it when no item opens on the line, or an open fence.
 
-  `↩` and `⌫` keep their own predicates; no census has measured which of them P0a makes
-  redundant:
+  `⌫` takes the same shape (L3', amended slice 3): P0b runs on fallback notes with and without
+  code, at the text start of the generated caret's line, and `known_limit` reads `Key::Backspace`
+  (`oracle/limits/backspace.rs`). A census of `⌫` at every line's text start of 2,000 notes per
+  generator, seven generators, seed 11, finds 44 refusals of a candidate P0a accepts, each named:
+  - `Limit::EmptyUnderParagraph`, 30: the removed item has no previous sibling, and the first item
+    past its block, a bare marker at its depth, lies right under a paragraph line of the removed
+    item's, as `- |b\n- ` and `> 9. |a\n> 1. `;
+  - `Limit::OpenBlockAbove`, 7: the first non-blank line past the removed item's block, in its
+    parent's, would go on with a block the item ends with, as `- |~~~\n```\nx\n```` and
+    `- |a\n  <div>\n<div>`;
+  - `Limit::TextAroundFallback`, 1: a fallback line between a paragraph line, or the heading text
+    it underlines, and a paragraph line right below, which join once it goes, as
+    `- p\n  - |\n    c` and `>\t- a\n>\t  - |\n>\t    c`;
+  - `Limit::UnjudgedLine`, 6: from the line below the caret's to the first non-blank line past the
+    removed item's block, a line P0a does not judge: blanks and `>`s alone with a tab among them,
+    or past its `>`s a bare marker on a line no item opens on, as `> - |a\n>   >\t  >`.
+
+  The predicates are broad: on the same census they also name 303 of 13,701 commits, 190 of them
+  `UnjudgedLine`'s. The other `⌫` Known
+  limits are refusals whose every candidate P0a rejects, each pinned in `backspace/refusals.rs`:
+  `- \n\n- |\n  c`, `1. |a\n2. b` until L4, and `- |<div>\n- b`. P0a rejects `starts_past_one`'s
+  candidate, since `2. b` turns into text, so it needs no variant.
+
+  `↩` keeps its own predicates; no census has measured which of them P0a makes redundant:
   - `fallback_opens_above_held`: `↩` leaves no paragraph for a fallback line right below to
     continue, and that line's paragraph goes on below it with a lazy line, or its next line, past
     blank lines, starts past its marker's column, inside the item it opens;
@@ -1439,19 +1466,11 @@ frozen L3 branch's `notes.rs`, extended).
     when no item holds it, a tab's columns past that end included;
   - `splits_unread_box`: `↩` inside a task box the parse does not read, before a heading's text;
   - `unheld_quoted_code`: `↩` at the text start of quoted code that no item holds;
-  - `empty_sibling_above_blank`: `⌫` on an item whose previous sibling is an empty item above a
-    blank line, as `- \n\n- |\n  c`;
   - `blank_under_empty_marker`: rule 7's second candidate, or rule 2 at a text start, writes a
     blank line right under an empty marker line;
   - `splits_opener`: `↩` splits a line where the rest of the line, read alone, opens an item or a
     quote, or inside its code indent;
-  - `splits_fence`: `↩` splits a fence's run, or a line whose rest, read alone, opens a fence;
-  - `uninterruptible_below`: D5's rule 3 leaves text that an empty item, or a list past `1`,
-    right below cannot interrupt; on L3' the empty item's case commits (Known limits);
-  - `lazy_under_deeper`: D5's rule 1 gives a held line to an item whose paragraph it would
-    continue lazily; on L3' it commits (Known limits);
-  - until L4 only, `starts_past_one`: after the removal, the removed item's next sibling starts
-    past `1` under text.
+  - `splits_fence`: `↩` splits a fence's run, or a line whose rest, read alone, opens a fence.
 
   Any other refusal fails P0b with its note and caret. P0b measures how often a too strict judge
   makes a key dead. It does not see a wrong candidate the judge refuses: P0a rejects that
@@ -1517,8 +1536,9 @@ runs the app mutants on its diff too.
 **Built.** L1, `↩` continues and leaves, is on `main`. L2, `⇥` and `⇧⇥`, is PR #86, merged before
 J1: its edit-building code survives as the candidates' builders. L3, `⌫`, is frozen on
 `list-editing-l3` and rebuilt as L3'. J1 is PR #87 and the narrowing PR #88, both on `main`. The
-simplification, the quote part's end and J2 are built, not yet on `main` (History). L3' and L4
-are not built.
+simplification, the quote part's end, J2 and L3' are built, not yet on `main` (History). L3' is
+on `da-l3`: `⌫` on the judge, P0a, P0b in J2's shape with four `Limit` variants for `⌫`, P1 and
+the `list-backspace-hands-over` scene. L4 is not built.
 
 1. **J1, the judge and `↩`** (~2.5 d). `Structure::leaves`, with the tight-paragraph collector from
    the frozen L3 branch and `Definition` read from the reference definitions. `check.rs`:
@@ -2072,6 +2092,17 @@ are not built.
   selections of moved lazy lines failed: one missed partly indented lazy lines, and one took
   children re-indented under a wider marker. P1 now compares each line past its lead, and asks a
   second round trip to be a fixed point.
+- 2026-12-06: L3', the judge's rule and P0b for `⌫`. P0a reads a kept line's holders from its old
+  containers, each removed item replaced by its previous sibling or dropped with its list; the
+  owner approved that pick. Condition 3 reads a line's intended holder the same way, in its own
+  terms: the old chain, each removed item read as its heir or dropped. So `⌫` commits on a first
+  item whose text quote holds items, as `- |a\n  > - b\n  >   c`, which condition 3 refused. P0a's
+  caret text takes the same reading, and a container holds a line only past the line's lead,
+  since pulldown-cmark can end a list inside the next line's lead (`> * a\n> 10. |> - b`). Against
+  `0c1b640e`, 76 xdiff rows go from a refusal to a commit P0a accepts, and no `↩`, `⇥` or `⇧⇥` row
+  changes. P0b takes J2's shape for `⌫`, with four `Limit` variants from a census (Tests, P0b).
+  The red team's older gap, a line that leaves an item in a nested quote, is pinned as a known
+  hole (Open question 25).
 
 ## Deviations
 
@@ -2187,7 +2218,27 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   accepts it, and so does P0a (`text_over_an_empty_item_commits_through_the_d8_exemption`). That
   holds for an empty child only. An empty next sibling still refuses: only the removed item's
   descendants are transient, so `- |b\n- ` and `> 9. |a\n> 1. ` take the plain key, and P0a accepts
-  the candidates refused there. Their class is decided with the other refusals.
+  the candidates refused there (`Limit::EmptyUnderParagraph`). It is the most frequent `⌫` limit
+  on the generators, 30 of 44 refusals of a candidate P0a accepts (Tests, P0b).
+- From L3': `⌫` on a fallback line between a paragraph line, or the heading text it underlines,
+  and a paragraph line below joins the two paragraphs: `- p\n  - |\n    c` and
+  `>\t- a\n>\t  - |\n>\t    c` would give `- p\n    c` (`Limit::TextAroundFallback`).
+- From L3': a block the removed item ends would take the lines below once the item goes: an open
+  fence, as `- |~~~\n```\nx\n````, or an HTML block, as `- |a\n  <div>\n<div>`
+  (`Limit::OpenBlockAbove`). Code or HTML stays code or HTML, so P0a accepts these candidates;
+  condition 4 sees the blocks merge.
+- From L3': on a line of blanks and `>`s alone, with a tab among them, the removal's shift reads
+  the tab anew, so the line can change its quotes or its kind, as `> - |a\n>   >\t  >` would. P0a
+  judges no such line, and none that turns into a fallback line, as `  >     - ` below
+  `>123) |b c\n>      > r` does (`Limit::UnjudgedLine`).
+- From L3': P0a and condition 3 count gutter items alone, so a line that leaves an item inside a
+  nested quote goes unseen. Where the removed item has a sibling heir, the judge can commit it: in
+  `> \t1. \n \t> 2. |a\n>   \t> - c\n>\t\t> \t> q`, `q` leaves `c` as the tabs before its `>`s
+  shift (`known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote`; Open question 25).
+  The red team's `- a\n- |b\n  > - c\n  >\n  >   x` keeps `x` in `c`: `a` and `b` share a
+  content column, so no line moves. Over every `⌫` commit P0a accepts at each line's text start,
+  2,000 notes per generator and the 60,000 xdiff notes, that input is the one commit that keeps
+  the line count and ends a non-gutter item on an earlier line.
 - From L3, gone on L3': a held line D5's rule 1 moves under a deeper paragraph would continue it
   lazily. Rule 1's second candidate keeps the line blank, so `- a\n  - b\n- |\n  c` gives
   `- a\n  - b\n|\n  c` (`a_held_line_under_a_deeper_paragraph_takes_the_blank_line`).
@@ -2442,3 +2493,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     may expect one byte to go. Recommendation: keep D5 as written, the same as for `- |`. The plain
     key would leave `para\n|`, the blank line rule 1's second candidate leaves, and rule 1 tries
     its first candidate before it.
+25. **A line that leaves an item inside a nested quote** (the red team's older gap). P0a and
+    condition 3 count gutter items alone, so they do not see it, and `⌫` with a sibling heir
+    commits it where tabs shift columns (Known limits,
+    `known_hole_backspace_takes_a_line_out_of_an_item_in_a_nested_quote`). Counting every item that
+    holds a kept line, gutter or not, would probably close it in both. Open: the next lane's.
