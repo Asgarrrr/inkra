@@ -40,7 +40,10 @@ pub fn outdent_items(
     judged(Doc { text, markdown }, selection, |doc, touched, batch| {
         let mut beside = None;
         for run in touched.runs(doc) {
-            beside = outdent_run(doc, run, &touched.items, beside, batch);
+            let (next, moved) = outdent_run(doc, run, &touched.items, beside, batch);
+            // `↩`'s exit shares the run and marks none (D10, condition 1).
+            mark_empty(doc, moved, batch);
+            beside = next;
         }
         for (line, empty) in &touched.fallbacks {
             outdent_fallback(line, empty, batch);
@@ -139,23 +142,12 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
     // The run follows the child it joins, or the item an earlier run moved that child under.
     let mut previous = joined.map(|child| batch.parent_of(child).unwrap_or(Who::Old(child)));
     for (step, &at) in (0..).zip(run) {
-        let marker = run_marker(kind, Kind::at(doc.text, items[at].marker.get()), step);
+        let marker = Kind::at(doc.text, items[at].marker.get()).moved(kind, step);
         shift_item(doc, at, target, marker, batch);
         let parent = Some(Who::Old(parent));
         batch.place(at, Place { parent, previous }, None);
         mark_empty(doc, at..block_end(doc, items[at].end.get()), batch);
         previous = Some(Who::Old(at));
-    }
-}
-
-/// The marker item `step` of a moved run writes, its own kind `own`: past the numbers of the list
-/// it goes on, whose last marker is `joined`, else a new list's first ones (D4, R1).
-fn run_marker(joined: Option<Kind>, own: Kind, step: u64) -> (Kind, u64) {
-    match (joined, own) {
-        (Some(kind), _) => (kind, step + 1),
-        // A list that starts past 1 cannot interrupt its new parent's paragraph.
-        (None, Kind::Number { delimiter, .. }) => (Kind::first(delimiter), step),
-        (None, kind @ Kind::Bullet(_)) => (kind, 0),
     }
 }
 
@@ -207,20 +199,22 @@ pub(super) struct Beside {
 /// the parent's block follows the last one at its content column, and the siblings there become
 /// its children (D4). A later touched sibling moves on its own, so the rest stops at its block.
 /// `before` is where the run before outdented, which this run follows beside the same parent;
-/// returns where this one did.
+/// returns where this one did, and the items it moves, the rest of the block's included.
 pub(super) fn outdent_run(
     doc: Doc<'_>,
     run: &[usize],
     touched: &[usize],
     before: Option<Beside>,
     batch: &mut Batch,
-) -> Option<Beside> {
+) -> (Option<Beside>, Range<usize>) {
     let items = &doc.markdown.structure.items;
-    let parent = items[run[0]].parent()?;
+    let Some(parent) = items[run[0]].parent() else {
+        return (None, 0..0);
+    };
     let marker = |at: usize| items[at].marker.get();
     // On its parent's marker line, an item has no blanks of its own to cut (amendment 1).
     if line_start(doc.text, marker(run[0])) == line_start(doc.text, marker(parent)) {
-        return before;
+        return (before, 0..0);
     }
     let target = doc.marker_indent(parent);
     let kind = Kind::at(doc.text, marker(parent));
@@ -248,7 +242,6 @@ pub(super) fn outdent_run(
     let end = next.map_or(items[parent].end.get(), |at| {
         line_start(doc.text, marker(at))
     });
-    mark_empty(doc, run[0]..block_end(doc, end), batch);
     let rest = doc
         .line_at(items[last].end.get())
         .below()
@@ -267,12 +260,15 @@ pub(super) fn outdent_run(
         let siblings = below..next.unwrap_or(items.len());
         adopt(doc, siblings, last, (content, by), batch);
     }
-    Some(Beside { parent, last, step })
+    (
+        Some(Beside { parent, last, step }),
+        run[0]..block_end(doc, end),
+    )
 }
 
 /// The list from `siblings.start` on, before `siblings.end`, which the rest of its old parent's
 /// block moved by `by`, its markers now meant at `target` under `last`: it keeps its kind, and an
-/// ordered run renumbers while its numbers ran in sequence, as `run_marker` gives them (D4, D6).
+/// ordered run renumbers while its numbers ran in sequence, as `Kind::moved` gives them (D4, D6).
 fn adopt(
     doc: Doc<'_>,
     siblings: Range<usize>,
@@ -296,8 +292,7 @@ fn adopt(
         let Some(at) = sibling.filter(|at| siblings.contains(at)) else {
             return;
         };
-        let own = kind(at);
-        let Kind::Number { value, .. } = own else {
+        let Kind::Number { value, .. } = kind(at) else {
             return;
         };
         if next.is_some_and(|next| value != next) {
@@ -308,7 +303,7 @@ fn adopt(
         batch
             .moves
             .line(start, (target - doc.marker_indent(at)) - by);
-        let marker = run_marker(joined.map(kind), own, step);
+        let marker = kind(at).moved(joined.map(kind), step);
         let (_, shift) = rewrite(doc, at, target, marker, batch);
         batch.moves.lines(doc.line_at(start).held(at), shift - by);
         let parent = Some(Who::Old(last));

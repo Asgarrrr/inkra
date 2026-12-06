@@ -28,19 +28,85 @@ pub(super) struct Candidate {
 /// does not name keeps its place.
 #[derive(Debug, Default)]
 pub(super) struct Plan {
-    /// Old items the edit removes, sorted by index.
-    pub(super) removed: Vec<Removed>,
-    /// Old items the edit keeps but changes, sorted by index.
-    pub(super) changed: Vec<Changed>,
+    /// Old items the edit removes.
+    pub(super) removed: ByItem<Removed>,
+    /// Old items the edit keeps but changes.
+    pub(super) changed: ByItem<Changed>,
     /// Items that open in the result, in document order: the ones the hunks write, and a fallback
     /// marker that opens once no paragraph is left for it to continue (D8).
     pub(super) added: Vec<Added>,
     /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
     /// the lines below it (J1 amendment 1).
     pub(super) opened: Vec<ByteOffset>,
-    /// Old items the plan places that may read as no item until text arrives, sorted: `⇥` on an
-    /// empty item under a paragraph (D4, D8).
-    pub(super) transient: Vec<usize>,
+    /// Old empty items that may read as no item until text arrives: each one a `⇥` or `⇧⇥` batch
+    /// moves, a moved item's descendants and the siblings `⇧⇥` adopts included, since the move can
+    /// leave it under a paragraph (D4, D8).
+    pub(super) transient: ByItem<usize>,
+}
+
+/// Entries sorted by the old item each names, one per item, so the judge finds one by binary
+/// search: no other order can be built.
+#[derive(Debug)]
+pub(super) struct ByItem<T>(Vec<T>);
+
+/// An entry of `ByItem`: the old item it names.
+pub(super) trait Named {
+    fn item(&self) -> usize;
+}
+
+impl Named for usize {
+    fn item(&self) -> usize {
+        *self
+    }
+}
+
+impl Named for Removed {
+    fn item(&self) -> usize {
+        self.item
+    }
+}
+
+impl Named for Changed {
+    fn item(&self) -> usize {
+        self.item
+    }
+}
+
+impl<T> Default for ByItem<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T: Named> FromIterator<T> for ByItem<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(entries: I) -> Self {
+        let mut entries: Vec<T> = entries.into_iter().collect();
+        entries.sort_by_key(T::item);
+        debug_assert!(
+            entries
+                .windows(2)
+                .all(|pair| pair[0].item() < pair[1].item()),
+            "an item named twice"
+        );
+        Self(entries)
+    }
+}
+
+impl<T: Named, const N: usize> From<[T; N]> for ByItem<T> {
+    fn from(entries: [T; N]) -> Self {
+        entries.into_iter().collect()
+    }
+}
+
+impl<T: Named> ByItem<T> {
+    fn get(&self, item: usize) -> Option<&T> {
+        let at = self.0.binary_search_by_key(&item, T::item).ok()?;
+        Some(&self.0[at])
+    }
+
+    pub(super) fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.0.iter()
+    }
 }
 
 #[derive(Debug)]
@@ -107,21 +173,11 @@ pub(super) struct Added {
 
 impl Plan {
     fn removal(&self, item: usize) -> Option<&Removed> {
-        let at = self
-            .removed
-            .binary_search_by_key(&item, |removed| removed.item);
-        at.ok().map(|at| &self.removed[at])
+        self.removed.get(item)
     }
 
     fn change(&self, item: usize) -> Option<&Changed> {
-        let at = self
-            .changed
-            .binary_search_by_key(&item, |changed| changed.item);
-        at.ok().map(|at| &self.changed[at])
-    }
-
-    fn is_transient(&self, item: usize) -> bool {
-        self.transient.binary_search(&item).is_ok()
+        self.changed.get(item)
     }
 
     /// Where old item `item`, its marker at `marker`, opens in the result: at its planned marker,
@@ -186,13 +242,6 @@ pub(super) fn copy_for_parse(text: &str, hunks: &[Hunk]) -> (String, usize) {
     (copy, len)
 }
 
-/// Whether each entry's item is past the one before it.
-fn sorted<T>(entries: &[T], item: impl Fn(&T) -> usize) -> bool {
-    entries
-        .windows(2)
-        .all(|pair| item(&pair[0]) < item(&pair[1]))
-}
-
 /// One candidate's check: the old parse, the result's, and the window the conditions read.
 struct Check<'a> {
     old: Doc<'a>,
@@ -212,16 +261,6 @@ impl<'a> Check<'a> {
 
     fn within(old: Doc<'a>, new: Doc<'a>, candidate: &'a Candidate, window: Window) -> Self {
         let plan = &candidate.plan;
-        debug_assert!(
-            sorted(&plan.removed, |removed| removed.item),
-            "removals not sorted: {:?}",
-            plan.removed
-        );
-        debug_assert!(
-            sorted(&plan.changed, |changed| changed.item),
-            "changes not sorted: {:?}",
-            plan.changed
-        );
         Self {
             old,
             new,

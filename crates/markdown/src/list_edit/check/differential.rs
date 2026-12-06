@@ -80,9 +80,10 @@ fn read_plan(old: Doc<'_>, new: Doc<'_>, hunks: &[Hunk]) -> Plan {
         })
         .collect();
     let mut plan = Plan {
-        removed,
+        removed: removed.into_iter().collect(),
         ..Plan::default()
     };
+    let mut changed = Vec::new();
     for (to, &item) in who.iter().enumerate() {
         let place = Place {
             parent: is[to].parent().map(|parent| who[parent]),
@@ -102,7 +103,7 @@ fn read_plan(old: Doc<'_>, new: Doc<'_>, hunks: &[Hunk]) -> Plan {
         };
         let marker = map.replaces(was[at].marker.get()).then_some(is[to].marker);
         if marker.is_some() || place != kept {
-            plan.changed.push(Changed {
+            changed.push(Changed {
                 item: at,
                 marker,
                 place: (place != kept).then_some(place),
@@ -110,7 +111,7 @@ fn read_plan(old: Doc<'_>, new: Doc<'_>, hunks: &[Hunk]) -> Plan {
             });
         }
     }
-    plan.changed.sort_by_key(|changed| changed.item);
+    plan.changed = changed.into_iter().collect();
     plan
 }
 

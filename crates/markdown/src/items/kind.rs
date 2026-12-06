@@ -55,6 +55,17 @@ impl Kind {
         }
     }
 
+    /// The marker item `step` of a moved run of this kind writes: past the numbers of the list it
+    /// goes on, whose last marker is `joined`, else a new list's first ones (D4, R1).
+    pub(crate) fn moved(self, joined: Option<Self>, step: u64) -> (Self, u64) {
+        match (joined, self) {
+            (Some(kind), _) => (kind, step + 1),
+            // A list that starts past 1 cannot interrupt its new parent's paragraph.
+            (None, Self::Number { delimiter, .. }) => (Self::first(delimiter), step),
+            (None, kind @ Self::Bullet(_)) => (kind, 0),
+        }
+    }
+
     /// The length of `nth(step)`.
     pub(crate) fn width(self, step: u64) -> usize {
         match self {

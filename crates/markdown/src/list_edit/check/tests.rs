@@ -82,12 +82,13 @@ fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
 #[test]
 fn a_rewritten_number_that_starts_a_list_fails_the_items() {
     let restarted = Plan {
-        changed: vec![Changed {
+        changed: [Changed {
             item: 1,
             marker: Some(ByteOffset::new(5)),
             place: None,
             takes: None,
-        }],
+        }]
+        .into(),
         ..Plan::default()
     };
     let rewrite = candidate(vec![edit(5..7, "3)")], restarted);
@@ -106,10 +107,11 @@ fn a_kept_item_the_result_reads_as_a_fallback_passes_the_items() {
 #[test]
 fn a_removed_empty_item_the_hunks_keep_fails_the_items() {
     let removed = Plan {
-        removed: vec![Removed {
+        removed: [Removed {
             item: 1,
             heir: None,
-        }],
+        }]
+        .into(),
         ..Plan::default()
     };
     let kept = candidate(vec![edit(2..3, "b")], removed);
@@ -134,10 +136,11 @@ fn a_lost_quote_fails_the_quotes_alone() {
 #[test]
 fn a_line_that_changes_its_leaf_kind_fails_the_lines_alone() {
     let removed = Plan {
-        removed: vec![Removed {
+        removed: [Removed {
             item: 0,
             heir: None,
-        }],
+        }]
+        .into(),
         ..Plan::default()
     };
     let backspace = candidate(vec![edit(5..7, "")], removed);
@@ -162,28 +165,31 @@ fn a_line_that_changes_its_holder_fails_the_lines_alone() {
     assert_eq!(fails("- a\nb", &unprefixed), [3]);
 }
 
-/// The plan's lookups binary-search its removals and changes, so each must be sorted by item, an
-/// item once.
+/// The plan's lookups binary-search its removals and changes, so the order a plan names them in
+/// gives the same verdict.
 #[test]
-#[should_panic(expected = "sorted")]
-fn a_plan_whose_removals_are_out_of_order_is_a_caller_bug() {
-    let removed = [1, 0].map(|item| Removed { item, heir: None }).into();
-    let plan = Plan {
-        removed,
-        ..Plan::default()
+fn a_plan_names_its_removals_in_any_order() {
+    let removing = |order: [usize; 2]| {
+        let removed = order.map(|item| Removed { item, heir: None }).into();
+        let plan = Plan {
+            removed,
+            ..Plan::default()
+        };
+        fails("- a\n- b", &candidate(vec![edit(0..7, "")], plan))
     };
-    fails("- a\n- b", &candidate(vec![edit(0..7, "")], plan));
+    assert_eq!(removing([1, 0]), Vec::<u8>::new());
+    assert_eq!(removing([0, 1]), Vec::<u8>::new());
 }
 
 #[test]
-#[should_panic(expected = "sorted")]
+#[should_panic(expected = "an item named twice")]
 fn a_plan_that_changes_one_item_twice_is_a_caller_bug() {
     let place = Place {
         parent: None,
         previous: None,
     };
     let plan = Plan {
-        changed: vec![Changed::placed(0, place), Changed::placed(0, place)],
+        changed: [Changed::placed(0, place), Changed::placed(0, place)].into(),
         ..Plan::default()
     };
     fails("- a\n- b", &candidate(Vec::new(), plan));
@@ -223,10 +229,11 @@ fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
     let text = "- p\n  - \n\npara\n- [a]: /u";
     let markdown = parse(text);
     let plan = Plan {
-        removed: vec![Removed {
+        removed: [Removed {
             item: 1,
             heir: None,
-        }],
+        }]
+        .into(),
         added: vec![plans::outdented_fallback(
             doc(text, &markdown),
             0,
@@ -242,7 +249,7 @@ fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
 #[test]
 fn a_removed_marker_lines_text_goes_to_its_first_items_heir() {
     let plan = |outer, inner| Plan {
-        removed: vec![
+        removed: [
             Removed {
                 item: 1,
                 heir: outer,
@@ -251,7 +258,8 @@ fn a_removed_marker_lines_text_goes_to_its_first_items_heir() {
                 item: 2,
                 heir: inner,
             },
-        ],
+        ]
+        .into(),
         ..Plan::default()
     };
     let text = "- x\n- - a";
@@ -292,12 +300,12 @@ fn a_rewritten_marker_holds_at_the_offset_its_plan_gives() {
         previous: Some(Who::Old(1)),
     };
     let planned = Plan {
-        changed: vec![rewritten(2, 12, place)],
+        changed: [rewritten(2, 12, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), planned)), Vec::<u8>::new());
     let unplanned = Plan {
-        changed: vec![Changed::placed(2, place)],
+        changed: [Changed::placed(2, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), unplanned)), [1]);
@@ -312,12 +320,12 @@ fn a_renumbering_that_grows_a_digit_needs_its_marker_in_the_plan() {
         previous: Some(Who::Old(0)),
     };
     let planned = Plan {
-        changed: vec![rewritten(1, 5, place)],
+        changed: [rewritten(1, 5, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), planned)), Vec::<u8>::new());
     let unplanned = Plan {
-        changed: vec![Changed::placed(1, place)],
+        changed: [Changed::placed(1, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), unplanned)), [1]);
@@ -353,13 +361,13 @@ fn an_item_that_enters_the_transient_reading_holds_when_marked() {
         previous: None,
     };
     let marked = Plan {
-        changed: vec![Changed::placed(1, place)],
-        transient: vec![1],
+        changed: [Changed::placed(1, place)].into(),
+        transient: [1].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
     let unmarked = Plan {
-        changed: vec![Changed::placed(1, place)],
+        changed: [Changed::placed(1, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), unmarked)), [3]);
@@ -375,8 +383,8 @@ fn a_transient_item_read_as_no_item_hands_its_children_to_its_planned_parent() {
         previous: None,
     };
     let marked = Plan {
-        changed: vec![Changed::placed(1, place)],
-        transient: vec![1],
+        changed: [Changed::placed(1, place)].into(),
+        transient: [1].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
@@ -443,12 +451,13 @@ fn an_expected_item_the_result_lacks_fails_the_items() {
 #[test]
 fn a_rewritten_bullet_that_starts_a_list_passes_the_items() {
     let restarted = Plan {
-        changed: vec![Changed {
+        changed: [Changed {
             item: 1,
             marker: Some(ByteOffset::new(4)),
             place: None,
             takes: None,
-        }],
+        }]
+        .into(),
         ..Plan::default()
     };
     let rewrite = candidate(vec![edit(4..5, "*")], restarted);
@@ -467,12 +476,13 @@ fn a_line_appended_below_an_empty_marker_line_leaves_it_in_place() {
 #[test]
 fn a_number_written_over_a_bullet_that_starts_a_list_fails_the_items() {
     let numbered = Plan {
-        changed: vec![Changed {
+        changed: [Changed {
             item: 1,
             marker: Some(ByteOffset::new(4)),
             place: None,
             takes: None,
-        }],
+        }]
+        .into(),
         ..Plan::default()
     };
     let rewrite = candidate(vec![edit(4..5, "1.")], numbered);
@@ -494,17 +504,18 @@ fn condition_4_starts_past_a_transient_items_lines() {
             parent: Some(Who::Old(1)),
             previous: None,
         };
-        vec![
+        [
             Changed {
                 takes: Some(Who::Old(0)),
                 ..Changed::placed(1, outdented)
             },
             rewritten(2, 10, under),
         ]
+        .into()
     };
     let marked = Plan {
         changed: changed(),
-        transient: vec![2],
+        transient: [2].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());

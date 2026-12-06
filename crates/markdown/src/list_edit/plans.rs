@@ -1,6 +1,8 @@
 //! The plans the list commands give the judge: the parse each means its result to have (list
 //! editing spec, D10).
 
+use std::collections::BTreeSet;
+
 use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Added, Changed, Place, Plan, Removed, Who};
@@ -58,7 +60,7 @@ pub(super) fn before(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
     };
     let previous = Some(Who::New(0));
     Plan {
-        changed: vec![Changed::placed(item, Place { previous, ..own })],
+        changed: [Changed::placed(item, Place { previous, ..own })].into(),
         added: vec![added],
         ..Plan::default()
     }
@@ -68,7 +70,7 @@ pub(super) fn before(doc: Doc<'_>, item: usize, marker: usize) -> Plan {
 /// goes (D3, amendment 1).
 pub(super) fn removed(item: usize) -> Plan {
     Plan {
-        removed: vec![Removed { item, heir: None }],
+        removed: [Removed { item, heir: None }].into(),
         ..Plan::default()
     }
 }
@@ -95,7 +97,7 @@ pub(super) struct Batch {
     placed: Vec<Changed>,
     /// The adopted siblings it renumbers and where each goes.
     renumbered: Vec<(usize, Place)>,
-    transient: Vec<usize>,
+    transient: BTreeSet<usize>,
     /// Each outdented fallback item's holder and old marker.
     fallbacks: Vec<(usize, usize)>,
 }
@@ -115,9 +117,9 @@ impl Batch {
         self.renumbered.push((item, place));
     }
 
-    /// Item `item`, placed, may read as no item until text arrives (D8).
+    /// Item `item`, an empty item the batch moves, may read as no item until text arrives (D8).
     pub(super) fn transient(&mut self, item: usize) {
-        self.transient.push(item);
+        self.transient.insert(item);
     }
 
     /// The fallback item at `marker` outdented beside `holder` (D8).
@@ -134,30 +136,24 @@ impl Batch {
     /// Its hunks and their plan.
     pub(super) fn written(self, doc: Doc<'_>) -> (Vec<Hunk>, Plan) {
         let hunks = self.moves.hunks(doc);
-        let mut changed = self.placed;
-        for placed in &mut changed {
-            placed.marker = rewritten(doc, &hunks, placed.item);
-        }
-        changed.extend(self.renumbered.into_iter().filter_map(|(item, place)| {
+        let placed = self.placed.into_iter().map(|placed| Changed {
+            marker: rewritten(doc, &hunks, placed.item),
+            ..placed
+        });
+        let renumbered = self.renumbered.into_iter().filter_map(|(item, place)| {
             Some(Changed {
                 marker: Some(rewritten(doc, &hunks, item)?),
                 ..Changed::placed(item, place)
             })
-        }));
-        changed.sort_unstable_by_key(|placed| placed.item);
+        });
         let added = self
             .fallbacks
             .iter()
             .map(|&(holder, marker)| outdented_fallback(doc, holder, landing(&hunks, marker)));
         let plan = Plan {
-            changed,
+            changed: placed.chain(renumbered).collect(),
             added: added.collect(),
-            transient: {
-                let mut transient = self.transient;
-                transient.sort_unstable();
-                transient.dedup();
-                transient
-            },
+            transient: self.transient.into_iter().collect(),
             ..Plan::default()
         };
         (hunks, plan)

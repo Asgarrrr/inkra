@@ -14,6 +14,8 @@ pub(super) struct Assignment {
     above: usize,
     /// Each result item's item in the plan from `above` on, by index.
     who: Vec<Who>,
+    /// The transient items the result reads as no item, sorted.
+    absent: Vec<usize>,
 }
 
 impl Assignment {
@@ -69,9 +71,24 @@ impl Check<'_> {
         if !expected.all(|(absent, _)| fallback_at(self.new, absent)) {
             return None;
         }
+        let mut present: Vec<usize> = who
+            .iter()
+            .filter_map(|&who| match who {
+                Who::Old(at) => Some(at),
+                Who::New(_) | Who::Fallback(_) => None,
+            })
+            .collect();
+        present.sort_unstable();
+        let absent = plan
+            .transient
+            .iter()
+            .copied()
+            .filter(|at| present.binary_search(at).is_err())
+            .collect();
         let assignment = Assignment {
             above: opened.start,
             who,
+            absent,
         };
         opened
             .into_iter()
@@ -99,8 +116,7 @@ impl Check<'_> {
         line: usize,
     ) -> Option<Who> {
         while let Some(Who::Old(at)) = holder
-            && self.plan.is_transient(at)
-            && !assignment.who.contains(&Who::Old(at))
+            && assignment.absent.binary_search(&at).is_ok()
         {
             holder = self.parent(Who::Old(at), line);
         }

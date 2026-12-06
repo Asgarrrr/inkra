@@ -857,20 +857,25 @@ struct Candidate {
 /// does not name keeps its place.
 #[derive(Default)]
 struct Plan {
-    /// Old items the edit removes, sorted by index.
-    removed: Vec<Removed>,
-    /// Old items the edit keeps but changes, sorted by index.
-    changed: Vec<Changed>,
+    /// Old items the edit removes.
+    removed: ByItem<Removed>,
+    /// Old items the edit keeps but changes.
+    changed: ByItem<Changed>,
     /// Items that open in the result, in document order: the ones the hunks write, and a fallback
     /// marker that opens once no paragraph is left for it to continue (D8).
     added: Vec<Added>,
     /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
     /// the lines below it (J1 amendment 1).
     opened: Vec<ByteOffset>,
-    /// Old items the plan places that may read as no item until text arrives, sorted: `⇥` on an
-    /// empty item under a paragraph (D4, D8).
-    transient: Vec<usize>,
+    /// Old empty items that may read as no item until text arrives: each one a `⇥` or `⇧⇥` batch
+    /// moves, a moved item's descendants and the siblings `⇧⇥` adopts included, since the move can
+    /// leave it under a paragraph (D4, D8).
+    transient: ByItem<usize>,
 }
+
+/// Entries sorted by the old item each names, one per item, so the judge finds one by binary
+/// search: built only through `FromIterator` or `From<[T; N]>`, which sort.
+struct ByItem<T>(Vec<T>);
 
 struct Removed {
     /// An index in the old `Structure::items`.
@@ -930,8 +935,9 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
 ```
 
 - An unnamed old item has the parent its marker line's intended holder derives from its old parent,
-  as for any line (below). A `Who::Old` that names a removed item is a plan bug. Debug builds
-  assert that a plan lists its removals and its changes sorted by item.
+  as for any line (below). A `Who::Old` that names a removed item is a plan bug. `ByItem` sorts
+  a plan's removals, changes and transient items by construction; debug builds assert that it
+  names no item twice.
 - **A line's intended holder is derived**, never listed. Start from its old holder. While that
   holder is removed, take its `heir`. Then, when an added or changed item `takes` that holder and
   its marker lies above the line, the line goes to the lowest such item. So `↩` rule 6's new item
@@ -946,8 +952,10 @@ fn first_holding(doc: Doc<'_>, candidates: impl IntoIterator<Item = Candidate>) 
   can only make the judge refuse, never commit a wrong edit. P0b measures those refusals.
 - `Item` stays as D1 has it. The judge reads `Doc::previous_sibling`, `Item::parent` and
   `Line::holder` on both parses.
-- `Plan::transient` lists the planned items that may read as no item until text arrives (D8, the
-  exemption). `⇥` and `⇧⇥` mark each empty item their batch moves (J2). The judge cannot derive
+- `Plan::transient` lists the old empty items that may read as no item until text arrives (D8, the
+  exemption). `⇥` and `⇧⇥` mark each empty item their batch moves, a moved item's descendants and
+  the siblings `⇧⇥` adopts included (J2); `↩`'s exit shares `⇧⇥`'s run and marks none. Condition 1
+  finds the transient items the result reads as no item once per candidate. The judge cannot derive
   the list from the result: with any item read as no item handing its lines on, the window and the
   whole-note judge disagree on `- a\n  - a\n  b c` with `↩` writing `\n    ` at 13 (J2, open
   question 1 of the design audit).
