@@ -385,6 +385,9 @@ fn g7_a_removed_jump_closes_up_from_the_number_above() {
 
 mod adoption;
 mod hand;
+mod identity;
 mod padding;
 mod placement;
 mod split;
+mod start;
+mod walk;

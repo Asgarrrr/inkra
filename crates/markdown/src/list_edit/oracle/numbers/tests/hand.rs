@@ -4,9 +4,13 @@ use super::{added, indented_run, numbered, outdented_run, removed};
 use crate::list_edit::oracle::oracle;
 use first::FIRST;
 use second::SECOND;
+use third_moves::THIRD_MOVES;
+use third_starts::THIRD_STARTS;
 
 mod first;
 mod second;
+mod third_moves;
+mod third_starts;
 
 /// What a command means on a hand case: an item added beside `at`, `at` removed, a run indented
 /// or outdented, or the items kept.
@@ -32,7 +36,12 @@ type Case = (
 #[test]
 fn the_red_teams_hand_cases_read_as_the_decisions_say() {
     let mut wrong = Vec::new();
-    for &(id, text, means, accepted, rejected) in FIRST.iter().chain(SECOND) {
+    for &(id, text, means, accepted, rejected) in FIRST
+        .iter()
+        .chain(SECOND)
+        .chain(THIRD_MOVES)
+        .chain(THIRD_STARTS)
+    {
         let want = match means {
             Means::Added(at) => added(text, at),
             Means::Removed(at) => removed(text, at),

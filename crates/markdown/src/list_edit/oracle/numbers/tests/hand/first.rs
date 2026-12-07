@@ -54,6 +54,13 @@ pub(super) const FIRST: &[Case] = &[
         &["1. a\n   - \n   b\n3. "],
     ),
     (
+        "C5'",
+        "1. a\n   - \n   b\n   - ",
+        Means::Added(0),
+        &["1. a\n   - \n   b\n2. "],
+        &["1. a\n   - \n   b\n3. "],
+    ),
+    (
         "C5b",
         "1. a\n   2. \n   b\n   - ",
         Means::Added(0),

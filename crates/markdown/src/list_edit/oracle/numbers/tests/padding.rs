@@ -102,3 +102,30 @@ fn s5_an_adopted_join_pads_as_a_join() {
     assert_eq!(numbered(text, "- a\n- b\n\n  5. x\n  06. c", &want), Ok(()));
     assert!(numbered(text, "- a\n- b\n\n  5. x\n  6. c", &want).is_err());
 }
+
+/// K2, F1 (S5, D-c): every adopted item of a run that joins a list takes the joined sibling's
+/// digit count, not the first alone; the mirror narrows the whole run.
+#[test]
+fn d_c_every_item_of_an_adopted_run_that_joins_pads_as_the_join() {
+    for (text, right, wrong) in [
+        (
+            "- a\n  - b\n\n    05. x\n  9. c\n  10. d",
+            "- a\n- b\n\n  05. x\n  06. c\n  07. d",
+            "- a\n- b\n\n  05. x\n  06. c\n  7. d",
+        ),
+        (
+            "- a\n  - b\n\n    01. x\n  1. c\n  2. d",
+            "- a\n- b\n\n  01. x\n  02. c\n  03. d",
+            "- a\n- b\n\n  01. x\n  02. c\n  3. d",
+        ),
+        (
+            "- a\n  - b\n\n    1. x\n  01. c\n  02. d",
+            "- a\n- b\n\n  1. x\n  2. c\n  3. d",
+            "- a\n- b\n\n  1. x\n  2. c\n  03. d",
+        ),
+    ] {
+        let want = outdented_at(text, 1);
+        assert_eq!(numbered(text, right, &want), Ok(()), "{text:?}");
+        assert!(numbered(text, wrong, &want).is_err(), "{wrong:?}");
+    }
+}
