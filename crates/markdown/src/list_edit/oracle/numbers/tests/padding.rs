@@ -71,7 +71,7 @@ fn a_renumbered_sibling_takes_the_digit_count_of_the_sibling_above() {
     assert!(numbers(text, &[(4..4, "\n2. "), (5..7, "03")], &want).is_err());
 }
 
-/// P4 (G1): a renumbered sibling written with no leading zero narrows: `10.` becomes `9.`, not `09.`.
+/// G1: a renumbered sibling written with no leading zero narrows: `10.` becomes `9.`, not `09.`.
 #[test]
 fn an_unpadded_sibling_narrows() {
     let (text, want) = ("8. a\n9. b\n10. c", removed("8. a\n9. b\n10. c", 1));

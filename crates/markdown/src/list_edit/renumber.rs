@@ -13,7 +13,8 @@ use crate::spans::line_start;
 pub(super) struct Start {
     pub(super) first: usize,
     /// The number `first` gets, as `Kind::nth` writes it: a restart's `1`, unpadded, else the next
-    /// number at the digit count of the sibling above it in the result (D6, padding).
+    /// number at the digit count of the sibling above it in the result, or the item's own kind when
+    /// a blank line adopts it (D6, padding).
     pub(super) marker: (Kind, u64),
     /// Where `first` sits in the result; each sibling below follows the one above.
     pub(super) place: Place,

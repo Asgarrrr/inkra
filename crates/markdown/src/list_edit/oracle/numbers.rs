@@ -23,7 +23,7 @@ pub(in crate::list_edit) struct Number {
 }
 
 impl Number {
-    /// The width its leading zeros pad it to, `1` with none (P4).
+    /// The width its leading zeros pad it to, `1` with none.
     fn pad(self) -> usize {
         if self.digits > self.value.to_string().len() {
             self.digits
@@ -211,8 +211,7 @@ impl<'a> Numbering<'a> {
         });
         let number = match item.number {
             Some(own) if stops && !restart && !in_sequence => own,
-            // A value that stays keeps its bytes below the sibling it had; the command writes a moved
-            // one (S3).
+            // A kept value below its old sibling keeps its bytes; a moved one is rewritten (S3).
             Some(own) if had && meant.origin != Origin::Moved && own.value == value => own,
             _ => model.renumbered(value, pad),
         };

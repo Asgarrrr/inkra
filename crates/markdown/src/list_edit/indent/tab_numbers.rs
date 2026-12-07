@@ -1,5 +1,5 @@
 //! `⇥` and the list its run leaves: the sibling below the run follows the run's previous sibling,
-//! under the stop rule, at its own digit count, with D7's shift. Clause ids are those of
+//! under the stop rule, at the walk's digit count, with D7's shift. Clause ids are those of
 //! `l4/D6-consolidated.md` (list editing spec, D6, D7).
 
 use super::tests::tab;
