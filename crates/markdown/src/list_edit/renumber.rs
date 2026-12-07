@@ -32,9 +32,10 @@ pub(super) enum Pad {
     Own,
 }
 
-/// The siblings from `start.first` on, before item `end`, while each was the one above plus one
-/// before the edit. Each marker lands at `moved`'s indent, its old block already moved by its
-/// columns, or stays where it is with `None`; its other lines take its content's move (D6, D7).
+/// The siblings from `start.first` on, before item `end` and the first the batch already writes,
+/// while each was the one above plus one before the edit. Each marker lands at `moved`'s indent,
+/// its old block already moved by its columns, or stays where it is with `None`; its other lines
+/// take its content's move (D6, D7).
 pub(super) fn walk(
     doc: Doc<'_>,
     start: Start,
@@ -48,7 +49,7 @@ pub(super) fn walk(
     let mut sibling = Some(start.first);
     let mut above = start.after;
     for step in first_step.. {
-        let Some(at) = sibling.filter(|&at| at < end) else {
+        let Some(at) = sibling.filter(|&at| at < end && !batch.writes(at)) else {
             return;
         };
         let own = Kind::at(doc.text, items[at].marker.get());
@@ -77,11 +78,10 @@ pub(super) fn walk(
 }
 
 /// The walk down `item`'s list from its next sibling, which takes `marker` and follows `previous`
-/// in the result, before item `end`; before the edit it followed `item` (D6).
+/// in the result; before the edit it followed `item`. It runs once the batch is built (D6).
 pub(super) fn count_on(
     doc: Doc<'_>,
     item: usize,
-    end: usize,
     marker: (Kind, u64),
     previous: Option<Who>,
     batch: &mut Batch,
@@ -104,7 +104,7 @@ pub(super) fn count_on(
         after,
         pad: Pad::Own,
     };
-    walk(doc, start, end, None, batch);
+    batch.count_on(start);
 }
 
 /// Item `at`'s marker.

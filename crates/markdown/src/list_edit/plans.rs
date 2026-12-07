@@ -2,10 +2,12 @@
 //! editing spec, D10).
 
 use std::collections::BTreeSet;
+use std::mem;
 
 use inkra_text::{ByteOffset, Hunk};
 
 use super::check::{Added, Changed, Place, Plan, Removed, Who};
+use super::renumber::{Start, walk};
 use super::shift::Moves;
 use super::{Doc, Line};
 use crate::splice::Map;
@@ -92,6 +94,8 @@ pub(super) struct Batch {
     renumbered: Vec<(usize, Place)>,
     transient: BTreeSet<usize>,
     fallbacks: Vec<Fallback>,
+    /// The walks below its edits, which run once every edit is in.
+    walks: Vec<Start>,
 }
 
 /// An item a batch moves to `place`, taking `takes`'s lines below its marker; the hunks give its
@@ -158,14 +162,32 @@ impl Batch {
         Who::New(self.fallbacks.len() - 1)
     }
 
+    /// The walk from `start`, run once every edit is in, so that it stops at each item the batch
+    /// moves (D6).
+    pub(super) fn count_on(&mut self, start: Start) {
+        self.walks.push(start);
+    }
+
+    /// Whether the batch moves item `item` or renumbers it.
+    pub(super) fn writes(&self, item: usize) -> bool {
+        let renumbered = self.renumbered.iter().map(|&(at, _)| at);
+        let placed = self.placed.iter().map(|placed| placed.item);
+        renumbered.chain(placed).any(|at| at == item)
+    }
+
     /// The item the batch moves item `item` under, when it places it there.
     pub(super) fn parent_of(&self, item: usize) -> Option<Who> {
         let placed = self.placed.iter().rfind(|placed| placed.item == item)?;
         placed.place.parent
     }
 
-    /// Its hunks and their plan.
-    pub(super) fn written(self, doc: Doc<'_>) -> (Vec<Hunk>, Plan) {
+    /// Its hunks and their plan. Its walks run from the last edit up: of two that reach one
+    /// sibling, the later edit's counts the earlier's items too.
+    pub(super) fn written(mut self, doc: Doc<'_>) -> (Vec<Hunk>, Plan) {
+        let end = doc.markdown.structure.items.len();
+        for start in mem::take(&mut self.walks).into_iter().rev() {
+            walk(doc, start, end, None, &mut self);
+        }
         debug_assert!(
             self.removed
                 .iter()
