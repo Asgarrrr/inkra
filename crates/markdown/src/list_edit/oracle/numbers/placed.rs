@@ -146,10 +146,11 @@ struct Pairs {
     written: Vec<bool>,
 }
 
-/// Pairs old lines with new ones: a longest common run of their texts past leads and markers, the
-/// latest pairing preferred, so a line `↩` inserts below an equal one is the new one; then each
-/// meant item's old line left over with the first new line left over between the same pairs, as a
-/// split line keeps its marker above. A line holding a `gone` item's marker pairs with nothing.
+/// Pairs old lines with new ones: the lines the two texts' common start and end hold whole, one to
+/// one; between them, a longest common run of their texts past leads and markers, the latest
+/// pairing preferred, so a line `↩` inserts below an equal one is the new one; then each meant
+/// item's old line left over with the first new line left over between the same pairs, as a split
+/// line keeps its marker above. A line holding a `gone` item's marker pairs with nothing.
 fn paired(
     (text, old_lines): (&str, &[usize]),
     (new, new_lines): (&str, &[usize]),
@@ -161,22 +162,31 @@ fn paired(
         .collect();
     let news: Vec<&str> = new_lines.iter().map(|&line| kept(new, line)).collect();
     let same = |i: usize, j: usize| olds[i] == Some(news[j]);
-    // `longest[i][j]`: the longest common run of the first `i` old and `j` new lines.
-    let mut longest = vec![vec![0usize; news.len() + 1]; olds.len() + 1];
-    for i in 1..=olds.len() {
-        for j in 1..=news.len() {
-            longest[i][j] = if same(i - 1, j - 1) {
+    let (first, last) = untouched((text, old_lines), (new, new_lines));
+    let mut to = vec![None; olds.len()];
+    for i in (0..first).filter(|&i| olds[i].is_some()) {
+        to[i] = Some(i);
+    }
+    for i in (olds.len() - last..olds.len()).filter(|&i| olds[i].is_some()) {
+        to[i] = Some(news.len() - (olds.len() - i));
+    }
+    let (old_end, new_end) = (olds.len() - last, news.len() - last);
+    // `longest[i][j]`: the longest common run of the old lines `first..first + i` and the new lines
+    // `first..first + j`.
+    let mut longest = vec![vec![0usize; new_end - first + 1]; old_end - first + 1];
+    for i in 1..=old_end - first {
+        for j in 1..=new_end - first {
+            longest[i][j] = if same(first + i - 1, first + j - 1) {
                 longest[i - 1][j - 1] + 1
             } else {
                 longest[i - 1][j].max(longest[i][j - 1])
             };
         }
     }
-    let mut to = vec![None; olds.len()];
-    let (mut i, mut j) = (olds.len(), news.len());
+    let (mut i, mut j) = (old_end - first, new_end - first);
     while i > 0 && j > 0 {
-        if same(i - 1, j - 1) {
-            to[i - 1] = Some(j - 1);
+        if same(first + i - 1, first + j - 1) {
+            to[first + i - 1] = Some(first + j - 1);
             (i, j) = (i - 1, j - 1);
         } else if longest[i][j - 1] >= longest[i - 1][j] {
             j -= 1;
@@ -207,6 +217,36 @@ fn paired(
         })
         .collect();
     Pairs { to, from, written }
+}
+
+/// How many lines the two texts' common start holds whole, with their line feed, and how many
+/// their common end holds whole, with the line feed before each.
+fn untouched(
+    (text, old_lines): (&str, &[usize]),
+    (new, new_lines): (&str, &[usize]),
+) -> (usize, usize) {
+    let (old, new_bytes) = (text.as_bytes(), new.as_bytes());
+    let start = old
+        .iter()
+        .zip(new_bytes)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let end = old
+        .iter()
+        .rev()
+        .zip(new_bytes.iter().rev())
+        .take(old.len().min(new.len()) - start)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let head = old_lines
+        .iter()
+        .filter(|&&line| line_end(text, line) < start)
+        .count();
+    let tail = new_lines
+        .iter()
+        .filter(|&&line| line > new.len() - end)
+        .count();
+    (head, tail)
 }
 
 /// The line starting at `line`, past its lead and markers.

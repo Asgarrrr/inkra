@@ -188,6 +188,15 @@ fn a_split_line_keeps_its_marker_above() {
     assert!(numbers(text, &[(4..5, "\n2. ")], &want).is_err());
 }
 
+/// A line the edit leaves whole keeps its place, though an equal line below it is split.
+#[test]
+fn a_split_line_under_an_equal_one_keeps_the_lines_above() {
+    let text = "1. b c\n2. b c";
+    let want = added(text, 1);
+    assert_eq!(judged(text, "1. b c\n2. b\n3. c", &want), Ok(()));
+    assert!(judged(text, "1. b c\n2. b\n2. c", &want).is_err());
+}
+
 /// E4: an adopted run restarts at `1`, an empty first item too: `⇧⇥` on `- b` adopts `9. `.
 #[test]
 fn e4_an_adopted_empty_first_item_restarts() {
