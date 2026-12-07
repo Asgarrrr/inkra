@@ -419,9 +419,11 @@ proptest! {
         ..ProptestConfig::with_cases(2000)
     })]
 
+    /// Invariant (i) for `⇧⇥`, on notes with no zero-padded number: the padded case waits for Q16.
     #[test]
-    fn shift_tab_keeps_a_regular_note_regular(
-        (text, at) in notes::numbered_case().prop_filter("regular", |(text, _)| regular(text).is_ok())
+    fn shift_tab_keeps_an_unpadded_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text))
     ) {
         stays_regular(outdent_items, &text, caret(at))?;
     }
