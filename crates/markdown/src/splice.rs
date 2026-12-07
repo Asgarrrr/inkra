@@ -66,18 +66,7 @@ impl<'a, H: Borrow<Hunk>> Map<'a, H> {
 
     /// The old offset that lands at the result offset `at`; `None` when a hunk writes it.
     pub(crate) fn back(&self, at: usize) -> Option<usize> {
-        let mut growth = 0isize;
-        for hunk in self.hunks.iter().map(Borrow::borrow) {
-            let start = hunk.range.start.get().saturating_add_signed(growth);
-            if at < start {
-                break;
-            }
-            if at < start + hunk.text.len() {
-                return None;
-            }
-            growth += hunk.growth();
-        }
-        Some(at.saturating_add_signed(-growth))
+        self.backs([at]).next().flatten()
     }
 
     /// `back` of each result offset of `ascending`, in one pass over the hunks.
