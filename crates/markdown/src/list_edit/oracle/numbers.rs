@@ -1,6 +1,6 @@
 //! D6 as the oracle states it (list editing spec, D4 to D6; `l4/D6-decisions.md`, cited by id).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Read, oracle, previous_sibling};
 use placed::{Meant, placed};
@@ -69,6 +69,13 @@ enum Walk {
     Stopped,
 }
 
+/// One of the two items `↩` writes for one old item, in document order (S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Half {
+    Upper,
+    Lower,
+}
+
 /// A meant list as the walk has read it: its last item and number, and whether it restarted (P2).
 #[derive(Default)]
 struct List {
@@ -81,9 +88,22 @@ struct List {
 pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Result<(), String> {
     let (items, _) = oracle(text);
     let mut lists: HashMap<usize, List> = HashMap::new();
-    for meant in placed(text, new, &items, want)? {
+    let placed = placed(text, new, &items, want)?;
+    let mut copies: HashMap<usize, usize> = HashMap::new();
+    for meant in &placed {
+        *copies.entry(meant.old).or_default() += 1;
+    }
+    let mut upper = HashSet::new();
+    for meant in &placed {
+        let half = (copies[&meant.old] > 1).then(|| {
+            if upper.insert(meant.old) {
+                Half::Upper
+            } else {
+                Half::Lower
+            }
+        });
         let list = lists.entry(meant.list).or_default();
-        let number = walked(&items, &meant, list, || {
+        let number = walked(&items, meant, half, list, || {
             let expected = items
                 .iter()
                 .find(|item| item.list == meant.list)
@@ -91,7 +111,7 @@ pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Re
                 .map_or(1, |number| number.value);
             meant
                 .origin
-                .start(text, new, &items[meant.old], &meant, expected)
+                .start(text, new, &items[meant.old], meant, expected)
         });
         list.last = Some((meant.old, number));
         let Some(number) = number else {
@@ -114,26 +134,28 @@ pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Re
     Ok(())
 }
 
-/// The number D6 gives `meant`, `None` for a bullet, as `list`'s walk reaches it (G3, G6, G7).
+/// The number D6 gives `meant`, `None` for a bullet, as `list`'s walk reaches it (G3, G6, G7, S4).
 fn walked(
     items: &[Read],
     meant: &Meant,
+    half: Option<Half>,
     list: &mut List,
     start: impl FnOnce() -> Start,
 ) -> Option<Number> {
     let item = &items[meant.old];
     let above = previous_sibling(items, meant.old);
     let moved = meant.origin == Origin::Moved;
-    // A moved item takes the kind, padding and delimiter of the list it joins (P3, E6).
+    // Its previous sibling in the result is of another old list: an adopted item joins it (S1).
+    let joins = meant.origin == Origin::Adopted
+        && list
+            .last
+            .is_some_and(|(old, _)| items[old].list != item.list);
+    // A moved or joining item takes the kind, padding and delimiter of the list it joins (P3, E6, S5).
     let model = match list.last {
-        Some((_, number)) if moved => number,
+        Some((_, number)) if moved || joins => number,
         _ => item.number,
     }?;
-    // Its previous sibling in the result is of another old list: an adopted item joins it (S1).
-    let joins = list
-        .last
-        .is_some_and(|(old, _)| items[old].list != item.list);
-    let walks = meant.added || moved || (joins && meant.origin == Origin::Adopted);
+    let walks = half.is_some() || moved || joins;
     let untouched = list.walk == Walk::Off
         && list.last.map(|(old, _)| old) == above
         && meant.origin == Origin::Kept;
@@ -141,6 +163,8 @@ fn walked(
         return item.number;
     }
     let (value, restart) = match list.last {
+        // `↩`'s pair: the upper keeps the old number, the lower takes the next one (S4).
+        _ if half == Some(Half::Upper) => (model.value, false),
         Some((_, number)) => (number.map_or(1, |number| number.value + 1), false),
         None => match start() {
             Start::Restart(value) => (value, true),
@@ -149,9 +173,9 @@ fn walked(
     };
     list.restarted |= restart;
     let pad = if list.restarted { 1 } else { model.pad() };
-    // A number whose value stays keeps its bytes; the command writes a moved or added one (S3).
+    // A number whose value stays keeps its bytes; the command writes a moved one (S3).
     let next = match item.number {
-        Some(own) if !walks && own.value == value => own,
+        Some(own) if !moved && own.value == value => own,
         _ => model.renumbered(value, pad),
     };
     if walks {

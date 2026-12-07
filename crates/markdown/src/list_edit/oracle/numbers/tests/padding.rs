@@ -88,3 +88,17 @@ fn s3_an_adopted_run_in_sequence_keeps_its_bytes() {
     assert_eq!(numbered(text, "- a\n- b\n  01. c\n  02. d", &want), Ok(()));
     assert!(numbered(text, "- a\n- b\n  1. c\n  2. d", &want).is_err());
 }
+
+/// S5 (P3): an adopted item renumbered on a join takes its new previous sibling's digit count:
+/// `007. c` after `5. x` is `6.`, not `006.` (its own zeros, P4); a value that stays keeps its bytes.
+#[test]
+fn s5_an_adopted_join_pads_as_a_join() {
+    let text = "- a\n  - b\n\n    5. x\n  007. c";
+    let want = outdented_at(text, 1);
+    assert_eq!(numbered(text, "- a\n- b\n\n  5. x\n  6. c", &want), Ok(()));
+    assert!(numbered(text, "- a\n- b\n\n  5. x\n  006. c", &want).is_err());
+    let text = "- a\n  - b\n\n    5. x\n  06. c";
+    let want = outdented_at(text, 1);
+    assert_eq!(numbered(text, "- a\n- b\n\n  5. x\n  06. c", &want), Ok(()));
+    assert!(numbered(text, "- a\n- b\n\n  5. x\n  6. c", &want).is_err());
+}
