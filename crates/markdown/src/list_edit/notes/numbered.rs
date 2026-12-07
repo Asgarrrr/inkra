@@ -30,6 +30,7 @@ impl Deferred {
     /// The starts this form adds, and the chance it adds of a tab after a number marker.
     fn adds(self) -> (&'static [&'static str], f64) {
         match self {
+            // `01` twice is a weight: once leaves the varied generator under the census floor.
             Self::Padded => (&["01", "01", "08"], 0.0),
             Self::NineDigits => (&["999999998", "999999999"], 0.0),
             Self::TabAfter => (&[], 0.1),
