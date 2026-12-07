@@ -281,12 +281,13 @@ pub(super) fn outdent_run(
 }
 
 /// The list from `siblings.start` on, before `siblings.end`, adopted under `parent`, after `joined`
-/// when it goes on that child's list: it counts on from `joined`, else restarts at `1` (D4, D6).
+/// when it goes on that child's list: it counts on from `joined`, else restarts at `1`. Its markers
+/// land at `target`, its old block already moved by `by` (D4, D6).
 fn adopt(
     doc: Doc<'_>,
     siblings: Range<usize>,
     (parent, joined): (usize, Option<usize>),
-    landing: (Indent, isize),
+    (target, by): (Indent, isize),
     batch: &mut Batch,
 ) {
     let kind = |at: usize| Kind::at(doc.text, doc.markdown.structure.items[at].marker.get());
@@ -298,7 +299,7 @@ fn adopt(
             previous: joined.map(Who::Old),
         },
     };
-    walk(doc, start, siblings.end, landing, batch);
+    walk(doc, start, siblings.end, (target, by), batch);
 }
 
 /// `⇧⇥` on an empty fallback item: it outdents to its holder's marker indent, with its holder's

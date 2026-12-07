@@ -30,11 +30,11 @@ pub(super) fn walk(
     batch: &mut Batch,
 ) {
     let items = &doc.markdown.structure.items;
-    let (kind, first) = start.marker;
+    let (kind, first_step) = start.marker;
     let mut place = start.place;
     let mut sibling = Some(start.first);
     let mut above: Option<u64> = None;
-    for step in first.. {
+    for step in first_step.. {
         let Some(at) = sibling.filter(|&at| at < end) else {
             return;
         };
