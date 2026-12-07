@@ -8,6 +8,7 @@ use inkra_text::ByteOffset;
 
 use super::check::{Candidate, Place, Who, first_holding};
 use super::plans::Batch;
+use super::renumber::{Start, walk};
 use super::{Doc, Empty, ItemEdit, Kind, Line};
 use crate::Markdown;
 use crate::cycle::cycled_lines;
@@ -271,7 +272,7 @@ pub(super) fn outdent_run(
         let siblings = below..next.unwrap_or(items.len());
         let until = line_start(doc.text, items[below].marker.get());
         let joined = joined_list(doc, last, until, below);
-        adopt(doc, siblings, (Some(last), joined), (content, by), batch);
+        adopt(doc, siblings, (last, joined), (content, by), batch);
     }
     (
         Some(Beside { parent, last, step }),
@@ -279,43 +280,26 @@ pub(super) fn outdent_run(
     )
 }
 
-/// The list from `siblings.start` on, before `siblings.end`, which the rest of its old block moved
-/// by `by`, its markers now meant at `target` under `parent`, after `joined` when it goes on that
-/// child's list: it keeps its kind, and an ordered run renumbers while its numbers ran in sequence,
-/// as `Kind::moved` gives them (D4, D5, D6).
-pub(super) fn adopt(
+/// The list from `siblings.start` on, before `siblings.end`, adopted under `parent`, after `joined`
+/// when it goes on that child's list: it counts on from `joined`, else restarts at `1`. Its markers
+/// land at `target`, its old block already moved by `by` (D4, D6).
+fn adopt(
     doc: Doc<'_>,
     siblings: Range<usize>,
-    (parent, joined): (Option<usize>, Option<usize>),
+    (parent, joined): (usize, Option<usize>),
     (target, by): (Indent, isize),
     batch: &mut Batch,
 ) {
-    let items = &doc.markdown.structure.items;
-    let mut sibling = Some(siblings.start);
-    let mut next = None;
-    let kind = |at: usize| Kind::at(doc.text, items[at].marker.get());
-    let mut previous = joined.map(Who::Old);
-    for step in 0.. {
-        let Some(at) = sibling.filter(|at| siblings.contains(at)) else {
-            return;
-        };
-        let Kind::Number { value, .. } = kind(at) else {
-            return;
-        };
-        if next.is_some_and(|next| value != next) {
-            return;
-        }
-        next = Some(value + 1);
-        let start = line_start(doc.text, items[at].marker.get());
-        batch.line(start, (target - doc.marker_indent(at)) - by);
-        let marker = kind(at).moved(joined.map(kind), step);
-        let (_, shift) = rewrite(doc, at, target, marker, batch);
-        batch.lines(doc.line_at(start).held(at), shift - by);
-        let parent = parent.map(Who::Old);
-        batch.renumber(at, Place { parent, previous });
-        previous = Some(Who::Old(at));
-        sibling = doc.next_sibling(at);
-    }
+    let kind = |at: usize| Kind::at(doc.text, doc.markdown.structure.items[at].marker.get());
+    let start = Start {
+        first: siblings.start,
+        marker: kind(siblings.start).moved(joined.map(kind), 0),
+        place: Place {
+            parent: Some(Who::Old(parent)),
+            previous: joined.map(Who::Old),
+        },
+    };
+    walk(doc, start, siblings.end, (target, by), batch);
 }
 
 /// `⇧⇥` on an empty fallback item: it outdents to its holder's marker indent, with its holder's
@@ -362,7 +346,7 @@ fn shift_item(
 
 /// Item `at`'s marker rewritten as `marker` on its line moved to `target`: its new content indent,
 /// and how far that moved. The blanks after it count from its new end, so a tab there reads anew.
-fn rewrite(
+pub(super) fn rewrite(
     doc: Doc<'_>,
     at: usize,
     target: Indent,
@@ -377,7 +361,7 @@ fn rewrite(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 mod refusals;

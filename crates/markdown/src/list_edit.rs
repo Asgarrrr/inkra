@@ -361,6 +361,7 @@ mod indent;
 mod inner;
 mod newline;
 mod plans;
+mod renumber;
 mod shift;
 
 #[cfg(test)]
