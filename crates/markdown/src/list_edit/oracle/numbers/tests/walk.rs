@@ -54,3 +54,13 @@ fn a_first_item_whose_number_stays_starts_no_walk() {
     assert_eq!(numbered(text, "| a |\n| - |\n1. > q\n99. ", &want), Ok(()));
     assert!(numbered(text, "| a |\n| - |\n1. > q\n2. ", &want).is_err());
 }
+
+/// N1: a stop ends the walk of its old list's run alone. `5. y` stops the handed run, and `b`, of
+/// another old list, is walked on its own grounds.
+#[test]
+fn n1_a_stop_ends_only_its_old_lists_run() {
+    let text = "1. a\n   1. x\n   5. y\n2. b";
+    let want = removed(text, 0);
+    assert_eq!(numbered(text, "a\n1. x\n5. y\n6. b", &want), Ok(()));
+    assert!(numbered(text, "a\n1. x\n5. y\n2. b", &want).is_err());
+}
