@@ -12,28 +12,41 @@ use crate::spans::line_start;
 #[derive(Clone, Copy)]
 pub(super) struct Start {
     pub(super) first: usize,
-    /// The marker `first` gets, as `Kind::nth` writes it: a restart's `1`, unpadded, or a join's
-    /// next number at the joined digit count. The siblings below count on at that digit count.
+    /// The number `first` gets, as `Kind::nth` writes it: a restart's `1`, unpadded, a join's next
+    /// number at the joined digit count, or a kept list's next number.
     pub(super) marker: (Kind, u64),
     /// Where `first` sits in the result; each sibling below follows the one above.
     pub(super) place: Place,
+    /// The number `first` followed in its old list, which the stop rule reads; `None` passes it as
+    /// its caller placed it (S1, S4).
+    pub(super) after: Option<u64>,
+    pub(super) pad: Pad,
+}
+
+/// The digits a walked number is written with (D6, padding).
+#[derive(Clone, Copy)]
+pub(super) enum Pad {
+    /// `Start::marker`'s digit count: a restart's, unpadded, or the joined list's (P2, D-c).
+    Run,
+    /// The sibling's own: its leading zeros stay, as wide as they were (P4).
+    Own,
 }
 
 /// The siblings from `start.first` on, before item `end`, while each was the one above plus one
-/// before the edit; `start.first` passes as its caller placed it. Each marker lands at `target`,
-/// its old block already moved by `by`, and its other lines take its content's move (D6, D7).
+/// before the edit. Each marker lands at `moved`'s indent, its old block already moved by its
+/// columns, or stays where it is with `None`; its other lines take its content's move (D6, D7).
 pub(super) fn walk(
     doc: Doc<'_>,
     start: Start,
     end: usize,
-    (target, by): (Indent, isize),
+    moved: Option<(Indent, isize)>,
     batch: &mut Batch,
 ) {
     let items = &doc.markdown.structure.items;
     let (kind, first_step) = start.marker;
     let mut place = start.place;
     let mut sibling = Some(start.first);
-    let mut above: Option<u64> = None;
+    let mut above = start.after;
     for step in first_step.. {
         let Some(at) = sibling.filter(|&at| at < end) else {
             return;
@@ -46,9 +59,16 @@ pub(super) fn walk(
             return;
         }
         above = Some(value);
+        let (target, by) = moved.unwrap_or((doc.marker_indent(at), 0));
         let line = line_start(doc.text, items[at].marker.get());
         batch.line(line, (target - doc.marker_indent(at)) - by);
-        let (_, shift) = rewrite(doc, at, target, written(own, (kind, step)), batch);
+        let (_, shift) = rewrite(
+            doc,
+            at,
+            target,
+            written(own, (kind, step), start.pad),
+            batch,
+        );
         batch.lines(doc.line_at(line).held(at), shift - by);
         batch.renumber(at, place);
         place.previous = Some(Who::Old(at));
@@ -56,20 +76,75 @@ pub(super) fn walk(
     }
 }
 
-/// The marker a walked sibling takes: its own bytes when its number keeps its value (S3), else
-/// the walk's count.
-fn written(own: Kind, counted: (Kind, u64)) -> (Kind, u64) {
-    let number = |(kind, step): (Kind, u64)| match kind {
-        Kind::Number {
-            value, delimiter, ..
-        } => Some((value + step, delimiter)),
+/// The walk down `item`'s list from its next sibling, which takes `marker` and follows `previous`
+/// in the result, before item `end`; before the edit it followed `item` (D6).
+pub(super) fn count_on(
+    doc: Doc<'_>,
+    item: usize,
+    end: usize,
+    marker: (Kind, u64),
+    previous: Option<Who>,
+    batch: &mut Batch,
+) {
+    let items = &doc.markdown.structure.items;
+    let Some(first) = doc.next_sibling(item) else {
+        return;
+    };
+    let after = match marker_kind(doc, item) {
+        Kind::Number { value, .. } => Some(value),
         Kind::Bullet(_) => None,
     };
-    if number((own, 0)) == number(counted) {
-        (own, 0)
-    } else {
-        counted
+    let start = Start {
+        first,
+        marker,
+        place: Place {
+            parent: items[item].parent().map(Who::Old),
+            previous,
+        },
+        after,
+        pad: Pad::Own,
+    };
+    walk(doc, start, end, None, batch);
+}
+
+/// Item `at`'s marker.
+pub(super) fn marker_kind(doc: Doc<'_>, at: usize) -> Kind {
+    Kind::at(doc.text, doc.markdown.structure.items[at].marker.get())
+}
+
+/// The marker a walked sibling takes: its own bytes when its number keeps its value (S3), else
+/// the walk's count, padded as `pad` says.
+fn written(own: Kind, (kind, step): (Kind, u64), pad: Pad) -> (Kind, u64) {
+    let (
+        Kind::Number {
+            value: was,
+            digits: width,
+            delimiter: was_delimiter,
+        },
+        Kind::Number {
+            value,
+            digits,
+            delimiter,
+        },
+    ) = (own, kind)
+    else {
+        return (kind, step);
+    };
+    if (was, was_delimiter) == (value + step, delimiter) {
+        return (own, 0);
     }
+    let shown = was.checked_ilog10().map_or(1, |log| log as usize + 1);
+    let digits = match pad {
+        Pad::Run => digits,
+        Pad::Own if width > shown => width,
+        Pad::Own => 1,
+    };
+    let counted = Kind::Number {
+        value: value + step,
+        digits,
+        delimiter,
+    };
+    (counted, 0)
 }
 
 #[cfg(test)]

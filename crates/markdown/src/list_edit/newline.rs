@@ -47,7 +47,8 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
             return first_holding(doc, [leave(&line, Plan::default())]);
         }
         let mut batch = Batch::default();
-        outdent_fallback(&line, &empty, &mut batch);
+        let end = doc.markdown.structure.items.len();
+        outdent_fallback(&line, &empty, end, &mut batch);
         let (hunks, plan) = batch.written(doc);
         Candidate::new(hunks, empty.text_start, plan)
     } else if let Some(at) = holder {
@@ -130,7 +131,8 @@ fn exit(line: &Line<'_>, item: usize) -> Candidate {
         return Candidate::new(hunks, line.range.end, plans::removed(item));
     }
     let mut batch = Batch::default();
-    outdent_run(doc, &[item], &[item], None, &mut batch);
+    let end = doc.markdown.structure.items.len();
+    outdent_run(doc, &[item], (&[item], end), None, &mut batch);
     let (hunks, plan) = batch.written(doc);
     Candidate::new(hunks, line.text_start(), plan)
 }

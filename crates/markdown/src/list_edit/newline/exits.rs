@@ -94,6 +94,15 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
     assert_eq!(enter("para\n2. b|"), None, "a lazy number holds text");
 }
 
+/// An empty nested item outdents as `⇧⇥` does, and its new siblings below count on (D3, D6).
+#[test]
+fn an_empty_nested_item_counts_its_new_siblings_on() {
+    check(&[
+        ("1. a\n   1. |\n2. c", "1. a\n2. |\n3. c"),
+        ("1. a\n   1. x\n   2. |\n2. c", "1. a\n   1. x\n2. |\n3. c"),
+    ]);
+}
+
 /// The box lies before the heading's text, so the leaf is the first that reaches the line's text
 /// (J1 amendment 4).
 #[test]

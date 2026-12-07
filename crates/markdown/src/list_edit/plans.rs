@@ -88,7 +88,7 @@ pub(super) struct Batch {
     moves: Moves,
     removed: Vec<Removed>,
     placed: Vec<Placed>,
-    /// The adopted siblings it renumbers and where each goes.
+    /// The siblings its walks renumber and where each goes.
     renumbered: Vec<(usize, Place)>,
     transient: BTreeSet<usize>,
     fallbacks: Vec<Fallback>,
@@ -140,7 +140,7 @@ impl Batch {
         self.placed.push(Placed { item, place, takes });
     }
 
-    /// Item `item`, adopted, at `place` when a hunk rewrites its number: it restarts its list or
+    /// Item `item`, walked, at `place` when a hunk rewrites its number: it restarts its list or
     /// follows the one before it, and the judge reads the others' lists nowhere (R1).
     pub(super) fn renumber(&mut self, item: usize, place: Place) {
         self.renumbered.push((item, place));
@@ -151,9 +151,11 @@ impl Batch {
         self.transient.insert(item);
     }
 
-    /// The fallback item at `marker` outdented beside `holder` (D8).
-    pub(super) fn fallback(&mut self, holder: usize, marker: usize) {
+    /// The fallback item at `marker` outdented beside `holder` (D8), as the plan names it.
+    pub(super) fn fallback(&mut self, holder: usize, marker: usize) -> Who {
         self.fallbacks.push(Fallback { holder, marker });
+        // The plan adds its fallbacks alone, in this order.
+        Who::New(self.fallbacks.len() - 1)
     }
 
     /// The item the batch moves item `item` under, when it places it there.
