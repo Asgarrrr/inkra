@@ -15,14 +15,6 @@ pub(super) fn landing(hunks: &[Hunk], at: usize) -> ByteOffset {
     ByteOffset::new(Map::new(hunks).at(at))
 }
 
-/// Item `at`'s marker in the result, when a hunk rewrites it: the judge maps no rewritten byte.
-fn rewritten(doc: Doc<'_>, hunks: &[Hunk], at: usize) -> Option<ByteOffset> {
-    let marker = doc.markdown.structure.items[at].marker.get();
-    Map::new(hunks)
-        .replaces(marker)
-        .then(|| landing(hunks, marker))
-}
-
 /// Where item `at` sits in the old parse.
 fn place(doc: Doc<'_>, at: usize) -> Place {
     Place {
@@ -172,16 +164,32 @@ impl Batch {
 
     /// Its hunks and their plan.
     pub(super) fn written(self, doc: Doc<'_>) -> (Vec<Hunk>, Plan) {
+        debug_assert!(
+            self.removed
+                .iter()
+                .all(|removed| !self.transient.contains(&removed.item)),
+            "an item both removed and transient"
+        );
         let hunks = self.moves.hunks(doc);
-        let placed = self.placed.into_iter().map(|placed| Changed {
-            marker: rewritten(doc, &hunks, placed.item),
-            takes: placed.takes,
-            ..Changed::placed(placed.item, placed.place)
+        // A moved item is named whatever its marker; a renumbered one only when a hunk rewrites it.
+        let moved = self.placed.into_iter().map(|placed| (placed, true));
+        let renumbered = self.renumbered.into_iter().map(|(item, place)| {
+            let takes = None;
+            (Placed { item, place, takes }, false)
         });
-        let renumbered = self.renumbered.into_iter().filter_map(|(item, place)| {
-            Some(Changed {
-                marker: Some(rewritten(doc, &hunks, item)?),
-                ..Changed::placed(item, place)
+        let mut named: Vec<_> = moved.chain(renumbered).collect();
+        // In marker order, so one map lands every rewritten marker in one pass.
+        named.sort_unstable_by_key(|(placed, _)| placed.item);
+        let mut map = Map::new(&hunks);
+        let changed = named.into_iter().filter_map(|(placed, moved)| {
+            let marker = doc.markdown.structure.items[placed.item].marker.get();
+            let marker = map
+                .replaces(marker)
+                .then(|| ByteOffset::new(map.at(marker)));
+            (moved || marker.is_some()).then(|| Changed {
+                marker,
+                takes: placed.takes,
+                ..Changed::placed(placed.item, placed.place)
             })
         });
         let added = self.fallbacks.iter().map(|fallback| {
@@ -189,7 +197,7 @@ impl Batch {
         });
         let plan = Plan {
             removed: self.removed.into_iter().collect(),
-            changed: placed.chain(renumbered).collect(),
+            changed: changed.collect(),
             added: added.collect(),
             transient: self.transient.into_iter().collect(),
             ..Plan::default()
