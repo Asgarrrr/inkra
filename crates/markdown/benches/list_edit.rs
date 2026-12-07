@@ -24,6 +24,19 @@ fn one_list(bytes: usize) -> String {
     text
 }
 
+/// A note that is one ordered list under `head`, its items at `indent`, numbered from 1.
+fn ordered_list(bytes: usize, head: &str, indent: &str) -> String {
+    let mut text = head.to_owned();
+    let mut number = 1;
+    while text.len() < bytes {
+        text.push_str(indent);
+        text.push_str(&number.to_string());
+        text.push_str(". an item\n");
+        number += 1;
+    }
+    text
+}
+
 /// `key` in `note`, about `bytes` long, from its cached parse.
 fn bench_key<T>(
     c: &mut Criterion,
@@ -105,7 +118,31 @@ fn bench_list_edit(c: &mut Criterion) {
         note.push_str("10. a\n\t# h\n\t9. a\n");
         let caret = note.len() - "\t9. a\n".len() - " h\n".len();
         bench_key(c, ("refused", bytes), &note, enter(caret));
+        bench_renumber(c, bytes);
     }
+}
+
+/// A key that renumbers a note-long ordered list: `⇥` on its second item, which closes the list up
+/// below; `⇧⇥` on a child item, which adopts the list below it. Compare with `renumber/parse`.
+fn bench_renumber(c: &mut Criterion, bytes: usize) {
+    let note = ordered_list(bytes, "", "");
+    let caret = ByteOffset::new(
+        note.find('\n')
+            .map_or(0, |line| line + "\n2. an item".len()),
+    );
+    let tab = indent_items(&note, &parse(&note), caret..caret);
+    assert!(matches!(tab, Some(ItemEdit::Edit(_))), "⇥ commits");
+    bench_key(c, ("renumber/tab", bytes), &note, |note, markdown| {
+        indent_items(note, markdown, caret..caret)
+    });
+    bench_parse(c, ("renumber/parse", bytes), &note);
+    let note = ordered_list(bytes, "- a\n", "  ");
+    let caret = ByteOffset::new("- a\n  1. an item".len());
+    let shift_tab = outdent_items(&note, &parse(&note), caret..caret);
+    assert!(matches!(shift_tab, Some(ItemEdit::Edit(_))), "⇧⇥ commits");
+    bench_key(c, ("renumber/shift_tab", bytes), &note, |note, markdown| {
+        outdent_items(note, markdown, caret..caret)
+    });
 }
 
 criterion_group!(benches, bench_list_edit);

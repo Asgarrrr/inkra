@@ -139,8 +139,13 @@ impl Batch {
         self.removed.push(Removed { item, heir });
     }
 
-    /// Item `item` moved to `place`, taking `takes`'s lines below its marker.
+    /// Item `item` moved to `place`, taking `takes`'s lines below its marker. Runs place their items
+    /// in document order, which `writes` searches by.
     pub(super) fn place(&mut self, item: usize, place: Place, takes: Option<Who>) {
+        debug_assert!(
+            self.placed.last().is_none_or(|last| last.item < item),
+            "items placed out of document order"
+        );
         self.placed.push(Placed { item, place, takes });
     }
 
@@ -173,11 +178,11 @@ impl Batch {
         );
     }
 
-    /// Whether the batch moves item `item` or renumbers it.
+    /// Whether the batch moves item `item`; no walk meets another's, so none stops at a renumbered one.
     pub(super) fn writes(&self, item: usize) -> bool {
-        let renumbered = self.renumbered.iter().map(|&(at, _)| at);
-        let placed = self.placed.iter().map(|placed| placed.item);
-        renumbered.chain(placed).any(|at| at == item)
+        self.placed
+            .binary_search_by_key(&item, |placed| placed.item)
+            .is_ok()
     }
 
     /// The item the batch moves item `item` under, when it places it there.
