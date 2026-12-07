@@ -12,7 +12,7 @@ use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Key, Read, blocks, caret_item, empty_above_blank, holders_kept, indented, is_fallback_line,
     kinds_kept, known_limit, numbered, oracle, outdented, parent, previous_sibling, quotes_kept,
-    regular, relaxed, text_starts,
+    regular, relaxed, subtree, text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
@@ -89,6 +89,29 @@ fn numbers_kept(text: &str, edit: &ListEdit, want: &[Read]) -> Result<(), TestCa
     numbered(text, &apply(text, &edit.hunks), want).map_err(TestCaseError::fail)
 }
 
+/// Q17's class, where `numbered` asks `1` and the key keeps the number: the caret item, which the
+/// key moves, reads as no item in the result and holds an ordered list past 1 that keeps it (D6).
+fn keeps_under_a_moved_fallback(text: &str, at: usize, edit: &ListEdit) -> bool {
+    let (items, _) = oracle(text);
+    let Some(item) = caret_item(text, &items, line_start(text, at)) else {
+        return false;
+    };
+    let new = apply(text, &edit.hunks);
+    let kept = |child: &Read| {
+        child.number.is_some_and(|number| {
+            let written = &text[child.marker..=child.marker + number.digits];
+            number.value > 1 && new[landing(edit, child.marker)..].starts_with(written)
+        })
+    };
+    let (new_items, _) = oracle(&new);
+    let moved = line_start(&new, landing(edit, items[item].marker));
+    subtree(&items, item)
+        .skip(1)
+        .filter(|&at| items[at].depth == items[item].depth + 1)
+        .any(|at| previous_sibling(&items, at).is_none() && kept(&items[at]))
+        && is_fallback_line(&new, &new_items, (&blocks(&new), &text_starts(&new)), moved)
+}
+
 /// P0a at `at`: what `command` commits holds the structure `means` checks and D6's numbers.
 fn commits_what_it_means(
     command: Command,
@@ -98,7 +121,9 @@ fn commits_what_it_means(
 ) -> Result<(), TestCaseError> {
     if let Some(edit) = committed(command, text, at) {
         let want = means(text, at, &edit)?;
-        numbers_kept(text, &edit, &want)?;
+        if !keeps_under_a_moved_fallback(text, at, &edit) {
+            numbers_kept(text, &edit, &want)?;
+        }
     }
     Ok(())
 }
@@ -362,6 +387,18 @@ fn unnamed_refusal_shift_tab_adopts_a_list_below_a_fallback_in_quotes() {
         " > > * a\n>\t>  \t- \n>  >      09. a\n   > \t - \n  01. a",
         9,
     );
+}
+
+/// Production keeps the number, the number check asks `1`: Q17, where D6 keeps it.
+#[test]
+fn number_oracle_disagrees_tab_keeps_a_list_under_a_moved_fallback() {
+    let (text, at) = ("1. [ ] a\n| a |\n| - |\n1. \n   9. ", 21);
+    let edit = committed(indent_items, text, at).expect("a commit");
+    let new = apply(text, &edit.hunks);
+    assert_eq!(new, "1. [ ] a\n| a |\n| - |\n   1. \n      9. ");
+    let want = indents(text, at, &edit).unwrap();
+    assert!(numbered(text, &new, &want).is_err());
+    assert!(keeps_under_a_moved_fallback(text, at, &edit));
 }
 
 fn shift_tab_refuses_unnamed(text: &str, at: usize) {
