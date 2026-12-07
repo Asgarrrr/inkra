@@ -34,16 +34,6 @@ fn quotes_at_the_current_depth_end_no_list() {
     assert_eq!(written(&[a, Row::Quotes(1), b], 0), "- a\n> - b");
 }
 
-/// An ordered marker's number, its digit count and its delimiter; `None` on a bullet.
-fn number(text: &str, marker: usize) -> Option<(u64, usize, u8)> {
-    let digits = text[marker..]
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .count();
-    let value = text[marker..marker + digits].parse().ok()?;
-    Some((value, digits, text.as_bytes()[marker + digits]))
-}
-
 /// A note as the census reads it: its items, each ordered one's number, and its lines' starts.
 struct Census<'a> {
     text: &'a str,
@@ -55,7 +45,10 @@ struct Census<'a> {
 impl<'a> Census<'a> {
     fn new(text: &'a str) -> Self {
         let (items, _) = oracle(text);
-        let numbers = items.iter().map(|item| number(text, item.marker)).collect();
+        let numbers = items
+            .iter()
+            .map(|item| item.number.map(|n| (n.value, n.digits, n.delimiter)))
+            .collect();
         let lines = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(at, _)| at + 1))
             .collect();

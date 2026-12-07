@@ -11,12 +11,14 @@ use crate::testing::landing;
 
 mod leaves;
 mod limits;
+mod numbers;
 mod relaxed;
 
 pub(super) use leaves::{
     blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
 };
 pub(super) use limits::{Key, Limit, Removes, known_limit, removed};
+use numbers::{Number, number_at};
 pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
@@ -42,6 +44,8 @@ pub(super) struct Read {
     pub(super) gutter: bool,
     /// The innermost quote it is in, leading or not, by its start.
     pub(super) quote: Option<usize>,
+    /// Its number, when ordered.
+    pub(super) number: Option<Number>,
 }
 
 /// Each item, and each quote's range, leading or not, by a pulldown-cmark pass of its own.
@@ -65,13 +69,15 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 };
                 let quote = parent.and_then(|p| p.4);
                 if matches!(tag, Tag::Item) {
+                    let marker = marker_at(&text, range.start);
                     items.push(Read {
-                        marker: marker_at(&text, range.start),
+                        marker,
                         end: range.end,
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
                         gutter,
                         quote,
+                        number: number_at(&text, marker),
                     });
                 }
                 if matches!(tag, Tag::BlockQuote(_)) {
