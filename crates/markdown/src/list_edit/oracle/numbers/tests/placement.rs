@@ -1,3 +1,5 @@
+//! Where `numbered` finds each meant item in the result, whatever hunks wrote it.
+
 use std::ops::Range;
 
 use super::{added, numbered, numbers};

@@ -1,3 +1,5 @@
+//! D6 as the number oracle states it, by command.
+
 use std::ops::Range;
 
 use super::numbered;
