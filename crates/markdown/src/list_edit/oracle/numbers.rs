@@ -1,13 +1,13 @@
 //! D6 as the oracle states it (list editing spec, D4 to D6; `l4/D6-decisions.md`, cited by id).
 
-use std::collections::{HashMap, HashSet};
-
 use super::{Read, oracle, previous_sibling};
 use placed::{Meant, placed};
 use start::{Origin, Start};
+use table::{Pad, Padding, Role, Value};
 
 mod placed;
 mod start;
+mod table;
 
 /// The largest number `CommonMark` reads as a marker: nine digits.
 const LAST: u64 = 999_999_999;
@@ -60,61 +60,24 @@ pub(super) fn number_at(text: &str, at: usize) -> Option<Number> {
     })
 }
 
-/// Where a meant list's walk is: not started, renumbering, or stopped at a sibling out of sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Walk {
-    #[default]
-    Off,
-    On,
-    Stopped,
-}
-
-/// One of the two items `↩` writes for one old item, in document order (S4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Half {
-    Upper,
-    Lower,
-}
-
-/// A meant list as the walk has read it: its last item and number, and whether it restarted (P2).
-#[derive(Default)]
-struct List {
-    walk: Walk,
-    last: Option<(usize, Option<Number>)>,
-    restarted: bool,
+/// What the oracle gave an item: its number, its run's padding, and whether a walk goes on below.
+#[derive(Debug, Clone, Copy)]
+struct Given {
+    number: Option<Number>,
+    pad: Pad,
+    walks: bool,
 }
 
 /// Whether `new` writes the numbers D6 gives the ordered items `want` means, items of `text`.
 pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Result<(), String> {
     let (items, _) = oracle(text);
-    let mut lists: HashMap<usize, List> = HashMap::new();
     let placed = placed(text, new, &items, want)?;
-    let mut copies: HashMap<usize, usize> = HashMap::new();
-    for meant in &placed {
-        *copies.entry(meant.old).or_default() += 1;
-    }
-    let mut upper = HashSet::new();
-    for meant in &placed {
-        let half = (copies[&meant.old] > 1).then(|| {
-            if upper.insert(meant.old) {
-                Half::Upper
-            } else {
-                Half::Lower
-            }
-        });
-        let list = lists.entry(meant.list).or_default();
-        let number = walked(&items, meant, half, list, || {
-            let expected = items
-                .iter()
-                .find(|item| item.list == meant.list)
-                .and_then(|item| item.number)
-                .map_or(1, |number| number.value);
-            meant
-                .origin
-                .start(text, new, &items[meant.old], meant, expected)
-        });
-        list.last = Some((meant.old, number));
-        let Some(number) = number else {
+    let walk = Walk::new(new, &items, &placed);
+    let mut given: Vec<Given> = Vec::with_capacity(placed.len());
+    for (at, meant) in placed.iter().enumerate() {
+        let item = walk.give(at, &given);
+        given.push(item);
+        let Some(number) = item.number else {
             continue;
         };
         let marker = items[meant.old].marker;
@@ -134,66 +97,135 @@ pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Re
     Ok(())
 }
 
-/// The number D6 gives `meant`, `None` for a bullet, as `list`'s walk reaches it (G3, G6, G7, S4).
-fn walked(
-    items: &[Read],
-    meant: &Meant,
-    half: Option<Half>,
-    list: &mut List,
-    start: impl FnOnce() -> Start,
-) -> Option<Number> {
-    let item = &items[meant.old];
-    let above = previous_sibling(items, meant.old);
-    let moved = meant.origin == Origin::Moved;
-    // Its previous sibling in the result is of another old list: an adopted item joins it (S1).
-    let joins = meant.origin == Origin::Adopted
-        && list
-            .last
-            .is_some_and(|(old, _)| items[old].list != item.list);
-    // A moved or joining item takes the kind, padding and delimiter of the list it joins (P3, E6, S5).
-    let model = match list.last {
-        Some((_, number)) if moved || joins => number,
-        _ => item.number,
-    }?;
-    let walks = half.is_some() || moved || joins;
-    let untouched = list.walk == Walk::Off
-        && list.last.map(|(old, _)| old) == above
-        && meant.origin == Origin::Kept;
-    if !walks && (list.walk == Walk::Stopped || untouched) {
-        return item.number;
+/// The result as the walk reads it.
+struct Walk<'a> {
+    new: &'a str,
+    items: &'a [Read],
+    placed: &'a [Meant],
+    parsed: Vec<Read>,
+    /// Each meant item's list as `new` parses it (D-b).
+    lists: Vec<Option<usize>>,
+    /// Whether each old item left its list: removed, moved or adopted (F2).
+    left: Vec<bool>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(new: &'a str, items: &'a [Read], placed: &'a [Meant]) -> Self {
+        let parsed = oracle(new).0;
+        let lists = placed
+            .iter()
+            .map(|meant| {
+                parsed
+                    .iter()
+                    .find(|item| item.marker == meant.marker)
+                    .map(|item| item.list)
+            })
+            .collect();
+        let left = (0..items.len())
+            .map(|old| {
+                placed
+                    .iter()
+                    .filter(|meant| meant.old == old && !meant.added)
+                    .all(|meant| matches!(meant.origin, Origin::Moved | Origin::Adopted))
+            })
+            .collect();
+        Self {
+            new,
+            items,
+            placed,
+            parsed,
+            lists,
+            left,
+        }
     }
-    let (value, restart) = match list.last {
-        // `↩`'s pair: the upper keeps the old number, the lower takes the next one (S4).
-        _ if half == Some(Half::Upper) => (model.value, false),
-        Some((_, number)) => (number.map_or(1, |number| number.value + 1), false),
-        None => match start() {
-            Start::Restart(value) => (value, true),
-            Start::Expected(value) => (value, false),
-        },
-    };
-    list.restarted |= restart;
-    let pad = if list.restarted { 1 } else { model.pad() };
-    // A number whose value stays keeps its bytes; the command writes a moved one (S3).
-    let next = match item.number {
-        Some(own) if !moved && own.value == value => own,
-        _ => model.renumbered(value, pad),
-    };
-    if walks {
-        list.walk = Walk::On;
-        return Some(next);
-    }
-    let in_sequence = above.is_none_or(|above| {
-        items[above]
-            .number
-            .zip(item.number)
-            .is_some_and(|(above, item)| item.value == above.value + 1)
-    });
-    if restart || in_sequence {
-        list.walk = Walk::On;
-        Some(next)
-    } else {
-        list.walk = Walk::Stopped;
-        item.number
+
+    /// What D6 gives the meant item `at`, `None` for a bullet, past the items `given` already.
+    fn give(&self, at: usize, given: &[Given]) -> Given {
+        let (items, meant) = (self.items, &self.placed[at]);
+        let item = &items[meant.old];
+        // A kept item counts on the list it parses in, any other on the list it is meant in.
+        let previous = (0..at).rev().find(|&before| match self.lists[at] {
+            Some(list) if meant.origin == Origin::Kept => self.lists[before] == Some(list),
+            _ => self.placed[before].list == meant.list,
+        });
+        let prior = previous.map(|before| given[before]);
+        let joins = previous.is_some_and(|before| items[self.placed[before].old].list != item.list);
+        let reached = prior.is_some_and(|prior| prior.walks)
+            || (0..meant.old).any(|old| {
+                items[old].list == item.list && items[old].number.is_some() && self.left[old]
+            });
+        let role = Role::of(previous.is_none(), meant.half, meant.origin, joins, reached);
+        let answer = role.answer();
+        // A run that joins a list takes the kind and delimiter of the item it joins (P3, E6).
+        let model = match prior {
+            Some(prior) if joins && answer.padding == Padding::Run => prior.number,
+            _ => item.number,
+        };
+        let Some(model) = model else {
+            return Given {
+                number: None,
+                pad: Pad::Own,
+                walks: false,
+            };
+        };
+        let (value, restart) = match answer.value {
+            Value::Own => (model.value, false),
+            Value::Next => (
+                prior
+                    .and_then(|prior| prior.number)
+                    .map_or(1, |number| number.value + 1),
+                false,
+            ),
+            Value::Start => {
+                let expected = items
+                    .iter()
+                    .find(|other| other.list == meant.list)
+                    .and_then(|other| other.number)
+                    .map_or(1, |number| number.value);
+                let start = meant
+                    .origin
+                    .start(self.new, &self.parsed, model, meant, expected);
+                match start {
+                    Start::Restart => (1, true),
+                    Start::Expected(value) => (value, false),
+                }
+            }
+        };
+        let pad = match (answer.padding, prior) {
+            (Padding::Start, _) if restart => Pad::Unpadded,
+            (Padding::Run, Some(prior)) if joins => Pad::Like(prior.number.map_or(1, Number::pad)),
+            (Padding::Run, Some(prior)) => prior.pad,
+            _ => Pad::Own,
+        };
+        let in_sequence = previous_sibling(items, meant.old).is_none_or(|above| {
+            items[above]
+                .number
+                .zip(item.number)
+                .is_some_and(|(above, item)| item.value == above.value + 1)
+        });
+        let number = match item.number {
+            Some(own) if answer.stops && !restart && !in_sequence => own,
+            // A number whose value stays keeps its bytes; the command writes a moved one (S3).
+            Some(own) if meant.origin != Origin::Moved && own.value == value => own,
+            _ => model.renumbered(
+                value,
+                match pad {
+                    Pad::Own => model.pad(),
+                    Pad::Unpadded => 1,
+                    Pad::Like(width) => width,
+                },
+            ),
+        };
+        let changed = item.number.is_none_or(|own| own.value != number.value);
+        Given {
+            number: Some(number),
+            pad,
+            walks: match role {
+                Role::Upper | Role::Untouched => false,
+                Role::First => meant.origin != Origin::Kept || changed,
+                _ => true,
+            },
+        }
     }
 }
 

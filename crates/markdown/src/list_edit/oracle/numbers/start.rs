@@ -1,8 +1,8 @@
 //! Where a list in the result starts its numbers, by where its first item comes from.
 
-use super::super::leaves::{Block, blocks, kind_at, last_byte};
-use super::super::{Container, Read, containers_in, is_blank_line, line_end, line_start, parent};
+use super::super::{Read, is_blank_line, line_start, oracle, parent};
 use super::placed::Meant;
+use super::{Number, number_at};
 
 /// Where an item in the result comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,17 +17,19 @@ pub(super) enum Origin {
     Kept,
 }
 
-/// A list's first number: a restart, which passes the stop rule, or the number the list expects.
+/// A list's first number: a restart at `1`, which passes the stop rule, or the number it expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Start {
-    Restart(u64),
+    Restart,
     Expected(u64),
 }
 
 impl Origin {
-    /// Where `meant` comes from, under `holder`, its meant parent's old index and `rewrote`, which
-    /// adopted the old list `adopts` first.
+    /// Where `meant`, an item of `text`, comes from. `holder` is its meant parent's old index and
+    /// whether the edit rewrote that parent's line; `adopts` is the old list that parent adopted
+    /// first; `kept` tells whether an old item stays.
     pub(super) fn of(
+        text: &str,
         items: &[Read],
         meant: &Meant,
         holder: Option<(usize, bool)>,
@@ -44,79 +46,77 @@ impl Origin {
             Self::Kept
         } else if old_parent.is_some_and(|old| !kept(old)) {
             Self::HandedOver
-        } else if adopts.is_some_and(|list| list != item.list) {
-            // Only the run's siblings or the list right below it are adopted; the rest stays (S2).
+        } else if adopts.is_some_and(|list| list != item.list)
+            || holder.is_some_and(|(holder, _)| !adoptable(text, items, holder, item))
+        {
             Self::Kept
         } else {
             Self::Adopted
         }
     }
 
-    /// The start of the list `meant` opens in `new`, `expected` the list's old start (E1–E5, G3–G9).
+    /// The start of the list `meant` opens in `new`, which parses as `parsed`; `own` is its number
+    /// and `expected` its old list's start (E1–E5, D-a).
     pub(super) fn start(
         self,
-        text: &str,
         new: &str,
-        item: &Read,
+        parsed: &[Read],
+        own: Number,
         meant: &Meant,
         expected: u64,
     ) -> Start {
-        let own = item.number.map_or(1, |number| number.value);
-        let under = || under_text(new, meant.line, meant.marker);
+        let kept = match self {
+            Self::Kept => own.renumbered(expected, own.pad()),
+            _ => own,
+        };
+        let opens = |number| opens(new, parsed, meant.marker, number);
         let restarts = match self {
             Self::Moved => true,
             Self::Adopted => !blank_above(new, meant.line),
-            Self::HandedOver => under() && !bare(text, item),
-            Self::Kept => under(),
+            Self::HandedOver | Self::Kept => !opens(kept) && opens(kept.renumbered(1, 1)),
         };
         if restarts {
-            Start::Restart(1)
-        } else if self == Self::Kept {
-            Start::Expected(expected)
+            Start::Restart
         } else {
-            Start::Expected(own)
+            Start::Expected(kept.value)
         }
     }
 }
 
+/// Whether `holder` adopts `item`: a sibling of its run, or of a list right below the run with no
+/// blank line above it; the rest of the block keeps its lists (S2, D-d).
+fn adoptable(text: &str, items: &[Read], holder: usize, item: &Read) -> bool {
+    items[holder].list == item.list
+        || items
+            .iter()
+            .find(|other| other.list == item.list)
+            .is_none_or(|first| !blank_above(text, line_start(text, first.marker)))
+}
+
 /// Whether the line above the one starting at `line` is blank.
-fn blank_above(new: &str, line: usize) -> bool {
+fn blank_above(text: &str, line: usize) -> bool {
     line.checked_sub(1)
-        .is_some_and(|end| is_blank_line(&new[line_start(new, end)..end]))
+        .is_some_and(|end| is_blank_line(&text[line_start(text, end)..end]))
 }
 
-/// Whether nothing follows `item`'s marker: D5's empty item; a task box is content (G9).
-fn bare(text: &str, item: &Read) -> bool {
-    let past = item.marker + item.number.map_or(1, |number| number.digits + 1);
-    text[past.min(text.len())..line_end(text, item.marker)]
-        .trim()
-        .is_empty()
-}
-
-/// Whether the block right above `line` is a paragraph the containers of `marker`'s list hold.
-fn under_text(new: &str, line: usize, marker: usize) -> bool {
-    let Some(above) = line
-        .checked_sub(1)
-        .and_then(|end| last_byte(new, line_start(new, end)))
-    else {
+/// Whether `new`, which parses as `parsed`, opens an item at `marker` with `number` written there.
+fn opens(new: &str, parsed: &[Read], marker: usize, number: Number) -> bool {
+    let Some(written) = number_at(new, marker) else {
         return false;
     };
-    let containers = containers_in(new);
-    kind_at(&blocks(new), above) == Some(Block::Paragraph)
-        && holders(&containers, above, None) == holders(&containers, marker, Some(marker))
-}
-
-/// The quotes and items whose parsed range holds byte `at`, but the item at `except`.
-fn holders(
-    containers: &[(Container, usize, usize)],
-    at: usize,
-    except: Option<usize>,
-) -> Vec<usize> {
-    containers
+    if written == number {
+        return parsed.iter().any(|item| item.marker == marker);
+    }
+    let candidate = format!(
+        "{}{:0width$}{}{}",
+        &new[..marker],
+        number.value,
+        char::from(number.delimiter),
+        &new[marker + written.digits + 1..],
+        width = number.digits,
+    );
+    oracle(&candidate)
+        .0
         .iter()
-        .filter(|&&(kind, start, end)| {
-            kind != Container::List && Some(start) != except && start <= at && at < end
-        })
-        .map(|&(_, start, _)| start)
-        .collect()
+        .any(|item| item.marker == marker)
 }

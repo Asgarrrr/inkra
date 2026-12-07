@@ -5,11 +5,20 @@ use super::super::{Read, line_end, line_starts};
 use super::number_at;
 use super::start::Origin;
 
-/// One meant item in `new`: its old index, how it was added, its line, marker, list and origin.
+/// One of the two items `↩` writes for one old item, in document order (S4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Half {
+    Upper,
+    Lower,
+}
+
+/// One meant item in `new`: its old index, how it was added, which half of `↩`'s pair it is, its
+/// line, marker, list and origin.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Meant {
     pub(super) old: usize,
     pub(super) added: bool,
+    pub(super) half: Option<Half>,
     pub(super) rewrote: bool,
     pub(super) line: usize,
     pub(super) marker: usize,
@@ -75,6 +84,7 @@ pub(super) fn placed(
         meant.push(Meant {
             old,
             added,
+            half: None,
             rewrote,
             line,
             marker: marker.copied().unwrap_or(rest),
@@ -84,6 +94,13 @@ pub(super) fn placed(
         });
     }
     meant.sort_by_key(|meant| meant.marker);
+    for at in 0..meant.len() {
+        let pair = |other: &Meant| other.old == meant[at].old;
+        if meant.iter().filter(|other| pair(other)).count() > 1 {
+            let upper = !meant[..at].iter().any(pair);
+            meant[at].half = Some(if upper { Half::Upper } else { Half::Lower });
+        }
+    }
     // Each meant ancestor of the item at hand, outermost first, with the old list it adopts (S2).
     let mut open: Vec<(Meant, Option<usize>)> = Vec::new();
     for meant in &mut meant {
@@ -97,6 +114,7 @@ pub(super) fn placed(
             .last_mut()
             .filter(|(above, _)| above.depth + 1 == meant.depth);
         meant.origin = Origin::of(
+            text,
             items,
             meant,
             holder.as_ref().map(|(above, _)| (above.old, above.rewrote)),
