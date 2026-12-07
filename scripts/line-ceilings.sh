@@ -19,7 +19,7 @@ lines_of() {
 }
 
 check() {
-  local failed=0 path ceiling lines listed tests
+  local failed=0 path ceiling lines tests
   tests=$(./scripts/test-files.sh)
   while IFS=$'\t' read -r path ceiling || [ -n "$path" ]; do
     [ -n "$path" ] || continue
@@ -44,15 +44,22 @@ check() {
     fi
   done < "$table"
 
-  listed=$(cut -f1 "$table")
-  while IFS= read -r path; do
-    lines=$(lines_of "$path")
-    # A here-string, not a pipe: see the gpui isolation check in docs/tooling.md.
-    if [ "$lines" -gt "$limit" ] && ! grep -qxF "$path" <<< "$listed"; then
-      echo "ERROR: $path has $lines lines, past $limit and not in $table — split it by concern" >&2
-      failed=1
-    fi
-  done < <(source_files "$tests")
+  # One `wc` and one `awk` for every file: a fork per file took ~4 s.
+  local over
+  over=$(source_files "$tests" | tr '\n' '\0' | xargs -0 wc -l |
+    awk -v limit="$limit" '
+      NR == FNR { listed[$0]; next }
+      {
+        lines = $1
+        path = $0
+        sub(/^ *[0-9]+ /, "", path)
+        if (path != "total" && lines > limit && !(path in listed)) print lines "\t" path
+      }' <(cut -f1 "$table") -)
+  while IFS=$'\t' read -r lines path; do
+    [ -n "$path" ] || continue
+    echo "ERROR: $path has $lines lines, past $limit and not in $table — split it by concern" >&2
+    failed=1
+  done <<< "$over"
 
   return "$failed"
 }
