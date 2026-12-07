@@ -1,6 +1,6 @@
 //! Where a list in the result starts its numbers, by where its first item comes from.
 
-use super::super::{Read, is_blank_line, line_start, oracle, parent};
+use super::super::{Read, is_blank_line, line_end, line_start, oracle, parent};
 use super::placed::Meant;
 use super::{Number, number_at};
 
@@ -69,7 +69,10 @@ impl Origin {
             Self::Kept => own.renumbered(expected, own.pad()),
             _ => own,
         };
-        let opens = |number| opens(new, parsed, meant.marker, number);
+        // The question is of a filled item; a handed-over one reads as written, so D5's bare marker
+        // keeps its number.
+        let filled = self == Self::Kept;
+        let opens = |number| opens(new, parsed, meant.marker, number, filled);
         let restarts = match self {
             Self::Moved => true,
             Self::Adopted => !blank_above(new, meant.line),
@@ -99,20 +102,24 @@ fn blank_above(text: &str, line: usize) -> bool {
         .is_some_and(|end| is_blank_line(&text[line_start(text, end)..end]))
 }
 
-/// Whether `new`, which parses as `parsed`, opens an item at `marker` with `number` written there.
-fn opens(new: &str, parsed: &[Read], marker: usize, number: Number) -> bool {
+/// Whether `new`, which parses as `parsed`, opens an item at `marker` with `number` written there,
+/// and text after a bare marker when `filled` (D-a, sixth corrections).
+fn opens(new: &str, parsed: &[Read], marker: usize, number: Number, filled: bool) -> bool {
     let Some(written) = number_at(new, marker) else {
         return false;
     };
-    if written == number {
+    let (past, end) = (marker + written.digits + 1, line_end(new, marker));
+    let fill = filled && new[past..end].trim().is_empty();
+    if written == number && !fill {
         return parsed.iter().any(|item| item.marker == marker);
     }
+    let rest = if fill { " x" } else { &new[past..end] };
     let candidate = format!(
-        "{}{:0width$}{}{}",
+        "{}{:0width$}{}{rest}{}",
         &new[..marker],
         number.value,
         char::from(number.delimiter),
-        &new[marker + written.digits + 1..],
+        &new[end..],
         width = number.digits,
     );
     oracle(&candidate)

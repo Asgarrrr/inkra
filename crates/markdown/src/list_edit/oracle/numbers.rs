@@ -195,6 +195,7 @@ impl<'a> Walk<'a> {
             (Padding::Start, _) if restart => Pad::Unpadded,
             (Padding::Run, Some(prior)) if joins => Pad::Like(prior.number.map_or(1, Number::pad)),
             (Padding::Run, Some(prior)) => prior.pad,
+            (Padding::Walk, Some(prior)) if prior.pad == Pad::Unpadded => Pad::Unpadded,
             _ => Pad::Own,
         };
         let in_sequence = previous_sibling(items, meant.old).is_none_or(|above| {

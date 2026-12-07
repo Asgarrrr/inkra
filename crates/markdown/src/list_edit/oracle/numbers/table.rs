@@ -34,12 +34,14 @@ pub(super) enum Value {
     Next,
 }
 
-/// How an item pads: as its own number (P4), as its start (P2), or as its run (P3, D-c).
+/// How an item pads: as its own number (P4), as its start (P2), as its run (P3, D-c), or as the
+/// walk it is in: unpadded below a restart, its own else; a join's width does not pass (P2, P4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Padding {
     Own,
     Start,
     Run,
+    Walk,
 }
 
 /// A run's padding, set by the item that opens or joins it and inherited by its later items.
@@ -91,7 +93,7 @@ impl Role {
             Self::Lower => (Value::Next, Padding::Own, false),
             Self::Moved | Self::Joining => (Value::Next, Padding::Run, false),
             Self::Adopted | Self::HandedOver => (Value::Next, Padding::Run, true),
-            Self::Walked => (Value::Next, Padding::Own, true),
+            Self::Walked => (Value::Next, Padding::Walk, true),
         };
         Answer {
             value,
