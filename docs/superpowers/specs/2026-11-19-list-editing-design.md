@@ -574,9 +574,13 @@ paragraph now above it. An empty first child keeps its number, since it reads as
 (D8), so `↩` then `⌫` on `- a|\n  9. ` gives it back (L3'). The removed item's empty descendants are
 transient, as `⇥`'s moved empty items are, so `- a\n- |\n  - \na` gives `- a|\n  - \na`, where
 the `- ` reads as `a`'s setext underline (L3'). An empty fallback item's line marks one item
-transient: the empty item whose marker line is right below it, the one item that can become the
-underline once the line goes. So `- a\n  - |\n  - ` gives `- a|\n  - `. An empty item further
-down stays judged, so `z\n- |\na\n\n- ` refuses: `z` and `a` would join (Known limits).
+transient: the empty item whose marker line is right below it. Once the line goes, that item may
+read as the text's underline (`-`), as its text (`*`, `+`, `1.`), or stay an item. So
+`- a\n  - |\n  - ` gives `- a|\n  - `. An empty item further down stays judged, even where it
+becomes the underline: `z\n- |\n1. \n- ` refuses, since `1. ` reads as text and the `- ` below
+underlines `z 1.` (Tests, P0b's reach). And `z\n- |\na\n\n- ` refuses: `z` and `a` would join
+(Known limits). The marked item is empty by its marker line alone, so one that holds text below
+it can go (Known limits).
 
 The renumbering deviates from that sentence in two ways (L3'). Where no paragraph stands above the
 list, nothing renumbers: rule 1's first candidate after a blank line, its second candidate, and an
@@ -1463,15 +1467,19 @@ frozen L3 branch's `notes.rs`, extended).
   generators write reach P0a's check.
 
   P0b's reach. P0b holds at the default case count. The full soak, 1,000 runs of 2,000 cases per
-  property, finds unnamed refusals at about one case in a million, each on the safe side: the key
+  property, finds unnamed refusals: 4 of 1,000 runs of `⌫`'s refusal property fail on the lane's
+  final soak (`r14-soak3.log`). A run stops at its first failure, so that is a lower bound near 2
+  per million cases, not a measured rate. Each is on the safe side: the key
   refuses, P0a accepts a candidate it judged, and no cause holds. Each is pinned by its input in an
   `unnamed_refusal_` test, and the next lane owns them (L3', round 14):
   - `⌫`, `    x\n123) |\n    x\n- > q\n  >\n  > r…`, `- a\n123) \n    x\n- |\n\n    x`,
     `10. \n\n    a\n10. |\n\n    ```\n    x\n    ```` and `-     x\n  123) |\n      x\n- > q…`: with
     the empty item gone, the indented code above and below it would join. `IndentedCodeJoins`
     reads only an item that holds the code;
-  - `⌫`, `- a\n  - |\n  * \n  a`: with the empty `- ` gone, the empty `* ` of another list lands
-    right under `a`'s paragraph;
+  - `⌫`, `- a\n  - |\n  * \n  a` and `z\n- |\n1. \n- `: with the empty `- ` gone, the empty item
+    of another list right below reads as text, since it cannot interrupt the text above. So the
+    last `a`, the first item's own paragraph, joins `a *`, or the `- ` past it underlines `z 1.`.
+    `TextAroundFallback`'s `text_below` reads only the line right below, where an item opens;
   - `⇧⇥`, `-     x\n|  123) [ ] a\n\n           x\n      x`: the outdent would join the two
     indented code blocks. The lane's base refuses it unnamed too.
 
@@ -1538,6 +1546,13 @@ frozen L3 branch's `notes.rs`, extended).
   no item writes nothing.
 - **P4.** After `continue_list` by rule 6, the new line holds a gutter item, and a task when the
   caret item was one (`Markdown::task_at`).
+- **Mutants.** On L3', the markdown diff run at a 180 s timeout leaves one miss and one timeout
+  (`r14c-mutants-markdown.log`). The miss, `hand_over`'s `item + 1` → `item * 1`, is equivalent.
+  Under rule 3 the item's marker line holds text, so the item is never empty. Under rule 1 the
+  item is in `removed`, whose end `bounds` already folds in, and no holder names a removed item.
+  The timeout, `Heir::item -> 1`, loops in `chain_holder` and `intended`: removed item 1 becomes
+  its own heir. Next lane: a `debug_assert!` in `Batch::written` that `removed` and `transient`
+  are disjoint would kill the miss and state the invariant; L3' does not add it.
 
 `app`, headless `#[gpui::test]` against `MemFs`, one `simulate_keystrokes` test per binding:
 
@@ -2270,6 +2285,23 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   `z\n- |\n  a\n- ` would put `a` in `z`'s heading (`Limit::TextAroundFallback`). An empty item
   further down does not change that: `z\n- |\na\n\n- `, `- p\n  - |\n    c\n\n  - ` and
   `z\n- |\na\n\nb\n\nc\n\n- ` refuse too (D5).
+- From L3', a commit: a transient item is read by its marker line alone. So an item whose first
+  line is blank but that holds text below can vanish, and its text joins the paragraph above or
+  leaves the item. The judge does not compare the lines inside a transient item's own block, and
+  P0a accepts each of these commits (round 15 probe, against pulldown-cmark's reading):
+  - `⌫` on a fallback line: `z\n- |\n* \n  a` gives `z|\n* \n  a`, one paragraph `z * a`, where
+    `*` held `a`. `z\n- |\n- \n      x` gives `z|\n- \n      x`: the `- ` turns into `z`'s
+    underline, and the code it held turns into top-level code `  x`.
+  - `⌫` that removes an item: `- a\n- |\n  * \n    b` gives `- a|\n  * \n    b`, one paragraph
+    `a * b`.
+  - `⇥`, already on the lane's base `fa747d04`: `- a\n- |\n  c` gives `- a\n  - |\n    c`, where
+    `a` turns into a heading and `c` into its item's text. `+ a\n+ |\n  c` and `1. a\n2. |\n   c`
+    give one paragraph each, `a + c` and `a 1. c`. In the shapes run, `⇧⇥` commits no such
+    change: `- p\n  - a\n  - |\n    c` keeps `c` in an item.
+
+  D8 allows these as written: an item that begins with a blank line cannot interrupt a paragraph.
+  Pinned by `known_hole_backspace_lets_an_item_holding_text_below_a_blank_marker_line_go` and
+  `known_hole_tab_lets_an_item_holding_text_below_a_blank_marker_line_go`. Open question 27.
 - From L3': a block the removed item ends would take the lines below once the item goes, where no
   previous sibling takes the block and ends where the item did: an open fence, as
   `- |~~~\n```\nx\n````, or an HTML block, as `- |a\n  <div>\n<div>` (`Limit::OpenBlockAbove`).
@@ -2290,7 +2322,8 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
   `- ```\n  x\n  |    y`, where `y` becomes a line of the fence; HTML into HTML,
   `- <div>\n- |<p>` gives `- <div>\n  |<p>`, one HTML block; an item's text into a paragraph,
   `p\n- |a` gives `p\n|a`. A change of kind refuses: `p\n- |=` would turn `p` into a heading, and
-  `- ```\n- |a` would turn `a` into code; P0a rejects both candidates. Open question 26.
+  `- ```\n- |a` would turn `a` into code. P0a rejects both candidates, each with "its leaf kind
+  changed" (round 15 probe). Open question 26.
 - From L3': on a line of blanks and `>`s alone, with a tab among them, the removal's shift reads
   the tab anew, so the line can change its quotes or its kind, as `> - |a\n>   >\t  >` would. P0a
   judges no such line, and none that turns into a fallback line, as `  >     - ` below
@@ -2582,3 +2615,9 @@ keep a P0b predicate (Tests), and for `⇥` and `⇧⇥` those are the variants 
     (`Limit::IndentedCodeJoins`). It commits the upward join, where its code joins indented code
     above, as `    x\n-     |x` gives `    x\n|    x` (Known limits). Recommendation: keep both
     until the next lane gives same-kind joins one rule.
+27. **Transient means empty** (for the next lane). A transient item is read by its marker line, so
+    an item that holds text below a blank marker line can vanish into the paragraph above (Known
+    limits, both `known_hole_` pins). Proposed: `mark_empty` marks only an item that ends on its
+    marker line. The change reaches `⇥`, `⇧⇥` and `⌫`'s item branch, not only the fallback line,
+    so the next lane measures the base first: the soak and the xdiff rows of the four keys against
+    `fa747d04`.
