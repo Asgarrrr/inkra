@@ -89,3 +89,10 @@ fn shift_tab_leaves_a_list_past_a_blank_line_unwalked() {
 fn shift_tab_on_a_fallback_item_counts_its_holders_siblings_on() {
     shift_tab(&[("1. a\n   1. |\n2. c", "1. a\n2. |\n3. c")]);
 }
+
+/// Section 2, the Adopted row: an empty item the parse reads as no item (D8) adopts the list right
+/// below it as an item does (the soak's seed `09d611c3`).
+#[test]
+fn shift_tab_on_a_fallback_item_restarts_the_list_it_adopts() {
+    shift_tab(&[("- a\n  - |\n  9. a", "- a\n- |\n  1. a")]);
+}

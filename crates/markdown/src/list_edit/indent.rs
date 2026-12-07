@@ -227,26 +227,38 @@ pub(super) fn outdent_run(
         .below()
         .take_while(|line| line.range.start < end);
     batch.lines(rest, by);
-    // Its siblings below, or a child list of the parent right below it (amendment 3); a list
-    // inside a quote that opens in the parent moves with the rest, as its lines do.
-    let below = items.partition_point(|item| item.marker.get() < items[last].end.get());
-    let adopted = items.get(below).is_some_and(|item| {
-        let line = line_start(doc.text, item.marker.get());
-        item.parent() == Some(parent)
-            && doc.is_gutter_item(below)
-            && (item.list() == items[last].list() || !doc.line_at(line - 1).is_blank())
-    });
-    if adopted {
+    let below = items[last].end.get();
+    if let Some(below) = adopted(doc, below, parent, Some(items[last].list())) {
         let siblings = below..next.unwrap_or(items.len());
         let until = line_start(doc.text, items[below].marker.get());
         let joined = joined_list(doc, last, until, below);
-        adopt(doc, siblings, (last, joined), (content, by), batch);
+        adopt(
+            doc,
+            siblings,
+            (Who::Old(last), joined),
+            (content, by),
+            batch,
+        );
     }
     count_on(doc, parent, (kind, step), Some(Who::Old(last)), batch);
     (
         Some(Beside { parent, last, step }),
         run[0]..block_end(doc, end),
     )
+}
+
+/// The first item past byte `end`, when an item outdented from `parent` ending there adopts its list:
+/// its siblings below, of `list`, or a child list of the parent right below it (amendment 3). A list
+/// inside a quote that opens in the parent moves with the rest, as its lines do.
+fn adopted(doc: Doc<'_>, end: usize, parent: usize, list: Option<usize>) -> Option<usize> {
+    let items = &doc.markdown.structure.items;
+    let below = items.partition_point(|item| item.marker.get() < end);
+    let item = items.get(below)?;
+    let line = line_start(doc.text, item.marker.get());
+    (item.parent() == Some(parent)
+        && doc.is_gutter_item(below)
+        && (Some(item.list()) == list || !doc.line_at(line - 1).is_blank()))
+    .then_some(below)
 }
 
 /// The list from `siblings.start` on, before `siblings.end`, adopted under `parent`, after `joined`
@@ -256,7 +268,7 @@ pub(super) fn outdent_run(
 fn adopt(
     doc: Doc<'_>,
     siblings: Range<usize>,
-    (parent, joined): (usize, Option<usize>),
+    (parent, joined): (Who, Option<usize>),
     (target, by): (Indent, isize),
     batch: &mut Batch,
 ) {
@@ -272,7 +284,7 @@ fn adopt(
         first,
         marker,
         place: Place {
-            parent: Some(Who::Old(parent)),
+            parent: Some(parent),
             previous: joined.map(Who::Old),
         },
         after: None,
@@ -282,8 +294,9 @@ fn adopt(
 }
 
 /// `⇧⇥` on an empty fallback item: it outdents to its holder's marker indent, with its holder's
-/// kind, and the rest of its holder's block takes the move of its content; with no holder, it
-/// stays (D7, D8).
+/// kind, and the rest of its holder's block takes the move of its content; a child list of the
+/// holder right below it is adopted as an item's is, being in no list; with no holder, it stays
+/// (D7, D8).
 pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch) {
     let doc = line.doc;
     let Some(holder) = line.holder() else {
@@ -302,9 +315,14 @@ pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch
     // An empty marker line's content starts one past its marker (`CommonMark` 5.2).
     let content = line.content_at(target, marker, " ");
     let rest = line.below().take_while(|below| below.range.start < end);
-    batch.lines(rest, content - doc.content_indent(holder));
+    let by = content - doc.content_indent(holder);
+    batch.lines(rest, by);
     batch.marker(doc.text, empty.marker, marker.0.nth(marker.1));
     let outdented = batch.fallback(holder, empty.marker);
+    if let Some(below) = adopted(doc, line.range.end, holder, None) {
+        let siblings = below..doc.markdown.structure.items.len();
+        adopt(doc, siblings, (outdented, None), (content, by), batch);
+    }
     count_on(doc, holder, (marker.0, 2), Some(outdented), batch);
 }
 
