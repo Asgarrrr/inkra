@@ -233,12 +233,26 @@ pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)
 
 /// Numbered notes alone, with the block forms, kept however they read: in the six generators above
 /// one note in `OLD + NUMBERED` is numbered, too few to renumber a sibling in 100 of 2000 cases.
+/// In half the notes with a child item, the caret ends one's marker line: only a child outdents.
 pub(super) fn numbered_case() -> impl Strategy<Value = (String, usize)> {
     let forms = Forms {
         blocks: &BLOCKS,
         ..PLAIN
     };
-    case_of((0, NUMBERED), forms, Reading::Any)
+    let case = case_of((0, NUMBERED), forms, Reading::Any);
+    (case, any::<bool>(), any::<prop::sample::Index>()).prop_map(|((text, caret), on, child)| {
+        let children: Vec<usize> = oracle(&text)
+            .0
+            .iter()
+            .filter(|item| item.depth > 0)
+            .map(|item| line_end(&text, item.marker))
+            .collect();
+        let caret = match children.len() {
+            len if on && len > 0 => children[child.index(len)],
+            _ => caret,
+        };
+        (text, caret)
+    })
 }
 
 /// Plain items alone.
