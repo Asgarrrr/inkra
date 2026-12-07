@@ -3,6 +3,7 @@
 
 use inkra_text::ByteOffset;
 
+use super::properties::round_trip;
 use super::remove_markup;
 use crate::list_edit::check::COPIES;
 use crate::parse;
@@ -338,4 +339,30 @@ fn known_hole_backspace_lets_an_item_holding_text_below_a_blank_marker_line_go()
         ("- a\n- |\n  * \n    b", "- a|\n  * \n    b"),
         ("z\n- |\n- \n      x", "z|\n- \n      x"),
     ]);
+}
+
+/// The text `↩` at `end`, then `⌫` on the new item, give.
+fn entered_then_removed(text: &str, end: usize) -> String {
+    let enter = crate::list_edit::continue_list(text, &parse(text), ByteOffset::new(end))
+        .expect("rule 6 commits");
+    let (entered, landed) = edited(text, &enter);
+    let back =
+        remove_markup(&entered, &parse(&entered), ByteOffset::new(landed)).expect("a commit");
+    edited(&entered, &back).0
+}
+
+/// `↩` then `⌫` at the end of a marker line whose marker a tab follows: the lines it holds come
+/// back one column right, so a second round trip is no fixed point (L4 batch A, older hole 2).
+#[test]
+fn known_hole_enter_then_backspace_moves_the_lines_past_a_tab_after_the_marker() {
+    assert_eq!(entered_then_removed("1.\ta\n    a", 4), "1.\ta\n     a");
+    assert!(round_trip("1.\ta\n    a", 4).is_err());
+}
+
+/// `↩` then `⌫` at the end of a marker line over a zero-padded child list: `⌫` restarts the child
+/// list at `1`, unpadded, so the text does not come back (L4 batch A, older hole 3).
+#[test]
+fn known_hole_enter_then_backspace_drops_a_child_lists_padding() {
+    assert_eq!(entered_then_removed("- a\n  01. a", 3), "- a\n  1. a");
+    assert!(round_trip("- a\n  01. a", 3).is_err());
 }

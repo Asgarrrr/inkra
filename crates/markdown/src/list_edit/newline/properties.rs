@@ -160,7 +160,7 @@ fn continued(
 
 /// P0a: a committed edit gives the structure `↩` means, every kept line keeps its leaf kind and
 /// its containers, and `edit.parsed` is the parse of the result; then P5.
-fn committed(
+pub(super) fn committed(
     text: &str,
     markdown: &Markdown,
     caret: usize,
@@ -221,7 +221,7 @@ fn committed(
 /// P0b and P1's continue half: `↩` refuses only where P0a rejects every candidate or a Known
 /// limit's predicate names the refusal, and at a marker line's end past text it commits rule 6,
 /// whose new item P4 checks.
-fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
+pub(super) fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     let markdown = parse(text);
     let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
     let past_text = past_text_at_end(text, &markdown, caret);
@@ -268,23 +268,6 @@ fn p0a_judges_no_line_the_edit_splits() {
     ] {
         commits(text, caret).unwrap();
     }
-}
-
-/// `↩` on an empty item nested under `999999999.` would outdent it as `1000000000.`, which reads as
-/// text, so the judge refuses; P0a accepts the candidate, since `↩` on an empty item may remove it.
-/// No `↩` predicate names the refusal (L4 batch A, older hole 1).
-#[test]
-fn known_hole_enter_outdents_an_empty_item_past_nine_digits() {
-    let (text, caret) = ("999999999. a\n\n           - ", 27);
-    let markdown = parse(text);
-    let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
-    assert!(edit.is_none());
-    assert!(
-        judged
-            .iter()
-            .any(|edit| committed(text, &markdown, caret, edit).is_ok())
-    );
-    assert!(commits(text, caret).is_err());
 }
 
 proptest! {
