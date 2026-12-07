@@ -1,12 +1,15 @@
-//! The red team's hand rows, each output judged as `l4/D6-decisions.md` decides it.
+//! The red team's hand rows and the consolidated examples, each output judged as `l4/D6-decisions.md`
+//! decides it.
 
 use super::{added, indented_run, numbered, outdented_run, removed};
 use crate::list_edit::oracle::oracle;
+use consolidated::CONSOLIDATED;
 use first::FIRST;
 use second::SECOND;
 use third_moves::THIRD_MOVES;
 use third_starts::THIRD_STARTS;
 
+mod consolidated;
 mod first;
 mod second;
 mod third_moves;
@@ -41,6 +44,7 @@ fn the_red_teams_hand_cases_read_as_the_decisions_say() {
         .chain(SECOND)
         .chain(THIRD_MOVES)
         .chain(THIRD_STARTS)
+        .chain(CONSOLIDATED)
     {
         let want = match means {
             Means::Added(at) => added(text, at),
