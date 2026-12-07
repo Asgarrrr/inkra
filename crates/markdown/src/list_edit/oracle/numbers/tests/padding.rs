@@ -129,3 +129,31 @@ fn d_c_every_item_of_an_adopted_run_that_joins_pads_as_the_join() {
         assert!(numbered(text, wrong, &want).is_err(), "{wrong:?}");
     }
 }
+
+/// P2 (sixth corrections): a walk a restarted first item heads writes unpadded, as the restart does.
+#[test]
+fn p2_a_walk_below_a_restart_writes_unpadded() {
+    let text = "- p\n05. a\n06. b";
+    let want = removed(text, 0);
+    assert_eq!(numbered(text, "p\n1. a\n2. b", &want), Ok(()));
+    assert!(numbered(text, "p\n1. a\n02. b", &want).is_err());
+}
+
+/// P4: a walk no restart heads writes each sibling's own digit count.
+#[test]
+fn p4_a_walk_no_restart_heads_keeps_each_siblings_width() {
+    let text = "1. a\n2. \n03. b";
+    let want = removed(text, 1);
+    assert_eq!(numbered(text, "1. a\n\n02. b", &want), Ok(()));
+    assert!(numbered(text, "1. a\n\n2. b", &want).is_err());
+}
+
+/// P3, P4 (sixth corrections): a join's width stays with the moved run; the kept siblings below it
+/// keep their own.
+#[test]
+fn p3_a_joins_width_does_not_pass_to_the_kept_siblings_below() {
+    let text = "01. a\n    1. b\n2. c\n3. d";
+    let want = outdented_at(text, 1);
+    assert_eq!(numbered(text, "01. a\n02. b\n3. c\n4. d", &want), Ok(()));
+    assert!(numbered(text, "01. a\n02. b\n03. c\n04. d", &want).is_err());
+}

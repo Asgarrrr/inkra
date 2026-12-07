@@ -199,8 +199,8 @@ fn e1_a_handed_list_joining_the_heirs_list_keeps_its_numbers() {
     assert!(numbered(text, "- a\n  1. x\n  2. c", &want).is_err());
 }
 
-/// E5: an adopted empty item restarts at `1`. Under text an empty first item keeps its start: it
-/// opens there with neither number (D-a).
+/// E5: the empty exception is `⌫`'s hand-over alone: an adopted empty item and an empty first
+/// item under text restart at `1`.
 #[test]
 fn e5_the_empty_exception_is_the_hand_overs_alone() {
     let text = "- a\n  1. b\n  2. ";
@@ -209,9 +209,9 @@ fn e5_the_empty_exception_is_the_hand_overs_alone() {
     assert!(numbered(text, "- a\n- b\n  2. ", &want).is_err());
     let text = "5. a\n6. ";
     let want = removed(text, 0);
-    assert_eq!(numbered(text, "a\n5. ", &want), Ok(()));
+    assert_eq!(numbered(text, "a\n1. ", &want), Ok(()));
     assert!(numbered(text, "a\n6. ", &want).is_err());
-    assert!(numbered(text, "a\n1. ", &want).is_err());
+    assert!(numbered(text, "a\n5. ", &want).is_err());
 }
 
 /// G9: a handed task item is no bare marker: under text it restarts at `1`.

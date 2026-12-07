@@ -43,3 +43,14 @@ fn f2_a_list_no_ordered_edit_reaches_keeps_its_numbers() {
         assert!(numbered(text, wrong, &want).is_err(), "{wrong:?}");
     }
 }
+
+/// D-b (sixth corrections): a first item whose number stays starts no walk below it, whatever list
+/// it came from: a walk starts below an ordered item added, removed or moved, and the handed `1.`
+/// keeps its number, so `99.` below it in the parse keeps its own.
+#[test]
+fn a_first_item_whose_number_stays_starts_no_walk() {
+    let text = "| a |\n| - |\n1) \n   1. > q\n99. ";
+    let want = removed(text, 0);
+    assert_eq!(numbered(text, "| a |\n| - |\n1. > q\n99. ", &want), Ok(()));
+    assert!(numbered(text, "| a |\n| - |\n1. > q\n2. ", &want).is_err());
+}
