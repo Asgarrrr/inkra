@@ -32,7 +32,7 @@ jobs:
 
       # ast-grep is not in install-action's list; its default cargo-binstall fallback fetches it.
       # Pinned to the versions check.sh is green on: a new typos dictionary must not fail an unrelated PR.
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-deny@0.20.2,ast-grep@0.51.1,typos@1.52.1
 
