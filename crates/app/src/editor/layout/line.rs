@@ -76,8 +76,7 @@ impl LineShape {
             .map_err(|err| log::warn!("failed to shape line at {start}: {err}"))
             .ok()
             .and_then(|mut shaped| shaped.pop())
-            .map(|wrapped| Arc::clone(&wrapped))
-            .unwrap_or_default();
+            .map_or_default(|wrapped| Arc::clone(&wrapped));
         Self {
             wrapped,
             text,
