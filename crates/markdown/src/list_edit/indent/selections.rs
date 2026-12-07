@@ -7,11 +7,12 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
+use super::properties::stays_regular;
 use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, relaxed, subtree,
+    previous_sibling, quotes_kept, regular, relaxed, subtree, unpadded,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::apply;
@@ -128,10 +129,16 @@ fn meant(text: &str, items: &[Read], runs: &[Vec<usize>], indent: bool) -> Vec<R
     want
 }
 
-fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+/// The end `end` picks for a selection from `at`, and the lines it touches, which are more than one.
+fn spanned(text: &str, at: usize, end: Index) -> Result<(usize, Vec<usize>), TestCaseError> {
     let end = at + end.index(text.len() - at + 1);
     let lines = lines(text, at, end);
     prop_assume!(lines.len() > 1);
+    Ok((end, lines))
+}
+
+fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+    let (end, lines) = spanned(text, at, end)?;
     // A quoted blank line's holder is D1's, which the oracle does not restate.
     prop_assume!(!lines.iter().any(|&line| {
         let line = &text[line..line_end(text, line)];
@@ -167,6 +174,13 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
     quotes_kept(text, &edit, &new).map_err(TestCaseError::fail)
 }
 
+/// Invariant (i) on a selection over several lines.
+fn regular_kept(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+    let (end, _) = spanned(text, at, end)?;
+    let command = if indent { indent_items } else { outdent_items };
+    stays_regular(command, text, ByteOffset::new(at)..ByteOffset::new(end))
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 16384,
@@ -185,5 +199,33 @@ proptest! {
         end: Index,
     ) {
         check(false, &text, at, end)?;
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 65536,
+        max_local_rejects: 65536,
+        ..ProptestConfig::with_cases(2000)
+    })]
+
+    /// Invariant (i) for `⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    #[test]
+    fn tab_on_a_selection_keeps_an_unpadded_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text)),
+        end: Index,
+    ) {
+        regular_kept(true, &text, at, end)?;
+    }
+
+    /// Invariant (i) for `⇧⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    #[test]
+    fn shift_tab_on_a_selection_keeps_an_unpadded_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text)),
+        end: Index,
+    ) {
+        regular_kept(false, &text, at, end)?;
     }
 }

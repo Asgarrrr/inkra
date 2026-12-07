@@ -123,12 +123,14 @@ impl Reach {
             .chain(plan.changed.iter().filter_map(|changed| changed.marker))
             .chain(plan.opened.iter().copied())
             .map(ByteOffset::get);
+        let mut ascending: Vec<usize> = written.clone().collect();
+        ascending.sort_unstable();
         // An offset a hunk writes has no old one; the hunks' lines are read anyway.
         let map = Map::new(hunks);
         let reached = named
             .clone()
             .chain(taken)
-            .chain(written.clone().filter_map(|at| map.back(at)));
+            .chain(map.backs(ascending).flatten());
         let starts = named
             .map(|at| line_start(old.text, at))
             .chain(written.map(|at| line_start(new.text, at)));

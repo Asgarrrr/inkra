@@ -32,13 +32,13 @@ pub(super) fn at(offset: usize) -> ByteOffset {
     ByteOffset::new(offset)
 }
 
-fn tab(cases: &[(&str, &str)]) {
+pub(super) fn tab(cases: &[(&str, &str)]) {
     for &(case, want) in cases {
         assert_eq!(run(indent_items, case).as_deref(), Some(want), "{case:?}");
     }
 }
 
-fn shift_tab(cases: &[(&str, &str)]) {
+pub(super) fn shift_tab(cases: &[(&str, &str)]) {
     for &(case, want) in cases {
         assert_eq!(run(outdent_items, case).as_deref(), Some(want), "{case:?}");
     }

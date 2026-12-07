@@ -6,7 +6,7 @@ use inkra_text::ByteOffset;
 use super::check::{Candidate, Place, Plan, Who, first_holding};
 use super::indent::{block_end, empty_line, joined_list, mark_empty};
 use super::plans::Batch;
-use super::renumber::{Start, walk};
+use super::renumber::{Pad, Start, walk};
 use super::{Doc, Kind, Line, ListEdit, hunk};
 use crate::Markdown;
 use crate::items::columns::{Indent, Written};
@@ -198,8 +198,10 @@ fn restart_child_list(
                 parent: heir.map(|heir| Who::Old(heir.item())),
                 previous: None,
             },
+            after: None,
+            pad: Pad::Run,
         };
-        walk(doc, start, block, (to, by), batch);
+        walk(doc, start, block, Some((to, by)), batch);
     }
 }
 

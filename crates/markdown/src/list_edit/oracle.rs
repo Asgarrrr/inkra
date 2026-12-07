@@ -12,13 +12,16 @@ use crate::testing::landing;
 mod leaves;
 mod limits;
 mod numbers;
+mod regular;
 mod relaxed;
 
 pub(super) use leaves::{
     blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
 };
 pub(super) use limits::{Key, Limit, Removes, known_limit, removed};
+pub(super) use numbers::numbered;
 use numbers::{Number, number_at};
+pub(super) use regular::{regular, unpadded};
 pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
