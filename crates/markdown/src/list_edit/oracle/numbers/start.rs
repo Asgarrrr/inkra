@@ -1,17 +1,15 @@
-//! The number the first item of a list in the result starts at, by where it comes from (D4, D5,
-//! D6, Q1; E1, E4, E5, G3 to G5, G9).
+//! Where a list in the result starts its numbers, by where its first item comes from.
 
-use super::super::leaves::{Block, blocks, line_kind};
-use super::super::relaxed::lead_end;
-use super::super::{Container, Read, containers_in, line_end, line_start, parent};
+use super::super::leaves::{Block, blocks, kind_at, last_byte};
+use super::super::{Container, Read, containers_in, is_blank_line, line_end, line_start, parent};
 use super::placed::Meant;
 
 /// Where an item in the result comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Origin {
-    /// The command moved it to another list and depth: its run counts up (D4, E3).
+    /// The command moved it to another list and depth (D4, E3).
     Moved,
-    /// Its parent changed and its old parent stays: a moved item adopted it (D4, L2 amendment 3).
+    /// A moved item adopted it; its old parent stays (D4, L2 amendment 3).
     Adopted,
     /// Its old parent is gone: `⌫` handed its list to the item above (D5).
     HandedOver,
@@ -19,11 +17,15 @@ pub(super) enum Origin {
     Kept,
 }
 
+/// A list's first number: a restart, which passes the stop rule, or the number the list expects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Start {
+    Restart(u64),
+    Expected(u64),
+}
+
 impl Origin {
-    /// Where `meant` comes from, under `holder`, its meant parent's old index and whether that
-    /// parent is an added item on an old line it rewrites: a fallback line's item that left its
-    /// holder (D3, D8), not the old item it copies, whose children an item `↩` adds takes along
-    /// (decision 6). `kept` says whether an old item is still meant.
+    /// Where `meant` comes from, under `holder`, its meant parent's old index and `rewrote`.
     pub(super) fn of(
         items: &[Read],
         meant: &Meant,
@@ -45,44 +47,40 @@ impl Origin {
         }
     }
 
-    /// The number `meant`, `item` in `text`, starts its list in `new` at, the list's old start
-    /// `start`:
-    /// - moved or adopted, `1`, kept with a blank line above it (E4);
-    /// - handed over, `1` right under paragraph text unless its marker is bare, else kept (E1, E5,
-    ///   G5, G9);
-    /// - else the old start, `1` right under paragraph text (Q1, G3, G4).
+    /// The start of the list `meant` opens in `new`, `expected` the list's old start (E1–E5, G3–G9).
     pub(super) fn start(
         self,
         text: &str,
         new: &str,
         item: &Read,
         meant: &Meant,
-        start: u64,
-    ) -> u64 {
+        expected: u64,
+    ) -> Start {
         let own = item.number.map_or(1, |number| number.value);
         let under = || under_text(new, meant.line, meant.marker);
-        match self {
-            Self::Moved | Self::Adopted if blank_above(new, meant.line) => own,
-            Self::Moved | Self::Adopted => 1,
-            Self::HandedOver if under() && !bare(text, item) => 1,
-            Self::HandedOver => own,
-            Self::Kept if under() => 1,
-            Self::Kept => start,
+        let restarts = match self {
+            Self::Moved => true,
+            Self::Adopted => !blank_above(new, meant.line),
+            Self::HandedOver => under() && !bare(text, item),
+            Self::Kept => under(),
+        };
+        if restarts {
+            Start::Restart(1)
+        } else if self == Self::Kept {
+            Start::Expected(expected)
+        } else {
+            Start::Expected(own)
         }
     }
 }
 
 /// Whether the line above the one starting at `line` is blank.
 fn blank_above(new: &str, line: usize) -> bool {
-    line.checked_sub(1).is_some_and(|end| {
-        new[line_start(new, end)..end]
-            .trim_matches([' ', '\t', '>'])
-            .is_empty()
-    })
+    line.checked_sub(1)
+        .is_some_and(|end| is_blank_line(&new[line_start(new, end)..end]))
 }
 
-/// Whether nothing follows `item`'s marker: D5's empty item, which reads as text under a paragraph
-/// whatever its number. A task box is content there (G9).
+/// Whether nothing follows `item`'s marker: D5's empty item; a task box is content (G9).
 fn bare(text: &str, item: &Read) -> bool {
     let past = item.marker + item.number.map_or(1, |number| number.digits + 1);
     text[past.min(text.len())..line_end(text, item.marker)]
@@ -90,44 +88,30 @@ fn bare(text: &str, item: &Read) -> bool {
         .is_empty()
 }
 
-/// Whether the line starting at `line`, holding the marker at `marker`, lies right under paragraph
-/// text in its own container, as `new`'s parse reads them: the line above is paragraph text, and
-/// the same quotes and items hold both lines, a lazy line's own quotes alone (G4, G5).
+/// Whether the block right above `line` is a paragraph the containers of `marker`'s list hold.
 fn under_text(new: &str, line: usize, marker: usize) -> bool {
-    let Some(end) = line.checked_sub(1) else {
+    let Some(above) = line
+        .checked_sub(1)
+        .and_then(|end| last_byte(new, line_start(new, end)))
+    else {
         return false;
     };
-    let above = line_start(new, end);
     let containers = containers_in(new);
-    line_kind(new, &blocks(new), above) == Some(Block::Paragraph)
-        && holders(new, &containers, above, None) == holders(new, &containers, line, Some(marker))
+    kind_at(&blocks(new), above) == Some(Block::Paragraph)
+        && holders(&containers, above, None) == holders(&containers, marker, Some(marker))
 }
 
-/// The quotes and items holding the line starting at `line`, outermost first, but the item at
-/// `except`; past the `>`s the line writes, a lazy line's, none.
+/// The quotes and items whose parsed range holds byte `at`, but the item at `except`.
 fn holders(
-    text: &str,
     containers: &[(Container, usize, usize)],
-    line: usize,
+    at: usize,
     except: Option<usize>,
 ) -> Vec<usize> {
-    let mut quotes = text[line..lead_end(text, line)].matches('>').count();
-    let mut out = Vec::new();
-    for &(kind, start, end) in containers {
-        if kind == Container::List
-            || Some(start) == except
-            || line_start(text, start) > line
-            || line >= end
-        {
-            continue;
-        }
-        if kind == Container::Quote {
-            if quotes == 0 {
-                break;
-            }
-            quotes -= 1;
-        }
-        out.push(start);
-    }
-    out
+    containers
+        .iter()
+        .filter(|&&(kind, start, end)| {
+            kind != Container::List && Some(start) != except && start <= at && at < end
+        })
+        .map(|&(_, start, _)| start)
+        .collect()
 }

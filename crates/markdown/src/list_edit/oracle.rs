@@ -31,6 +31,16 @@ fn line_end(text: &str, at: usize) -> usize {
     text[at..].find('\n').map_or(text.len(), |len| at + len)
 }
 
+/// The start of each line of `text`.
+fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1))
+}
+
+/// Whether `line` holds nothing past its blanks and `>`s.
+fn is_blank_line(line: &str) -> bool {
+    line.trim_matches([' ', '\t', '>']).is_empty()
+}
+
 /// An item as the oracle reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Read {
@@ -329,8 +339,7 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
     let below = text
         .get(end + 1..)
         .map(|below| &below[..line_end(below, 0)]);
-    is_empty_item(text, items, at)
-        && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
+    is_empty_item(text, items, at) && below.is_some_and(is_blank_line)
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.

@@ -1,13 +1,11 @@
-//! Where each item a command means writes its number in the result, read from the two texts
-//! alone, so one result gets one verdict whatever hunks wrote it (review F2, F5).
+//! Where each meant item writes its number, read from the two texts alone (review F2, F5).
 
 use super::super::relaxed::lead_end;
-use super::super::{Read, line_end};
+use super::super::{Read, line_end, line_starts};
 use super::number_at;
 use super::start::Origin;
 
-/// One item `want` means, in `new`: its old index, whether the edit adds it and on an old line it
-/// rewrites, the start of its line, its marker, its meant depth and list, and where it comes from.
+/// One meant item in `new`: its old index, how it was added, its line, marker, list and origin.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Meant {
     pub(super) old: usize,
@@ -20,8 +18,7 @@ pub(super) struct Meant {
     pub(super) origin: Origin,
 }
 
-/// Each item `want` means where `new` writes it, in document order. An item `want` holds twice
-/// opens, the second time, on the first line whose marker the edit wrote (`Pairs::written`).
+/// Each item `want` means where `new` writes it, in document order; an added one on a written line.
 pub(super) fn placed(
     text: &str,
     new: &str,
@@ -37,7 +34,8 @@ pub(super) fn placed(
                 .ok_or_else(|| format!("{text:?}: no item at {}", item.marker))
         })
         .collect::<Result<Vec<usize>, String>>()?;
-    let (old_lines, new_lines) = (starts(text), starts(new));
+    let (old_lines, new_lines): (Vec<usize>, Vec<usize>) =
+        (line_starts(text).collect(), line_starts(new).collect());
     let line_of = |at: usize| old_lines.partition_point(|&line| line <= at) - 1;
     let meant_lines: Vec<usize> = olds.iter().map(|&old| line_of(items[old].marker)).collect();
     let gone: Vec<usize> = (0..items.len())
@@ -102,15 +100,7 @@ pub(super) fn placed(
     Ok(meant)
 }
 
-/// The starts of `text`'s lines.
-fn starts(text: &str) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-        .collect()
-}
-
-/// The length of the list marker at `at`, a bullet or a number, when a blank or the line's end
-/// follows it.
+/// The length of the bullet or number marker at `at`, when a blank or the line's end follows it.
 fn marker_len(text: &str, at: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let len = match bytes.get(at)? {
@@ -120,8 +110,7 @@ fn marker_len(text: &str, at: usize) -> Option<usize> {
     matches!(bytes.get(at + len), None | Some(b' ' | b'\t' | b'\n')).then_some(len)
 }
 
-/// The markers the line starting at `line` opens, outermost first, each past the blanks and `>`s
-/// before it; and where its text starts past them.
+/// The markers the line starting at `line` opens, outermost first, and where its text starts.
 fn markers(text: &str, line: usize) -> (Vec<usize>, usize) {
     let end = line_end(text, line);
     let mut out = Vec::new();
@@ -141,26 +130,21 @@ struct Pairs {
     to: Vec<Option<usize>>,
     /// Each new line's old line, by their common text.
     from: Vec<Option<usize>>,
-    /// Whether each new line holds a marker the edit wrote: the line is no old line's, or an old
-    /// line it rewrites, and no meant item's old line pairs with it.
+    /// Whether each new line holds a marker the edit wrote on a line no meant item holds.
     written: Vec<bool>,
 }
 
-/// Pairs old lines with new ones: the lines the two texts' common start and end hold whole, one to
-/// one; between them, a longest common run of their texts past leads and markers, the latest
-/// pairing preferred, so a line `↩` inserts below an equal one is the new one; then each meant
-/// item's old line left over with the first new line left over between the same pairs, as a split
-/// line keeps its marker above. A line holding a `gone` item's marker pairs with nothing.
+/// Pairs old lines with new: untouched ends, then a latest-first common run, then leftovers.
 fn paired(
     (text, old_lines): (&str, &[usize]),
     (new, new_lines): (&str, &[usize]),
     meant: &[usize],
     gone: &[usize],
 ) -> Pairs {
-    let olds: Vec<Option<&str>> = (0..old_lines.len())
+    let olds: Vec<Option<(bool, &str)>> = (0..old_lines.len())
         .map(|line| (!gone.contains(&line)).then(|| kept(text, old_lines[line])))
         .collect();
-    let news: Vec<&str> = new_lines.iter().map(|&line| kept(new, line)).collect();
+    let news: Vec<(bool, &str)> = new_lines.iter().map(|&line| kept(new, line)).collect();
     let same = |i: usize, j: usize| olds[i] == Some(news[j]);
     let (first, last) = untouched((text, old_lines), (new, new_lines));
     let mut to = vec![None; olds.len()];
@@ -203,6 +187,25 @@ fn paired(
         let before = to[line..].iter().flatten().min().copied();
         let free = (after..before.unwrap_or(news.len())).find(|at| !to.contains(&Some(*at)));
         to[line] = free;
+        if free.is_some() {
+            continue;
+        }
+        // A meant item's line outranks an equal line no meant item opens on.
+        let near = |below: bool| {
+            meant
+                .iter()
+                .filter(move |&&other| (other < line) == below && other != line)
+                .filter_map(|&other| to[other])
+        };
+        let low = near(true).max().map_or(0, |at| at + 1);
+        let high = near(false).min().unwrap_or(news.len());
+        let taken = (low..high).find_map(|at| {
+            let old = to.iter().position(|&pair| pair == Some(at))?;
+            (!meant.contains(&old) && same(line, at)).then_some((old, at))
+        });
+        if let Some((old, at)) = taken {
+            (to[old], to[line]) = (None, Some(at));
+        }
     }
     let from: Vec<Option<usize>> = (0..news.len())
         .map(|at| common.iter().position(|&pair| pair == Some(at)))
@@ -219,8 +222,7 @@ fn paired(
     Pairs { to, from, written }
 }
 
-/// How many lines the two texts' common start holds whole, with their line feed, and how many
-/// their common end holds whole, with the line feed before each.
+/// How many whole lines, line feeds included, the two texts' common start and common end hold.
 fn untouched(
     (text, old_lines): (&str, &[usize]),
     (new, new_lines): (&str, &[usize]),
@@ -249,9 +251,10 @@ fn untouched(
     (head, tail)
 }
 
-/// The line starting at `line`, past its lead and markers.
-fn kept(text: &str, line: usize) -> &str {
-    text[markers(text, line).1..line_end(text, line)].trim()
+/// Whether the line starting at `line` opens a marker, and its text past its lead and markers.
+fn kept(text: &str, line: usize) -> (bool, &str) {
+    let (markers, rest) = markers(text, line);
+    (!markers.is_empty(), text[rest..line_end(text, line)].trim())
 }
 
 /// The line starting at `line`.

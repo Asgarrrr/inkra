@@ -1,13 +1,15 @@
-use super::{added, indented_run, judged, outdented_at, removed};
+use super::{added, indented_run, numbered, outdented_run, removed};
+use crate::list_edit::oracle::oracle;
 
-/// What a command means on a hand case: an item added beside `at`, `at` removed, a run indented,
-/// `at` outdented.
+/// What a command means on a hand case: an item added beside `at`, `at` removed, a run indented
+/// or outdented, or the items kept.
 #[derive(Debug, Clone, Copy)]
 enum Means {
     Added(usize),
     Removed(usize),
     Indented(&'static [usize]),
-    Outdented(usize),
+    Outdented(&'static [usize]),
+    Kept,
 }
 
 /// A hand case: its id, its text, what the command means, the outputs it accepts, then the ones
@@ -20,7 +22,7 @@ type Case = (
     &'static [&'static str],
 );
 
-/// The red team's hand cases (`l4/a-redteam-hand.txt`), each output judged as `l4/D6-decisions.md`
+/// The red team's first hand cases (`l4/a-redteam-hand.txt`), each output judged as `l4/D6-decisions.md`
 /// decides it.
 const HAND: &[Case] = &[
     (
@@ -33,14 +35,14 @@ const HAND: &[Case] = &[
     (
         "C2",
         "- a\n  1. b\n  2. ",
-        Means::Outdented(1),
+        Means::Outdented(&[1]),
         &["- a\n- b\n  1. "],
         &["- a\n- b\n  2. "],
     ),
     (
         "C2b",
         "- a\n  - b\n  9. ",
-        Means::Outdented(1),
+        Means::Outdented(&[1]),
         &["- a\n- b\n  1. "],
         &["- a\n- b\n  9. "],
     ),
@@ -89,7 +91,7 @@ const HAND: &[Case] = &[
     (
         "C7",
         "8. a\n   01. b",
-        Means::Outdented(1),
+        Means::Outdented(&[1]),
         &["8. a\n9. b"],
         &["8. a\n09. b"],
     ),
@@ -135,16 +137,16 @@ const HAND: &[Case] = &[
     (
         "C12",
         "- a\n  1. b\n  2. c\n  9. d",
-        Means::Outdented(1),
+        Means::Outdented(&[1]),
         &["- a\n- b\n  1. c\n  9. d"],
         &["- a\n- b\n  1. c\n  2. d"],
     ),
     (
         "C13",
         "- a\n  1. b\n  02. c\n  03. d",
-        Means::Outdented(1),
-        &["- a\n- b\n  01. c\n  02. d"],
+        Means::Outdented(&[1]),
         &["- a\n- b\n  1. c\n  2. d"],
+        &["- a\n- b\n  01. c\n  02. d"],
     ),
     (
         "C14",
@@ -263,7 +265,7 @@ const HAND: &[Case] = &[
     (
         "C22",
         "1. a\n   1. b\n   2. c\n2. d",
-        Means::Outdented(1),
+        Means::Outdented(&[1]),
         &["1. a\n2. b\n   1. c\n3. d"],
         &["1. a\n2. b\n   1. c\n2. d"],
     ),
@@ -325,19 +327,208 @@ const HAND: &[Case] = &[
     ),
 ];
 
+/// The red team's second hand cases (`l4/b-redteam-hand-new.txt`), as the decisions' corrections
+/// read them; B11 and B11b name no input, B18's lost items no decision.
+const SECOND: &[Case] = &[
+    (
+        "B1",
+        "> 0. b\nz\n> 1. a",
+        Means::Removed(0),
+        &["> b\nz\n> 1. a"],
+        &["> b\nz\n> 0. a"],
+    ),
+    (
+        "B2",
+        "5. > q\ny\n6. a",
+        Means::Removed(0),
+        &["> q\ny\n5. a"],
+        &["> q\ny\n1. a", "> q\ny\n6. a"],
+    ),
+    (
+        "B3",
+        "1. a\n\n2. b",
+        Means::Indented(&[1]),
+        &["1. a\n\n   1. b"],
+        &["1. a\n\n   2. b"],
+    ),
+    (
+        "B4",
+        "1. a\n02. b",
+        Means::Indented(&[1]),
+        &["1. a\n   1. b"],
+        &["1. a\n   01. b"],
+    ),
+    (
+        "B5",
+        "1. ```\n   x\n   ```",
+        Means::Kept,
+        &["1. \n   ```\n   x\n   ```"],
+        &[],
+    ),
+    ("B5b", "1.     x", Means::Kept, &["1. \n       x"], &[]),
+    (
+        "B6",
+        "1. a\n   - \n   - \n   10. ",
+        Means::Kept,
+        &["1. a\n   - \n   10. "],
+        &[],
+    ),
+    (
+        "B6b",
+        "1. a\n   - \n   - ",
+        Means::Kept,
+        &["1. a\n   - "],
+        &[],
+    ),
+    (
+        "B7",
+        "1. a\n02. \n3. b",
+        Means::Added(0),
+        &["1. a\n2. \n03. \n4. b", "1. a\n02. \n3. \n4. b"],
+        &["1. a\n2. \n02. \n3. b"],
+    ),
+    (
+        "B8",
+        "1. a\n2. a\n3. a",
+        Means::Added(1),
+        &["1. a\n2. a\n3. \n4. a"],
+        &["1. a\n2. a\n3. \n3. a", "1. a\n2. a\n2. \n4. a"],
+    ),
+    (
+        "B9",
+        "1. \n2. \n3. \n4. ",
+        Means::Removed(1),
+        &["1. \n2. \n3. "],
+        &["1. \n3. \n4. "],
+    ),
+    (
+        "B9b",
+        "1. \n2. \n3. \n4. ",
+        Means::Removed(1),
+        &["1. \n\n2. \n3. "],
+        &["1. \n\n3. \n4. "],
+    ),
+    (
+        "B10",
+        "1. a\n2. a a",
+        Means::Added(1),
+        &["1. a\n2. a \n3. a", "1. a\n2. a\n3. a"],
+        &["1. a\n2. a \n2. a"],
+    ),
+    (
+        "B12",
+        "5. a\n9. b\n10. c",
+        Means::Removed(0),
+        &["a\n1. b\n2. c"],
+        &["a\n1. b\n10. c"],
+    ),
+    (
+        "B13",
+        "1. a\n02. \n3. b",
+        Means::Added(1),
+        &["1. a\n02. \n03. \n4. b"],
+        &["1. a\n02. \n3. \n4. b"],
+    ),
+    (
+        "B13b",
+        "1. a\n02. \n3. b",
+        Means::Added(0),
+        &["1. a\n02. \n3. \n4. b"],
+        &[],
+    ),
+    (
+        "B14",
+        "9. a\n010. b",
+        Means::Added(1),
+        &["9. a\n010. \n011. b"],
+        &["9. a\n10. \n011. b", "9. a\n010. \n010. b"],
+    ),
+    (
+        "B15",
+        "1. a\n2. a\n3. a\n4. a",
+        Means::Indented(&[1, 2]),
+        &["1. a\n   1. a\n   2. a\n2. a"],
+        &["1. a\n   1. a\n   2. a\n4. a"],
+    ),
+    (
+        "B16",
+        "1. a\n   1. a\n   2. a\n2. a",
+        Means::Outdented(&[1, 2]),
+        &["1. a\n2. a\n3. a\n4. a"],
+        &["1. a\n2. a\n3. a\n2. a"],
+    ),
+    ("B17a", "- p\n5. a", Means::Kept, &["- p\n5. a"], &[]),
+    (
+        "B17b",
+        "- p\n  q\n5. a",
+        Means::Kept,
+        &["- p\n  q\n5. a"],
+        &[],
+    ),
+    (
+        "B17c",
+        "* a\n  - p\n  5. b",
+        Means::Kept,
+        &["* a\n  - p\n  5. b"],
+        &[],
+    ),
+    (
+        "B17d",
+        "> - p\n> 5. a",
+        Means::Kept,
+        &["> - p\n> 5. a"],
+        &[],
+    ),
+    ("B17e", "1) p\n5. a", Means::Kept, &["1) p\n5. a"], &[]),
+    ("B17f", "> q\n5. a", Means::Kept, &["> q\n5. a"], &[]),
+    ("B17g", "> q\nz\n5. a", Means::Kept, &["> q\nz\n5. a"], &[]),
+    (
+        "B17h",
+        "> > q\n> 5. a",
+        Means::Kept,
+        &["> > q\n> 5. a"],
+        &[],
+    ),
+    ("B17i", "- p\n\t5. a", Means::Kept, &["- p\n\t5. a"], &[]),
+    (
+        "B17j",
+        ">\tq\n>\t5. a",
+        Means::Kept,
+        &[">\tq\n>\t5. a"],
+        &[],
+    ),
+    ("B17k", "p\n5. a", Means::Kept, &["p\n5. a"], &[]),
+    ("B17l", "- p\n  5. a", Means::Kept, &["- p\n  5. a"], &[]),
+    (
+        "B19",
+        "5. a\n\n9. b",
+        Means::Removed(0),
+        &["a\n\n9. b"],
+        &["a\n\n5. b"],
+    ),
+    (
+        "B20",
+        "- a\n- # h\n  3. c",
+        Means::Removed(1),
+        &["- a\n  # h\n  3. c"],
+        &["- a\n  # h\n  1. c"],
+    ),
+];
+
 #[test]
 fn the_red_teams_hand_cases_read_as_the_decisions_say() {
     let mut wrong = Vec::new();
-    for &(id, text, means, accepted, rejected) in HAND {
+    for &(id, text, means, accepted, rejected) in HAND.iter().chain(SECOND) {
         let want = match means {
             Means::Added(at) => added(text, at),
             Means::Removed(at) => removed(text, at),
             Means::Indented(run) => indented_run(text, run),
-            Means::Outdented(at) => outdented_at(text, at),
+            Means::Outdented(run) => outdented_run(text, run),
+            Means::Kept => oracle(text).0,
         };
         let outputs = accepted.iter().map(|new| (new, true));
         for (new, accept) in outputs.chain(rejected.iter().map(|new| (new, false))) {
-            let verdict = judged(text, new, &want);
+            let verdict = numbered(text, new, &want);
             if verdict.is_ok() != accept {
                 wrong.push(format!("{id} {new:?}: {verdict:?}"));
             }

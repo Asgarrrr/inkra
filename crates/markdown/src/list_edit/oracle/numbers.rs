@@ -1,12 +1,10 @@
-//! D6 as the oracle states it: the number each ordered item a command means writes once its edit
-//! applies, by a walk over each meant list (list editing spec, D4 to D6; the lead's answers to open
-//! questions 1 to 4; `l4/D6-decisions.md`, E1 to E6 and G1 to G9, cited by id).
+//! D6 as the oracle states it (list editing spec, D4 to D6; `l4/D6-decisions.md`, cited by id).
 
 use std::collections::HashMap;
 
 use super::{Read, oracle, previous_sibling};
 use placed::{Meant, placed};
-use start::Origin;
+use start::{Origin, Start};
 
 mod placed;
 mod start;
@@ -25,7 +23,7 @@ pub(in crate::list_edit) struct Number {
 }
 
 impl Number {
-    /// The width its leading zeros pad it to, `1` with none (G1).
+    /// The width its leading zeros pad it to, `1` with none (P4).
     fn pad(self) -> usize {
         if self.digits > self.value.to_string().len() {
             self.digits
@@ -34,11 +32,11 @@ impl Number {
         }
     }
 
-    /// `value` with this number's padding and delimiter.
-    fn renumbered(self, value: u64) -> Self {
+    /// `value` padded to `pad`, with this number's delimiter.
+    fn renumbered(self, value: u64, pad: usize) -> Self {
         Self {
             value,
-            digits: self.pad().max(value.to_string().len()),
+            digits: pad.max(value.to_string().len()),
             delimiter: self.delimiter,
         }
     }
@@ -71,41 +69,29 @@ enum Walk {
     Stopped,
 }
 
-/// A meant list as the walk has read it so far: its last item, by its old index, and the number
-/// D6 gives it, `None` for a bullet.
+/// A meant list as the walk has read it: its last item and number, and whether it restarted (P2).
 #[derive(Default)]
 struct List {
     walk: Walk,
     last: Option<(usize, Option<Number>)>,
+    restarted: bool,
 }
 
-/// Whether the ordered items `want` means, items of `text` with one the edit adds held twice,
-/// write in `new` the numbers D6 gives them, read from `text`, `new` and `want` alone (D6):
-/// - an item whose list, parent and previous sibling are unchanged, above the edit, keeps its
-///   number;
-/// - the first item of a list starts as its origin says (`Origin::start`); the restart beats the
-///   stop rule (G3);
-/// - an added item, and each item a command moves, takes its previous sibling's number plus one,
-///   with that sibling's padding and delimiter; a moved run counts up (E2, E3, E6, G2);
-/// - any other item below the edit takes it while its old number was its old previous sibling's
-///   plus one, and stops the walk where it was not: it and every item past it keep their numbers
-///   (G6, G7);
-/// - a rewritten number keeps the width its leading zeros gave it (G1);
-/// - a number past nine digits opens no item, so no edit is right.
+/// Whether `new` writes the numbers D6 gives the ordered items `want` means, items of `text`.
 pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Result<(), String> {
     let (items, _) = oracle(text);
     let mut lists: HashMap<usize, List> = HashMap::new();
     for meant in placed(text, new, &items, want)? {
         let list = lists.entry(meant.list).or_default();
         let number = walked(&items, &meant, list, || {
-            let start = items
+            let expected = items
                 .iter()
                 .find(|item| item.list == meant.list)
                 .and_then(|item| item.number)
                 .map_or(1, |number| number.value);
             meant
                 .origin
-                .start(text, new, &items[meant.old], &meant, start)
+                .start(text, new, &items[meant.old], &meant, expected)
         });
         list.last = Some((meant.old, number));
         let Some(number) = number else {
@@ -128,35 +114,41 @@ pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Re
     Ok(())
 }
 
-/// The number D6 gives `meant`, `None` for a bullet, as `list`'s walk reaches it; moves the walk
-/// on. `start` is its list's start, when it is the first item.
+/// The number D6 gives `meant`, `None` for a bullet, as `list`'s walk reaches it (G3, G6, G7).
 fn walked(
     items: &[Read],
     meant: &Meant,
     list: &mut List,
-    start: impl FnOnce() -> u64,
+    start: impl FnOnce() -> Start,
 ) -> Option<Number> {
     let item = &items[meant.old];
     let above = previous_sibling(items, meant.old);
     let moved = meant.origin == Origin::Moved;
-    // A moved item takes the kind, padding and delimiter of the list it joins (E2, E6, G2).
+    // A moved item takes the kind, padding and delimiter of the list it joins (P3, E6).
     let model = match list.last {
         Some((_, number)) if moved => number,
         _ => item.number,
     }?;
-    let next = model.renumbered(match list.last {
-        None => start(),
-        Some((_, number)) => number.map_or(1, |number| number.value + 1),
-    });
-    if meant.added || moved {
-        list.walk = Walk::On;
-        return Some(next);
-    }
+    let walks = meant.added || moved;
     let untouched = list.walk == Walk::Off
         && list.last.map(|(old, _)| old) == above
         && meant.origin == Origin::Kept;
-    if list.walk == Walk::Stopped || untouched {
+    if !walks && (list.walk == Walk::Stopped || untouched) {
         return item.number;
+    }
+    let (value, restart) = match list.last {
+        Some((_, number)) => (number.map_or(1, |number| number.value + 1), false),
+        None => match start() {
+            Start::Restart(value) => (value, true),
+            Start::Expected(value) => (value, false),
+        },
+    };
+    list.restarted |= restart;
+    let pad = if list.restarted { 1 } else { model.pad() };
+    let next = model.renumbered(value, pad);
+    if walks {
+        list.walk = Walk::On;
+        return Some(next);
     }
     let in_sequence = above.is_none_or(|above| {
         items[above]
@@ -164,7 +156,7 @@ fn walked(
             .zip(item.number)
             .is_some_and(|(above, item)| item.value == above.value + 1)
     });
-    if list.last.is_none() || in_sequence {
+    if restart || in_sequence {
         list.walk = Walk::On;
         Some(next)
     } else {
