@@ -11,7 +11,7 @@ use crate::structure::FALLBACKS;
 use crate::testing::edited;
 
 /// `case`'s text after `⌫` at its `|`, with `|` at the caret; `None` for the plain key.
-pub(super) fn backspace(case: &str) -> Option<String> {
+pub(in crate::list_edit) fn backspace(case: &str) -> Option<String> {
     let caret = case.find('|').expect("a caret");
     let text = case.replacen('|', "", 1);
     let edit = remove_markup(&text, &parse(&text), ByteOffset::new(caret))?;

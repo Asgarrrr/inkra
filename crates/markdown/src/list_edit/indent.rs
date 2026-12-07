@@ -360,7 +360,7 @@ pub(super) fn rewrite(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 mod refusals;

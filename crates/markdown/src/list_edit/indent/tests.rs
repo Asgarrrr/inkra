@@ -10,10 +10,10 @@ use crate::structure::FALLBACKS;
 use crate::testing::edited;
 use crate::{ItemEdit, Markdown, parse};
 
-pub(super) type Command = fn(&str, &Markdown, Range<ByteOffset>) -> Option<ItemEdit>;
+pub(in crate::list_edit) type Command = fn(&str, &Markdown, Range<ByteOffset>) -> Option<ItemEdit>;
 
 /// `case`'s text after `command`, with `|` at a caret's landing; `None` when no item is touched.
-fn run(command: Command, case: &str) -> Option<String> {
+pub(in crate::list_edit) fn run(command: Command, case: &str) -> Option<String> {
     let start = case.find('|').expect("a caret");
     let text = case.replacen('|', "", 1);
     let end = text.find('|').unwrap_or(start);

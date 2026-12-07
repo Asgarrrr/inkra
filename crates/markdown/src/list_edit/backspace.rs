@@ -218,4 +218,4 @@ mod properties;
 #[cfg(test)]
 mod refusals;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
