@@ -384,6 +384,7 @@ fn g7_a_removed_jump_closes_up_from_the_number_above() {
 }
 
 mod adoption;
+mod consolidated;
 mod hand;
 mod identity;
 mod padding;

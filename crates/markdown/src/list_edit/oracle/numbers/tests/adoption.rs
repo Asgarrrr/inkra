@@ -56,3 +56,16 @@ fn s2_a_list_below_an_adopted_siblings_text_keeps_its_start() {
     assert_eq!(numbered(text, "- a\n- b\n  - c\n  9. d", &want), Ok(()));
     assert!(numbered(text, "- a\n- b\n  - c\n  1. d", &want).is_err());
 }
+
+/// S2, D-d (review B1): the first child list below the run holds the adoption slot, adopted or not.
+/// With a blank line above `5. c` it is not adopted, and `7. d` further down is not adopted either.
+#[test]
+fn s2_no_list_below_a_first_child_list_with_a_blank_line_above_is_adopted() {
+    let text = "- a\n  - b\n\n  5. c\n  # h\n  7. d";
+    let want = outdented_at(text, 1);
+    assert_eq!(
+        numbered(text, "- a\n- b\n\n  5. c\n  # h\n  7. d", &want),
+        Ok(())
+    );
+    assert!(numbered(text, "- a\n- b\n\n  5. c\n  # h\n  1. d", &want).is_err());
+}
