@@ -37,15 +37,6 @@ pub(in crate::list_edit) fn regular(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether no number of `text` has a leading zero.
-pub(in crate::list_edit) fn unpadded(text: &str) -> bool {
-    oracle(text)
-        .0
-        .iter()
-        .filter_map(|item| item.number)
-        .all(|number| !padded(number.value, number.digits))
-}
-
 /// Whether `digits` digits write `value` with a leading zero.
 fn padded(value: u64, digits: usize) -> bool {
     digits > value.to_string().len()

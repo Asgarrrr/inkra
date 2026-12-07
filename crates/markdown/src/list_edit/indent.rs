@@ -7,7 +7,7 @@ use inkra_text::ByteOffset;
 
 use super::check::{Candidate, Place, Who, first_holding};
 use super::plans::Batch;
-use super::renumber::{Pad, Start, count_on, marker_kind, walk};
+use super::renumber::{Start, count_on, marker_kind, walk};
 use super::{Doc, Empty, ItemEdit, Kind, Line};
 use crate::Markdown;
 use crate::items::columns::Indent;
@@ -293,7 +293,6 @@ fn adopt(
             previous: joined.map(Who::Old),
         },
         after: None,
-        pad: Pad::Run,
     };
     walk(doc, start, siblings.end, Some((target, by)), batch);
 }
