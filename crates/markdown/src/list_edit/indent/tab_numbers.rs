@@ -30,6 +30,22 @@ fn tab_on_a_selection_closes_up_below_its_run() {
     tab(&[("1. a\n2. |b\n3. c|\n4. d", "1. a\n   1. b\n   2. c\n2. d")]);
 }
 
+/// Section 3 on two runs: the second joins its list after the item the first left there, with that
+/// item's number and digit count, not the moved child's.
+#[test]
+fn tab_on_two_runs_counts_on_from_the_item_the_second_follows() {
+    tab(&[
+        (
+            "1. a\n   1. a\n   2. a|\n2|. a\n   1. a\n3. a",
+            "1. a\n   1. a\n      1. a\n   2. a\n      1. a\n2. a",
+        ),
+        (
+            "1. a\n   01. a\n   02. a|\n2|. a",
+            "1. a\n   01. a\n       1. a\n   02. a",
+        ),
+    ]);
+}
+
 /// Section 5, a kept sibling walked (P4, G1): its own digit count; a number that narrows keeps its
 /// leading zeros alone, and its held lines and children take D7's shift.
 #[test]

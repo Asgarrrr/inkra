@@ -29,6 +29,18 @@ fn shift_tab_on_a_selection_counts_on_below_its_run() {
     shift_tab(&[("1. a\n   1. |b\n   2. c|\n2. d", "1. a\n2. b\n3. c\n4. d")]);
 }
 
+/// Selections: a second run beside the same parent counts on from the number the first wrote.
+#[test]
+fn shift_tab_on_two_runs_counts_the_second_on_from_the_first() {
+    shift_tab(&[
+        ("1. a\n   1. |b\n   - x|\n2. d", "1. a\n2. b\n3. x\n4. d"),
+        (
+            "1. a\n   1. |b\n\n   1) x|\n2. d",
+            "1. a\n2. b\n\n3. x\n4. d",
+        ),
+    ]);
+}
+
 /// Selections: a touched item that does not move is walked as any sibling (P0a's seeds).
 #[test]
 fn shift_tab_on_a_selection_walks_a_touched_item_that_stays() {
