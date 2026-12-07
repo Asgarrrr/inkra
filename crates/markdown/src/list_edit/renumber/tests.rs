@@ -99,14 +99,15 @@ fn a_restarted_number_whose_value_stays_keeps_its_bytes() {
     );
 }
 
-/// S3 on a join: the joined digit count does not rewrite a value that stays (D-c).
+/// Section 1 on a join: a joining number is written, also when its value stays, at the joined
+/// digit count; the sibling below keeps its bytes.
 #[test]
-fn a_joined_number_whose_value_stays_keeps_its_bytes() {
+fn a_joined_number_whose_value_stays_is_written() {
     check(
         shift_tab,
         &[(
             "- a\n  - b|\n    1. x\n  02. c\n  3. d",
-            "- a\n- b|\n  1. x\n  02. c\n  3. d",
+            "- a\n- b|\n  1. x\n  2. c\n  3. d",
         )],
     );
 }

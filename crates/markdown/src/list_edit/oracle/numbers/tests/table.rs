@@ -131,16 +131,16 @@ fn a_handed_run_counts_on_padded_as_the_run_and_stops_at_a_gap() {
     );
 }
 
-/// Walked: the previous sibling plus one, padded as its own with no restart above, and the stop
-/// rule (D-b, P4).
+/// Walked: the previous sibling plus one, at the digit count of the sibling above, and the stop
+/// rule (D-b, section 5).
 #[test]
-fn a_walked_sibling_counts_on_padded_as_its_own() {
+fn a_walked_sibling_counts_on_at_the_digit_count_of_the_sibling_above() {
     let text = "1. a\n   1. x\n   2. y\n02. b";
     judged(
         text,
         &removed(text, 0),
-        "a\n1. x\n2. y\n03. b",
-        &["a\n1. x\n2. y\n3. b", "a\n1. x\n2. y\n02. b"],
+        "a\n1. x\n2. y\n3. b",
+        &["a\n1. x\n2. y\n03. b", "a\n1. x\n2. y\n02. b"],
     );
     let text = "1. a\n   1. x\n   2. y\n07. b";
     judged(

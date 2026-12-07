@@ -3,7 +3,7 @@
 use super::{Read, oracle, previous_sibling};
 use placed::{Meant, placed};
 use start::{Origin, Start};
-use table::{Above, Answer, Pad, PadFrom, Role};
+use table::{Above, Answer, Role};
 
 mod placed;
 mod start;
@@ -23,7 +23,7 @@ pub(in crate::list_edit) struct Number {
 }
 
 impl Number {
-    /// The width its leading zeros pad it to, `1` with none (P4).
+    /// The width its leading zeros pad it to, `1` with none.
     fn pad(self) -> usize {
         if self.digits > self.value.to_string().len() {
             self.digits
@@ -60,11 +60,10 @@ pub(super) fn number_at(text: &str, at: usize) -> Option<Number> {
     })
 }
 
-/// What the oracle gave an item: its number, its run's padding, and whether a walk goes on below.
+/// What the oracle gave an item: its number, and whether a walk goes on below.
 #[derive(Debug, Clone, Copy)]
 struct Given {
     number: Option<Number>,
-    pad: Pad,
     walks: bool,
 }
 
@@ -158,26 +157,19 @@ impl<'a> Numbering<'a> {
         let answer = Role::of(above, meant.half, meant.origin).answer();
         // A run that joins a list takes the kind and delimiter of the item it joins (P3, E6).
         let model = match (answer, prior) {
-            (
-                Answer::Next {
-                    from: PadFrom::Run, ..
-                },
-                Some(prior),
-            ) if joins => prior.number,
+            (Answer::Next { joined: true, .. }, Some(prior)) if joins => prior.number,
             _ => item.number,
         };
         let Some(model) = model else {
             return Given {
                 number: None,
-                pad: Pad::Own,
                 walks: false,
             };
         };
-        let (value, restart, stops, pad) = match answer {
+        let (value, restart, stops) = match answer {
             Answer::Own => {
                 return Given {
                     number: Some(model),
-                    pad: Pad::Own,
                     walks: false,
                 };
             }
@@ -191,23 +183,15 @@ impl<'a> Numbering<'a> {
                     .origin
                     .start(self.new, &self.parsed, model, meant, expected);
                 match start {
-                    Start::Restart => (1, true, true, Pad::Unpadded),
-                    Start::Expected(value) => (value, false, true, Pad::Own),
+                    Start::Restart => (1, true, true),
+                    Start::Expected(value) => (value, false, true),
                 }
             }
-            Answer::Next { from, stops } => {
+            Answer::Next { stops, .. } => {
                 let value = prior
                     .and_then(|prior| prior.number)
                     .map_or(1, |number| number.value + 1);
-                let pad = match (from, prior) {
-                    (PadFrom::Run, Some(prior)) if joins => {
-                        Pad::Like(prior.number.map_or(1, Number::pad))
-                    }
-                    (PadFrom::Run, Some(prior)) => prior.pad,
-                    (PadFrom::Head, Some(prior)) if prior.pad == Pad::Unpadded => Pad::Unpadded,
-                    _ => Pad::Own,
-                };
-                (value, false, stops, pad)
+                (value, false, stops)
             }
         };
         let in_sequence = previous_sibling(items, meant.old).is_none_or(|above| {
@@ -216,23 +200,24 @@ impl<'a> Numbering<'a> {
                 .zip(item.number)
                 .is_some_and(|(above, item)| item.value == above.value + 1)
         });
+        // Section 5: the digit count of the sibling above, a restart's unpadded, a first item's own.
+        let pad = match prior.and_then(|prior| prior.number) {
+            Some(above) => above.digits,
+            None if restart => 1,
+            None => model.pad(),
+        };
+        let had = previous.is_none_or(|before| {
+            Some(self.placed[before].old) == previous_sibling(items, meant.old)
+        });
         let number = match item.number {
             Some(own) if stops && !restart && !in_sequence => own,
-            // A number whose value stays keeps its bytes; the command writes a moved one (S3).
-            Some(own) if meant.origin != Origin::Moved && own.value == value => own,
-            _ => model.renumbered(
-                value,
-                match pad {
-                    Pad::Own => model.pad(),
-                    Pad::Unpadded => 1,
-                    Pad::Like(width) => width,
-                },
-            ),
+            // A kept value below its old sibling keeps its bytes; a moved one is rewritten (S3).
+            Some(own) if had && meant.origin != Origin::Moved && own.value == value => own,
+            _ => model.renumbered(value, pad),
         };
         let changed = item.number.is_none_or(|own| own.value != number.value);
         Given {
             number: Some(number),
-            pad,
             // A first item whose number stays starts no walk, whatever list it came from (D-b).
             walks: answer != Answer::Start || changed,
         }

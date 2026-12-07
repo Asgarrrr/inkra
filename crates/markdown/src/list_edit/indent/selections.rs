@@ -12,7 +12,7 @@ use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, regular, relaxed, subtree, unpadded,
+    previous_sibling, quotes_kept, regular, relaxed, subtree,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::apply;
@@ -209,21 +209,21 @@ proptest! {
         ..ProptestConfig::with_cases(2000)
     })]
 
-    /// Invariant (i) for `⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    /// Invariant (i) for `⇥`.
     #[test]
-    fn tab_on_a_selection_keeps_an_unpadded_regular_note_regular(
+    fn tab_on_a_selection_keeps_a_regular_note_regular(
         (text, at) in notes::numbered_case()
-            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text)),
+            .prop_filter("regular", |(text, _)| regular(text).is_ok()),
         end: Index,
     ) {
         regular_kept(true, &text, at, end)?;
     }
 
-    /// Invariant (i) for `⇧⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    /// Invariant (i) for `⇧⇥`.
     #[test]
-    fn shift_tab_on_a_selection_keeps_an_unpadded_regular_note_regular(
+    fn shift_tab_on_a_selection_keeps_a_regular_note_regular(
         (text, at) in notes::numbered_case()
-            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text)),
+            .prop_filter("regular", |(text, _)| regular(text).is_ok()),
         end: Index,
     ) {
         regular_kept(false, &text, at, end)?;

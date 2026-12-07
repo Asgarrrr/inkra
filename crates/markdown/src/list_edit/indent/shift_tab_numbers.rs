@@ -53,11 +53,12 @@ fn shift_tab_on_a_selection_walks_a_touched_item_that_stays() {
     ]);
 }
 
-/// Section 5, a kept sibling walked (P4): its own digit count, `9.` to `10.` with D7's shift of its
-/// held line and child list, and a padded number kept as wide.
+/// Section 5, row 2: a walked sibling takes the digit count of the sibling above, at least its
+/// natural count, `9.` to `10.` with D7's shift of its held line and child list.
 #[test]
-fn shift_tab_writes_a_walked_sibling_at_its_own_digit_count() {
+fn shift_tab_writes_a_walked_sibling_at_the_digit_count_of_the_sibling_above() {
     shift_tab(&[
+        ("1. a\n    1. |b\n02. c", "1. a\n2. |b\n3. c"),
         (
             "8. a\n   1. |b\n9. c\n   y\n   - z",
             "8. a\n9. |b\n10. c\n    y\n    - z",
@@ -65,6 +66,38 @@ fn shift_tab_writes_a_walked_sibling_at_its_own_digit_count() {
         (
             "08. a\n    1. |b\n09. c\n    y",
             "08. a\n09. |b\n10. c\n    y",
+        ),
+    ]);
+}
+
+/// Section 5, row 2: an item that joins a list takes the digit count of the sibling above, also
+/// when its value stays.
+#[test]
+fn shift_tab_writes_a_joining_item_at_the_digit_count_of_the_sibling_above() {
+    shift_tab(&[
+        (
+            "- a\n  - |b\n    01. x\n  2. c",
+            "- a\n- |b\n  01. x\n  02. c",
+        ),
+        (
+            "1. a\n   01. a|\n       1. a\n   02. a\n2. a",
+            "1. a\n2. a|\n   1. a\n   2. a\n3. a",
+        ),
+    ]);
+}
+
+/// Section 1: a first item of a list in the result is written only when its value changes; the
+/// sibling below it keeps its bytes with it (row 1), or follows it unpadded (row 3).
+#[test]
+fn shift_tab_writes_a_new_first_item_only_when_its_value_changes() {
+    shift_tab(&[
+        (
+            "- x\n\n  00. |b\n  01. c\n  02. d",
+            "- x\n\n- |b\n  01. c\n  02. d",
+        ),
+        (
+            "- x\n\n  05. |b\n  06. c\n  07. d",
+            "- x\n\n- |b\n  1. c\n  2. d",
         ),
     ]);
 }

@@ -1,5 +1,5 @@
 //! `⇥` and the list its run leaves: the sibling below the run follows the run's previous sibling,
-//! under the stop rule, at its own digit count, with D7's shift. Clause ids are those of
+//! under the stop rule, at the walk's digit count, with D7's shift. Clause ids are those of
 //! `l4/D6-consolidated.md` (list editing spec, D6, D7).
 
 use super::tests::tab;
@@ -46,24 +46,34 @@ fn tab_on_two_runs_counts_on_from_the_item_the_second_follows() {
     ]);
 }
 
-/// Section 5, a kept sibling walked (P4, G1): its own digit count; a number that narrows keeps its
-/// leading zeros alone, and its held lines and children take D7's shift.
+/// Section 5, row 2: a walked sibling takes the digit count of the sibling above, at least its
+/// natural count, and its held lines and children take D7's shift.
 #[test]
-fn tab_writes_a_walked_sibling_at_its_own_digit_count() {
+fn tab_writes_a_walked_sibling_at_the_digit_count_of_the_sibling_above() {
     tab(&[
         (
             "8. a\n9. |b\n10. c\n    y\n    - z",
             "8. a\n   1. |b\n9. c\n   y\n   - z",
         ),
+        ("8. a\n9. |b\n10. c\n11. d", "8. a\n   1. |b\n9. c\n10. d"),
+        ("08. a\n09. |b\n10. c", "08. a\n    1. |b\n09. c"),
+        ("098. a\n099. |b\n100. c", "098. a\n     1. |b\n099. c"),
         ("008. a\n009. |b\n010. c", "008. a\n     1. |b\n009. c"),
         ("01. a\n02. |b\n03. c", "01. a\n    1. |b\n02. c"),
     ]);
 }
 
-/// Section 5, a value that does not change (S3): its own bytes.
+/// Section 5, rows 1 and 2: a value that stays keeps its bytes below the sibling it had; below
+/// another, it takes that sibling's digit count.
 #[test]
-fn tab_keeps_the_bytes_of_a_walked_number_whose_value_stays() {
-    tab(&[("1. a\n1. |b\n02. c", "1. a\n   1. |b\n02. c")]);
+fn tab_keeps_the_bytes_of_a_walked_number_whose_value_stays_below_the_sibling_it_had() {
+    tab(&[("1. a\n1. |b\n02. c\n03. d", "1. a\n   1. |b\n2. c\n03. d")]);
+}
+
+/// Section 5, row 3: a restart writes `1` unpadded, and the run it heads `2`, `3`.
+#[test]
+fn tab_writes_a_restart_and_the_run_it_heads_unpadded() {
+    tab(&[("01. a\n02. |b\n03. c|", "01. a\n    1. b\n    2. c")]);
 }
 
 /// Section 5, a moved run that joins a list (E2): the joined digit count; the list it leaves

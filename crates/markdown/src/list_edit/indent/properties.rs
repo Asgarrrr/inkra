@@ -11,7 +11,7 @@ use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Read, blocks, caret_item, empty_above_blank, holders_kept, indented, is_fallback_line,
     kinds_kept, numbered, oracle, outdented, parent, previous_sibling, quotes_kept, regular,
-    relaxed, subtree, text_starts, unpadded,
+    relaxed, subtree, text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
@@ -215,14 +215,18 @@ pub(super) fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<Vec<Rea
     structure(text, at, edit, want)
 }
 
-/// P2: on a bullet list, `⇥` then `⇧⇥` gives the text back.
-fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
+/// `⇥` at `at`, then `⇧⇥` at the caret it lands at: the text between and the text after, `None`
+/// for a `⇧⇥` that leaves no edit to apply; nothing where `⇥` commits nothing.
+fn there_and_back(
+    text: &str,
+    at: usize,
+) -> Result<Option<(String, Option<String>)>, TestCaseError> {
     let line = line_start(text, at);
     if is_blank(text, line) {
-        return Ok(());
+        return Ok(None);
     }
     let Some(ItemEdit::Edit(edit)) = indent_items(text, &parse(text), caret(at)) else {
-        return Ok(());
+        return Ok(None);
     };
     let (indented, landed) = edited(text, &edit);
     // Read as no item, the transient item leaves the lines below it at the columns `⇥` gave them:
@@ -248,14 +252,40 @@ fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
         Some(ItemEdit::Nothing) => Some(indented.clone()),
         None => None,
     };
-    prop_assert_eq!(
-        back.as_deref(),
-        Some(text),
-        "{:?} at {} gave {:?}",
-        text,
-        at,
-        indented
-    );
+    Ok(Some((indented, back)))
+}
+
+/// P2: on a bullet list, `⇥` then `⇧⇥` gives the text back.
+fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
+    if let Some((indented, back)) = there_and_back(text, at)? {
+        prop_assert_eq!(
+            back.as_deref(),
+            Some(text),
+            "{:?} at {} gave {:?}",
+            text,
+            at,
+            indented
+        );
+    }
+    Ok(())
+}
+
+/// P2 on a regular note: `⇥` then `⇧⇥` gives each line back past its lead bytes, as P1 compares
+/// (Q16): a walk's width shift moves the lines an item holds.
+fn ordered_round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
+    if let Some((indented, back)) = there_and_back(text, at)? {
+        let past_lead = |line: &str| line.trim_start_matches([' ', '\t', '>']).to_owned();
+        let lines = |text: &str| text.split('\n').map(past_lead).collect::<Vec<_>>();
+        prop_assert_eq!(
+            back.as_deref().map(lines),
+            Some(lines(text)),
+            "{:?} at {} gave {:?}, then {:?}",
+            text,
+            at,
+            indented,
+            back
+        );
+    }
     Ok(())
 }
 
@@ -323,20 +353,35 @@ proptest! {
         ..ProptestConfig::with_cases(2000)
     })]
 
-    /// Invariant (i) for `⇧⇥`, on notes with no zero-padded number: the padded case waits for Q16.
     #[test]
-    fn shift_tab_keeps_an_unpadded_regular_note_regular(
+    fn tab_then_shift_tab_gives_a_regular_note_back(
+        (text, at) in notes::numbered_case().prop_filter("regular", |(text, _)| regular(text).is_ok())
+    ) {
+        ordered_round_trip(&text, at)?;
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 65536,
+        max_local_rejects: 65536,
+        ..ProptestConfig::with_cases(2000)
+    })]
+
+    /// Invariant (i) for `⇧⇥`.
+    #[test]
+    fn shift_tab_keeps_a_regular_note_regular(
         (text, at) in notes::numbered_case()
-            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text))
+            .prop_filter("regular", |(text, _)| regular(text).is_ok())
     ) {
         stays_regular(outdent_items, &text, caret(at))?;
     }
 
-    /// Invariant (i) for `⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    /// Invariant (i) for `⇥`.
     #[test]
-    fn tab_keeps_an_unpadded_regular_note_regular(
+    fn tab_keeps_a_regular_note_regular(
         (text, at) in notes::numbered_case()
-            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text))
+            .prop_filter("regular", |(text, _)| regular(text).is_ok())
     ) {
         stays_regular(indent_items, &text, caret(at))?;
     }

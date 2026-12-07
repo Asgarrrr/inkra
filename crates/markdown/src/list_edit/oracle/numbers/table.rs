@@ -1,5 +1,5 @@
-//! The item table: per role in the result, where the number comes from, how it pads, and whether
-//! the stop rule holds (`l4/D6-consolidated.md`, sections 2 to 5; clause ids from its history).
+//! The item table: per role in the result, where the number comes from and whether the stop rule
+//! holds (`l4/D6-consolidated.md`, sections 2 to 4; clause ids from its history).
 
 use super::placed::Half;
 use super::start::Origin;
@@ -33,37 +33,17 @@ pub(super) struct Above {
     pub(super) reached: bool,
 }
 
-/// Where a counted item's padding comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PadFrom {
-    /// Its own leading zeros (P1).
-    Own,
-    /// Its run: the width of the sibling it joins, else the run's (P2, P3, D-c).
-    Run,
-    /// The walk's head: unpadded below a restart, its own else; a join's width stops here (P2, P4).
-    Head,
-}
-
-/// A run's padding, set by the item that opens or joins it and inherited by its later items.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Pad {
-    /// The item's own leading zeros.
-    Own,
-    Unpadded,
-    /// The width of the sibling joined.
-    Like(usize),
-}
-
 /// An item's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Answer {
     /// Its own number, bytes and all; no walk goes on below it.
     Own,
-    /// Its origin's start rule: unpadded on a restart, its own padding else, under the stop rule,
-    /// which a restart passes. A walk goes on below it when its number changes.
+    /// Its origin's start rule, under the stop rule, which a restart passes. A walk goes on below it
+    /// when its number changes.
     Start,
-    /// The previous sibling's number plus one, padded `from`, under the stop rule when `stops`.
-    Next { from: PadFrom, stops: bool },
+    /// The previous sibling's number plus one, under the stop rule when `stops`; with `joined`, in
+    /// the kind and delimiter of a sibling of another old list it follows (P3, E6).
+    Next { joined: bool, stops: bool },
 }
 
 impl Role {
@@ -87,19 +67,19 @@ impl Role {
             Self::First => Answer::Start,
             Self::Upper | Self::Untouched => Answer::Own,
             Self::Lower => Answer::Next {
-                from: PadFrom::Own,
+                joined: false,
                 stops: false,
             },
             Self::Moved | Self::Joining => Answer::Next {
-                from: PadFrom::Run,
+                joined: true,
                 stops: false,
             },
             Self::Adopted | Self::HandedOver => Answer::Next {
-                from: PadFrom::Run,
+                joined: true,
                 stops: true,
             },
             Self::Walked => Answer::Next {
-                from: PadFrom::Head,
+                joined: false,
                 stops: true,
             },
         }
