@@ -101,7 +101,7 @@ pub(super) fn placed(
             meant[at].half = Some(if upper { Half::Upper } else { Half::Lower });
         }
     }
-    // Each meant ancestor of the item at hand, outermost first, with the old list it adopts (S2).
+    // Each meant ancestor of the item at hand, outermost first, with its adoption slot (S2).
     let mut open: Vec<(Meant, Option<usize>)> = Vec::new();
     for meant in &mut meant {
         while open
@@ -110,20 +110,11 @@ pub(super) fn placed(
         {
             open.pop();
         }
-        let mut holder = open
+        let holder = open
             .last_mut()
-            .filter(|(above, _)| above.depth + 1 == meant.depth);
-        meant.origin = Origin::of(
-            text,
-            items,
-            meant,
-            holder.as_ref().map(|(above, _)| (above.old, above.rewrote)),
-            holder.as_ref().and_then(|(_, adopts)| *adopts),
-            |old| olds.contains(&old),
-        );
-        if let Some((_, adopts)) = holder.as_mut().filter(|_| meant.origin == Origin::Adopted) {
-            adopts.get_or_insert(items[meant.old].list);
-        }
+            .filter(|(above, _)| above.depth + 1 == meant.depth)
+            .map(|(above, slot)| (above.old, above.rewrote, slot));
+        meant.origin = Origin::of(text, items, meant, holder, |old| olds.contains(&old));
         open.push((*meant, None));
     }
     Ok(meant)

@@ -25,31 +25,35 @@ pub(super) enum Start {
 }
 
 impl Origin {
-    /// Where `meant`, an item of `text`, comes from. `holder` is its meant parent's old index and
-    /// whether the edit rewrote that parent's line; `adopts` is the old list that parent adopted
-    /// first; `kept` tells whether an old item stays.
+    /// Where `meant`, an item of `text`, comes from. `holder` is its meant parent's old index,
+    /// whether the edit rewrote that parent's line, and that parent's adoption slot: the first old
+    /// list that came under it; `kept` tells whether an old item stays.
     pub(super) fn of(
         text: &str,
         items: &[Read],
         meant: &Meant,
-        holder: Option<(usize, bool)>,
-        adopts: Option<usize>,
+        holder: Option<(usize, bool, &mut Option<usize>)>,
         kept: impl Fn(usize) -> bool,
     ) -> Self {
         let item = &items[meant.old];
         let old_parent = parent(items, meant.old);
+        let holds = holder.as_ref().map(|&(old, rewrote, _)| (old, rewrote));
         if meant.added {
             Self::Kept
         } else if meant.list != item.list && meant.depth != item.depth {
             Self::Moved
-        } else if holder == old_parent.map(|old| (old, false)) && meant.list == item.list {
+        } else if holds == old_parent.map(|old| (old, false)) && meant.list == item.list {
             Self::Kept
         } else if old_parent.is_some_and(|old| !kept(old)) {
             Self::HandedOver
-        } else if adopts.is_some_and(|list| list != item.list)
-            || holder.is_some_and(|(holder, _)| !adoptable(text, items, holder, item))
-        {
-            Self::Kept
+        } else if let Some((holder, _, slot)) = holder {
+            // The first list to come under the holder takes the slot, adopted or not (S2, D-d).
+            let first = *slot.get_or_insert(item.list) == item.list;
+            if first && adoptable(text, items, holder, item) {
+                Self::Adopted
+            } else {
+                Self::Kept
+            }
         } else {
             Self::Adopted
         }
