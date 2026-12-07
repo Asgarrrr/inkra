@@ -7,11 +7,12 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
+use super::properties::{stays_regular, unpadded};
 use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, relaxed, subtree,
+    previous_sibling, quotes_kept, regular, relaxed, subtree,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::apply;
@@ -167,6 +168,14 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
     quotes_kept(text, &edit, &new).map_err(TestCaseError::fail)
 }
 
+/// Invariant (i) on a selection over several lines.
+fn regular_kept(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+    let end = at + end.index(text.len() - at + 1);
+    prop_assume!(lines(text, at, end).len() > 1);
+    let command = if indent { indent_items } else { outdent_items };
+    stays_regular(command, text, ByteOffset::new(at)..ByteOffset::new(end))
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 16384,
@@ -185,5 +194,31 @@ proptest! {
         end: Index,
     ) {
         check(false, &text, at, end)?;
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 65536,
+        max_local_rejects: 65536,
+        ..ProptestConfig::with_cases(2000)
+    })]
+
+    /// Invariant (i) for `⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    #[test]
+    fn tab_on_a_selection_keeps_an_unpadded_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text)),
+        end: Index,
+    ) {
+        regular_kept(true, &text, at, end)?;
+    }
+
+    #[test]
+    fn shift_tab_on_a_selection_keeps_a_regular_note_regular(
+        (text, at) in notes::numbered_case().prop_filter("regular", |(text, _)| regular(text).is_ok()),
+        end: Index,
+    ) {
+        regular_kept(false, &text, at, end)?;
     }
 }

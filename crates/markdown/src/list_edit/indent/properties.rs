@@ -103,14 +103,28 @@ fn commits_what_it_means(
     Ok(())
 }
 
-/// Invariant (i): on a note whose ordered lists are all in sequence, what `command` commits at
-/// `at` leaves every ordered list in sequence.
-fn stays_regular(command: Command, text: &str, at: usize) -> Result<(), TestCaseError> {
-    if let Some(edit) = committed(command, text, at) {
+/// Invariant (i): on a note whose ordered lists are all in sequence, what `command` commits on
+/// `selection` leaves every ordered list in sequence.
+pub(super) fn stays_regular(
+    command: Command,
+    text: &str,
+    selection: Range<ByteOffset>,
+) -> Result<(), TestCaseError> {
+    if let Some(ItemEdit::Edit(edit)) = command(text, &parse(text), selection.clone()) {
         let new = apply(text, &edit.hunks);
-        regular(&new).map_err(|error| TestCaseError::fail(format!("{text:?} at {at}: {error}")))?;
+        regular(&new)
+            .map_err(|error| TestCaseError::fail(format!("{text:?} at {selection:?}: {error}")))?;
     }
     Ok(())
+}
+
+/// Whether no number of `text` has a leading zero.
+pub(super) fn unpadded(text: &str) -> bool {
+    oracle(text)
+        .0
+        .iter()
+        .filter_map(|item| item.number.as_ref())
+        .all(|number| number.digits == number.value.to_string().len())
 }
 
 /// `⇥` makes the caret item a child of its previous sibling, with its descendants.
@@ -409,7 +423,15 @@ proptest! {
     fn shift_tab_keeps_a_regular_note_regular(
         (text, at) in notes::numbered_case().prop_filter("regular", |(text, _)| regular(text).is_ok())
     ) {
-        stays_regular(outdent_items, &text, at)?;
+        stays_regular(outdent_items, &text, caret(at))?;
     }
 
+    /// Invariant (i) for `⇥`, on notes with no zero-padded number: the padded case waits for Q16.
+    #[test]
+    fn tab_keeps_an_unpadded_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular, unpadded", |(text, _)| regular(text).is_ok() && unpadded(text))
+    ) {
+        stays_regular(indent_items, &text, caret(at))?;
+    }
 }
