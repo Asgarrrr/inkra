@@ -1,9 +1,9 @@
-//! D6 as the oracle states it (list editing spec, D4 to D6; `l4/D6-decisions.md`, cited by id).
+//! D6 as the oracle states it (list editing spec, D4 to D6; `l4/D6-consolidated.md`).
 
 use super::{Read, oracle, previous_sibling};
 use placed::{Meant, placed};
 use start::{Origin, Start};
-use table::{Pad, Padding, Role, Value};
+use table::{Above, Answer, Pad, PadFrom, Role};
 
 mod placed;
 mod start;
@@ -72,10 +72,10 @@ struct Given {
 pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Result<(), String> {
     let (items, _) = oracle(text);
     let placed = placed(text, new, &items, want)?;
-    let walk = Walk::new(new, &items, &placed);
+    let numbering = Numbering::new(new, &items, &placed);
     let mut given: Vec<Given> = Vec::with_capacity(placed.len());
     for (at, meant) in placed.iter().enumerate() {
-        let item = walk.give(at, &given);
+        let item = numbering.give(at, &given);
         given.push(item);
         let Some(number) = item.number else {
             continue;
@@ -97,8 +97,8 @@ pub(in crate::list_edit) fn numbered(text: &str, new: &str, want: &[Read]) -> Re
     Ok(())
 }
 
-/// The result as the walk reads it.
-struct Walk<'a> {
+/// The result as the numbering reads it.
+struct Numbering<'a> {
     new: &'a str,
     items: &'a [Read],
     placed: &'a [Meant],
@@ -109,7 +109,7 @@ struct Walk<'a> {
     left: Vec<bool>,
 }
 
-impl<'a> Walk<'a> {
+impl<'a> Numbering<'a> {
     fn new(new: &'a str, items: &'a [Read], placed: &'a [Meant]) -> Self {
         let parsed = oracle(new).0;
         let lists = placed
@@ -154,11 +154,16 @@ impl<'a> Walk<'a> {
             || (0..meant.old).any(|old| {
                 items[old].list == item.list && items[old].number.is_some() && self.left[old]
             });
-        let role = Role::of(previous.is_none(), meant.half, meant.origin, joins, reached);
-        let answer = role.answer();
+        let above = previous.map(|_| Above { joins, reached });
+        let answer = Role::of(above, meant.half, meant.origin).answer();
         // A run that joins a list takes the kind and delimiter of the item it joins (P3, E6).
-        let model = match prior {
-            Some(prior) if joins && answer.padding == Padding::Run => prior.number,
+        let model = match (answer, prior) {
+            (
+                Answer::Next {
+                    from: PadFrom::Run, ..
+                },
+                Some(prior),
+            ) if joins => prior.number,
             _ => item.number,
         };
         let Some(model) = model else {
@@ -168,15 +173,15 @@ impl<'a> Walk<'a> {
                 walks: false,
             };
         };
-        let (value, restart) = match answer.value {
-            Value::Own => (model.value, false),
-            Value::Next => (
-                prior
-                    .and_then(|prior| prior.number)
-                    .map_or(1, |number| number.value + 1),
-                false,
-            ),
-            Value::Start => {
+        let (value, restart, stops, pad) = match answer {
+            Answer::Own => {
+                return Given {
+                    number: Some(model),
+                    pad: Pad::Own,
+                    walks: false,
+                };
+            }
+            Answer::Start => {
                 let expected = items
                     .iter()
                     .find(|other| other.list == meant.list)
@@ -186,17 +191,24 @@ impl<'a> Walk<'a> {
                     .origin
                     .start(self.new, &self.parsed, model, meant, expected);
                 match start {
-                    Start::Restart => (1, true),
-                    Start::Expected(value) => (value, false),
+                    Start::Restart => (1, true, true, Pad::Unpadded),
+                    Start::Expected(value) => (value, false, true, Pad::Own),
                 }
             }
-        };
-        let pad = match (answer.padding, prior) {
-            (Padding::Start, _) if restart => Pad::Unpadded,
-            (Padding::Run, Some(prior)) if joins => Pad::Like(prior.number.map_or(1, Number::pad)),
-            (Padding::Run, Some(prior)) => prior.pad,
-            (Padding::Walk, Some(prior)) if prior.pad == Pad::Unpadded => Pad::Unpadded,
-            _ => Pad::Own,
+            Answer::Next { from, stops } => {
+                let value = prior
+                    .and_then(|prior| prior.number)
+                    .map_or(1, |number| number.value + 1);
+                let pad = match (from, prior) {
+                    (PadFrom::Run, Some(prior)) if joins => {
+                        Pad::Like(prior.number.map_or(1, Number::pad))
+                    }
+                    (PadFrom::Run, Some(prior)) => prior.pad,
+                    (PadFrom::Head, Some(prior)) if prior.pad == Pad::Unpadded => Pad::Unpadded,
+                    _ => Pad::Own,
+                };
+                (value, false, stops, pad)
+            }
         };
         let in_sequence = previous_sibling(items, meant.old).is_none_or(|above| {
             items[above]
@@ -205,7 +217,7 @@ impl<'a> Walk<'a> {
                 .is_some_and(|(above, item)| item.value == above.value + 1)
         });
         let number = match item.number {
-            Some(own) if answer.stops && !restart && !in_sequence => own,
+            Some(own) if stops && !restart && !in_sequence => own,
             // A number whose value stays keeps its bytes; the command writes a moved one (S3).
             Some(own) if meant.origin != Origin::Moved && own.value == value => own,
             _ => model.renumbered(
@@ -221,12 +233,8 @@ impl<'a> Walk<'a> {
         Given {
             number: Some(number),
             pad,
-            // A first item whose number stays starts no walk, whatever list it came from.
-            walks: match role {
-                Role::Upper | Role::Untouched => false,
-                Role::First => changed,
-                _ => true,
-            },
+            // A first item whose number stays starts no walk, whatever list it came from (D-b).
+            walks: answer != Answer::Start || changed,
         }
     }
 }

@@ -73,8 +73,7 @@ impl Origin {
             Self::Kept => own.renumbered(expected, own.pad()),
             _ => own,
         };
-        // The question is of a filled item; a handed-over one reads as written, so D5's bare marker
-        // keeps its number.
+        // A handed-over item is asked as written, so a bare one keeps its number (D5).
         let filled = self == Self::Kept;
         let opens = |number| opens(new, parsed, meant.marker, number, filled);
         let restarts = match self {

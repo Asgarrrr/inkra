@@ -1,5 +1,5 @@
-//! One test per row of the item table (`numbers/table.rs`): each case turns on its row's value,
-//! padding and stop cells, so a wrong cell fails by the row's name.
+//! One test per row of the item table (`numbers/table.rs`): each case turns on every part of its
+//! row's answer that shows in an output, so a wrong answer fails by the row's name.
 
 use super::{added, indented_run, numbered, outdented_at, removed};
 use crate::list_edit::oracle::Read;
@@ -15,7 +15,7 @@ fn judged(text: &str, want: &[Read], new: &str, wrong: &[&str]) {
     }
 }
 
-/// Upper: its own number, past the stop rule (S4).
+/// Upper: its own number (S4).
 #[test]
 fn the_upper_half_keeps_its_own_number() {
     let text = "1. a\n5. b";
@@ -131,7 +131,8 @@ fn a_handed_run_counts_on_padded_as_the_run_and_stops_at_a_gap() {
     );
 }
 
-/// Walked: the previous sibling plus one, padded as its own, and the stop rule (D-b, P4).
+/// Walked: the previous sibling plus one, padded as its own with no restart above, and the stop
+/// rule (D-b, P4).
 #[test]
 fn a_walked_sibling_counts_on_padded_as_its_own() {
     let text = "1. a\n   1. x\n   2. y\n02. b";

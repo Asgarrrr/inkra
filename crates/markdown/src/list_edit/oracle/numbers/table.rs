@@ -1,5 +1,5 @@
-//! The item table: per role in the result, where the number's value comes from, how it pads, and
-//! whether the stop rule holds (`l4/D6-decisions.md`, cited by id).
+//! The item table: per role in the result, where the number comes from, how it pads, and whether
+//! the stop rule holds (`l4/D6-consolidated.md`, sections 2 to 5; clause ids from its history).
 
 use super::placed::Half;
 use super::start::Origin;
@@ -24,24 +24,24 @@ pub(super) enum Role {
     Untouched,
 }
 
-/// Where an item's value comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Value {
-    Own,
-    /// The start rule of its origin (`start.rs`).
-    Start,
-    /// The previous sibling's plus one.
-    Next,
+/// What stands above an item in its list of the result.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Above {
+    /// It is of another old list than the item.
+    pub(super) joins: bool,
+    /// A walk reaches the item, from it or from an edit above in the item's old list.
+    pub(super) reached: bool,
 }
 
-/// How an item pads: as its own number (P4), as its start (P2), as its run (P3, D-c), or as the
-/// walk it is in: unpadded below a restart, its own else; a join's width does not pass (P2, P4).
+/// Where a counted item's padding comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Padding {
+pub(super) enum PadFrom {
+    /// Its own leading zeros (P1).
     Own,
-    Start,
+    /// Its run: the width of the sibling it joins, else the run's (P2, P3, D-c).
     Run,
-    Walk,
+    /// The walk's head: unpadded below a restart, its own else; a join's width stops here (P2, P4).
+    Head,
 }
 
 /// A run's padding, set by the item that opens or joins it and inherited by its later items.
@@ -54,51 +54,54 @@ pub(super) enum Pad {
     Like(usize),
 }
 
-/// An item's three answers.
+/// An item's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Answer {
-    pub(super) value: Value,
-    pub(super) padding: Padding,
-    /// A number out of sequence before the edit stays, but past a restart (G3, G6).
-    pub(super) stops: bool,
+pub(super) enum Answer {
+    /// Its own number, bytes and all; no walk goes on below it.
+    Own,
+    /// Its origin's start rule: unpadded on a restart, its own padding else, under the stop rule,
+    /// which a restart passes. A walk goes on below it when its number changes.
+    Start,
+    /// The previous sibling's number plus one, padded `from`, under the stop rule when `stops`.
+    Next { from: PadFrom, stops: bool },
 }
 
 impl Role {
-    /// The role of an item `first` in its list, of `half` and `origin`, that `joins` a list of
-    /// another old list or is `reached` by a walk.
-    pub(super) fn of(
-        first: bool,
-        half: Option<Half>,
-        origin: Origin,
-        joins: bool,
-        reached: bool,
-    ) -> Self {
-        match (half, origin) {
-            _ if first => Self::First,
-            (Some(Half::Upper), _) => Self::Upper,
-            (Some(Half::Lower), _) => Self::Lower,
-            (None, Origin::Moved) => Self::Moved,
-            (None, Origin::Adopted) if joins => Self::Joining,
-            (None, Origin::Adopted) => Self::Adopted,
-            (None, Origin::HandedOver) => Self::HandedOver,
-            (None, Origin::Kept) if reached => Self::Walked,
-            (None, Origin::Kept) => Self::Untouched,
+    /// The role of an item of `half` and `origin`, with `above` it in its list, if anything.
+    pub(super) fn of(above: Option<Above>, half: Option<Half>, origin: Origin) -> Self {
+        match (above, half, origin) {
+            (None, _, _) => Self::First,
+            (Some(_), Some(Half::Upper), _) => Self::Upper,
+            (Some(_), Some(Half::Lower), _) => Self::Lower,
+            (Some(_), None, Origin::Moved) => Self::Moved,
+            (Some(Above { joins: true, .. }), None, Origin::Adopted) => Self::Joining,
+            (Some(_), None, Origin::Adopted) => Self::Adopted,
+            (Some(_), None, Origin::HandedOver) => Self::HandedOver,
+            (Some(Above { reached: true, .. }), None, Origin::Kept) => Self::Walked,
+            (Some(_), None, Origin::Kept) => Self::Untouched,
         }
     }
 
     pub(super) const fn answer(self) -> Answer {
-        let (value, padding, stops) = match self {
-            Self::First => (Value::Start, Padding::Start, true),
-            Self::Upper | Self::Untouched => (Value::Own, Padding::Own, false),
-            Self::Lower => (Value::Next, Padding::Own, false),
-            Self::Moved | Self::Joining => (Value::Next, Padding::Run, false),
-            Self::Adopted | Self::HandedOver => (Value::Next, Padding::Run, true),
-            Self::Walked => (Value::Next, Padding::Walk, true),
-        };
-        Answer {
-            value,
-            padding,
-            stops,
+        match self {
+            Self::First => Answer::Start,
+            Self::Upper | Self::Untouched => Answer::Own,
+            Self::Lower => Answer::Next {
+                from: PadFrom::Own,
+                stops: false,
+            },
+            Self::Moved | Self::Joining => Answer::Next {
+                from: PadFrom::Run,
+                stops: false,
+            },
+            Self::Adopted | Self::HandedOver => Answer::Next {
+                from: PadFrom::Run,
+                stops: true,
+            },
+            Self::Walked => Answer::Next {
+                from: PadFrom::Head,
+                stops: true,
+            },
         }
     }
 }
