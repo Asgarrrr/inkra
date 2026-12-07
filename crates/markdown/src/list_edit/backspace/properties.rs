@@ -237,9 +237,18 @@ fn a_held_line_under_a_deeper_paragraph_takes_the_blank_line() {
     committed(text, 12, &edit).unwrap();
 }
 
-/// The soaks' unnamed refusals: with the empty item gone, the indented code above it and below it
-/// would join. `⌫` refuses, P0a accepts a candidate it judged, and no known limit names it. The
-/// next lane names them.
+/// A soak's unnamed refusal: `⌫` at `at` refuses, P0a accepts a candidate it judged, and no known
+/// limit names it. The next lane names it.
+fn unnamed_refusal(text: &str, at: usize) {
+    let (edit, judged) = judging(|| backspace_at(text, at));
+    assert!(edit.is_none(), "{text:?} at {at}");
+    let accepted = judged.iter().any(|edit| committed(text, at, edit).is_ok());
+    assert!(accepted, "{text:?} at {at}");
+    let limit = known_limit(text, at, Key::Backspace);
+    assert_eq!(limit, None, "{text:?} at {at}");
+}
+
+/// With the empty item gone, the indented code above it and below it would join.
 #[test]
 fn unnamed_refusal_backspace_joins_indented_code_around_an_empty_item() {
     for (text, at) in [
@@ -248,17 +257,18 @@ fn unnamed_refusal_backspace_joins_indented_code_around_an_empty_item() {
             11,
         ),
         ("- a\n123) \n    x\n- \n\n    x", 18),
+        ("10. \n\n    a\n10. \n\n    ```\n    x\n    ```", 16),
+        ("-     x\n  123) \n      x\n- > q\n  >\n  > r", 15),
+        ("- > q\n  >\n  > r\n-     x\n  123) \n      x", 31),
     ] {
-        let (edit, judged) = judging(|| backspace_at(text, at));
-        assert!(edit.is_none(), "{text:?} at {at}");
-        let accepted = judged.iter().any(|edit| committed(text, at, edit).is_ok());
-        assert!(accepted, "{text:?} at {at}");
-        assert_eq!(
-            known_limit(text, at, Key::Backspace),
-            None,
-            "{text:?} at {at}"
-        );
+        unnamed_refusal(text, at);
     }
+}
+
+/// With the empty `- ` gone, the empty `* ` of another list lands right under `a`'s paragraph.
+#[test]
+fn unnamed_refusal_backspace_leaves_another_lists_empty_item_under_text() {
+    unnamed_refusal("- a\n  - \n  * \n  a", 8);
 }
 
 /// P0a judges the caret's text, which `⌫` keeps: `b c` may not turn into a lazy line of `1.`, and

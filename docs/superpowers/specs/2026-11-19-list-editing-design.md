@@ -1466,9 +1466,12 @@ frozen L3 branch's `notes.rs`, extended).
   property, finds unnamed refusals at about one case in a million, each on the safe side: the key
   refuses, P0a accepts a candidate it judged, and no cause holds. Each is pinned by its input in an
   `unnamed_refusal_` test, and the next lane owns them (L3', round 14):
-  - `⌫`, `    x\n123) |\n    x\n- > q\n  >\n  > r…` and `- a\n123) \n    x\n- |\n\n    x`: with the
-    empty item gone, the indented code above and below it would join. `IndentedCodeJoins` reads
-    only an item that holds the code;
+  - `⌫`, `    x\n123) |\n    x\n- > q\n  >\n  > r…`, `- a\n123) \n    x\n- |\n\n    x`,
+    `10. \n\n    a\n10. |\n\n    ```\n    x\n    ```` and `-     x\n  123) |\n      x\n- > q…`: with
+    the empty item gone, the indented code above and below it would join. `IndentedCodeJoins`
+    reads only an item that holds the code;
+  - `⌫`, `- a\n  - |\n  * \n  a`: with the empty `- ` gone, the empty `* ` of another list lands
+    right under `a`'s paragraph;
   - `⇧⇥`, `-     x\n|  123) [ ] a\n\n           x\n      x`: the outdent would join the two
     indented code blocks. The lane's base refuses it unnamed too.
 
