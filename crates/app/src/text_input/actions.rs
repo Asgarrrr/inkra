@@ -2,8 +2,9 @@
 
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 use inkra_editor::{EditorState, LogicalMovement};
+use inkra_text::{Bias, Buffer, ByteOffset, Diff};
 
-use super::InputHost;
+use super::{InputHost, Markup};
 
 actions!(
     text_input,
@@ -25,9 +26,7 @@ actions!(
 /// Every shared handler, on the host's root div. A host adds its own after.
 pub(crate) fn on_actions<V: InputHost>(div: Div, cx: &mut Context<V>) -> Div {
     div.on_action(cx.listener(|view: &mut V, _: &Backspace, window, cx| {
-        view.edit_buffer(window, cx, |state, buffer, now| {
-            state.backspace(buffer, now);
-        });
+        backspace(view, window, cx);
     }))
     .on_action(cx.listener(|view: &mut V, _: &Delete, window, cx| {
         view.edit_buffer(window, cx, |state, buffer, now| {
@@ -61,6 +60,27 @@ pub(crate) fn on_actions<V: InputHost>(div: Div, cx: &mut Context<V>) -> Div {
     .on_action(cx.listener(|view: &mut V, _: &SelectAll, window, cx| {
         view.move_cursor(window, cx, EditorState::select_all);
     }))
+}
+
+/// The host's list edit when it has one, else a grapheme (list editing spec, D5). A stale parse
+/// takes no lease, as `newline` does (D9).
+pub(crate) fn backspace<V: InputHost>(view: &mut V, window: &mut Window, cx: &mut Context<V>) {
+    match view.backspace_markup(cx) {
+        Markup::Plain => view.edit_buffer(window, cx, |state, buffer, now| {
+            state.backspace(buffer, now);
+        }),
+        Markup::Stale => {}
+        Markup::Edit { diff, caret } => view.edit_buffer(window, cx, |state, buffer, _| {
+            land(state, buffer, &diff, caret);
+        }),
+    }
+}
+
+/// A list edit's `diff` as one step, then its `caret`, an offset before the diff (D9).
+pub(crate) fn land(state: &mut EditorState, buffer: &mut Buffer, diff: &Diff, caret: ByteOffset) {
+    if state.apply_diff(buffer, diff) {
+        state.move_to(buffer, diff.map(caret, Bias::Right), false);
+    }
 }
 
 fn move_by<V: InputHost>(

@@ -32,6 +32,7 @@ mod gutter;
 mod hanging;
 mod headings;
 mod inline_marker;
+mod list_backspace;
 mod list_enter;
 mod list_indent;
 mod list_slots;

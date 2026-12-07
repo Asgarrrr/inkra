@@ -10,9 +10,9 @@ use super::{indent_items, outdent_items};
 use crate::list_edit::check::judging;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
-    Key, Read, blocks, caret_item, containers, empty_above_blank, indented, is_fallback_line,
-    kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, read_in,
-    relaxed,
+    Key, Read, blocks, caret_item, empty_above_blank, holders_kept, indented, is_fallback_line,
+    kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, relaxed,
+    text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
@@ -80,59 +80,6 @@ fn structure(
     holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
 }
 
-/// Every kept non-blank line but the caret's keeps its quotes, and is held by as many items as its
-/// innermost holder is meant deep, plus one; a fallback line in either text may open an item or
-/// not, and an item meant on a line that reads a fallback in `new` holds nothing (R2, D8).
-fn holders_kept(
-    text: &str,
-    at: usize,
-    edit: &ListEdit,
-    new: &str,
-    want: &[Read],
-) -> Result<(), String> {
-    let (items, _) = oracle(text);
-    let (new_items, _) = oracle(new);
-    let (old_blocks, new_blocks) = (blocks(text), blocks(new));
-    let read = read_in(edit, new, want);
-    let caret_line = line_start(text, at);
-    let mut start = 0;
-    while start < text.len() {
-        let end = line_end(text, start);
-        let lead = start + text[start..end].len()
-            - text[start..end].trim_start_matches([' ', '\t', '>']).len();
-        let touched = edit.hunks.iter().any(|hunk| {
-            let (from, to) = (hunk.range.start.get(), hunk.range.end.get());
-            !(to < start || from > end || (from >= start && to <= lead))
-        });
-        let to = line_start(new, landing(edit, lead));
-        let fallback = is_fallback_line(text, &items, &old_blocks, start)
-            || is_fallback_line(new, &new_items, &new_blocks, to);
-        if start != caret_line && lead < end && !touched && !fallback {
-            let holder = items
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| {
-                    item.gutter && line_start(text, item.marker) <= start && start < item.end
-                })
-                .max_by_key(|(_, item)| item.depth);
-            let meant = holder.map_or(0, |(_, item)| {
-                let at = want.iter().rposition(|meant| meant.marker == item.marker);
-                at.map_or(item.depth + 1, |at| read[at].0 + usize::from(!read[at].1))
-            });
-            let (quotes, _) = containers(text, start);
-            let got = containers(new, to);
-            if got != (quotes, meant) {
-                return Err(format!(
-                    "line {start} of {text:?} at {at} gave {new:?}: held {got:?}, meant {:?}",
-                    (quotes, meant)
-                ));
-            }
-        }
-        start = end + 1;
-    }
-    Ok(())
-}
-
 /// `⇥` makes the caret item a child of its previous sibling, with its descendants.
 fn indents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> {
     let (items, item) = kept(text, at, edit)?;
@@ -159,7 +106,7 @@ fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError>
         )));
     };
     let line = line_start(text, at);
-    let fallback = is_fallback_line(text, &items, &blocks(text), line);
+    let fallback = is_fallback_line(text, &items, (&blocks(text), &text_starts(text)), line);
     // P3: no non-blank byte outside the markers it rewrites.
     let blank = |text: &str| text.bytes().all(|byte| matches!(byte, b' ' | b'\t'));
     let marker = |text: &str| {
@@ -261,7 +208,15 @@ fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
         let held = !text[line_end(text, marker).min(end)..end].trim().is_empty();
         let moved = line_start(&indented, landing(&edit, marker));
         let (new_items, _) = oracle(&indented);
-        prop_assume!(!held || !is_fallback_line(&indented, &new_items, &blocks(&indented), moved));
+        prop_assume!(
+            !held
+                || !is_fallback_line(
+                    &indented,
+                    &new_items,
+                    (&blocks(&indented), &text_starts(&indented)),
+                    moved
+                )
+        );
     }
     let back = match outdent_items(&indented, &parse(&indented), caret(landed)) {
         Some(ItemEdit::Edit(back)) => Some(apply(&indented, &back.hunks)),
@@ -335,6 +290,17 @@ fn p0a_judges_a_blank_caret_line_by_its_holder() {
     let shift_tab = "* [x] a\n  - [x] b c\n\n    99. b c\n\n    > > q\n    > z";
     let edit = committed(outdent_items, shift_tab, 33).expect("a commit");
     outdents(shift_tab, 33, &edit).unwrap();
+}
+
+/// A soak's unnamed refusal, already on the lane's base: `⇧⇥` would join the two indented code
+/// blocks, P0a accepts the candidate, and no known limit names it. The next lane names it.
+#[test]
+fn unnamed_refusal_shift_tab_joins_indented_code() {
+    let (text, at) = ("-     x\n  123) [ ] a\n\n           x\n      x", 8);
+    let (edit, judged) = judging(|| outdent_items(text, &parse(text), caret(at)));
+    assert!(matches!(edit, Some(ItemEdit::Nothing)));
+    assert!(judged.iter().any(|edit| outdents(text, at, edit).is_ok()));
+    assert_eq!(known_limit(text, at, Key::ShiftTab), None);
 }
 
 proptest! {

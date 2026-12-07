@@ -49,7 +49,7 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
         let mut batch = Batch::default();
         outdent_fallback(&line, &empty, &mut batch);
         let (hunks, plan) = batch.written(doc);
-        candidate(hunks, empty.text_start, plan)
+        Candidate::new(hunks, empty.text_start, plan)
     } else if let Some(at) = holder {
         split(&line, caret, Some(doc.content_indent(at)))
     } else {
@@ -59,20 +59,12 @@ pub fn continue_list(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
             Some(&last) if gutter.quotes.len() == gutter.depth && line.is_blank() => {
                 let hunks = vec![hunk(last.get()..line.range.end, String::new())];
                 let plan = plans::exited(&line, &hunks);
-                candidate(hunks, line.range.end, plan)
+                Candidate::new(hunks, line.range.end, plan)
             }
             _ => split(&line, caret, None),
         }
     };
     first_holding(doc, [candidate])
-}
-
-fn candidate(hunks: Vec<Hunk>, caret: usize, plan: Plan) -> Candidate {
-    Candidate {
-        hunks,
-        caret: ByteOffset::new(caret),
-        plan,
-    }
 }
 
 /// Whether an item or a quote opens on the line at or past its text start (D2, rule 10).
@@ -104,7 +96,7 @@ fn on_marker_line(line: &Line<'_>, item: usize, caret: usize) -> Option<ListEdit
             .container_prefix(Some(doc.content_indent(item)))
             .into_string();
         let hunks = vec![hunk(typed_end..caret, format!("\n{prefix}"))];
-        candidate(hunks, caret, Plan::default())
+        Candidate::new(hunks, caret, Plan::default())
     } else if typed_end > line.text_start()
         || line.is_blank_past(caret) && line.held(item).next().is_some()
     {
@@ -135,12 +127,12 @@ fn exit(line: &Line<'_>, item: usize) -> Candidate {
     // On its parent's marker line, it cannot outdent in place: its marker goes (amendment 1).
     if line_start(doc.text, doc.markdown.structure.items[parent].marker.get()) == line.range.start {
         let hunks = vec![hunk(marker..line.range.end, String::new())];
-        return candidate(hunks, line.range.end, plans::removed(item));
+        return Candidate::new(hunks, line.range.end, plans::removed(item));
     }
     let mut batch = Batch::default();
     outdent_run(doc, &[item], &[item], None, &mut batch);
     let (hunks, plan) = batch.written(doc);
-    candidate(hunks, line.text_start(), plan)
+    Candidate::new(hunks, line.text_start(), plan)
 }
 
 /// The next sibling, in place of `cut` and the blanks after it (D2, rule 6, D7).
@@ -175,7 +167,7 @@ fn continued(line: &Line<'_>, item: usize, cut: Range<usize>) -> Candidate {
     hunks.extend(lazy);
     hunks.extend(moves.hunks(doc));
     let marker = Map::new(&hunks).written_at(written) + 1 + sibling.marker;
-    candidate(hunks, landing, plans::continued(doc, item, marker))
+    Candidate::new(hunks, landing, plans::continued(doc, item, marker))
 }
 
 /// An empty sibling above an item with text, taking its number (D2, rule 7, first candidate).
@@ -183,7 +175,7 @@ fn sibling_above(line: &Line<'_>, item: usize, caret: usize) -> Candidate {
     let start = line.range.start;
     let sibling = continuation(line, item, 0);
     let plan = plans::before(line.doc, item, start + sibling.marker);
-    candidate(
+    Candidate::new(
         vec![above(line, &format!("{}\n", sibling.line))],
         caret,
         plan,
@@ -194,7 +186,7 @@ fn sibling_above(line: &Line<'_>, item: usize, caret: usize) -> Candidate {
 fn blank_above(line: &Line<'_>, caret: usize) -> Candidate {
     let start = line.range.start;
     let quote = &line.doc.text[start..line.trimmed_quote_end()];
-    candidate(
+    Candidate::new(
         vec![above(line, &format!("{quote}\n"))],
         caret,
         Plan::default(),
@@ -228,11 +220,11 @@ fn continuation(line: &Line<'_>, item: usize, step: u64) -> Continuation {
         Content::Empty | Content::Indented => " ",
     };
     let (mut out, content) = prefix.push_marker((Kind::at(doc.text, at), step), blanks);
-    let task = line
-        .gutter
-        .and_then(|gutter| gutter.item.as_ref())
-        .and_then(|item| item.task.as_ref());
-    if task.is_some() {
+    if doc
+        .markdown
+        .task_at(ByteOffset::new(line.range.start))
+        .is_some()
+    {
         out.push_str("[ ] ");
     }
     Continuation {
@@ -263,7 +255,7 @@ fn split(line: &Line<'_>, caret: usize, indent: Option<Indent>) -> Candidate {
     // The quote part it writes back stays: a rewritten opener would be a lost quote (D10).
     let same = common_prefix(&line.doc.text[start..caret], &written);
     let hunks = iter::once(hunk(start + same..caret, written[same..].to_owned()));
-    candidate(hunks.chain(lazy).collect(), caret, Plan::default())
+    Candidate::new(hunks.chain(lazy).collect(), caret, Plan::default())
 }
 
 /// The length of the bytes `a` and `b` start with alike.
@@ -274,7 +266,7 @@ fn common_prefix(a: &str, b: &str) -> usize {
 /// The empty item's line past its quote part, deleted: the list ends there (D3).
 fn leave(line: &Line<'_>, plan: Plan) -> Candidate {
     let hunks = vec![hunk(line.quote_end()..line.range.end, String::new())];
-    candidate(hunks, line.range.end, plan)
+    Candidate::new(hunks, line.range.end, plan)
 }
 
 #[cfg(test)]

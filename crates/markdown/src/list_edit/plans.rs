@@ -89,26 +89,63 @@ pub(super) fn outdented_fallback(doc: Doc<'_>, holder: usize, marker: ByteOffset
     }
 }
 
-/// The moves a `⇥` or `⇧⇥` batch makes, and the plan they mean as the batch builds them (D4, D10).
+/// The moves a `⇥`, `⇧⇥` or `⌫` batch makes, and the plan they mean as the batch builds them (D4,
+/// D5, D10).
 #[derive(Default)]
 pub(super) struct Batch {
-    pub(super) moves: Moves,
-    /// The items it places, each marker left for the hunks to give.
-    placed: Vec<Changed>,
+    moves: Moves,
+    removed: Vec<Removed>,
+    placed: Vec<Placed>,
     /// The adopted siblings it renumbers and where each goes.
     renumbered: Vec<(usize, Place)>,
     transient: BTreeSet<usize>,
-    /// Each outdented fallback item's holder and old marker.
-    fallbacks: Vec<(usize, usize)>,
+    fallbacks: Vec<Fallback>,
+}
+
+/// An item a batch moves to `place`, taking `takes`'s lines below its marker; the hunks give its
+/// marker.
+struct Placed {
+    item: usize,
+    place: Place,
+    takes: Option<Who>,
+}
+
+/// A fallback item a batch outdents beside `holder`, by its old marker (D8).
+struct Fallback {
+    holder: usize,
+    marker: usize,
 }
 
 impl Batch {
+    /// The line starting at `start` moved by `by` columns (D7).
+    pub(super) fn line(&mut self, start: usize, by: isize) {
+        self.moves.line(start, by);
+    }
+
+    /// Each of `lines` moved by `by` columns (D7).
+    pub(super) fn lines<'a>(&mut self, lines: impl Iterator<Item = Line<'a>>, by: isize) {
+        self.moves.lines(lines, by);
+    }
+
+    /// The marker at `at` rewritten as `marker`, when it differs.
+    pub(super) fn marker(&mut self, text: &str, at: usize, marker: String) {
+        self.moves.marker(text, at, marker);
+    }
+
+    /// `hunk`, which no line move overlaps: the markup `⌫` deletes (D5).
+    pub(super) fn hunk(&mut self, hunk: Hunk) {
+        self.moves.hunk(hunk);
+    }
+
+    /// Item `item` removed, its lines given to `heir` (D5).
+    pub(super) fn remove(&mut self, item: usize, heir: Option<usize>) {
+        let heir = heir.map(Who::Old);
+        self.removed.push(Removed { item, heir });
+    }
+
     /// Item `item` moved to `place`, taking `takes`'s lines below its marker.
     pub(super) fn place(&mut self, item: usize, place: Place, takes: Option<Who>) {
-        self.placed.push(Changed {
-            takes,
-            ..Changed::placed(item, place)
-        });
+        self.placed.push(Placed { item, place, takes });
     }
 
     /// Item `item`, adopted, at `place` when a hunk rewrites its number: it restarts its list or
@@ -124,13 +161,13 @@ impl Batch {
 
     /// The fallback item at `marker` outdented beside `holder` (D8).
     pub(super) fn fallback(&mut self, holder: usize, marker: usize) {
-        self.fallbacks.push((holder, marker));
+        self.fallbacks.push(Fallback { holder, marker });
     }
 
     /// The item the batch moves item `item` under, when it places it there.
     pub(super) fn parent_of(&self, item: usize) -> Option<Who> {
         let placed = self.placed.iter().rfind(|placed| placed.item == item)?;
-        placed.place?.parent
+        placed.place.parent
     }
 
     /// Its hunks and their plan.
@@ -138,7 +175,8 @@ impl Batch {
         let hunks = self.moves.hunks(doc);
         let placed = self.placed.into_iter().map(|placed| Changed {
             marker: rewritten(doc, &hunks, placed.item),
-            ..placed
+            takes: placed.takes,
+            ..Changed::placed(placed.item, placed.place)
         });
         let renumbered = self.renumbered.into_iter().filter_map(|(item, place)| {
             Some(Changed {
@@ -146,11 +184,11 @@ impl Batch {
                 ..Changed::placed(item, place)
             })
         });
-        let added = self
-            .fallbacks
-            .iter()
-            .map(|&(holder, marker)| outdented_fallback(doc, holder, landing(&hunks, marker)));
+        let added = self.fallbacks.iter().map(|fallback| {
+            outdented_fallback(doc, fallback.holder, landing(&hunks, fallback.marker))
+        });
         let plan = Plan {
+            removed: self.removed.into_iter().collect(),
             changed: placed.chain(renumbered).collect(),
             added: added.collect(),
             transient: self.transient.into_iter().collect(),

@@ -4,7 +4,11 @@
 
 use inkra_text::Hunk;
 
-use super::{Read, blocks, is_fallback_line, line_start, oracle};
+use super::leaves::kept_lines;
+use super::{
+    Container, Read, blocks, containers, containers_in, is_fallback_line, line_end, line_start,
+    oracle, placed, previous_sibling, text_starts,
+};
 use crate::ListEdit;
 use crate::testing::landing;
 
@@ -15,10 +19,12 @@ pub(in crate::list_edit) fn lead_end(text: &str, line: usize) -> usize {
 
 /// The marker of each fallback line of `text`, but the one starting at `except`.
 fn fallback_markers(text: &str, items: &[Read], except: Option<usize>) -> Vec<usize> {
-    let blocks = blocks(text);
+    let (blocks, texts) = (blocks(text), text_starts(text));
     let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1));
     starts
-        .filter(|&line| Some(line) != except && is_fallback_line(text, items, &blocks, line))
+        .filter(|&line| {
+            Some(line) != except && is_fallback_line(text, items, (&blocks, &texts), line)
+        })
         .map(|line| lead_end(text, line))
         .collect()
 }
@@ -33,7 +39,7 @@ pub(in crate::list_edit) fn opens_fallback(
 ) -> bool {
     let items = oracle(text).0;
     let marker = landing(edit, lead_end(text, line));
-    is_fallback_line(text, &items, &blocks(text), line)
+    is_fallback_line(text, &items, (&blocks(text), &text_starts(text)), line)
         && oracle(new).0.iter().any(|item| item.marker == marker)
 }
 
@@ -131,4 +137,101 @@ pub(in crate::list_edit) fn relaxed(
             depths(&meant)
         )
     })
+}
+
+/// Every kept line but the caret's keeps its quotes, and is held by as many items as its innermost
+/// holder is meant deep, plus one; a fallback line in either text may open an item or not, and an
+/// item meant on a line that reads a fallback in `new` holds nothing (R2, D8).
+pub(in crate::list_edit) fn holders_kept(
+    text: &str,
+    at: usize,
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+) -> Result<(), String> {
+    let (items, _) = oracle(text);
+    let (new_items, _) = oracle(new);
+    let (old_blocks, new_blocks) = (blocks(text), blocks(new));
+    let (old_texts, new_texts) = (text_starts(text), text_starts(new));
+    let read = read_in(edit, new, want);
+    let caret_line = line_start(text, at);
+    let chains = containers_in(text);
+    for line in kept_lines(text, edit).filter(|line| line.start != caret_line) {
+        let start = line.start;
+        let to = line_start(new, landing(edit, lead_end(&text[..line.end], start)));
+        if is_fallback_line(text, &items, (&old_blocks, &old_texts), start)
+            || is_fallback_line(new, &new_items, (&new_blocks, &new_texts), to)
+        {
+            continue;
+        }
+        let meant = meant_holders(text, &items, (want, &read), &chains, start);
+        let (quotes, _) = containers(text, start);
+        let got = containers(new, to);
+        if got != (quotes, meant) {
+            return Err(format!(
+                "line {start} of {text:?} at {at} gave {new:?}: held {got:?}, meant {:?}",
+                (quotes, meant)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// How many gutter items are meant to hold the line starting at `start` once `edit` applies, as
+/// `holders_kept` reads a kept line.
+pub(in crate::list_edit) fn meant_held(
+    text: &str,
+    edit: &ListEdit,
+    new: &str,
+    want: &[Read],
+    start: usize,
+) -> usize {
+    let (items, _) = oracle(text);
+    let read = read_in(edit, new, want);
+    meant_holders(text, &items, (want, &read), &containers_in(text), start)
+}
+
+/// How many gutter items are meant to hold the line starting at `start`. Its old containers,
+/// outermost first, each item `want` lacks replaced by its previous sibling or else dropped with its
+/// list, are read by the gutter rule `oracle` uses. The deepest gutter item left counts its meant
+/// depth, plus one where it does not read as a fallback (R2, D5).
+fn meant_holders(
+    text: &str,
+    items: &[Read],
+    (want, read): (&[Read], &[(usize, bool)]),
+    chains: &[(Container, usize, usize)],
+    start: usize,
+) -> usize {
+    let meant = |marker: usize| want.iter().rposition(|meant| meant.marker == marker);
+    // The flags above the last list, which a dropped item's lines skip with it.
+    let (mut parent, mut above_list) = (None, None);
+    let mut deepest = None;
+    // pulldown-cmark may end a list past the next line's lead, holding none of that line's text.
+    let lead = lead_end(&text[..line_end(text, start)], start);
+    let holding = chains
+        .iter()
+        .filter(|&&(_, from, end)| line_start(text, from) <= start && lead < end);
+    for &(kind, from, _) in holding {
+        let mut at = Some(from);
+        if kind == Container::Item {
+            let mut old = items.iter().position(|item| item.marker == from);
+            while let Some(item) = old.filter(|&item| meant(items[item].marker).is_none()) {
+                old = previous_sibling(items, item);
+            }
+            at = old.map(|item| items[item].marker);
+        }
+        let Some(at) = at else {
+            parent = above_list;
+            continue;
+        };
+        if kind == Container::List {
+            above_list = parent;
+        }
+        let flags = placed(Some(kind), parent);
+        parent = Some(flags);
+        if kind == Container::Item && flags.1 {
+            deepest = meant(at);
+        }
+    }
+    deepest.map_or(0, |at| read[at].0 + usize::from(!read[at].1))
 }

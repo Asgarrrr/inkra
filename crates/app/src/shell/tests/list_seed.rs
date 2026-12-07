@@ -48,6 +48,7 @@ fn a_committed_list_command_parses_nothing_after_it(cx: &mut TestAppContext) {
         ("shift-tab", "- a\n- "),
         ("cmd-l", "- a\n- [ ] "),
         ("cmd-l", "- a\n- [x] "),
+        ("backspace", "- a"),
     ] {
         let want = (0, true, format!("{fence}{want}"));
         assert_eq!(after(window, &mut visual, keys), want, "{keys:?}");

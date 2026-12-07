@@ -13,9 +13,11 @@ mod leaves;
 mod limits;
 mod relaxed;
 
-pub(super) use leaves::{blocks, is_fallback_line, kinds_kept};
-pub(super) use limits::{Key, Limit, known_limit};
-pub(super) use relaxed::{opens_fallback, read_in, relaxed, required};
+pub(super) use leaves::{
+    blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
+};
+pub(super) use limits::{Key, Limit, Removes, known_limit, removed};
+pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {
@@ -53,8 +55,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         match event {
             Event::Start(tag) => {
                 let parent = open.last().copied();
-                let leading = matches!(tag, Tag::BlockQuote(_)) && parent.is_none_or(|p| p.3);
-                let listed = matches!(tag, Tag::List(_) | Tag::Item) && parent.is_none_or(|p| p.1);
+                let (leading, gutter) = placed(container(&tag), parent.map(|p| (p.3, p.1)));
                 let list = match tag {
                     Tag::List(_) => {
                         lists += 1;
@@ -64,16 +65,12 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 };
                 let quote = parent.and_then(|p| p.4);
                 if matches!(tag, Tag::Item) {
-                    let skip = text.as_bytes()[range.start..]
-                        .iter()
-                        .take_while(|b| b" \t\n>".contains(b))
-                        .count();
                     items.push(Read {
-                        marker: range.start + skip,
+                        marker: marker_at(&text, range.start),
                         end: range.end,
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
-                        gutter: listed,
+                        gutter,
                         quote,
                     });
                 }
@@ -84,7 +81,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 let quote = matches!(tag, Tag::BlockQuote(_))
                     .then_some(range.start)
                     .or(quote);
-                open.push((kind, leading || listed, list, leading, quote));
+                open.push((kind, gutter, list, leading, quote));
             }
             Event::End(_) => {
                 open.pop();
@@ -93,6 +90,65 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         }
     }
     (items, quotes)
+}
+
+/// An item's marker: its range's start past the blanks, line endings and `>`s pulldown-cmark
+/// puts before it.
+fn marker_at(text: &str, start: usize) -> usize {
+    let skip = text.as_bytes()[start..]
+        .iter()
+        .take_while(|b| b" \t\n>".contains(b))
+        .count();
+    start + skip
+}
+
+/// A container the gutter rule reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Container {
+    Quote,
+    List,
+    Item,
+}
+
+fn container(tag: &Tag<'_>) -> Option<Container> {
+    match tag {
+        Tag::BlockQuote(_) => Some(Container::Quote),
+        Tag::List(_) => Some(Container::List),
+        Tag::Item => Some(Container::Item),
+        _ => None,
+    }
+}
+
+/// Whether a container leads, as a quote, and whether it is in the gutter, leading or listed,
+/// under a parent with those two flags: a quote leads under leading quotes alone, and a list or an
+/// item is listed under gutter containers alone.
+pub(super) fn placed(container: Option<Container>, parent: Option<(bool, bool)>) -> (bool, bool) {
+    let leading = container == Some(Container::Quote) && parent.is_none_or(|(leading, _)| leading);
+    let listed = matches!(container, Some(Container::List | Container::Item))
+        && parent.is_none_or(|(_, gutter)| gutter);
+    (leading, leading || listed)
+}
+
+/// Each quote, list and item, in document order: its kind, its start, an item's at its marker, and
+/// its end.
+pub(super) fn containers_in(text: &str) -> Vec<(Container, usize, usize)> {
+    let text = format!("{text}\n");
+    let mut out = Vec::new();
+    for (event, range) in Parser::new_ext(&text, options()).into_offset_iter() {
+        let Event::Start(tag) = event else {
+            continue;
+        };
+        let Some(kind) = container(&tag) else {
+            continue;
+        };
+        let start = if kind == Container::Item {
+            marker_at(&text, range.start)
+        } else {
+            range.start
+        };
+        out.push((kind, start, range.end));
+    }
+    out
 }
 
 /// The quotes, leading or not, and the gutter items holding the line starting at `line`, or

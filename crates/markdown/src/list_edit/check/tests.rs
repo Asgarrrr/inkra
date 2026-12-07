@@ -78,6 +78,13 @@ fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
     assert_eq!(fails("- a\n\n  q", &quoted), [2, 3]);
 }
 
+/// The inner quote's opener survives at a mapped offset, but nested one level shallower.
+#[test]
+fn a_quote_kept_one_level_shallower_fails_the_quotes() {
+    let outer_gone = candidate(vec![edit(0..2, "")], Plan::default());
+    assert!(fails("> > a", &outer_gone).contains(&2));
+}
+
 /// Condition 1 reads the list of an ordered item whose number a hunk writes: `3)` starts a list.
 #[test]
 fn a_rewritten_number_that_starts_a_list_fails_the_items() {
@@ -123,6 +130,22 @@ fn a_removed_empty_item_the_hunks_keep_fails_the_items() {
 fn a_split_that_turns_an_item_into_text_fails_the_items() {
     let split = candidate(vec![edit(8..8, "\n    ")], Plan::default());
     assert!(fails("10. a\n\t# h\n\t9. a", &split).contains(&1));
+}
+
+/// `⌫` on the empty marker line hands `c` to `a`, whose paragraph then runs on below the hunk's
+/// line: condition 4 starts past the removed item's lines, which condition 3 reads.
+#[test]
+fn a_leaf_the_result_joins_past_the_last_hunks_line_passes_the_boundaries() {
+    let removed = Plan {
+        removed: [Removed {
+            item: 1,
+            heir: Some(Who::Old(0)),
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let gone = candidate(vec![edit(3..6, "")], removed);
+    assert_eq!(fails("- a\n- \n  c\n\n  d", &gone), Vec::<u8>::new());
 }
 
 /// The two quotes join: the second's opener no longer opens one.
@@ -181,6 +204,8 @@ fn a_plan_names_its_removals_in_any_order() {
     assert_eq!(removing([0, 1]), Vec::<u8>::new());
 }
 
+/// The check is a `debug_assert!`, so a release build has nothing to panic.
+#[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "an item named twice")]
 fn a_plan_that_changes_one_item_twice_is_a_caller_bug() {
@@ -210,12 +235,12 @@ fn one_item(marker: usize) -> Plan {
     }
 }
 
-/// The quote keeps its opener's offset but moves into the item: no leading `>` nests it now. One
-/// quote still holds `a`'s text, the one the item's text opens, so the lines hold.
+/// The added item wraps the quote: one quote still holds `a`'s text, so condition 2 holds; the
+/// order of the containers is no condition's, and `a`'s holder is the item the plan adds.
 #[test]
-fn a_quote_that_loses_its_nesting_fails_the_quotes_alone() {
+fn a_quote_an_added_item_wraps_keeps_its_nesting() {
     let wrapped = candidate(vec![edit(0..0, "- ")], one_item(0));
-    assert_eq!(fails("> a", &wrapped), [2]);
+    assert_eq!(fails("> a", &wrapped), Vec::<u8>::new());
 }
 
 #[test]

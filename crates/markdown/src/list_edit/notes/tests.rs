@@ -1,6 +1,6 @@
 //! The generated notes as written from their rows.
 
-use super::{Row, note};
+use super::write::{Row, note};
 
 fn written(rows: &[Row], quotes: usize) -> String {
     let rows: Vec<(Row, String)> = rows

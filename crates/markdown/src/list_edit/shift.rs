@@ -47,7 +47,8 @@ fn cut(line: &Line<'_>, by: usize) -> Option<Hunk> {
 pub(super) struct Moves {
     /// Each moved line's start and the columns it moves by, in any order.
     lines: Vec<(usize, isize)>,
-    markers: Vec<Hunk>,
+    /// The markers a command rewrites, and the other hunks it writes.
+    written: Vec<Hunk>,
 }
 
 impl Moves {
@@ -65,14 +66,19 @@ impl Moves {
     pub(super) fn marker(&mut self, text: &str, at: usize, marker: String) {
         let end = marker_end(text, at);
         if text[at..end] != marker {
-            self.markers.push(hunk(at..end, marker));
+            self.written.push(hunk(at..end, marker));
         }
+    }
+
+    /// `hunk`, which no moved line overlaps.
+    pub(super) fn hunk(&mut self, hunk: Hunk) {
+        self.written.push(hunk);
     }
 
     /// The hunks, in order and disjoint: a blank line takes none.
     pub(super) fn hunks(mut self, doc: Doc<'_>) -> Vec<Hunk> {
         self.lines.sort_unstable_by_key(|&(start, _)| start);
-        let mut hunks = self.markers;
+        let mut hunks = self.written;
         let mut lines = self.lines.into_iter().peekable();
         while let Some((start, mut by)) = lines.next() {
             while let Some((_, more)) = lines.next_if(|&(next, _)| next == start) {

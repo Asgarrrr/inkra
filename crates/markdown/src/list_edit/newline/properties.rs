@@ -12,7 +12,7 @@ use crate::list_edit::check::judging;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     blocks, caret_item, containers, is_fallback_line, kinds_kept, opens_fallback, oracle,
-    outdented, quotes_kept, relaxed, required,
+    outdented, quotes_kept, relaxed, required, text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{edited, landing};
@@ -65,7 +65,8 @@ fn intended_structure(
     let outdents = index
         .filter(|&index| old_items[index].depth > 0)
         .filter(|_| !edit.hunks.iter().any(|hunk| hunk.text.contains('\n')));
-    let fallback = index.is_none() && is_fallback_line(text, &old_items, &blocks(text), line);
+    let fallback = index.is_none()
+        && is_fallback_line(text, &old_items, (&blocks(text), &text_starts(text)), line);
     let count = required(text, edit, new, line).len();
     let mut want = old_items.clone();
     if fallback {
