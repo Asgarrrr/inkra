@@ -329,7 +329,28 @@ fn p0a_judges_a_blank_caret_line_by_its_holder() {
 /// blocks, P0a accepts the candidate, and no known limit names it. The next lane names it.
 #[test]
 fn unnamed_refusal_shift_tab_joins_indented_code() {
-    let (text, at) = ("-     x\n  123) [ ] a\n\n           x\n      x", 8);
+    shift_tab_refuses_unnamed("-     x\n  123) [ ] a\n\n           x\n      x", 8);
+}
+
+/// Already refused on the lane's base: the item `- b` outdents and adopts `09. a` past its quote.
+#[test]
+fn unnamed_refusal_shift_tab_adopts_a_list_below_an_item_in_quotes() {
+    shift_tab_refuses_unnamed(
+        " > > * a\n>\t>  \t- b\n>  >      09. a\n   > \t - \n  01. a",
+        18,
+    );
+}
+
+/// The same class, met since the fallback item `- ` adopts the list below it by the item's rule.
+#[test]
+fn unnamed_refusal_shift_tab_adopts_a_list_below_a_fallback_in_quotes() {
+    shift_tab_refuses_unnamed(
+        " > > * a\n>\t>  \t- \n>  >      09. a\n   > \t - \n  01. a",
+        9,
+    );
+}
+
+fn shift_tab_refuses_unnamed(text: &str, at: usize) {
     let (edit, judged) = judging(|| outdent_items(text, &parse(text), caret(at)));
     assert!(matches!(edit, Some(ItemEdit::Nothing)));
     assert!(judged.iter().any(|edit| outdents(text, at, edit).is_ok()));
