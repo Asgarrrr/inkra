@@ -135,9 +135,8 @@ fn chunk(forms: Forms) -> impl Strategy<Value = Vec<Row>> {
         SPLIT => (bullet(), number(), text()).prop_map(move |(bullet, marker, text)| {
             below(vec![Row::Item(0, bullet, "", text)], marker, text)
         }),
-        // So `⇧⇥` outdents a run of children, and adopts the ones below past a blank line. Last, so
-        // where it weighs nothing the other arms draw as before.
-        u32::from(forms.child_runs) * CHILDREN => (
+        // The child forms come last, so where they weigh nothing the other arms draw as before.
+        u32::from(forms.children) * CHILDREN => (
             number(),
             any::<bool>(),
             prop::sample::select(RUNS.to_vec()),
@@ -149,14 +148,34 @@ fn chunk(forms: Forms) -> impl Strategy<Value = Vec<Row>> {
                 let rest = Row::Beside(NEXT, run, "", text);
                 below([first].into_iter().chain(gap).chain([rest]).collect(), NEXT, text)
             }),
+        u32::from(forms.children) * KINDS => (number(), bullet(), any::<bool>(), text())
+            .prop_map(move |(number, bullet, numbered_first, text)| {
+                let (first, second) = if numbered_first { (number, bullet) } else { (bullet, number) };
+                below(vec![Row::Item(1, first, "", text), Row::Item(1, second, "", text)], NEXT, text)
+            }),
+        u32::from(forms.children) * NESTED => (
+            prop_oneof![number(), bullet()],
+            any::<bool>(),
+            number(),
+            text(),
+        )
+            .prop_map(move |(child, blank, grandchild, text)| {
+                let gap = blank.then_some(Row::Blank);
+                let below_child = [Row::Item(2, grandchild, "", text), Row::Item(1, NEXT, "", text)];
+                let rows = [Row::Item(1, child, "", text)].into_iter().chain(gap).chain(below_child);
+                below(rows.collect(), NEXT, text)
+            }),
     ]
 }
 
-/// The weights of a numbered note's chunks: a run; a child, a run of children, a held line, a held
-/// heading; each split.
+/// The weights of a numbered note's chunks: a run; a child, a held line, a held heading; each split;
+/// then the child forms: a run of children, a blank line after the first in some; two child lists of
+/// different kinds; a child list two levels down, the child list below it at the child's depth.
 const RUN: u32 = 5;
 const CHILD: u32 = 1;
 const CHILDREN: u32 = 2;
+const KINDS: u32 = 1;
+const NESTED: u32 = 2;
 const HELD: u32 = 2;
 const HEADING: u32 = 1;
 const SPLIT: u32 = 1;
