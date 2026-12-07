@@ -7,12 +7,12 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-use super::properties::{stays_regular, unpadded};
+use super::properties::stays_regular;
 use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, regular, relaxed, subtree,
+    previous_sibling, quotes_kept, regular, relaxed, subtree, unpadded,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::apply;
@@ -129,10 +129,16 @@ fn meant(text: &str, items: &[Read], runs: &[Vec<usize>], indent: bool) -> Vec<R
     want
 }
 
-fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+/// The end `end` picks for a selection from `at`, and the lines it touches, which are more than one.
+fn spanned(text: &str, at: usize, end: Index) -> Result<(usize, Vec<usize>), TestCaseError> {
     let end = at + end.index(text.len() - at + 1);
     let lines = lines(text, at, end);
     prop_assume!(lines.len() > 1);
+    Ok((end, lines))
+}
+
+fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+    let (end, lines) = spanned(text, at, end)?;
     // A quoted blank line's holder is D1's, which the oracle does not restate.
     prop_assume!(!lines.iter().any(|&line| {
         let line = &text[line..line_end(text, line)];
@@ -170,8 +176,7 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
 
 /// Invariant (i) on a selection over several lines.
 fn regular_kept(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
-    let end = at + end.index(text.len() - at + 1);
-    prop_assume!(lines(text, at, end).len() > 1);
+    let (end, _) = spanned(text, at, end)?;
     let command = if indent { indent_items } else { outdent_items };
     stays_regular(command, text, ByteOffset::new(at)..ByteOffset::new(end))
 }

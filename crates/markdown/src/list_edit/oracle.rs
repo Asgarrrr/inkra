@@ -21,7 +21,7 @@ pub(super) use leaves::{
 pub(super) use limits::{Key, Limit, Removes, known_limit, removed};
 pub(super) use numbers::numbered;
 use numbers::{Number, number_at};
-pub(super) use regular::regular;
+pub(super) use regular::{regular, unpadded};
 pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.

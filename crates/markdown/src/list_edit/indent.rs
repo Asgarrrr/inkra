@@ -85,19 +85,18 @@ fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
     };
     let target = doc.content_indent(parent);
     let items = &doc.markdown.structure.items;
-    // The run follows the child it joins, or the item an earlier run moved that child under, and
-    // counts on from it.
+    // It follows, and counts on from, the child it joins or the item an earlier run moved it under.
     let follows = joined_child(doc, parent, items[parent].end.get()).map(|child| {
         match batch.parent_of(child) {
             Some(Who::Old(under)) => under,
             _ => child,
         }
     });
-    let kind = follows.map(|at| Kind::at(doc.text, items[at].marker.get()));
+    let kind = follows.map(|at| marker_kind(doc, at));
     let mut previous = follows.map(Who::Old);
     let holder = Some(Who::Old(parent));
     for (step, &at) in (0..).zip(run) {
-        let marker = Kind::at(doc.text, items[at].marker.get()).moved(kind, step);
+        let marker = marker_kind(doc, at).moved(kind, step);
         shift_item(doc, at, target, marker, batch);
         batch.place(
             at,
@@ -281,10 +280,10 @@ fn adopt(
     let first = siblings.start;
     let kind = |at: usize| marker_kind(doc, at);
     let line = line_start(doc.text, doc.markdown.structure.items[first].marker.get());
-    let (marker, pad) = match (joined, doc.line_at(line - 1).is_blank()) {
-        (Some(child), _) => (kind(first).moved(Some(kind(child)), 0), Pad::Run),
-        (None, true) => ((kind(first), 0), Pad::Own),
-        (None, false) => (kind(first).moved(None, 0), Pad::Run),
+    let marker = match (joined, doc.line_at(line - 1).is_blank()) {
+        (Some(child), _) => kind(first).moved(Some(kind(child)), 0),
+        (None, true) => (kind(first), 0),
+        (None, false) => kind(first).moved(None, 0),
     };
     let start = Start {
         first,
@@ -294,7 +293,7 @@ fn adopt(
             previous: joined.map(Who::Old),
         },
         after: None,
-        pad,
+        pad: Pad::Run,
     };
     walk(doc, start, siblings.end, Some((target, by)), batch);
 }
@@ -369,6 +368,9 @@ pub(super) mod tests;
 
 #[cfg(test)]
 mod refusals;
+
+#[cfg(test)]
+mod known_refusals;
 
 #[cfg(test)]
 mod properties;

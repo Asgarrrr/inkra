@@ -52,7 +52,7 @@ pub(super) fn walk(
         let Some(at) = sibling.filter(|&at| at < end && !batch.writes(at)) else {
             return;
         };
-        let own = Kind::at(doc.text, items[at].marker.get());
+        let own = marker_kind(doc, at);
         let Kind::Number { value, .. } = own else {
             return;
         };
@@ -133,10 +133,14 @@ fn written(own: Kind, (kind, step): (Kind, u64), pad: Pad) -> (Kind, u64) {
     if (was, was_delimiter) == (value + step, delimiter) {
         return (own, 0);
     }
-    let shown = was.checked_ilog10().map_or(1, |log| log as usize + 1);
+    let unpadded = Kind::Number {
+        value: was,
+        digits: 1,
+        delimiter: was_delimiter,
+    };
     let digits = match pad {
         Pad::Run => digits,
-        Pad::Own if width > shown => width,
+        Pad::Own if own.width(0) > unpadded.width(0) => width,
         Pad::Own => 1,
     };
     let counted = Kind::Number {
