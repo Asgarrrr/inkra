@@ -142,8 +142,7 @@ impl<'a> GutterCarry<'a> {
     pub(in crate::editor::layout) fn pass(&mut self, prefix: Option<&Prefix>) {
         self.carried = prefix
             .and_then(Prefix::geometry)
-            .map(Geometry::quote_part)
-            .unwrap_or_default();
+            .map_or_default(Geometry::quote_part);
     }
 
     /// `source` is the gutter's text. A gutter holding all its `>` measures its quote part; a lazy

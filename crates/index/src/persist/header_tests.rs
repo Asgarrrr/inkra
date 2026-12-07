@@ -27,12 +27,12 @@ fn rejected(bytes: &[u8]) -> (Rejected, &'static str) {
 
 #[test]
 fn golden_bytes() {
-    assert_eq!(fold_fingerprint(), 0x3D0D_1805);
+    assert_eq!(fold_fingerprint(), 0xC375_47C5);
     assert_eq!(derivation_fingerprint(), 0x1A5A_2EF9);
     let golden: [u8; 55] = [
         b'I', b'N', b'K', b'R', b'A', b'I', b'X', 0, // magic
         3, 0, 0, 0, // version
-        0x05, 0x18, 0x0D, 0x3D, // fold
+        0xC5, 0x47, 0x75, 0xC3, // fold
         0xF9, 0x2E, 0x5A, 0x1A, // derivation
         0xE9, 0x63, 0xF8, 0x38, // crc32 of the body
         3, 2, 1, 24, // three sections: two bytes, one, then 24

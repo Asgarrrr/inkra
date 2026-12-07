@@ -277,8 +277,7 @@ impl PickerDelegate for QuickOpenDelegate {
         self.list
             .rows
             .get(ix)
-            .map(|row| row.text.label.clone())
-            .unwrap_or_default()
+            .map_or_default(|row| row.text.label.clone())
     }
 
     fn render_footer(&self, cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {

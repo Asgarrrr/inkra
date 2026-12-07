@@ -342,7 +342,7 @@ fn settings_at_the_cap_load_and_one_byte_over_fall_back_with_a_notice() {
 
     let at = loaded(&with(&padded(dark_json, 0)), &Settings::default());
     assert_eq!(at.settings.theme, dark(), "a file of exactly the cap loads");
-    assert!(at.notices.is_empty());
+    assert_eq!(at.notices, Vec::<String>::new());
 
     let over = loaded(&with(&padded(dark_json, 1)), &Settings::default());
     assert_eq!(over.settings.theme, Chosen::default());

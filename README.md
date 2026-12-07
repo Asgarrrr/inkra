@@ -119,7 +119,7 @@ tables: [docs/benchmarks.md](docs/benchmarks.md). Reproduce with
 
 ## Build and run
 
-Requires macOS and Rust 1.98; rustup installs the pinned toolchain from
+Requires macOS and Rust 1.100; rustup installs the pinned toolchain from
 rust-toolchain.toml.
 
 ```sh

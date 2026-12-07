@@ -202,7 +202,7 @@ fn a_cmd_click_confirms_the_row_in_a_new_tab(cx: &mut TestAppContext) {
     let (picker, mut visual) = open(cx, ROWS);
     let row = visual.debug_bounds("picker-row-4");
     assert!(row.is_some(), "row 4 is drawn");
-    let at = row.map(|row| row.center()).unwrap_or_default();
+    let at = row.map_or_default(|row| row.center());
 
     visual.simulate_click(at, Modifiers::command());
 
@@ -455,7 +455,7 @@ fn a_row_confirms_on_release_not_on_press(cx: &mut TestAppContext) {
     let (picker, mut visual) = open(cx, ROWS);
     let row = visual.debug_bounds("picker-row-4");
     assert!(row.is_some(), "row 4 is drawn");
-    let at = row.map(|row| row.center()).unwrap_or_default();
+    let at = row.map_or_default(|row| row.center());
 
     visual.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     assert_eq!(confirmed(&picker, &mut visual), Vec::<(&str, Open)>::new());

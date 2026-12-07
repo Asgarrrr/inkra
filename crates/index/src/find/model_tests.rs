@@ -89,7 +89,7 @@ fn key(
             .map(|(_, _, word)| word.as_str())
             .collect();
         let exact = stem_words == typed;
-        let text = note.text.as_deref().map(words).unwrap_or_default();
+        let text = note.text.as_deref().map_or_default(words);
         let len = small(text.len());
         let (mut in_name, mut whole, mut in_stem, mut score) = (0, 0, 0, 0.0);
         for (at, term) in terms.iter().enumerate() {

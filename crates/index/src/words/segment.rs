@@ -126,13 +126,11 @@ impl Segment {
             };
             let kept = old
                 .next_if(|&(kept, _)| kept == word)
-                .map(|(_, postings)| postings)
-                .unwrap_or_default()
+                .map_or_default(|(_, postings)| postings)
                 .filter(|&(ordinal, _)| alive.contains(ordinal));
             let added = new
                 .next_if(|&(added, _)| added == word)
-                .map(|(_, postings)| postings)
-                .unwrap_or_default();
+                .map_or_default(|(_, postings)| postings);
             out.push(word, merged(kept, added));
         }
         out.finish(alive.len() + fresh.len(), self.merged_lengths(alive, fresh))

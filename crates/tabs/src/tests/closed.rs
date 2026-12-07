@@ -112,7 +112,7 @@ fn reopen_with_nothing_closed_calls_no_leaving() {
 
     assert_eq!(harness.reopen(), None);
 
-    assert!(harness.left.is_empty());
+    assert_eq!(harness.left, []);
     assert_eq!(harness.ids(), ids);
 }
 

@@ -26,8 +26,7 @@ pub(super) fn backlinks(
             let source = vault
                 .entries()
                 .find(|entry| entry.id == backlink.source())
-                .map(|entry| entry.path.as_path().to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|entry| entry.path.as_path().to_string_lossy().into_owned());
             let links = backlink
                 .occurrences()
                 .map(|link| {
@@ -256,7 +255,7 @@ fn pruning_many_notes_keeps_the_rest() {
         assert!(!index.is_indexed(gone));
     }
     for rows in index.by_stem.values() {
-        assert!(!rows.is_empty());
+        assert_ne!(*rows, []);
         assert!(rows.iter().all(|(source, _)| !gone.contains(source)));
     }
 }

@@ -77,7 +77,7 @@ fn a_background_refresh_keeps_the_selection_and_the_scroll(cx: &mut TestAppConte
     let row_height = theme::UI_LINE_HEIGHT * 2.;
     // Past the end: the list stops at its last row, with row 3 out of view.
     opened.visual.simulate_event(ScrollEvent {
-        position: list_bounds.map(|list| list.center()).unwrap_or_default(),
+        position: list_bounds.map_or_default(|list| list.center()),
         delta: ScrollDelta::Pixels(point(px(0.), -(row_height * 6.))),
         modifiers: Modifiers::none(),
         ..ScrollEvent::default()

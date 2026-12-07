@@ -25,8 +25,9 @@ with its number and its reason.
 - Probe protocol, per size (5, 50 and 500 KB of one repeated 1 KB sample):
   open the note, focus it, press `cmd-up`, then run four series of 20.
   - warm-x and warm-enter: draw, start the clock, press the key, draw, stop the clock.
-  - cold-x and cold-enter: the same, after three draws instead of one. gpui's
-    `LineLayoutCache` keeps two frames, so it is empty after two frames that shape nothing.
+  - cold-x and cold-enter: the same, after three draws instead of one. Before gpui `0c0ff098`,
+    `LineLayoutCache` kept two frames, so it was empty after two frames that shape nothing.
+    Since then it also keeps every layout the editor still holds: these series are no longer cold.
   - idle: the mean of 20 draws with no input.
   - typed-warm-x and typed-cold-x (added in S2): start the clock, press `x`, stop the
     clock, after zero or two draws. The key's own settle draws once.

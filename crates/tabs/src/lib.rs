@@ -110,7 +110,6 @@ impl<P, Q> Tabs<P, Q> {
         self.list.len()
     }
 
-    #[must_use]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Tab<P, Q>> {
         self.list.iter()
     }

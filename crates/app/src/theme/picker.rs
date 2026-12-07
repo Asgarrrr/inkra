@@ -150,9 +150,7 @@ impl PickerDelegate for ThemeDelegate {
     }
 
     fn row_label(&self, ix: usize) -> SharedString {
-        self.row(ix)
-            .map(|row| row.label.clone())
-            .unwrap_or_default()
+        self.row(ix).map_or_default(|row| row.label.clone())
     }
 
     fn row_height(&self) -> Pixels {

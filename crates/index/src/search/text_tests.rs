@@ -92,7 +92,7 @@ fn eighth_failure_stops_without_stale() {
         READ_FAILURES + 2,
         "the eighth failure is the last read"
     );
-    assert!(found.stale.is_empty());
+    assert_eq!(found.stale, []);
     assert_eq!(noted(&found), [(ids[1], 1)], "the hits so far still land");
     assert!(!found.searched.limit_reached);
 }

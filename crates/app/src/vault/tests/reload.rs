@@ -334,7 +334,7 @@ async fn a_reload_refused_by_an_edit_keeps_the_edits_parse(cx: &mut TestAppConte
 fn a_touch_parses_nothing() {
     let (diff, parsed) = diff_and_parse(Version::default(), "alpha", "alpha".to_owned());
 
-    assert!(diff.hunks().is_empty());
+    assert_eq!(diff.hunks(), []);
     assert!(parsed.is_none(), "a touch parsed its text");
 }
 

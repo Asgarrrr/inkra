@@ -30,7 +30,7 @@ fn a_builtin_name_wins_over_a_file_of_that_name() {
     let (chosen, notices) = resolved(&fs, "Flexoki Light");
     let theme = chosen.expect("resolves").theme.expect("the builtin");
     assert!(Arc::ptr_eq(&theme, builtin::of(Appearance::Light)));
-    assert!(notices.is_empty());
+    assert_eq!(notices, Vec::<String>::new());
 }
 
 #[test]
@@ -41,14 +41,14 @@ fn a_vault_theme_is_read_from_its_file() {
     let theme = chosen.expect("resolves").theme.expect("solar");
     assert_eq!(theme.appearance, Appearance::Light);
     assert_eq!(theme.colors.accent, gpui::rgba(0xff_00_00_ff));
-    assert!(notices.is_empty());
+    assert_eq!(notices, Vec::<String>::new());
 }
 
 #[test]
 fn a_missing_theme_falls_back_with_a_notice() {
     let (chosen, notices) = resolved(&vault(), "Gone");
     assert_eq!(chosen, Err(r#"theme "Gone" not found"#.to_owned()));
-    assert!(notices.is_empty());
+    assert_eq!(notices, Vec::<String>::new());
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn a_name_is_never_a_path() {
     let fs = vault();
     let (chosen, notices) = resolved(&fs, "../x");
     assert_eq!(chosen, Err(r#"theme "../x" not found"#.to_owned()));
-    assert!(notices.is_empty());
+    assert_eq!(notices, Vec::<String>::new());
     assert_eq!(fs.reads(Path::new("/v/.inkra/x.json")), 0);
     assert_eq!(fs.reads(Path::new("/v/.inkra/themes/../x.json")), 0);
     // Each name trips one clause of the guard, with a theme file behind it.
@@ -125,7 +125,7 @@ fn listing_keeps_parsable_json_themes_by_stem_but_not_system_or_other_cases() {
         .map(|(name, _)| name.to_string())
         .collect();
     assert_eq!(names, ["solar"]);
-    assert!(block_on(list(&vault(), Path::new("/v"))).is_empty());
+    assert_eq!(block_on(list(&vault(), Path::new("/v"))), []);
 }
 
 /// `json` with spaces before its closing brace, `over` bytes past the cap.
@@ -144,6 +144,6 @@ fn a_theme_file_over_the_cap_is_neither_applied_nor_listed() {
     let (chosen, notices) = resolved(&fs, "solar");
     let refusal = chosen.expect_err("over the cap");
     assert!(refusal.contains("solar.json"), "{refusal}");
-    assert!(notices.is_empty());
-    assert!(block_on(list(&fs, Path::new("/v"))).is_empty());
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(block_on(list(&fs, Path::new("/v"))), []);
 }

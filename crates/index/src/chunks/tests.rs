@@ -18,5 +18,5 @@ fn zero_parts_means_one() {
 #[test]
 fn no_range_is_empty() {
     assert_eq!(split(3, 8), [0..1, 1..2, 2..3]);
-    assert!(split(0, 4).is_empty());
+    assert_eq!(split(0, 4), Vec::<Range<usize>>::new());
 }

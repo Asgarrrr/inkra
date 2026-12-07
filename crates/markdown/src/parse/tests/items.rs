@@ -94,7 +94,7 @@ fn numbers(text: &str) -> Vec<Vec<WidthKey>> {
     markdown
         .gutters
         .iter()
-        .map(|gutter| gutter.item.as_ref().map(keys).unwrap_or_default())
+        .map(|gutter| gutter.item.as_ref().map_or_default(keys))
         .collect()
 }
 

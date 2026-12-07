@@ -206,7 +206,7 @@ fn a_pending_folder_that_fails_keeps_its_entries() {
 
     let walk = changed(&vault, &fs, &["f"]);
 
-    assert!(walk.read.is_empty());
+    assert_eq!(walk.read, []);
     assert_eq!(walk.reach, Reach::Incomplete, "a full scan retries it (F5)");
     assert_eq!(id_of(&vault.applied(walk), "f/b.md"), Some(b));
 }

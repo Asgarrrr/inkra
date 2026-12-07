@@ -197,8 +197,9 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
-/// Draws two empty frames, so gpui's line cache holds no shape: in the app, a line shaped two frames
-/// ago is gone from it, and else every iteration after the first would time cache hits.
+/// Draws two empty frames, so gpui's line cache holds only the shapes the note still holds: in the
+/// app, a line shaped two frames ago that nothing holds is gone from it, and else every iteration
+/// after the first would time cache hits.
 fn forget_shapes(window: &mut Window, cx: &mut App) {
     for _ in 0..2 {
         window.draw(cx).clear(cx);

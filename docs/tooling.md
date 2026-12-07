@@ -108,7 +108,7 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
 
 ## Toolchain
 
-`rust-toolchain.toml` pins 1.98.1, the version `check.sh` is green on; it
+`rust-toolchain.toml` pins 1.100.0, the version `check.sh` is green on; it
 matches Zed's pin at the gpui rev, which needs it. Bump by re-running `check.sh`.
 `rust-version` in `Cargo.toml` names the same minor version; bump the two together.
 

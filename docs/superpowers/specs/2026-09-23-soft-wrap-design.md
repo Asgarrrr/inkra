@@ -279,9 +279,9 @@ Consequences:
   on its path; the only `debug_assert!` checks for a newline
   (`text_system.rs:638`).
 - The gate's shaping lands in the frame cache and survives to the next frame's
-  measure: `finish_frame` (`line_layout.rs:585-599`) swaps and clears only at
-  the end of `Window::draw` (`window.rs:3348-3349`). The measure pass after an
-  edit is a cache hit on every line the edit did not touch.
+  measure: `finish_frame` (`line_layout.rs:596-612`) swaps and drops the layouts
+  nobody holds only at the end of `Window::draw` (`window.rs:3348-3349`). The
+  measure pass after an edit is a cache hit on every line the edit did not touch.
 - `last_layout` describes the current text after an edit, not the previous
   frame's. Every lookup keeps its clamp regardless; the field's doc changes
   from "previous paint" to "last shape".

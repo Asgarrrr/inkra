@@ -187,8 +187,7 @@ impl BacklinksPanel {
         let mut pending = HashMap::new();
         let rows: Vec<Row> = self
             .file
-            .map(|file| links.index().backlinks(file))
-            .unwrap_or_default()
+            .map_or_default(|file| links.index().backlinks(file))
             .into_iter()
             // A load may notify after the vault changed and before its build applies.
             .filter_map(|backlink| Some((name(backlink.source())?.into(), backlink)))

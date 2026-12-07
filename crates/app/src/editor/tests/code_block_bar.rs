@@ -78,7 +78,7 @@ fn the_bar_hides_after_the_linger(cx: &mut TestAppContext) {
     cx.executor().advance_clock(BAR_LINGER);
     cx.run_until_parked();
 
-    assert!(painted_bars().is_empty());
+    assert_eq!(painted_bars(), []);
     close(&mut cx);
 }
 
@@ -86,7 +86,7 @@ fn the_bar_hides_after_the_linger(cx: &mut TestAppContext) {
 fn hovering_a_wide_block_shows_its_bar(cx: &mut TestAppContext) {
     let (window, mut cx) = dispatching(cx, &block());
     cx.run_until_parked();
-    assert!(painted_bars().is_empty());
+    assert_eq!(painted_bars(), []);
 
     let at = center(window, &mut cx, 0);
     move_to(&mut cx, at);
@@ -98,7 +98,7 @@ fn hovering_a_wide_block_shows_its_bar(cx: &mut TestAppContext) {
 
     let away = off(window, &mut cx);
     move_to(&mut cx, away);
-    assert!(painted_bars().is_empty());
+    assert_eq!(painted_bars(), []);
 }
 
 #[gpui::test]
@@ -109,7 +109,7 @@ fn a_block_that_fits_has_no_bar(cx: &mut TestAppContext) {
     let at = center(window, &mut cx, 0);
     move_to(&mut cx, at);
 
-    assert!(painted_bars().is_empty());
+    assert_eq!(painted_bars(), []);
 }
 
 #[gpui::test]
@@ -130,7 +130,7 @@ fn a_restored_scroll_shows_the_bar_until_the_linger(cx: &mut TestAppContext) {
     cx.executor().advance_clock(BAR_LINGER);
     cx.run_until_parked();
 
-    assert!(painted_bars().is_empty());
+    assert_eq!(painted_bars(), []);
     close(&mut cx);
 }
 

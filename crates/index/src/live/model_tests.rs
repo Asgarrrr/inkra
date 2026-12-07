@@ -308,8 +308,7 @@ impl Model {
         let applied: HashSet<EntryId> = live
             .last
             .as_deref()
-            .map(|last| notes(last).map(|entry| entry.id).collect())
-            .unwrap_or_default();
+            .map_or_default(|last| notes(last).map(|entry| entry.id).collect());
         let pending: HashSet<EntryId> = live
             .queued
             .keys()

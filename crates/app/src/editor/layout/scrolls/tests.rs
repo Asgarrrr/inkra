@@ -19,7 +19,7 @@ fn a_zero_for_a_missing_block_stores_nothing() {
     let scrolls = BlockScrolls::default();
     let mut buffer = Buffer::new("0123456789");
     scrolls.set(ByteOffset::new(4), px(0.), Instant::now(), &mut buffer);
-    assert!(starts(&scrolls).is_empty());
+    assert_eq!(starts(&scrolls), Vec::<usize>::new());
 }
 
 #[test]
