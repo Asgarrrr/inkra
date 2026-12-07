@@ -1,5 +1,5 @@
 //! Properties of `⇥` and `⇧⇥` at a caret over generated notes, checked against the pulldown-cmark
-//! oracle (list editing spec, Tests: P0a, P0b, P2, P3).
+//! oracle (list editing spec, Tests: P0a, P0b, P2, P3; invariant (i)).
 
 use std::ops::Range;
 
@@ -11,14 +11,17 @@ use crate::list_edit::check::judging;
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     Key, Read, blocks, caret_item, empty_above_blank, holders_kept, indented, is_fallback_line,
-    kinds_kept, known_limit, oracle, outdented, parent, previous_sibling, quotes_kept, relaxed,
-    text_starts,
+    kinds_kept, known_limit, numbered, oracle, outdented, parent, previous_sibling, quotes_kept,
+    regular, relaxed, text_starts,
 };
 use crate::spans::{line_end, line_start};
 use crate::testing::{apply, edited, landing};
 use crate::{ItemEdit, ListEdit, Markdown, parse};
 
 type Command = fn(&str, &Markdown, Range<ByteOffset>) -> Option<ItemEdit>;
+
+/// What a key means at a caret, as P0a checks it: the items it means.
+type Means = fn(&str, usize, &ListEdit) -> Result<Vec<Read>, TestCaseError>;
 
 fn caret(at: usize) -> Range<ByteOffset> {
     ByteOffset::new(at)..ByteOffset::new(at)
@@ -61,13 +64,13 @@ fn kept(
 }
 
 /// P0a: the items keep their depth, and where a hunk writes a marker its list, but those the
-/// command moves; every quote still opens (D10, R1 and R2).
+/// command moves; every quote still opens (D10, R1 and R2). Returns the items it means.
 fn structure(
     text: &str,
     at: usize,
     edit: &ListEdit,
     want: Option<Vec<Read>>,
-) -> Result<(), TestCaseError> {
+) -> Result<Vec<Read>, TestCaseError> {
     let Some(want) = want else {
         return Err(TestCaseError::fail(format!(
             "{text:?} at {at} meant nothing and gave {:?}",
@@ -77,11 +80,41 @@ fn structure(
     let new = apply(text, &edit.hunks);
     relaxed(text, edit, &new, &want, line_start(text, at)).map_err(TestCaseError::fail)?;
     quotes_kept(text, edit, &new).map_err(TestCaseError::fail)?;
-    holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)
+    holders_kept(text, at, edit, &new, &want).map_err(TestCaseError::fail)?;
+    Ok(want)
+}
+
+/// P0a's numbers: the result writes the numbers D6 gives the items `want` means (D6).
+fn numbers_kept(text: &str, edit: &ListEdit, want: &[Read]) -> Result<(), TestCaseError> {
+    numbered(text, &apply(text, &edit.hunks), want).map_err(TestCaseError::fail)
+}
+
+/// P0a at `at`: what `command` commits holds the structure `means` checks and D6's numbers.
+fn commits_what_it_means(
+    command: Command,
+    means: Means,
+    text: &str,
+    at: usize,
+) -> Result<(), TestCaseError> {
+    if let Some(edit) = committed(command, text, at) {
+        let want = means(text, at, &edit)?;
+        numbers_kept(text, &edit, &want)?;
+    }
+    Ok(())
+}
+
+/// Invariant (i): on a note whose ordered lists are all in sequence, what `command` commits at
+/// `at` leaves every ordered list in sequence.
+fn stays_regular(command: Command, text: &str, at: usize) -> Result<(), TestCaseError> {
+    if let Some(edit) = committed(command, text, at) {
+        let new = apply(text, &edit.hunks);
+        regular(&new).map_err(|error| TestCaseError::fail(format!("{text:?} at {at}: {error}")))?;
+    }
+    Ok(())
 }
 
 /// `⇥` makes the caret item a child of its previous sibling, with its descendants.
-fn indents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> {
+fn indents(text: &str, at: usize, edit: &ListEdit) -> Result<Vec<Read>, TestCaseError> {
     let (items, item) = kept(text, at, edit)?;
     let Some(item) = item else {
         return Err(TestCaseError::fail(format!(
@@ -97,7 +130,7 @@ fn indents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> 
 
 /// `⇧⇥` makes the caret item a sibling of its parent, and the siblings below it its children; a
 /// fallback item opens beside its holder (D8).
-fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<(), TestCaseError> {
+fn outdents(text: &str, at: usize, edit: &ListEdit) -> Result<Vec<Read>, TestCaseError> {
     let (items, item) = kept(text, at, edit)?;
     // P3: with no item, nothing.
     let Some(item) = item else {
@@ -312,16 +345,22 @@ proptest! {
 
     #[test]
     fn tab_commits_the_structure_it_means((text, at) in notes::case_with_blocks()) {
-        if let Some(edit) = committed(indent_items, &text, at) {
-            indents(&text, at, &edit)?;
-        }
+        commits_what_it_means(indent_items, indents, &text, at)?;
     }
 
     #[test]
     fn shift_tab_commits_the_structure_it_means((text, at) in notes::case_with_blocks()) {
-        if let Some(edit) = committed(outdent_items, &text, at) {
-            outdents(&text, at, &edit)?;
-        }
+        commits_what_it_means(outdent_items, outdents, &text, at)?;
+    }
+
+    #[test]
+    fn tab_commits_the_numbers_it_means((text, at) in notes::numbered_case()) {
+        commits_what_it_means(indent_items, indents, &text, at)?;
+    }
+
+    #[test]
+    fn shift_tab_commits_the_numbers_it_means((text, at) in notes::numbered_case()) {
+        commits_what_it_means(outdent_items, outdents, &text, at)?;
     }
 
     #[test]
@@ -336,4 +375,20 @@ proptest! {
     fn tab_then_shift_tab_gives_a_bullet_list_back((text, at) in notes::bullet_case()) {
         round_trip(&text, at)?;
     }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 65536,
+        max_local_rejects: 65536,
+        ..ProptestConfig::with_cases(2000)
+    })]
+
+    #[test]
+    fn shift_tab_keeps_a_regular_note_regular(
+        (text, at) in notes::numbered_case().prop_filter("regular", |(text, _)| regular(text).is_ok())
+    ) {
+        stays_regular(outdent_items, &text, at)?;
+    }
+
 }
