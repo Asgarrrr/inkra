@@ -220,9 +220,10 @@ impl<'a> Walk<'a> {
         Given {
             number: Some(number),
             pad,
+            // A first item whose number stays starts no walk, whatever list it came from.
             walks: match role {
                 Role::Upper | Role::Untouched => false,
-                Role::First => meant.origin != Origin::Kept || changed,
+                Role::First => changed,
                 _ => true,
             },
         }
