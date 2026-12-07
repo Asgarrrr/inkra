@@ -60,11 +60,31 @@ fn p2_an_adopted_renumbering_writes_unpadded() {
     assert!(numbered(text, "- a\n- b\n  01. c\n  02. d", &want).is_err());
 }
 
-/// P2: a restart writes unpadded: a padded item `⇥` moves into a list of its own is `1.`.
+/// P2: a restart writes unpadded: a padded item `⇥` moves into a list of its own is `1.`, its
+/// value changed or not, since the command writes a moved marker (S3).
 #[test]
 fn p2_a_restart_writes_unpadded() {
-    let text = "1. a\n02. b";
-    let want = indented(text, &oracle(text).0, 1).expect("a previous sibling");
-    assert_eq!(numbered(text, "1. a\n   1. b", &want), Ok(()));
-    assert!(numbered(text, "1. a\n   01. b", &want).is_err());
+    for text in ["1. a\n02. b", "1. a\n01. b"] {
+        let want = indented(text, &oracle(text).0, 1).expect("a previous sibling");
+        assert_eq!(numbered(text, "1. a\n   1. b", &want), Ok(()));
+        assert!(numbered(text, "1. a\n   01. b", &want).is_err());
+    }
+}
+
+/// S3 (D5): a handed list's `01.` keeps its bytes under text: it does not start past `1`.
+#[test]
+fn s3_a_restart_keeps_a_number_whose_value_stays() {
+    let text = "- a\n- \n  01. a";
+    let want = removed(text, 1);
+    assert_eq!(numbered(text, "- a\n  01. a", &want), Ok(()));
+    assert!(numbered(text, "- a\n  1. a", &want).is_err());
+}
+
+/// S3: an adopted run already in sequence from `1` stays as written.
+#[test]
+fn s3_an_adopted_run_in_sequence_keeps_its_bytes() {
+    let text = "- a\n  1. b\n  01. c\n  02. d";
+    let want = outdented_at(text, 1);
+    assert_eq!(numbered(text, "- a\n- b\n  01. c\n  02. d", &want), Ok(()));
+    assert!(numbered(text, "- a\n- b\n  1. c\n  2. d", &want).is_err());
 }

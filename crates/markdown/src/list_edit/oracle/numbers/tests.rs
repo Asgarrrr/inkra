@@ -381,6 +381,7 @@ fn g7_a_removed_jump_closes_up_from_the_number_above() {
     assert!(numbered(text, "1. a\n\n6. b", &want).is_err());
 }
 
+mod adoption;
 mod hand;
 mod padding;
 mod placement;

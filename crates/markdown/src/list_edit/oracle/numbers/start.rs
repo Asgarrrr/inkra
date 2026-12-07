@@ -25,11 +25,13 @@ pub(super) enum Start {
 }
 
 impl Origin {
-    /// Where `meant` comes from, under `holder`, its meant parent's old index and `rewrote`.
+    /// Where `meant` comes from, under `holder`, its meant parent's old index and `rewrote`, which
+    /// adopted the old list `adopts` first.
     pub(super) fn of(
         items: &[Read],
         meant: &Meant,
         holder: Option<(usize, bool)>,
+        adopts: Option<usize>,
         kept: impl Fn(usize) -> bool,
     ) -> Self {
         let item = &items[meant.old];
@@ -42,6 +44,9 @@ impl Origin {
             Self::Kept
         } else if old_parent.is_some_and(|old| !kept(old)) {
             Self::HandedOver
+        } else if adopts.is_some_and(|list| list != item.list) {
+            // Only the run's siblings or the list right below it are adopted; the rest stays (S2).
+            Self::Kept
         } else {
             Self::Adopted
         }
