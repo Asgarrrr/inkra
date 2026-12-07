@@ -79,6 +79,24 @@ fn cmd_z_undoes_tab_and_shift_tab_in_one_step(cx: &mut TestAppContext) {
     }
 }
 
+/// Each key renumbers the siblings below what it moves, in the same undo step (D6, D9).
+#[gpui::test]
+fn tab_and_shift_tab_renumber_the_list_below_in_one_step(cx: &mut TestAppContext) {
+    for (note, from, key, moved) in [
+        ("1. a\n2. b\n3. c", 9, "tab", "1. a\n   1. b\n2. c"),
+        ("1. a\n   1. b\n2. c", 12, "shift-tab", "1. a\n2. b\n3. c"),
+        // A hand-numbered sibling was in sequence with nothing: it keeps its number.
+        ("1. a\n5. b\n9. c", 9, "tab", "1. a\n   1. b\n9. c"),
+    ] {
+        let (window, mut cx) = editor(cx, note, from);
+        cx.simulate_keystrokes(key);
+        assert_eq!(state(&window, &mut cx).0, moved, "{note:?} {key}");
+
+        cx.simulate_keystrokes("cmd-z");
+        assert_eq!(state(&window, &mut cx).0, note, "{note:?} {key}");
+    }
+}
+
 /// A write that skips `refresh` leaves the parse behind the text: neither key edits, not even by
 /// the plain `\t`.
 #[gpui::test]
