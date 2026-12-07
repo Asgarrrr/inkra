@@ -359,10 +359,10 @@ fn known_hole_enter_then_backspace_moves_the_lines_past_a_tab_after_the_marker()
     assert!(round_trip("1.\ta\n    a", 4).is_err());
 }
 
-/// `↩` then `⌫` at the end of a marker line over a zero-padded child list: `⌫` restarts the child
-/// list at `1`, unpadded, so the text does not come back (L4 batch A, older hole 3).
+/// `↩` then `⌫` at the end of a marker line over a zero-padded child list: the child's `01.` keeps
+/// its value, so it keeps its bytes and the text comes back (S3; L4 batch A, older hole 3).
 #[test]
-fn known_hole_enter_then_backspace_drops_a_child_lists_padding() {
-    assert_eq!(entered_then_removed("- a\n  01. a", 3), "- a\n  1. a");
-    assert!(round_trip("- a\n  01. a", 3).is_err());
+fn enter_then_backspace_keeps_a_child_lists_padding() {
+    assert_eq!(entered_then_removed("- a\n  01. a", 3), "- a\n  01. a");
+    assert!(round_trip("- a\n  01. a", 3).is_ok());
 }

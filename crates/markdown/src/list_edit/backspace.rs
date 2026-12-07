@@ -3,9 +3,10 @@
 
 use inkra_text::ByteOffset;
 
-use super::check::{Candidate, Plan, first_holding};
-use super::indent::{adopt, block_end, empty_line, joined_list, mark_empty};
+use super::check::{Candidate, Place, Plan, Who, first_holding};
+use super::indent::{block_end, empty_line, joined_list, mark_empty};
 use super::plans::Batch;
+use super::renumber::{Start, walk};
 use super::{Doc, Kind, Line, ListEdit, hunk};
 use crate::Markdown;
 use crate::items::columns::{Indent, Written};
@@ -190,13 +191,15 @@ fn restart_child_list(
     if right_below && !joins_heirs_list(doc, heir, item, child) {
         let block = block_end(doc, items[item].end.get());
         let by = to - doc.content_indent(item);
-        adopt(
-            doc,
-            child..block,
-            (heir.map(Heir::item), None),
-            (to, by),
-            batch,
-        );
+        let start = Start {
+            first: child,
+            marker: Kind::at(doc.text, items[child].marker.get()).moved(None, 0),
+            place: Place {
+                parent: heir.map(|heir| Who::Old(heir.item())),
+                previous: None,
+            },
+        };
+        walk(doc, start, block, (to, by), batch);
     }
 }
 
