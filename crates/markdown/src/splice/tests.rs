@@ -56,4 +56,14 @@ proptest! {
             }
         }
     }
+
+    /// Asked in ascending order, `backs` answers each result offset as `back` does.
+    #[test]
+    fn backs_in_one_pass_answer_as_back((text, hunks) in edited()) {
+        let copy = spliced(&text, &hunks);
+        let map = Map::new(&hunks);
+        let one_pass: Vec<_> = map.backs(0..=copy.len()).collect();
+        let each: Vec<_> = (0..=copy.len()).map(|at| map.back(at)).collect();
+        prop_assert_eq!(one_pass, each);
+    }
 }

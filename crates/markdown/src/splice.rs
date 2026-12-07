@@ -80,6 +80,28 @@ impl<'a, H: Borrow<Hunk>> Map<'a, H> {
         Some(at.saturating_add_signed(-growth))
     }
 
+    /// `back` of each result offset of `ascending`, in one pass over the hunks.
+    pub(crate) fn backs(
+        &self,
+        ascending: impl IntoIterator<Item = usize>,
+    ) -> impl Iterator<Item = Option<usize>> {
+        let (mut passed, mut growth) = (0, 0isize);
+        ascending.into_iter().map(move |at| {
+            while let Some(hunk) = self.hunks.get(passed).map(Borrow::borrow) {
+                let start = hunk.range.start.get().saturating_add_signed(growth);
+                if at < start {
+                    break;
+                }
+                if at < start + hunk.text.len() {
+                    return None;
+                }
+                growth += hunk.growth();
+                passed += 1;
+            }
+            Some(at.saturating_add_signed(-growth))
+        })
+    }
+
     /// Where the text of the hunk at `index` starts in the result.
     pub(crate) fn written_at(&self, index: usize) -> usize {
         let hunks = self.hunks.iter().map(Borrow::borrow);
