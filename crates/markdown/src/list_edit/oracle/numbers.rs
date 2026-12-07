@@ -129,7 +129,11 @@ fn walked(
         Some((_, number)) if moved => number,
         _ => item.number,
     }?;
-    let walks = meant.added || moved;
+    // Its previous sibling in the result is of another old list: an adopted item joins it (S1).
+    let joins = list
+        .last
+        .is_some_and(|(old, _)| items[old].list != item.list);
+    let walks = meant.added || moved || (joins && meant.origin == Origin::Adopted);
     let untouched = list.walk == Walk::Off
         && list.last.map(|(old, _)| old) == above
         && meant.origin == Origin::Kept;
@@ -145,7 +149,11 @@ fn walked(
     };
     list.restarted |= restart;
     let pad = if list.restarted { 1 } else { model.pad() };
-    let next = model.renumbered(value, pad);
+    // A number whose value stays keeps its bytes; the command writes a moved or added one (S3).
+    let next = match item.number {
+        Some(own) if !walks && own.value == value => own,
+        _ => model.renumbered(value, pad),
+    };
     if walks {
         list.walk = Walk::On;
         return Some(next);
