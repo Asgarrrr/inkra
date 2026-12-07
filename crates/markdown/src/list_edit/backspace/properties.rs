@@ -392,6 +392,24 @@ fn p0b_accepts_a_refusal_a_known_limit_names() {
     }
 }
 
+/// `↩` then `⌫` at the end of a marker line whose marker a tab follows: the lines it holds come
+/// back one column right, so a second round trip is no fixed point (L4 batch A, older hole 2).
+#[test]
+fn known_hole_enter_then_backspace_moves_the_lines_past_a_tab_after_the_marker() {
+    let once = round("1.\ta\n    a", 4).unwrap().map(|(once, ..)| once);
+    assert_eq!(once.as_deref(), Some("1.\ta\n     a"));
+    assert!(round_trip("1.\ta\n    a", 4).is_err());
+}
+
+/// `↩` then `⌫` at the end of a marker line over a zero-padded child list: `⌫` restarts the child
+/// list at `1`, unpadded, so the text does not come back (L4 batch A, older hole 3).
+#[test]
+fn known_hole_enter_then_backspace_drops_a_child_lists_padding() {
+    let once = round("- a\n  01. a", 3).unwrap().map(|(once, ..)| once);
+    assert_eq!(once.as_deref(), Some("- a\n  1. a"));
+    assert!(round_trip("- a\n  01. a", 3).is_err());
+}
+
 fn backspace_at(text: &str, at: usize) -> Option<ListEdit> {
     remove_markup(text, &parse(text), ByteOffset::new(at))
 }

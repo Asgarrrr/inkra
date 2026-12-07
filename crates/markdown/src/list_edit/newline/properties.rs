@@ -270,6 +270,23 @@ fn p0a_judges_no_line_the_edit_splits() {
     }
 }
 
+/// `↩` on an empty item nested under `999999999.` would outdent it as `1000000000.`, which reads as
+/// text, so the judge refuses; P0a accepts the candidate, since `↩` on an empty item may remove it.
+/// No `↩` predicate names the refusal (L4 batch A, older hole 1).
+#[test]
+fn known_hole_enter_outdents_an_empty_item_past_nine_digits() {
+    let (text, caret) = ("999999999. a\n\n           - ", 27);
+    let markdown = parse(text);
+    let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
+    assert!(edit.is_none());
+    assert!(
+        judged
+            .iter()
+            .any(|edit| committed(text, &markdown, caret, edit).is_ok())
+    );
+    assert!(commits(text, caret).is_err());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 4096,
