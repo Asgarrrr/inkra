@@ -1,4 +1,4 @@
-//! `↩`'s two items, the one it splits and the one it adds: S4 of `l4/D6-decisions.md`.
+//! `↩`'s two items, the one it splits and the one it adds: S4 of `l4/D6-consolidated.md`.
 
 use super::{added, numbered};
 

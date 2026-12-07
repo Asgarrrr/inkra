@@ -1,4 +1,4 @@
-//! Which siblings the walk reaches and on which list: D-b of `l4/D6-decisions.md` and F2.
+//! Which siblings the walk reaches and on which list: D-b of `l4/D6-consolidated.md` and F2.
 
 use super::{numbered, outdented_at, removed};
 

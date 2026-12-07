@@ -1,4 +1,4 @@
-//! Which lists an outdent adopts, and where an adopted run starts: S1 and S2 of `l4/D6-decisions.md`.
+//! Which lists an outdent adopts, and where an adopted run starts: S1 and S2 of `l4/D6-consolidated.md`.
 
 use super::{added, numbered, outdented_at};
 

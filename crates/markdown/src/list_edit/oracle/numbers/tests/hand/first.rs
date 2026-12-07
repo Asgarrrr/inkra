@@ -2,7 +2,7 @@
 
 use super::{Case, Means};
 
-/// Each output judged as `l4/D6-decisions.md` decides it.
+/// Each output judged as `l4/D6-consolidated.md` decides it.
 pub(super) const FIRST: &[Case] = &[
     (
         "C1",

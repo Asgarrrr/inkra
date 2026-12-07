@@ -1,4 +1,4 @@
-//! Padding: P1 to P4 of `l4/D6-decisions.md`.
+//! Padding: P1 to P4 of `l4/D6-consolidated.md`.
 
 use super::{added, indented, numbered, numbers, oracle, outdented_at, removed};
 

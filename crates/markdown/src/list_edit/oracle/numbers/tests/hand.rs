@@ -1,4 +1,4 @@
-//! The red team's hand rows and the consolidated examples, each output judged as `l4/D6-decisions.md`
+//! The red team's hand rows and the consolidated examples, each output judged as `l4/D6-consolidated.md`
 //! decides it.
 
 use super::{added, indented_run, numbered, outdented_run, removed};

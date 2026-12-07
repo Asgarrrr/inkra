@@ -1,5 +1,5 @@
 //! Where a list in the result starts: the start rule for every first item (K1) and the parse's
-//! answer for a kept or handed-over list (D-a of `l4/D6-decisions.md`).
+//! answer for a kept or handed-over list (D-a of `l4/D6-consolidated.md`).
 
 use super::{numbered, removed};
 
