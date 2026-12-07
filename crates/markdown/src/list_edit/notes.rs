@@ -76,6 +76,8 @@ struct Forms {
     varied: bool,
     /// Items whose text opens a quote.
     quoted_items: bool,
+    /// Runs of ordered children in numbered notes, a blank line after the first in some.
+    child_runs: bool,
 }
 
 fn row(markers: &[Marker], forms: Forms) -> impl Strategy<Value = Row> {
@@ -234,9 +236,11 @@ pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)
 /// Numbered notes alone, with the block forms, kept however they read: in the six generators above
 /// one note in `OLD + NUMBERED` is numbered, too few to renumber a sibling in 100 of 2000 cases.
 /// In half the notes with a child item, the caret ends one's marker line: only a child outdents.
+/// Runs of children come here alone, so the six generators keep their rates.
 pub(super) fn numbered_case() -> impl Strategy<Value = (String, usize)> {
     let forms = Forms {
         blocks: &BLOCKS,
+        child_runs: true,
         ..PLAIN
     };
     let case = case_of((0, NUMBERED), forms, Reading::Any);
@@ -260,6 +264,7 @@ const PLAIN: Forms = Forms {
     blocks: &[],
     varied: false,
     quoted_items: false,
+    child_runs: false,
 };
 
 /// The share of notes, in `OLD + NUMBERED`, written as before numbers came in: their rates of

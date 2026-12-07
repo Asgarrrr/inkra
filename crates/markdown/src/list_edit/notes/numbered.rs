@@ -135,13 +135,28 @@ fn chunk(forms: Forms) -> impl Strategy<Value = Vec<Row>> {
         SPLIT => (bullet(), number(), text()).prop_map(move |(bullet, marker, text)| {
             below(vec![Row::Item(0, bullet, "", text)], marker, text)
         }),
+        // So `⇧⇥` outdents a run of children, and adopts the ones below past a blank line. Last, so
+        // where it weighs nothing the other arms draw as before.
+        u32::from(forms.child_runs) * CHILDREN => (
+            number(),
+            any::<bool>(),
+            prop::sample::select(RUNS.to_vec()),
+            text(),
+        )
+            .prop_map(move |(marker, blank, run, text)| {
+                let first = Row::Item(1, marker, "", text);
+                let gap = blank.then_some(Row::Blank);
+                let rest = Row::Beside(NEXT, run, "", text);
+                below([first].into_iter().chain(gap).chain([rest]).collect(), NEXT, text)
+            }),
     ]
 }
 
-/// The weights of a numbered note's chunks: a run; a child, a held line, a held heading; each
-/// split.
+/// The weights of a numbered note's chunks: a run; a child, a run of children, a held line, a held
+/// heading; each split.
 const RUN: u32 = 5;
 const CHILD: u32 = 1;
+const CHILDREN: u32 = 2;
 const HELD: u32 = 2;
 const HEADING: u32 = 1;
 const SPLIT: u32 = 1;
