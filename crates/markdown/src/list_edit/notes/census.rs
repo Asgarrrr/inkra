@@ -240,8 +240,7 @@ impl<'a> Census<'a> {
 /// The texts a held line writes in every generator.
 const HELD: [&str; 2] = ["a", "b c"];
 
-/// Every form of ordered list the generators write, and the generators that need block forms to
-/// write it.
+/// Every form of ordered list the generators write, and what a generator writes to write it.
 const FORMS: [(&str, Needs); 22] = [
     ("run from 1", Needs::Nothing),
     ("run past 1", Needs::Nothing),
@@ -255,7 +254,7 @@ const FORMS: [(&str, Needs); 22] = [
     ("gap mid-run", Needs::Nothing),
     ("start 0", Needs::Nothing),
     ("ordered in ordered", Needs::Nothing),
-    ("ordered in bullet", Needs::Nothing),
+    ("ordered in bullet", Needs::Old),
     ("ordered in quote", Needs::Nothing),
     ("split by a paragraph", Needs::Nothing),
     ("split by a block", Needs::Blocks),
@@ -277,17 +276,29 @@ const DEFERRED: [(&str, Deferred); 5] = [
 ];
 
 /// A generator of notes with ordered markers, by name, and what it writes.
-type Generator = (&'static str, BoxedStrategy<(String, usize)>, Needs);
+type Generator = (
+    &'static str,
+    BoxedStrategy<(String, usize)>,
+    &'static [Needs],
+);
 
 /// What a generator must write for a form to be asked of it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Needs {
     Nothing,
+    /// Old notes, whose ordered items a bullet may hold.
+    Old,
     /// Blocks at no indent.
     Blocks,
-    /// Held headings, besides.
+    /// Held headings.
     Headings,
 }
+
+/// What the six generators of old and numbered notes write, without blocks, with blocks at no
+/// indent, and with held headings besides.
+const PLAIN: &[Needs] = &[Needs::Nothing, Needs::Old];
+const BLOCKS: &[Needs] = &[Needs::Nothing, Needs::Old, Needs::Blocks];
+const HEADINGS: &[Needs] = &[Needs::Nothing, Needs::Old, Needs::Blocks, Needs::Headings];
 
 /// The notes the census draws from each generator.
 const NOTES: usize = 2500;
@@ -299,24 +310,21 @@ const AT_LEAST: usize = 10;
 /// every deferred form written shows in `AT_LEAST` notes, and no deferred form unwritten shows.
 #[test]
 fn the_generators_write_every_form_of_ordered_list() {
-    let generators: [Generator; 6] = [
-        ("case", super::case().boxed(), Needs::Nothing),
-        ("fallback", super::fallback_case().boxed(), Needs::Nothing),
-        (
-            "code",
-            super::fallback_case_with_code().boxed(),
-            Needs::Blocks,
-        ),
+    let generators: [Generator; 7] = [
+        ("case", super::case().boxed(), PLAIN),
+        ("fallback", super::fallback_case().boxed(), PLAIN),
+        ("code", super::fallback_case_with_code().boxed(), BLOCKS),
         (
             "varied_fallback",
             super::varied_fallback_case().boxed(),
-            Needs::Nothing,
+            PLAIN,
         ),
-        ("blocks", super::case_with_blocks().boxed(), Needs::Headings),
+        ("blocks", super::case_with_blocks().boxed(), HEADINGS),
+        ("varied", super::varied_case_with_blocks().boxed(), HEADINGS),
         (
-            "varied",
-            super::varied_case_with_blocks().boxed(),
-            Needs::Headings,
+            "numbered",
+            super::numbered_case().boxed(),
+            &[Needs::Nothing, Needs::Blocks, Needs::Headings],
         ),
     ];
     let (mut rare, mut leaked) = (Vec::new(), Vec::new());
@@ -340,7 +348,7 @@ fn the_generators_write_every_form_of_ordered_list() {
             .partition(|(_, deferred)| WRITTEN.contains(deferred));
         let asked = FORMS
             .iter()
-            .filter(|&&(_, needs)| needs <= writes)
+            .filter(|&&(_, needs)| writes.contains(&needs))
             .map(|&(form, _)| form)
             .chain(written.iter().map(|&&(form, _)| form));
         rare.extend(

@@ -173,12 +173,12 @@ impl Reading {
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(true, PLAIN, Reading::AsWritten)
+    case_of(BOTH, PLAIN, Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(false, PLAIN, Reading::AsWritten)
+    case_of((OLD, 0), PLAIN, Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with items whose text opens a quote, where an empty marker under a
@@ -188,7 +188,7 @@ pub(super) fn fallback_case() -> impl Strategy<Value = (String, usize)> {
         quoted_items: true,
         ..PLAIN
     };
-    case_of(true, forms, Reading::Fallbacks)
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `fallback_case` makes them, with HTML blocks, fences, indented code and tables.
@@ -198,7 +198,7 @@ pub(super) fn fallback_case_with_code() -> impl Strategy<Value = (String, usize)
         quoted_items: true,
         ..PLAIN
     };
-    case_of(true, forms, Reading::Fallbacks)
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the varied forms, where an empty marker under a paragraph may
@@ -208,7 +208,7 @@ pub(super) fn varied_fallback_case() -> impl Strategy<Value = (String, usize)> {
         varied: true,
         ..PLAIN
     };
-    case_of(true, forms, Reading::Fallbacks)
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
@@ -218,7 +218,7 @@ pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
         blocks: &BLOCKS,
         ..PLAIN
     };
-    case_of(true, forms, Reading::Any)
+    case_of(BOTH, forms, Reading::Any)
 }
 
 /// A note as `case_with_blocks` makes them, with the varied forms.
@@ -228,7 +228,17 @@ pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)
         varied: true,
         ..PLAIN
     };
-    case_of(true, forms, Reading::Any)
+    case_of(BOTH, forms, Reading::Any)
+}
+
+/// Numbered notes alone, with the block forms, kept however they read: in the six generators above
+/// one note in `OLD + NUMBERED` is numbered, too few to renumber a sibling in 100 of 2000 cases.
+pub(super) fn numbered_case() -> impl Strategy<Value = (String, usize)> {
+    let forms = Forms {
+        blocks: &BLOCKS,
+        ..PLAIN
+    };
+    case_of((0, NUMBERED), forms, Reading::Any)
 }
 
 /// Plain items alone.
@@ -243,18 +253,25 @@ const PLAIN: Forms = Forms {
 const OLD: u32 = 22;
 const NUMBERED: u32 = 1;
 
-/// Notes of bullets, and numbers when `ordered`, with `forms`, kept as `reading` says; with
-/// `ordered`, numbered notes beside them.
+/// Old notes and numbered notes at `OLD` to `NUMBERED`.
+const BOTH: (u32, u32) = (OLD, NUMBERED);
+
+/// Old notes and numbered notes at the weights `(old, numbered)`, with `forms`, kept as `reading`
+/// says; old notes write numbers where numbered notes come too, else bullets alone.
 fn case_of(
-    ordered: bool,
+    (old, numbered): (u32, u32),
     forms: Forms,
     reading: Reading,
 ) -> impl Strategy<Value = (String, usize)> {
-    let markers = if ordered { &MARKERS[..] } else { &MARKERS[..2] };
-    let old = prop::collection::vec((row(markers, forms), lead(forms.varied)), 1..8);
+    let markers = if numbered > 0 {
+        &MARKERS[..]
+    } else {
+        &MARKERS[..2]
+    };
+    let olds = prop::collection::vec((row(markers, forms), lead(forms.varied)), 1..8);
     let rows = prop_oneof![
-        OLD => old,
-        u32::from(ordered) * NUMBERED => numbered::rows(forms),
+        old => olds,
+        numbered => numbered::rows(forms),
     ];
     (
         rows,
