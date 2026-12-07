@@ -1462,10 +1462,17 @@ frozen L3 branch's `notes.rs`, extended).
   On a commit, `⌫`'s P0b runs P0a too, so the quoted items and indented code the refusal
   generators write reach P0a's check.
 
-  P0b's reach for `⌫`. On its generators, 1,000 runs of 2,000 cases, it failed once (L3', round
-  14, `03ecad59`): in `    x\n123) |\n    x\n- > q…` the empty item stands between two indented
-  code blocks, the judge refuses their join, and no cause names it, since `IndentedCodeJoins`
-  reads only an item that holds the code. Open. It does not hold beyond the generators. On the xdiff corpus, 245 refusals of a
+  P0b's reach. P0b holds at the default case count. The full soak, 1,000 runs of 2,000 cases per
+  property, finds unnamed refusals at about one case in a million, each on the safe side: the key
+  refuses, P0a accepts a candidate it judged, and no cause holds. Each is pinned by its input in an
+  `unnamed_refusal_` test, and the next lane owns them (L3', round 14):
+  - `⌫`, `    x\n123) |\n    x\n- > q\n  >\n  > r…` and `- a\n123) \n    x\n- |\n\n    x`: with the
+    empty item gone, the indented code above and below it would join. `IndentedCodeJoins` reads
+    only an item that holds the code;
+  - `⇧⇥`, `-     x\n|  123) [ ] a\n\n           x\n      x`: the outdent would join the two
+    indented code blocks. The lane's base refuses it unnamed too.
+
+  P0b for `⌫` does not hold beyond the generators. On the xdiff corpus, 245 refusals of a
   candidate P0a accepts stay unnamed, all in forms the generators cannot write, in four shapes:
   - 154, a quoted item with a lazy bare marker below it, past no `>`, as `>>* |a\n \t-`;
   - 59, a line below with a tab in its quote prefix, as ` * |a\n \t>- > q`;

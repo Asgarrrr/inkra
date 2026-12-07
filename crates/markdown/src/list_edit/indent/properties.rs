@@ -292,6 +292,17 @@ fn p0a_judges_a_blank_caret_line_by_its_holder() {
     outdents(shift_tab, 33, &edit).unwrap();
 }
 
+/// A soak's unnamed refusal, already on the lane's base: `⇧⇥` would join the two indented code
+/// blocks, P0a accepts the candidate, and no known limit names it. The next lane names it.
+#[test]
+fn unnamed_refusal_shift_tab_joins_indented_code() {
+    let (text, at) = ("-     x\n  123) [ ] a\n\n           x\n      x", 8);
+    let (edit, judged) = judging(|| outdent_items(text, &parse(text), caret(at)));
+    assert!(matches!(edit, Some(ItemEdit::Nothing)));
+    assert!(judged.iter().any(|edit| outdents(text, at, edit).is_ok()));
+    assert_eq!(known_limit(text, at, Key::ShiftTab), None);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         max_global_rejects: 4096,

@@ -237,6 +237,30 @@ fn a_held_line_under_a_deeper_paragraph_takes_the_blank_line() {
     committed(text, 12, &edit).unwrap();
 }
 
+/// The soaks' unnamed refusals: with the empty item gone, the indented code above it and below it
+/// would join. `⌫` refuses, P0a accepts a candidate it judged, and no known limit names it. The
+/// next lane names them.
+#[test]
+fn unnamed_refusal_backspace_joins_indented_code_around_an_empty_item() {
+    for (text, at) in [
+        (
+            "    x\n123) \n    x\n- > q\n  >\n  > r\n- > q\n  >\n  > r\n- > q\n  >\n  > r",
+            11,
+        ),
+        ("- a\n123) \n    x\n- \n\n    x", 18),
+    ] {
+        let (edit, judged) = judging(|| backspace_at(text, at));
+        assert!(edit.is_none(), "{text:?} at {at}");
+        let accepted = judged.iter().any(|edit| committed(text, at, edit).is_ok());
+        assert!(accepted, "{text:?} at {at}");
+        assert_eq!(
+            known_limit(text, at, Key::Backspace),
+            None,
+            "{text:?} at {at}"
+        );
+    }
+}
+
 /// P0a judges the caret's text, which `⌫` keeps: `b c` may not turn into a lazy line of `1.`, and
 /// `a` may not turn into a table row.
 #[test]
