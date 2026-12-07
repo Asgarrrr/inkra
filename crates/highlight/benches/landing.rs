@@ -1,6 +1,7 @@
 //! One landing's publish: a backlog's chunks at an older edit mark, with 200 splices since,
 //! scattered over the note or in a prose paragraph above its blocks, or with none; it sets
-//! `TASK_BYTES` and `BLOCK_LIMIT` (code highlighting spec, D10, S2b deviation 10).
+//! `TASK_BYTES` and `BLOCK_LIMIT` (code highlighting spec, D10, S2b deviation 10). Then a
+//! pending block of real code end to end: its copy, its lex and its landing, fresh or stale.
 
 #![expect(
     clippy::expect_used,
@@ -9,9 +10,14 @@
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use inkra_editor::Layer;
-use inkra_highlight::{BLOCK_LIMIT, BlockChunk, TASK_BYTES, TokenClass, block_marks};
+use inkra_highlight::{
+    BLOCK_LIMIT, Batch, BlockChunk, TASK_BYTES, TokenClass, backlog, batch, block_marks,
+    lex_backlog, lex_pending,
+};
 use inkra_markdown::parse;
 use inkra_text::{Buffer, ByteOffset};
+
+const RUST: &str = include_str!("fixtures/rust-5000.txt");
 
 /// What an `apply_diff` reload during the flight leaves; the splice log keeps 256.
 const SPLICES: usize = 200;
@@ -156,5 +162,129 @@ fn bench_block_limit(c: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, bench_landing, bench_block_limit);
+/// One Rust block of whole fixture lines, the fixture repeated, at most `len` bytes with its fences.
+fn rust_block(len: usize) -> String {
+    let mut block = String::from("```rust\n");
+    for line in RUST.split_inclusive('\n').cycle() {
+        if block.len() + line.len() + "```\n".len() > len {
+            break;
+        }
+        block.push_str(line);
+    }
+    block + "```\n"
+}
+
+/// One Rust block over `MAIN_THREAD_BUDGET` and within `BLOCK_LIMIT`, typed into: the listener
+/// leaves it pending. The keystroke's shift of its marks, its backlog's copy and the landing run on
+/// the main thread, the lex on the background executor.
+fn bench_pending_block(c: &mut Criterion) {
+    let mut group = c.benchmark_group("pending_block");
+    for kib in [100, 250] {
+        let note = rust_block(kib << 10);
+        let (base, mut buffer) = (Buffer::new(&note), Buffer::new(&note));
+        let before = chunks(&base);
+        let at = ByteOffset::new(note.ceil_char_boundary(note.len() / 2));
+        buffer.transact(|t| t.insert(at, "x"));
+        let (text, markdown) = (buffer.text(), parse(buffer.text()));
+        let held_chunks: Vec<_> = held(&base, &buffer, &before).chunks().collect();
+        let Batch {
+            clear,
+            lexed,
+            pending,
+        } = batch(text, &markdown, &held_chunks, Some(at..at + 1));
+        assert!(
+            clear.is_empty() && lexed.is_empty() && pending.len() == 1,
+            "a {kib} KiB block left pending, so over the main thread's budget and lexed"
+        );
+        let landed = lex_pending(text, &markdown, &pending);
+        let mut layer = held(&base, &buffer, &before);
+        layer
+            .publish(&buffer, Vec::new(), landed.clone(), buffer.edit_mark())
+            .expect("the landing lands");
+        let (range, shape, _) = &landed[0];
+        assert_eq!(
+            layer.chunks().collect::<Vec<_>>(),
+            [(range.clone(), Some(*shape))]
+        );
+        assert!(layer.marks_in(range.clone()).next().is_some(), "coloured");
+        // As `decorations::sync` holds it before the keystroke: exact, at the twin's edit mark.
+        let exact = || {
+            let mut layer = Layer::new(base.edit_mark());
+            layer
+                .publish(&base, Vec::new(), before.clone(), base.edit_mark())
+                .expect("the blocks land");
+            layer
+        };
+        let mut shifted = exact();
+        shifted
+            .catch_up(&buffer)
+            .expect("the log holds the keystroke");
+        let (block, _, _) = &before[0];
+        assert_eq!(
+            shifted.chunks().collect::<Vec<_>>(),
+            [(block.start..block.end + 1, None)],
+            "the keystroke reaches the block"
+        );
+        group.bench_function(BenchmarkId::new("shift", kib), |b| {
+            b.iter_batched(
+                exact,
+                |mut layer| {
+                    layer
+                        .catch_up(&buffer)
+                        .expect("the log holds the keystroke");
+                    layer
+                },
+                BatchSize::LargeInput,
+            );
+        });
+        group.bench_function(BenchmarkId::new("copy", kib), |b| {
+            b.iter(|| backlog(text, &markdown, &pending));
+        });
+        group.bench_function(BenchmarkId::new("lex", kib), |b| {
+            b.iter_batched(
+                || backlog(text, &markdown, &pending),
+                lex_backlog,
+                BatchSize::LargeInput,
+            );
+        });
+        group.bench_function(BenchmarkId::new("land", kib), |b| {
+            b.iter_batched(
+                || (held(&base, &buffer, &before), landed.clone()),
+                |(mut layer, landed)| {
+                    layer
+                        .publish(&buffer, Vec::new(), landed, buffer.edit_mark())
+                        .expect("the landing lands");
+                    layer
+                },
+                BatchSize::LargeInput,
+            );
+        });
+        // A second keystroke during the flight reaches the block, so the landing lands nothing.
+        let lexed_at = buffer.edit_mark();
+        buffer.transact(|t| t.insert(at, "x"));
+        let mut layer = held(&base, &buffer, &before);
+        let published = layer.publish(&buffer, Vec::new(), landed.clone(), lexed_at);
+        assert_eq!(published, Ok(None), "a stale landing lands nothing");
+        group.bench_function(BenchmarkId::new("stale", kib), |b| {
+            b.iter_batched(
+                || (held(&base, &buffer, &before), landed.clone()),
+                |(mut layer, landed)| {
+                    layer
+                        .publish(&buffer, Vec::new(), landed, lexed_at)
+                        .expect("the layer catches up");
+                    layer
+                },
+                BatchSize::LargeInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_landing,
+    bench_block_limit,
+    bench_pending_block
+);
 criterion_main!(benches);

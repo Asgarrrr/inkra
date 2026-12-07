@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, BorrowAppContext, Entity};
 use inkra_editor::Moved;
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 
 use super::listen::timed;
@@ -14,8 +15,9 @@ use super::{Decorations, LayerId, MarkStyle, entry, rank};
 /// A chunk's range, tag and the marks inside it, as `publish` takes them.
 pub(crate) type Chunk = (Range<ByteOffset>, u64, Vec<(Range<ByteOffset>, MarkStyle)>);
 
-/// Runs off the main thread; returns each chunk it finished before the deadline.
-pub(crate) type OpenFn = fn(&str, Instant) -> Vec<Chunk>;
+/// Runs off the main thread on a note's text and the parse the core made of it; returns each chunk
+/// it finished before the deadline.
+pub(crate) type OpenFn = fn(&ParsedText, Instant) -> Vec<Chunk>;
 
 /// The highlighting spec's landing budget (its D8), shared by every open function of a note.
 const LANDING: Duration = Duration::from_millis(8);
@@ -35,16 +37,16 @@ pub(crate) fn openers(cx: &App) -> Vec<(LayerId, OpenFn)> {
         })
 }
 
-/// Runs `openers` in order on `text`, each timed, all within one deadline from `ready`.
+/// Runs `openers` in order on `parsed`, each timed against one deadline it reads from the clock, so
+/// the deadline cannot start before the parse.
 pub(crate) fn run_openers(
-    text: &str,
+    parsed: &ParsedText,
     openers: &[(LayerId, OpenFn)],
-    ready: Instant,
 ) -> Vec<(LayerId, Vec<Chunk>)> {
-    let deadline = ready + LANDING;
+    let deadline = Instant::now() + LANDING;
     openers
         .iter()
-        .map(|&(layer, open)| (layer, timed(layer, || open(text, deadline))))
+        .map(|&(layer, open)| (layer, timed(layer, deadline, || open(parsed, deadline))))
         .collect()
 }
 
@@ -53,14 +55,16 @@ pub(crate) fn run_openers(
 /// # Panics
 /// As `HeardLayer::land`.
 pub(crate) fn seed(buffer: &Entity<Buffer>, opened: Vec<(LayerId, Vec<Chunk>)>, cx: &mut App) {
-    // No layer, no entry: a buffer no feature colours stays untracked.
-    if opened.is_empty() {
-        return;
-    }
-    let opened: Vec<_> = opened
+    // A rank switched off since its opener was read lands nothing.
+    let enabled: Vec<_> = opened
         .into_iter()
         .map(|(layer, opened)| (rank(layer, cx), opened))
+        .filter(|&(rank, _)| cx.global::<Decorations>().declared[rank].enabled)
         .collect();
+    // No layer, no entry: a buffer no feature colours stays untracked.
+    if enabled.is_empty() {
+        return;
+    }
     cx.update_global(|decorations: &mut Decorations, cx| {
         let entry = entry(
             &mut decorations.entries,
@@ -70,10 +74,6 @@ pub(crate) fn seed(buffer: &Entity<Buffer>, opened: Vec<(LayerId, Vec<Chunk>)>, 
         );
         let text = buffer.read(cx);
         let mut landed = false;
-        // A rank switched off since its opener was read.
-        let enabled = opened
-            .into_iter()
-            .filter(|&(rank, _)| decorations.declared[rank].enabled);
         for (rank, chunks) in enabled {
             landed |= entry.layers[rank].land(text, chunks);
         }

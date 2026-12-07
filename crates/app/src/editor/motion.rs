@@ -23,15 +23,14 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let snap = self.snap();
         self.move_cursor(window, cx, |state, buffer| {
             let start = buffer.clip_grapheme(range.start, Bias::Left);
             let end = buffer.clip_grapheme(range.end, Bias::Right);
-            state.move_to(buffer, start, false, &snap);
-            state.move_to(buffer, end, true, &snap);
+            state.move_to(buffer, start, false);
+            state.move_to(buffer, end, true);
         });
-        // Over the gate's minimal reveal: the last reveal decides the offset, before any paint.
-        self.reveal_cursor(Reveal::Center, cx);
+        // Over the gate's minimal reveal: the last request decides the next prepaint's top.
+        self.reveal_cursor(Reveal::Center);
     }
 
     pub(super) fn move_vertically(
@@ -45,10 +44,9 @@ impl EditorView {
             return;
         };
         let goal = self.input.state().selection().goal();
-        let snap = self.snap();
         if let Some((offset, goal)) = vertical(layout.as_ref(), self.cursor(), goal, direction) {
             self.move_cursor(window, cx, |state, buffer| {
-                state.move_vertically(buffer, offset, extend, goal, snap);
+                state.move_vertically(buffer, offset, extend, goal);
             });
             return;
         }
@@ -59,7 +57,7 @@ impl EditorView {
             Vertical::Down => LogicalMovement::DocEnd,
         };
         self.move_cursor(window, cx, |state, buffer| {
-            state.move_(buffer, movement, extend, snap);
+            state.move_(buffer, movement, extend);
         });
     }
 }

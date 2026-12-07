@@ -25,24 +25,20 @@ pub(crate) enum Step {
     /// The index cache's outcome landed, by `Outcome::name`.
     Cached(&'static str),
     /// Nothing left to load: search sees every note.
-    Indexed {
-        notes: usize,
-        corpus_bytes: usize,
-        words_bytes: usize,
-        names_bytes: usize,
-    },
+    Indexed(Sizes),
     /// The shell's launch task ran: the registry activates its `after_first_frame` features.
     Registry,
     /// A feature activated, by id.
     Activated(&'static str),
 }
 
-struct Indexed {
-    at: Duration,
-    notes: usize,
-    corpus_bytes: usize,
-    words_bytes: usize,
-    names_bytes: usize,
+/// The index's size when nothing is left to load.
+#[derive(Clone, Copy)]
+pub(crate) struct Sizes {
+    pub(crate) notes: usize,
+    pub(crate) corpus_bytes: usize,
+    pub(crate) words_bytes: usize,
+    pub(crate) names_bytes: usize,
 }
 
 pub(crate) struct Timeline {
@@ -56,7 +52,7 @@ pub(crate) struct Timeline {
     cache: Option<(&'static str, Duration)>,
     /// A span: the foreground turn that applied the cache's seed.
     seed_turn: Option<Duration>,
-    indexed: Option<Indexed>,
+    indexed: Option<(Sizes, Duration)>,
     longest_turn: Duration,
     registry: Option<Duration>,
     /// The first activation of each feature, in order.
@@ -90,7 +86,7 @@ impl Timeline {
         }
         let timeline = cx.global_mut::<Self>();
         if timeline.record(step, Instant::now()) && cfg!(not(debug_assertions)) {
-            eprintln!("{}", timeline.line());
+            crate::logger::stderr(timeline.line());
         }
     }
 
@@ -151,20 +147,7 @@ impl Timeline {
             Step::Scanned => _ = self.scanned.get_or_insert(at),
             Step::NamesReady => _ = self.names_ready.get_or_insert(at),
             Step::Cached(name) => _ = self.cache.get_or_insert((name, at)),
-            Step::Indexed {
-                notes,
-                corpus_bytes,
-                words_bytes,
-                names_bytes,
-            } => {
-                self.indexed.get_or_insert(Indexed {
-                    at,
-                    notes,
-                    corpus_bytes,
-                    words_bytes,
-                    names_bytes,
-                });
-            }
+            Step::Indexed(sizes) => _ = self.indexed.get_or_insert((sizes, at)),
             Step::Registry => _ = self.registry.get_or_insert(at),
             Step::Activated(id) => {
                 if !self.activated.iter().any(|&(seen, _)| seen == id) {
@@ -183,17 +166,16 @@ impl Timeline {
     pub(crate) fn line(&self) -> String {
         let at =
             |step: Option<Duration>| step.map_or_else(|| "-".to_owned(), |at| format!("{at:.1?}"));
-        let indexed = self.indexed.as_ref().map_or_else(
+        let indexed = self.indexed.map_or_else(
             || "-".to_owned(),
-            |indexed| {
+            |(sizes, at)| {
                 // Two decimals: the startup budget is judged on this figure.
                 format!(
-                    "{:.2?} ({} notes, corpus {} bytes, words {} bytes, names {} bytes, longest turn {:.1?})",
-                    indexed.at,
-                    indexed.notes,
-                    indexed.corpus_bytes,
-                    indexed.words_bytes,
-                    indexed.names_bytes,
+                    "{at:.2?} ({} notes, corpus {} bytes, words {} bytes, names {} bytes, longest turn {:.1?})",
+                    sizes.notes,
+                    sizes.corpus_bytes,
+                    sizes.words_bytes,
+                    sizes.names_bytes,
                     self.longest_turn
                 )
             },

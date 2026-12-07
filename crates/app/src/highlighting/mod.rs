@@ -12,6 +12,7 @@ use inkra_text::{Buffer, ByteOffset, Splice};
 use crate::decorations::{self, Chunk, LayerDecl, LayerId, MarkStyle, TextChange};
 use crate::editor::parses::parsed;
 use crate::feature::{FeatureId, Manifest};
+use crate::shell::Activation;
 use crate::theme::ColorToken;
 
 mod open;
@@ -34,10 +35,13 @@ pub(crate) static MANIFEST: Manifest = Manifest {
     after_first_frame: true,
     commands: &[],
     panes: &[],
-    buttons: &[],
     layers: &[SYNTAX_DECL],
-    activate: |fcx| fcx.on_text_change(SYNTAX, listener(Rc::default())),
+    activate,
 };
+
+fn activate(fcx: &mut Activation) {
+    fcx.on_text_change(SYNTAX, listener(Rc::default()));
+}
 
 /// The syntax layer's listener; it owns `flights`, each buffer's background task (D10).
 fn listener(flights: Rc<RefCell<Flights>>) -> impl Fn(&Entity<Buffer>, TextChange, &mut App) {

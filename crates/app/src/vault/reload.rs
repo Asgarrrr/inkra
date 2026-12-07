@@ -1,9 +1,12 @@
 //! A clean open note follows the disk (watcher spec, F7 and F8).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AsyncApp, Context, Entity, WeakEntity, prelude::*};
-use inkra_vault::{EntryId, Vault};
+use inkra_markdown::ParsedText;
+use inkra_text::{Diff, Version};
+use inkra_vault::{Entry, EntryId, Vault};
 
 use super::session::PendingSave;
 use super::{GoneChanged, NoteStore};
@@ -19,11 +22,10 @@ impl NoteStore {
         let live = vault.read(cx);
         let swaps = self.sessions.swapped(
             |id| {
-                let before = previous.entry(id).map(|entry| entry.mtime);
-                (live.entry(id).map(|entry| entry.mtime), before)
+                let before = previous.entry(id).map(Entry::stamp);
+                (live.entry(id).map(Entry::stamp), before)
             },
-            // A rename's `moves` entry is ahead of `previous` until its rescan lands.
-            |id| self.moves.resolve(id, previous),
+            |id| self.renaming.resolve(id, previous),
         );
         for (id, _) in swaps.iter().filter(|(_, swap)| swap.flipped) {
             cx.emit(GoneChanged(*id));
@@ -42,9 +44,31 @@ impl NoteStore {
         }
     }
 
+    /// A renamed note, which a swap during its `Fs::rename` skipped: gone at `last` if the vault lost it then.
+    pub(super) fn check_renamed_note(
+        &mut self,
+        id: EntryId,
+        last: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let listed = self
+            .vault
+            .as_ref()
+            .is_some_and(|vault| vault.read(cx).entry(id).is_some());
+        if listed {
+            return;
+        }
+        let swap = self
+            .sessions
+            .update(id, |life| life.swapped(None, None, || Some(last)));
+        if swap.flipped {
+            cx.emit(GoneChanged(id));
+        }
+    }
+
     /// Every foreground step looks the note up afresh and stops if it closed.
     async fn reload(id: EntryId, this: WeakEntity<Self>, cx: &mut AsyncApp) -> Option<()> {
-        let (fs, writer, path, mtime) = this
+        let (fs, writer, path, listed) = this
             .update(cx, |this, cx| {
                 let life = &this.sessions.get(id)?.life;
                 let note = life.bound()?;
@@ -52,8 +76,8 @@ impl NoteStore {
                     return None;
                 }
                 let path = this.path_of(id, cx)?;
-                let mtime = this.vault.as_ref()?.read(cx).entry(id)?.mtime;
-                Some((Arc::clone(&this.fs), note.writer(), path, mtime))
+                let listed = this.vault.as_ref()?.read(cx).entry(id)?.stamp();
+                Some((Arc::clone(&this.fs), note.writer(), path, listed))
             })
             .ok()??;
 
@@ -61,7 +85,7 @@ impl NoteStore {
             .background_spawn(async move {
                 let expected = writer.expected().await;
                 // Our own save, whose re-key the swap has not seen yet.
-                if mtime == expected.mtime {
+                if listed == expected {
                     return None;
                 }
                 let loaded = fs
@@ -84,10 +108,8 @@ impl NoteStore {
             .ok()??;
 
         let stamp = loaded.stamp;
-        let diff = cx
-            .background_spawn(
-                async move { Arc::new(inkra_text::diff(version, &text, &loaded.text)) },
-            )
+        let (diff, parsed) = cx
+            .background_spawn(async move { diff_and_parse(version, &text, loaded.text) })
             .await;
 
         #[cfg(test)]
@@ -97,7 +119,9 @@ impl NoteStore {
 
         let adopt = this
             .update(cx, |this, cx| {
-                this.sessions.note_mut(id)?.did_reload(&diff, stamp, cx)
+                this.sessions
+                    .note_mut(id)?
+                    .did_reload(&diff, parsed, stamp, cx)
             })
             .ok()??;
         cx.background_spawn(adopt.run()).await;
@@ -111,4 +135,15 @@ impl NoteStore {
         self.held_reload = Some(held);
         release
     }
+}
+
+/// The diff from `text` at `version` to `loaded`, and `loaded`'s parse when the diff edits something.
+pub(super) fn diff_and_parse(
+    version: Version,
+    text: &str,
+    loaded: String,
+) -> (Arc<Diff>, Option<ParsedText>) {
+    let diff = Arc::new(inkra_text::diff(version, text, &loaded));
+    let parsed = (!diff.hunks().is_empty()).then(|| ParsedText::new(loaded));
+    (diff, parsed)
 }

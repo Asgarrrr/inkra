@@ -9,7 +9,7 @@ use inkra_editor::Layer;
 use inkra_highlight::{
     Batch, BlockChunk, TokenClass, backlog, batch, block_marks, lex_backlog, open_chunks,
 };
-use inkra_markdown::parse;
+use inkra_markdown::{ParsedText, parse};
 use inkra_text::{Buffer, ByteOffset, EditMark};
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -225,18 +225,13 @@ fn pending(model: &Model) -> usize {
     batch(text, &parse(text), &held, None).pending.len()
 }
 
-/// D10's landing: the chunks at their edit mark while the log holds the splices since, else an
-/// empty publish now; then a replan.
+/// D10's landing: the chunks at their edit mark, which the layer maps or drops; then a replan.
 fn land(model: &mut Model) -> Result<(), TestCaseError> {
     let Some(Flight { chunks, at }) = model.flight.take() else {
         return Ok(());
     };
     let Model { buffer, layer, .. } = model;
-    let landed = if buffer.edits_since(at).is_some() {
-        layer.publish(buffer, Vec::new(), chunks, at)
-    } else {
-        layer.publish(buffer, Vec::new(), Vec::new(), buffer.edit_mark())
-    };
+    let landed = layer.publish(buffer, Vec::new(), chunks, at);
     prop_assert!(landed.is_ok(), "{:?}", landed);
     hear(model)
 }
@@ -308,9 +303,10 @@ fn step(model: &mut Model, step: Step) -> Result<(), TestCaseError> {
             } = model;
             *layer = Layer::new(buffer.edit_mark());
             *flight = None;
-            let count = k % (parse(buffer.text()).code_blocks.len() + 1);
+            let parsed = ParsedText::new(buffer.text().to_owned());
+            let count = k % (parsed.markdown().code_blocks.len() + 1);
             let mut calls = 0;
-            let seed = open_chunks(buffer.text(), || {
+            let seed = open_chunks(&parsed, || {
                 calls += 1;
                 calls <= count
             });

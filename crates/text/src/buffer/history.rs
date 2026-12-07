@@ -3,14 +3,16 @@ use std::time::{Duration, Instant};
 
 use crate::offset::ByteOffset;
 
-use super::Buffer;
+use super::hull::Hull;
+use super::{Buffer, Splice};
 
 pub const GROUP_INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Edit {
-    /// Monotonic across the buffer's life; `Buffer::version` is the id of the last applied edit.
-    /// Lives on the edit, not the `Transaction`: `close` merges by extending `previous.edits` in place.
+    /// Minted once in the buffer's life, even for an edit whose step drops; `Buffer::version` is
+    /// the id of the newest step's last edit.
+    /// Lives on the edit, not the `Transaction`: `record` merges by extending the open step's edits in place.
     id: Version,
     at: ByteOffset,
     pub(super) removed: String,
@@ -30,12 +32,34 @@ impl Edit {
     fn range_after(&self) -> Range<ByteOffset> {
         self.at..self.at + self.inserted.len()
     }
+
+    pub(super) fn splice(&self) -> Splice {
+        Splice {
+            at: self.at,
+            removed_len: self.removed.len(),
+            inserted_len: self.inserted.len(),
+        }
+    }
 }
 
 #[derive(Debug)]
 pub(super) struct Transaction {
     pub(super) edits: Vec<Edit>,
-    last_edit_at: Option<Instant>,
+}
+
+impl From<Hull> for Transaction {
+    fn from(hull: Hull) -> Self {
+        Self {
+            edits: hull.into_edits(),
+        }
+    }
+}
+
+/// The newest step while it may still grow; the only holder of a merge stamp.
+pub(super) struct Open {
+    /// The step's edits, composed from the text before it to the text now.
+    hull: Hull,
+    last_edit_at: Instant,
 }
 
 /// An edit stamp: two equal versions mean the same text, and no version orders another.
@@ -57,9 +81,11 @@ pub struct Version(u64);
 impl Buffer {
     #[must_use]
     pub fn version(&self) -> Version {
-        self.undo_stack
-            .last()
-            .and_then(|transaction| transaction.edits.last())
+        self.open
+            .as_ref()
+            .map(|open| open.hull.edits())
+            .or(self.undo_stack.last().map(|step| step.edits.as_slice()))
+            .and_then(<[Edit]>::last)
             .map_or(Version::default(), |edit| edit.id)
     }
 
@@ -106,43 +132,49 @@ impl Buffer {
         self.transact_inner(Some(now), f)
     }
 
+    /// Closes the open step: the next edit starts a new one.
     pub fn finalize_transaction(&mut self) {
-        self.grouping_blocked = true;
+        if let Some(open) = self.open.take() {
+            self.undo_stack.push(open.hull.into());
+        }
     }
 
     fn transact_inner<R>(&mut self, now: Option<Instant>, f: impl FnOnce(&mut Txn<'_>) -> R) -> R {
         let mut txn = Txn {
             buffer: self,
-            edits: Vec::new(),
+            hull: None,
         };
         let result = f(&mut txn);
-        let edits = txn.edits;
-        self.close(now, edits);
+        if let Some(hull) = txn.hull {
+            self.record(now, hull);
+        }
         result
     }
 
-    fn close(&mut self, now: Option<Instant>, edits: Vec<Edit>) {
-        if edits.is_empty() {
+    /// A step exists only while it changes the text: a transaction that changes nothing records
+    /// nothing, and an open step that comes back to its text drops, its version with it.
+    fn record(&mut self, now: Option<Instant>, hull: Hull) {
+        if hull.changes_nothing(&self.text) {
             return;
         }
         self.redo_stack.clear();
 
-        if let Some(now) = now
-            && !self.grouping_blocked
-            && let Some(previous) = self.undo_stack.last_mut()
-            && let Some(previous_at) = previous.last_edit_at
-            && now.saturating_duration_since(previous_at) < GROUP_INTERVAL
+        if let (Some(now), Some(open)) = (now, self.open.as_mut())
+            && now.saturating_duration_since(open.last_edit_at) < GROUP_INTERVAL
         {
-            previous.edits.extend(edits);
-            previous.last_edit_at = Some(now);
+            open.hull.merge(hull, &self.text);
+            open.last_edit_at = now;
+            if open.hull.changes_nothing(&self.text) {
+                self.open = None;
+            }
             return;
         }
 
-        self.grouping_blocked = false;
-        self.undo_stack.push(Transaction {
-            edits,
-            last_edit_at: now,
-        });
+        self.finalize_transaction();
+        match now {
+            Some(last_edit_at) => self.open = Some(Open { hull, last_edit_at }),
+            None => self.undo_stack.push(hull.into()),
+        }
     }
 
     /// The one editing primitive: `None` when the edit changes nothing.
@@ -178,7 +210,11 @@ impl Buffer {
     }
 
     pub fn undo(&mut self) -> Option<Range<ByteOffset>> {
-        let transaction = self.undo_stack.pop()?;
+        let transaction = self
+            .open
+            .take()
+            .map(|open| Transaction::from(open.hull))
+            .or_else(|| self.undo_stack.pop())?;
         let mut affected = None;
         for edit in transaction.edits.iter().rev() {
             affected = Some(self.apply(&edit.inverted()));
@@ -189,6 +225,8 @@ impl Buffer {
 
     pub fn redo(&mut self) -> Option<Range<ByteOffset>> {
         let transaction = self.redo_stack.pop()?;
+        // Every edit clears the redo stack and only an edit opens a step.
+        debug_assert!(self.open.is_none(), "a step is open beside a redo");
         let mut affected = None;
         for edit in &transaction.edits {
             affected = Some(self.apply(edit));
@@ -207,7 +245,7 @@ impl Buffer {
 /// One open transaction's edits; derefs to the buffer for reads, and holds the only edit methods.
 pub struct Txn<'a> {
     buffer: &'a mut Buffer,
-    edits: Vec<Edit>,
+    hull: Option<Hull>,
 }
 
 impl Deref for Txn<'_> {
@@ -222,7 +260,13 @@ impl Txn<'_> {
     /// # Panics
     /// If `range` is out of bounds or a bound splits a char; in debug builds, also if it is inverted.
     pub fn replace(&mut self, range: Range<ByteOffset>, text: &str) {
-        self.edits.extend(self.buffer.edit(range, text));
+        let Some(edit) = self.buffer.edit(range, text) else {
+            return;
+        };
+        match &mut self.hull {
+            Some(hull) => hull.push(edit, &self.buffer.text),
+            None => self.hull = Some(Hull::new(edit)),
+        }
     }
 
     /// # Panics

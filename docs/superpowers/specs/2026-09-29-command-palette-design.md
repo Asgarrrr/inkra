@@ -158,6 +158,12 @@ slice 1: three vault-search tests failed. Passing the window into `show_note`
 would remove the lease hazard, but its other callers (the sidebar's
 `NoteActivated`, `follow`) have no window. That refactor is not this feature's.
 
+> **Superseded 2026-12-04.** Every picker opens through `AppShell::toggle_picker`,
+> which subscribes to its pick with a window (`cx.subscribe_in`) and keeps the
+> subscription in the `Modal`. `toggle_picker_with` and `Modal::hold` are gone.
+> Quick open and vault search open a note through `FeatureCx::open`, which
+> defers the open out of the window's lease (`cx.defer`).
+
 On `CommandChosen` the shell, in this order:
 
 1. remembers the action name in `recent_commands` (`remember`, made generic

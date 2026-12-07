@@ -243,7 +243,9 @@ pub(super) fn run(
         }
         Op::HardLink { pick, folder, name } => {
             let to = folders[folder % folders.len()].join(format!("{}.md", NAMES[name]));
+            // A pick can be stale: the note it names may be gone since the last walk.
             if let Some((_, from, Kind::Note)) = picks.get(pick)
+                && fs.read_to_string(from).is_some()
                 && !exists(&to)
             {
                 fs.hard_link(from, to);
@@ -271,7 +273,7 @@ pub(super) fn run(
 /// A move, or a hard link, of one entry across the boundary of a partial walk.
 #[derive(Debug, Clone)]
 struct Cross {
-    pick: usize,
+    pick: prop::sample::Index,
     folder: usize,
     name: usize,
     link: bool,
@@ -279,7 +281,7 @@ struct Cross {
 
 fn cross() -> impl Strategy<Value = Cross> {
     (
-        0usize..12,
+        any::<prop::sample::Index>(),
         0usize..6,
         0..NAMES.len(),
         prop::bool::weighted(0.25),
@@ -299,28 +301,34 @@ fn run_across(fs: &MemFs, vault: &Vault, under: &Path, cross: &Cross) -> Option<
         .entries()
         .filter(|e| !under.starts_with(e.path.as_path()))
         .collect();
-    let entry = picks.get(cross.pick)?;
+    if picks.is_empty() {
+        return None;
+    }
+    let entry = picks[cross.pick.index(picks.len())];
     let from = Path::new(ROOT).join(entry.path.as_path());
     let leaving = entry.path.as_path().starts_with(under);
-    let mut folders: Vec<PathBuf> = vec![PathBuf::new()];
+    // The folders on disk now, not at the last walk: a cross lands in one and makes none.
+    let mut folders: Vec<PathBuf> = vec![PathBuf::from(ROOT)];
     folders.extend(
-        vault
-            .entries()
+        walk(fs, Path::new(""))
+            .found
+            .into_iter()
             .filter(|e| e.kind == Kind::Dir)
-            .map(|e| e.path.as_path().to_path_buf()),
+            .map(|e| e.path),
     );
-    folders.retain(|folder| folder.starts_with(under) != leaving);
+    let below = Path::new(ROOT).join(under);
+    folders.retain(|folder| folder.starts_with(&below) != leaving);
     if folders.is_empty() {
         return None;
     }
-    let folder = Path::new(ROOT).join(&folders[cross.folder % folders.len()]);
+    let folder = &folders[cross.folder % folders.len()];
     let to = match entry.kind {
         Kind::Note => folder.join(format!("{}.md", NAMES[cross.name])),
         Kind::Dir | Kind::Asset => folder.join(NAMES[cross.name]),
     };
     let exists = fs.read_to_string(&to).is_some() || block_on(fs.read_dir(&to)).is_ok();
     if cross.link {
-        if entry.kind == Kind::Note && !exists {
+        if entry.kind == Kind::Note && fs.read_to_string(&from).is_some() && !exists {
             fs.hard_link(&from, to);
             return leaving.then_some(from);
         }
@@ -346,6 +354,12 @@ pub(super) fn walk(fs: &MemFs, from: &Path) -> Walk {
 }
 
 proptest! {
+    // The F5 assume below drops about one cross case in twenty, past proptest's 1024 at 20,000 cases.
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 4096,
+        ..ProptestConfig::default()
+    })]
+
     #[test]
     fn a_full_walk_applied_matches_todays_apply(ops in prop::collection::vec(op(), 1..30)) {
         let fs = MemFs::new();
@@ -556,4 +570,39 @@ proptest! {
         prop_assert_eq!(seeded.state.next_id, full.state.next_id);
         prop_assert_eq!(&seeded.state.by_identity, &full.state.by_identity, "complete: it drops what a full walk drops");
     }
+}
+
+/// Ids follow path order within one walk, never across two: why the property above makes new
+/// entries below `under` only.
+#[test]
+fn a_new_entry_outside_a_partial_walk_takes_a_later_id_than_a_full_walk_gives_it() {
+    let fs = MemFs::new();
+    fs.insert_dir(Path::new(ROOT).join("b"));
+    let vault = Vault::new(Path::new(ROOT)).applied(walk(&fs, Path::new("")));
+    fs.insert_dir(Path::new(ROOT).join("a"));
+    fs.insert_file(Path::new(ROOT).join("b/b.md"), "new");
+    let ids = |vault: &Vault| {
+        ["a", "b/b.md"]
+            .map(|path| {
+                vault
+                    .entries()
+                    .find(|e| e.path.as_path() == Path::new(path))
+            })
+            .map(|entry| entry.map(|e| e.id))
+    };
+
+    let settled = vault
+        .applied(walk(&fs, Path::new("b")))
+        .applied(walk(&fs, Path::new("")));
+    let [folder, note] = ids(&vault.applied(walk(&fs, Path::new(""))));
+
+    assert!(
+        folder.is_some() && folder < note,
+        "one walk mints in path order"
+    );
+    assert_eq!(
+        ids(&settled),
+        [note, folder],
+        "the partial walk minted the note first"
+    );
 }

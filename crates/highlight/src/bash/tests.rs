@@ -330,6 +330,19 @@ fn an_array_takes_its_words_as_arguments_up_to_its_own_paren() {
             ("-r", Constant),
         ],
     );
+    check(
+        "declare -a arr=(x) y=1",
+        &[
+            ("declare", Keyword),
+            ("-a", Constant),
+            ("=", Operator),
+            ("(", Punctuation),
+            ("x", String),
+            (")", Punctuation),
+            ("=", Operator),
+            ("1", Constant),
+        ],
+    );
 }
 
 #[test]
@@ -390,6 +403,117 @@ fn a_paren_at_a_command_start_opens_a_subshell_not_arithmetic() {
             (")", Punctuation),
             ("&&", Operator),
             ("ls", Function),
+        ],
+    );
+}
+
+#[test]
+fn a_subshell_closes_on_its_own_paren() {
+    check(
+        "echo $(( $( (a); wc ) ))",
+        &[
+            ("echo", Function),
+            ("$((", Punctuation),
+            ("$(", Punctuation),
+            ("(", Punctuation),
+            ("a", Function),
+            (")", Punctuation),
+            (";", Punctuation),
+            ("wc", Function),
+            (")", Punctuation),
+            ("))", Punctuation),
+        ],
+    );
+    check(
+        "arr=( $( (a) ) b c )",
+        &[
+            ("=", Operator),
+            ("(", Punctuation),
+            ("$(", Punctuation),
+            ("(", Punctuation),
+            ("a", Function),
+            (")", Punctuation),
+            (")", Punctuation),
+            ("b", String),
+            ("c", String),
+            (")", Punctuation),
+        ],
+    );
+}
+
+#[test]
+fn a_group_in_a_test_closes_on_its_own_paren() {
+    check(
+        "echo $(( $( [[ ( -f a ) ]] && wc ) ))",
+        &[
+            ("echo", Function),
+            ("$((", Punctuation),
+            ("$(", Punctuation),
+            ("[[", Punctuation),
+            ("(", Punctuation),
+            ("-f", Keyword),
+            ("a", String),
+            (")", Punctuation),
+            ("]]", Punctuation),
+            ("&&", Operator),
+            ("wc", Function),
+            (")", Punctuation),
+            ("))", Punctuation),
+        ],
+    );
+    check(
+        "echo $( [[ ( -f a ) ]] && wc ) x",
+        &[
+            ("echo", Function),
+            ("$(", Punctuation),
+            ("[[", Punctuation),
+            ("(", Punctuation),
+            ("-f", Keyword),
+            ("a", String),
+            (")", Punctuation),
+            ("]]", Punctuation),
+            ("&&", Operator),
+            ("wc", Function),
+            (")", Punctuation),
+            ("x", String),
+        ],
+    );
+    check(
+        "[[ ( $(x) ) ]] y",
+        &[
+            ("[[", Punctuation),
+            ("(", Punctuation),
+            ("$(", Punctuation),
+            ("x", Function),
+            (")", Punctuation),
+            (")", Punctuation),
+            ("]]", Punctuation),
+            ("y", String),
+        ],
+    );
+}
+
+#[test]
+fn a_case_pattern_paren_opens_nothing_its_own_paren_closes() {
+    check(
+        "echo $(( $(case x in (a) b ;; esac) + 1 ))",
+        &[
+            ("echo", Function),
+            ("$((", Punctuation),
+            ("$(", Punctuation),
+            ("case", Keyword),
+            ("x", String),
+            ("in", Keyword),
+            ("(", Punctuation),
+            ("a", String),
+            (")", Punctuation),
+            ("b", Function),
+            (";;", Punctuation),
+            ("esac", Keyword),
+            (")", Punctuation),
+            ("+", Operator),
+            ("1", Constant),
+            ("))", Punctuation),
         ],
     );
 }

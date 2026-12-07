@@ -1,13 +1,19 @@
 //! One line's layout, relative to its start, and where one layout places it (incremental layout
 //! spec, D3).
 
+use std::cell::OnceCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::{Bounds, Pixels, ShapedLine, SharedString, TextRun, Window, WrappedLine, point, size};
+use gpui::{
+    Bounds, DecorationRun, Font, Hsla, Pixels, ShapedLine, SharedString, TextRun, Window,
+    WrappedLineLayout, point, size,
+};
 use inkra_markdown::DisplayLine;
 use inkra_text::ByteOffset;
 
 use super::prefix::{self, Paint, Prefix};
+use super::rows;
 use crate::theme::TASK_BOX_SIZE;
 
 #[cfg(test)]
@@ -21,20 +27,30 @@ pub(crate) fn line_shape_count() -> usize {
     LINES.with(std::cell::Cell::get)
 }
 
-/// One line's `shape_text` output and every argument it took; a later layout reuses it only when all match.
+/// One font over `len` bytes: all of a run's style its glyphs depend on.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct FontRun {
+    pub(super) len: usize,
+    pub(super) font: Font,
+}
+
+/// One line's glyphs and wraps, and every `shape_text` argument they came from; a later layout reuses
+/// it only when all match. It holds no colour, so a recolour reuses it (incremental layout spec, D13).
 pub(super) struct LineShape {
-    pub(super) wrapped: WrappedLine,
-    text: SharedString,
+    pub(super) wrapped: Arc<WrappedLineLayout>,
+    pub(super) text: SharedString,
     pub(super) font_size: Pixels,
-    pub(super) runs: Vec<TextRun>,
+    pub(super) fonts: Vec<FontRun>,
     wrap: Option<Pixels>,
+    /// The glyphs of each row, cut at the first paint.
+    row_layouts: OnceCell<Box<[Arc<gpui::LineLayout>]>>,
 }
 
 impl LineShape {
-    pub(super) fn new(
+    fn new(
         text: &str,
         font_size: Pixels,
-        runs: Vec<TextRun>,
+        fonts: Vec<FontRun>,
         wrap: Option<Pixels>,
         start: ByteOffset,
         window: &mut Window,
@@ -42,44 +58,83 @@ impl LineShape {
         #[cfg(test)]
         LINES.with(|lines| lines.set(lines.get() + 1));
         let text = SharedString::from(text.to_owned());
+        // gpui cuts a font run wherever the colour changes, so every run gets the same one.
+        let runs: Vec<_> = fonts
+            .iter()
+            .map(|run| TextRun {
+                len: run.len,
+                font: run.font.clone(),
+                color: Hsla::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            })
+            .collect();
         let wrapped = window
             .text_system()
             .shape_text(text.clone(), font_size, &runs, wrap, None)
             .map_err(|err| log::warn!("failed to shape line at {start}: {err}"))
             .ok()
             .and_then(|mut shaped| shaped.pop())
+            .map(|wrapped| Arc::clone(&wrapped))
             .unwrap_or_default();
         Self {
             wrapped,
             text,
             font_size,
-            runs,
+            fonts,
             wrap,
+            row_layouts: OnceCell::new(),
         }
     }
 
-    pub(super) fn shaped_from(
+    /// The first candidate's shape that took exactly these `shape_text` arguments, else a new one.
+    pub(super) fn carry_or_shape<'p>(
+        candidates: impl Iterator<Item = &'p LineLayout>,
+        text: &str,
+        font_size: Pixels,
+        fonts: Vec<FontRun>,
+        wrap: Option<Pixels>,
+        start: ByteOffset,
+        window: &mut Window,
+    ) -> Rc<Self> {
+        let mut shapes = candidates.map(|line| &line.shape);
+        match shapes.find(|shape| shape.shaped_from(text, font_size, &fonts, wrap)) {
+            Some(shape) => Rc::clone(shape),
+            None => Rc::new(Self::new(text, font_size, fonts, wrap, start, window)),
+        }
+    }
+
+    fn shaped_from(
         &self,
         text: &str,
         font_size: Pixels,
-        runs: &[TextRun],
+        fonts: &[FontRun],
         wrap: Option<Pixels>,
     ) -> bool {
         self.font_size == font_size
             && self.wrap == wrap
             && self.text.as_ref() == text
-            && self.runs == runs
+            && self.fonts == fonts
     }
 
     #[cfg(test)]
     pub(super) fn same_args(&self, other: &Self) -> bool {
-        other.shaped_from(&self.text, self.font_size, &self.runs, self.wrap)
+        other.shaped_from(&self.text, self.font_size, &self.fonts, self.wrap)
+    }
+
+    /// One `gpui::LineLayout` per row, each painted one row below the last.
+    pub(super) fn row_layouts(&self) -> &[Arc<gpui::LineLayout>] {
+        self.row_layouts.get_or_init(|| rows::cut(&self.wrapped))
     }
 }
 
 /// Holds nothing an edit above the line can move, so a later layout carries it whole.
 pub(super) struct LineLayout {
     pub(super) shape: Rc<LineShape>,
+    /// The paint runs over the shape's glyphs: colour, underline, strikethrough. Shaping never reads
+    /// them.
+    pub(super) paint_runs: Box<[DecorationRun]>,
     /// Bytes, without the `\n`.
     pub(super) len: usize,
     /// Over `0..len`.
@@ -115,7 +170,7 @@ impl LineLayout {
         let text_system = window.text_system();
         let size = self.shape.font_size;
         self.shape
-            .runs
+            .fonts
             .iter()
             .fold(TextMetrics::default(), |metrics, run| {
                 let font = text_system.resolve_font(&run.font);

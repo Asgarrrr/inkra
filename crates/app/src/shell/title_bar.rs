@@ -24,10 +24,12 @@ impl AppShell {
         let colors = theme::current(cx).colors;
         let lights = lights_width(window);
         let left_title = self
-            .is_dock_drawn(Side::Left)
+            .layout
+            .is_drawn(Side::Left)
             .then(|| self.render_title_dock(Side::Left, lights, cx));
         let right_title = self
-            .is_dock_drawn(Side::Right)
+            .layout
+            .is_drawn(Side::Right)
             .then(|| self.render_title_dock(Side::Right, lights, cx));
         let top = self.top_rects(Surface::Center);
         let count = top.len();
@@ -246,7 +248,7 @@ impl AppShell {
         let x = match side {
             Side::Left => theme::TRAFFIC_LIGHT_PADDING + theme::ICON_BUTTON_WIDTH,
             Side::Right => {
-                window.viewport_size().width - super::RIGHT_DOCK_WIDTH
+                window.viewport_size().width - width(Side::Right)
                     + theme::RULE_WIDTH
                     + theme::ROW_INSET
             }

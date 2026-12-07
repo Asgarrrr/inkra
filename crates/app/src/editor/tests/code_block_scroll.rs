@@ -8,10 +8,11 @@ use gpui::{
     WindowHandle, point, px,
 };
 
+use super::geometry::PADDING;
 use super::{assert_x, at, close, dispatching, tall_document};
 use crate::editor::EditorView;
 use crate::editor::block_scroll::GESTURE_GAP;
-use crate::editor::layout::{line_shape_count, painted_clips, shape_count};
+use crate::editor::layout::{line_shape_count, painted_clips, painted_rows, shape_count};
 use crate::text_input::{InputHost, painted_caret};
 
 fn long() -> String {
@@ -59,7 +60,8 @@ pub(super) fn swipe_block(
     swipe(cx, at, point(px(x), px(0.)));
 }
 
-/// Block `ix`'s scroll, then the page's; a sum of advances is not exact, so within `assert_x`.
+/// Block `ix`'s scroll, then how far the page scrolled down; a sum of advances is not exact, so
+/// within `assert_x`.
 fn assert_scrolls(
     window: WindowHandle<EditorView>,
     cx: &mut VisualTestContext,
@@ -67,7 +69,7 @@ fn assert_scrolls(
     (block, page): (f32, f32),
 ) {
     let (x, y) = window
-        .update(cx, |view, _, _| (view.block_x(ix), view.scroll_y()))
+        .update(cx, |view, _, cx| (view.block_x(ix), page_scroll(view, cx)))
         .unwrap();
     assert_x(x, block);
     assert_x(y, page);
@@ -138,11 +140,11 @@ fn a_vertical_delta_over_a_block_scrolls_the_page(cx: &mut TestAppContext) {
 
     let at = center(window, &mut cx, 0);
     swipe(&mut cx, at, point(px(0.), px(-30.)));
-    assert_scrolls(window, &mut cx, 0, (0., -30.));
+    assert_scrolls(window, &mut cx, 0, (0., 30.));
     // Any vertical part makes the delta the page's, sideways part and all.
     let at = center(window, &mut cx, 0);
     swipe(&mut cx, at, point(px(-20.), px(-30.)));
-    assert_scrolls(window, &mut cx, 0, (0., -60.));
+    assert_scrolls(window, &mut cx, 0, (0., 60.));
 }
 
 #[gpui::test]
@@ -184,7 +186,7 @@ fn a_vertical_gesture_crossing_a_block_stays_vertical(cx: &mut TestAppContext) {
     wheel(&mut cx, at, pixels(-4., 0.), TouchPhase::Moved);
     let at = center(window, &mut cx, 0);
     wheel(&mut cx, at, pixels(0., -5.), TouchPhase::Moved);
-    assert_scrolls(window, &mut cx, 0, (0., -35.));
+    assert_scrolls(window, &mut cx, 0, (0., 35.));
 }
 
 #[gpui::test]
@@ -202,6 +204,11 @@ fn jitter_in_a_sideways_gesture_never_reaches_the_page(cx: &mut TestAppContext) 
     close(&mut cx);
 }
 
+/// The live top's `y` from its unscrolled `-PADDING`.
+fn page_scroll(view: &EditorView, cx: &gpui::App) -> Pixels {
+    view.top_y(cx) + px(PADDING)
+}
+
 #[gpui::test]
 fn a_sideways_swipe_over_prose_leaves_the_page(cx: &mut TestAppContext) {
     let text = format!("{}{}", block(), tall_document());
@@ -211,10 +218,10 @@ fn a_sideways_swipe_over_prose_leaves_the_page(cx: &mut TestAppContext) {
 
     let at = under(window, &mut cx, 0);
     swipe(&mut cx, at, point(px(-30.), px(0.)));
-    let offset = window
-        .update(&mut cx, |view, _, _| view.viewport.handle().offset())
+    let page = window
+        .update(&mut cx, |view, _, cx| page_scroll(view, cx))
         .unwrap();
-    assert_eq!(offset, Point::default());
+    assert_eq!(page, px(0.));
 }
 
 #[gpui::test]
@@ -224,9 +231,9 @@ fn a_block_scrolled_into_view_takes_the_wheel(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-down");
     cx.run_until_parked();
     let page = window
-        .update(&mut cx, |view, _, _| f32::from(view.scroll_y()))
+        .update(&mut cx, |view, _, cx| f32::from(page_scroll(view, cx)))
         .unwrap();
-    assert!(page < 0., "the page did not scroll");
+    assert!(page > 0., "the page did not scroll");
 
     swipe_block(window, &mut cx, 0, -40.);
     assert_scrolls(window, &mut cx, 0, (40., page));
@@ -439,6 +446,20 @@ fn the_wheel_reaches_the_block_before_the_page(cx: &mut TestAppContext) {
     close(&mut cx);
 }
 
+/// A scrolled block's rows paint where its clips put its text.
+#[gpui::test]
+fn a_scrolled_blocks_rows_paint_at_its_text_x(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, &block());
+    cx.run_until_parked();
+    swipe_block(window, &mut cx, 0, -100.);
+
+    let rows: Vec<_> = painted_rows().iter().map(|row| row.x).collect();
+    let clips: Vec<_> = painted_clips().iter().map(|(x, _)| *x).collect();
+    assert!(!clips.is_empty(), "no block line was clipped");
+    assert_eq!(rows[..clips.len()], clips, "the block's lines come first");
+    close(&mut cx);
+}
+
 #[gpui::test]
 fn a_scrolled_block_paints_its_text_shifted_inside_its_background(cx: &mut TestAppContext) {
     let (window, mut cx) = dispatching(cx, &block());
@@ -540,7 +561,7 @@ fn an_unlocked_vertical_gesture_never_moves_the_block(cx: &mut TestAppContext) {
     wheel(&mut cx, at, pixels(-10., -2.), TouchPhase::Moved);
     let at = center(window, &mut cx, 0);
     wheel(&mut cx, at, pixels(-10., 0.), TouchPhase::Moved);
-    assert_scrolls(window, &mut cx, 0, (0., -32.));
+    assert_scrolls(window, &mut cx, 0, (0., 32.));
 }
 
 #[gpui::test]
@@ -554,7 +575,7 @@ fn a_pause_of_the_gesture_gap_starts_a_new_gesture(cx: &mut TestAppContext) {
     cx.executor().advance_clock(GESTURE_GAP);
     let at = center(window, &mut cx, 0);
     wheel(&mut cx, at, pixels(-10., 0.), TouchPhase::Moved);
-    assert_scrolls(window, &mut cx, 0, (10., -30.));
+    assert_scrolls(window, &mut cx, 0, (10., 30.));
     close(&mut cx);
 }
 
@@ -579,7 +600,7 @@ fn a_sideways_lock_holds_below_the_unlock_floor(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_sideways_lock_unlocks_at_the_floor(cx: &mut TestAppContext) {
-    sideways_then(cx, (-3., -6.), (0., -6.));
+    sideways_then(cx, (-3., -6.), (0., 6.));
 }
 
 #[gpui::test]
@@ -589,7 +610,7 @@ fn a_sideways_lock_holds_below_the_unlock_ratio(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_sideways_lock_unlocks_at_the_ratio(cx: &mut TestAppContext) {
-    sideways_then(cx, (-10., -19.), (0., -19.));
+    sideways_then(cx, (-10., -19.), (0., 19.));
 }
 
 #[gpui::test]
@@ -602,10 +623,12 @@ fn a_diagonal_wheel_tick_is_never_locked_sideways(cx: &mut TestAppContext) {
     let lines = ScrollDelta::Lines(point(-2., -1.));
     wheel(&mut cx, at, lines, TouchPhase::Moved);
     let (x, y) = window
-        .update(&mut cx, |view, _, _| (view.block_x(0), view.scroll_y()))
+        .update(&mut cx, |view, _, cx| {
+            (view.block_x(0), page_scroll(view, cx))
+        })
         .unwrap();
     assert_eq!(x, px(0.));
-    assert!(y < px(0.), "the page scrolled: {y:?}");
+    assert!(y > px(0.), "the page scrolled: {y:?}");
 }
 
 #[gpui::test]
@@ -616,7 +639,7 @@ fn a_gesture_starting_on_the_diagonal_is_the_page_s(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let at = center(window, &mut cx, 0);
     wheel(&mut cx, at, pixels(-5., -5.), TouchPhase::Started);
-    assert_scrolls(window, &mut cx, 0, (0., -5.));
+    assert_scrolls(window, &mut cx, 0, (0., 5.));
 }
 
 #[gpui::test]
@@ -644,6 +667,6 @@ fn an_ended_gesture_frees_the_block_for_the_page(cx: &mut TestAppContext) {
     wheel(&mut cx, at, pixels(0., 0.), TouchPhase::Ended);
     let at = center(window, &mut cx, 0);
     wheel(&mut cx, at, pixels(0., -10.), TouchPhase::Moved);
-    assert_scrolls(window, &mut cx, 0, (20., -10.));
+    assert_scrolls(window, &mut cx, 0, (20., 10.));
     close(&mut cx);
 }

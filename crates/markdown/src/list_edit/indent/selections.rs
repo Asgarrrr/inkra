@@ -7,15 +7,16 @@ use inkra_text::ByteOffset;
 use proptest::prelude::*;
 use proptest::sample::Index;
 
+use super::properties::stays_regular;
 use super::{indent_items, outdent_items};
 use crate::list_edit::notes;
 use crate::list_edit::oracle::{
     FRESH, Read, caret_item, empty_above_blank, indented, is_empty_item, oracle, outdented, parent,
-    previous_sibling, quotes_kept, shape, subtree,
+    previous_sibling, quotes_kept, regular, relaxed, subtree,
 };
-use crate::parse;
 use crate::spans::{line_end, line_start};
 use crate::testing::apply;
+use crate::{ItemEdit, parse};
 
 /// The start of each line a selection from `start` to `end` touches: the first, then each that
 /// starts before `end`.
@@ -128,10 +129,16 @@ fn meant(text: &str, items: &[Read], runs: &[Vec<usize>], indent: bool) -> Vec<R
     want
 }
 
-fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+/// The end `end` picks for a selection from `at`, and the lines it touches, which are more than one.
+fn spanned(text: &str, at: usize, end: Index) -> Result<(usize, Vec<usize>), TestCaseError> {
     let end = at + end.index(text.len() - at + 1);
     let lines = lines(text, at, end);
     prop_assume!(lines.len() > 1);
+    Ok((end, lines))
+}
+
+fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+    let (end, lines) = spanned(text, at, end)?;
     // A quoted blank line's holder is D1's, which the oracle does not restate.
     prop_assume!(!lines.iter().any(|&line| {
         let line = &text[line..line_end(text, line)];
@@ -143,9 +150,14 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
     let touched = touched(text, &items, &lines);
     let selection = ByteOffset::new(at)..ByteOffset::new(end);
     let command = if indent { indent_items } else { outdent_items };
-    let Some(edit) = command(text, &parse(text), selection) else {
-        prop_assert!(touched.is_empty(), "{:?} from {} to {}", text, at, end);
-        return Ok(());
+    let edit = match command(text, &parse(text), selection) {
+        None => {
+            prop_assert!(touched.is_empty(), "{:?} from {} to {}", text, at, end);
+            return Ok(());
+        }
+        // A refusal writes nothing, and nothing breaks.
+        Some(ItemEdit::Nothing) => return Ok(()),
+        Some(ItemEdit::Edit(edit)) => edit,
     };
     // An empty item reads as no item until typed (Risks).
     let empty = |at: usize| is_empty_item(text, &items, at);
@@ -157,16 +169,16 @@ fn check(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCase
     }));
     let want = meant(text, &items, &runs(&items, &touched), indent);
     let new = apply(text, &edit.hunks);
-    prop_assert_eq!(
-        shape(&oracle(&new).0),
-        shape(&want),
-        "{:?} from {} to {} gave {:?}",
-        text,
-        at,
-        end,
-        new
-    );
+    relaxed(text, &edit, &new, &want, line_start(text, at))
+        .map_err(|error| TestCaseError::fail(format!("{error} from {at} to {end}")))?;
     quotes_kept(text, &edit, &new).map_err(TestCaseError::fail)
+}
+
+/// Invariant (i) on a selection over several lines.
+fn regular_kept(indent: bool, text: &str, at: usize, end: Index) -> Result<(), TestCaseError> {
+    let (end, _) = spanned(text, at, end)?;
+    let command = if indent { indent_items } else { outdent_items };
+    stays_regular(command, text, ByteOffset::new(at)..ByteOffset::new(end))
 }
 
 proptest! {
@@ -187,5 +199,33 @@ proptest! {
         end: Index,
     ) {
         check(false, &text, at, end)?;
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_global_rejects: 65536,
+        max_local_rejects: 65536,
+        ..ProptestConfig::with_cases(2000)
+    })]
+
+    /// Invariant (i) for `⇥`.
+    #[test]
+    fn tab_on_a_selection_keeps_a_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular", |(text, _)| regular(text).is_ok()),
+        end: Index,
+    ) {
+        regular_kept(true, &text, at, end)?;
+    }
+
+    /// Invariant (i) for `⇧⇥`.
+    #[test]
+    fn shift_tab_on_a_selection_keeps_a_regular_note_regular(
+        (text, at) in notes::numbered_case()
+            .prop_filter("regular", |(text, _)| regular(text).is_ok()),
+        end: Index,
+    ) {
+        regular_kept(false, &text, at, end)?;
     }
 }

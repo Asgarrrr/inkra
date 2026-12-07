@@ -5,9 +5,10 @@ use inkra_text::{ByteOffset, Splice};
 use proptest::prelude::*;
 
 use super::changed;
+use crate::items::gutter::gutter_at;
 use crate::{
-    CodeBlock, Conceal, Gutter, Heading, HeadingLevel, ItemPart, Markdown, Span, Styles, Task,
-    WidthKey, parse,
+    CodeBlock, Conceal, Heading, HeadingLevel, ItemPart, Markdown, Span, Styles, Task, WidthKey,
+    parse,
 };
 
 /// `old` with `removed` bytes at `at` replaced by `inserted`, and what `changed` answers for it,
@@ -201,11 +202,11 @@ fn a_conceal_added_before_another_leaves_it_out() {
     // A closing marker: its element starts before the new conceal's.
     let closing = conceal(0..14, 10..11);
     let old = Markdown {
-        conceals: vec![closing.clone()],
+        conceals: vec![closing.clone()].into(),
         ..Markdown::default()
     };
     let new = Markdown {
-        conceals: vec![conceal(2..6, 2..3), closing],
+        conceals: vec![conceal(2..6, 2..3), closing].into(),
         ..Markdown::default()
     };
 
@@ -237,7 +238,7 @@ fn a_conceal_before_the_edit_that_changes_any_field_is_a_change() {
         replacement,
     };
     let old = Markdown {
-        conceals: vec![conceal(0..6, 2..4, "")],
+        conceals: vec![conceal(0..6, 2..4, "")].into(),
         ..Markdown::default()
     };
     for new in [
@@ -246,7 +247,7 @@ fn a_conceal_before_the_edit_that_changes_any_field_is_a_change() {
         conceal(0..6, 2..4, "•"),
     ] {
         let new = Markdown {
-            conceals: vec![new],
+            conceals: vec![new].into(),
             ..Markdown::default()
         };
 
@@ -266,19 +267,20 @@ fn a_gutter_before_the_edit_that_changes_any_field_is_a_change() {
         digits,
         delimiter: b'.',
     };
-    let item = |start, indent, numbers: &'static [u8], task| Some((start, indent, numbers, task));
+    let item = |start, slots, numbers: &'static [u8], task| Some((start, slots, numbers, task));
     let gutter = |end, quotes: &[usize], depth, item: Option<(_, _, &[u8], _)>| Markdown {
-        gutters: vec![Gutter {
-            range: offsets(0..end),
-            quotes: quotes.iter().copied().map(ByteOffset::new).collect(),
-            depth,
-            item: item.clone().map(|(start, indent, numbers, task)| ItemPart {
+        gutters: vec![{
+            let mut gutter = gutter_at(0, depth);
+            gutter.range = offsets(0..end);
+            gutter.quotes = quotes.iter().copied().map(ByteOffset::new).collect();
+            gutter.item = item.clone().map(|(start, slots, numbers, task)| ItemPart {
                 start: ByteOffset::new(start),
-                indent,
+                slots,
                 keys: 0..numbers.len(),
                 task,
                 marked: true,
-            }),
+            });
+            gutter
         }],
         width_keys: item.map_or_else(Vec::new, |(_, _, numbers, _)| {
             numbers.iter().copied().map(key).collect()
@@ -396,7 +398,7 @@ fn on_line(markdown: &Markdown, line: &Range<usize>) -> Vec<String> {
                 .as_ref()
                 .map(|task| (span(&task.checkbox), task.checked));
             let numbers = &markdown.width_keys[part.keys.clone()];
-            (rel(part.start), part.indent, numbers, task)
+            (rel(part.start), part.slots, numbers, task)
         });
         push(&(span(&item.range), quotes, item.depth, part));
     }

@@ -1,16 +1,18 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{App, Context, Entity, Subscription, Task, prelude::*};
+use inkra_markdown::ParsedText;
 use inkra_text::Buffer;
 use inkra_vault::{EntryId, Fs, Pending, Scans, Stamp, Vault, VaultError};
 
-use super::OpenFailed;
-use super::moves::Moves;
+use super::renaming::Renaming;
 use super::session::{Lifecycle, Location, OpenNote, PendingSave, Sessions};
+use super::{Cause, Failed, Failure, Op};
 use crate::decorations;
+use crate::editor::parses;
 
 /// A file's path and what reading it returned.
 pub(crate) type BytesRead = (PathBuf, inkra_vault::Result<Vec<u8>>);
@@ -26,7 +28,9 @@ pub(crate) struct NoteStore {
     /// `Buffer::version` can't order writes: undo lowers it.
     next_write: u64,
     pub(super) scans: Scans,
-    pub(super) moves: Moves,
+    pub(super) renaming: Renaming,
+    /// Held by our rename, trash and create from their path read on: each reads the paths the one before left (quit-and-failures spec, Q7).
+    pub(super) tree_mutations: Arc<futures::lock::Mutex<()>>,
     _watch: Option<Task<()>>,
     /// Why there is no watch; the shell takes it once, for the opening notice.
     unwatched: Option<VaultError>,
@@ -63,17 +67,17 @@ impl NoteStore {
             current: None,
             next_write: 0,
             scans: Scans::default(),
-            moves: Moves::default(),
+            renaming: Renaming::default(),
+            tree_mutations: Arc::default(),
             _watch: watch,
             unwatched,
             #[cfg(test)]
             held_reload: None,
+            // Each failed write logged itself (`Failure::report`): a Dock quit has no window to ask in.
             _quit: cx.on_app_quit(|store, cx| {
-                let flush = store.flush_all(cx);
+                let flush = store.close(cx);
                 async move {
-                    for error in flush.await {
-                        log::error!("quit flush: {error}");
-                    }
+                    flush.await;
                 }
             }),
         };
@@ -155,6 +159,17 @@ impl NoteStore {
         name.map(|name| name.to_string_lossy().into_owned())
     }
 
+    /// A failed operation on `id`, titled from the id it was queued for; building it logs it.
+    pub(super) fn failure(&self, id: EntryId, op: Op, cause: Cause, cx: &App) -> Failure {
+        Failure::report(op, self.title(id, cx), cause)
+    }
+
+    /// The one way an operation on a note reports its failure to the shell.
+    pub(super) fn fail(&self, id: EntryId, op: Op, cause: Cause, cx: &mut Context<Self>) {
+        let failure = self.failure(id, op, cause, cx);
+        cx.emit(Failed { id, failure });
+    }
+
     /// Whether `id` has a session: a note open, gone or detached, which leaves only on `NoteClosed`.
     pub(crate) fn holds(&self, id: EntryId) -> bool {
         self.sessions.get(id).is_some()
@@ -180,46 +195,50 @@ impl NoteStore {
         id: EntryId,
         cx: &mut Context<Self>,
     ) -> Task<Option<Entity<Buffer>>> {
-        if let Some(session) = self.sessions.get(id)
-            && session.life.bound().is_some()
-        {
-            return Task::ready(openable(&session.life).cloned());
+        if let Some(life) = self.bound(id) {
+            return Task::ready(openable(life).cloned());
         }
 
-        let Some(path) = self.path_of(id, cx) else {
-            return Task::ready(None);
-        };
         let fs = Arc::clone(&self.fs);
         let openers = decorations::openers(cx);
 
-        cx.spawn(async move |this, cx| {
-            let (loaded, opened) = match cx
+        // On the chain: during the note's own `Fs::rename` no path is safe, so the load waits for it.
+        self.queue(id, PendingSave::Keep, cx, async move |this, cx| {
+            // An open queued behind another finds the note bound: only an open binds a vault note.
+            let found = this
+                .update(cx, |this, cx| match this.bound(id) {
+                    Some(life) => Err(openable(life).cloned()),
+                    None => Ok(this.path_of(id, cx)),
+                })
+                .ok()?;
+            let path = match found {
+                Ok(path) => path?,
+                Err(bound) => return bound,
+            };
+            let (parsed, stamp, opened) = match cx
                 .background_spawn(async move {
                     let loaded = fs.load(&path).await?;
-                    let opened = decorations::run_openers(&loaded.text, &openers, Instant::now());
-                    Ok::<_, VaultError>((loaded, opened))
+                    let parsed = ParsedText::new(loaded.text);
+                    let opened = decorations::run_openers(&parsed, &openers);
+                    Ok::<_, VaultError>((parsed, loaded.stamp, opened))
                 })
                 .await
             {
                 Ok(landed) => landed,
                 Err(error) => {
-                    let _ = this.update(cx, |_, cx| cx.emit(OpenFailed { id, error }));
+                    let _ = this.update(cx, |this, cx| {
+                        this.fail(id, Op::Open, Cause::Fs(error), cx);
+                    });
                     return None;
                 }
             };
             this.update(cx, |this, cx| {
-                // Two clicks on one unopened note race; the second must not
-                // replace a buffer already typed into.
-                if this.sessions.note(id).is_none() {
-                    let stamp = loaded.stamp;
-                    let buffer = cx.new(|_| Buffer::new(loaded.text));
-                    decorations::seed(&buffer, opened, cx);
-                    this.track(id, buffer, Location::Vault, stamp, cx);
-                    cx.notify();
-                }
-                this.sessions
-                    .get(id)
-                    .and_then(|session| openable(&session.life).cloned())
+                let buffer = parses::buffer(parsed, cx);
+                decorations::seed(&buffer, opened, cx);
+                this.track(id, buffer, Location::Vault, stamp, cx);
+                cx.notify();
+                // A trash issued during the load holds the buffer and answers no opener.
+                this.bound(id).and_then(openable).cloned()
             })
             .ok()
             .flatten()
@@ -266,6 +285,12 @@ impl NoteStore {
             self.schedule_save(left, Duration::ZERO, cx);
         }
         cx.notify();
+    }
+
+    /// The note's lifecycle once it binds a buffer: an open answers from it, without a load.
+    fn bound(&self, id: EntryId) -> Option<&Lifecycle<OpenNote>> {
+        let life = &self.sessions.get(id)?.life;
+        life.bound().map(|_| life)
     }
 
     /// Must not lease the buffer it observes — a second lease of one entity panics.

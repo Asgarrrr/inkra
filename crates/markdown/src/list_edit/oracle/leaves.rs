@@ -6,8 +6,11 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
-use super::{Read, line_end, line_start};
+use super::relaxed::lead_end;
+use super::{Read, is_empty_marker, line_end, line_start, line_starts, oracle};
+use crate::ListEdit;
 use crate::cmark::options;
+use crate::testing::landing;
 
 /// A leaf block's kind, as the oracle names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,11 +118,12 @@ pub(in crate::list_edit) fn transient(
     items: &[Read],
     blocks: &mut [(Range<usize>, Block)],
 ) -> Vec<Range<usize>> {
+    let texts = text_starts(text);
     let mut out = Vec::new();
     let mut start = 0;
     while start <= text.len() {
         let end = line_end(text, start);
-        if is_fallback_line(text, items, blocks, start) {
+        if is_fallback_line(text, items, (blocks, &texts), start) {
             out.push(start..end + 1);
         }
         start = end + 1;
@@ -135,11 +139,11 @@ pub(in crate::list_edit) fn transient(
 }
 
 /// Whether the line starting at `line` is a bare marker no item opens on, read as paragraph or
-/// heading text: a marker in HTML or code is no markdown marker.
+/// heading text: a marker in HTML or code is no markdown marker. `texts` are `text_starts(text)`.
 pub(in crate::list_edit) fn is_fallback_line(
     text: &str,
     items: &[Read],
-    blocks: &[(Range<usize>, Block)],
+    (blocks, texts): (&[(Range<usize>, Block)], &[usize]),
     line: usize,
 ) -> bool {
     let opens = items
@@ -148,12 +152,127 @@ pub(in crate::list_edit) fn is_fallback_line(
     let text_block = last_byte(text, line)
         .and_then(|at| kind_at(blocks, at))
         .is_some_and(|block| matches!(block, Block::Paragraph | Block::Heading));
-    is_bare_marker(&text[line..line_end(text, line)]) && !opens && text_block
+    let end = line_end(text, line);
+    // A `>` the parse reads as text, as on a lazy line, is no quote marker: the text starts the
+    // marker. A setext underline is no text, and its `>`s are quote markers.
+    let rest = texts
+        .iter()
+        .find(|&&at| (line..end).contains(&at))
+        .map_or_else(
+            || text[line..end].trim_start_matches([' ', '\t', '>']),
+            |&from| &text[from..end],
+        );
+    is_bare_marker(rest) && !opens && text_block
 }
 
-/// Whether `line`, past its blanks and `>`s, is a list marker and nothing else.
+/// The start of each text event the parse reads, in event order: a line's first one in its range
+/// is where its text starts.
+pub(in crate::list_edit) fn text_starts(text: &str) -> Vec<usize> {
+    let source = format!("{text}\n");
+    Parser::new_ext(&source, options())
+        .into_offset_iter()
+        .filter_map(|(event, range)| matches!(event, Event::Text(_)).then_some(range.start))
+        .collect()
+}
+
+/// Each line of `text` with text past its blanks and `>`s that the edit keeps whole: no hunk writes
+/// on it past them, none splits it, writing a line break past its start, and none joins it,
+/// removing the line break at either end (D10, P0a).
+pub(in crate::list_edit) fn kept_lines(
+    text: &str,
+    edit: &ListEdit,
+) -> impl Iterator<Item = Range<usize>> {
+    line_starts(text)
+        .filter(move |&line| line < text.len())
+        .map(|line| line..line_end(text, line))
+        .filter(move |line| {
+            let lead = lead_end(&text[..line.end], line.start);
+            lead < line.end
+                && edit.hunks.iter().all(|hunk| {
+                    let (start, stop) = (hunk.range.start.get(), hunk.range.end.get());
+                    let splits = start > line.start && hunk.text.contains('\n');
+                    stop < line.start
+                        || start > line.end
+                        || (start >= line.start && stop <= lead && !splits)
+                })
+        })
+}
+
+/// Every non-blank line kept whole, the caret's included, keeps its leaf kind, with the D8
+/// exemption's reading: a fallback line is left out where the result reads one too. A line the
+/// edit splits or joins is not judged, neither its head nor its tail (D10, P0a).
+pub(in crate::list_edit) fn kinds_kept(
+    text: &str,
+    caret: usize,
+    edit: &ListEdit,
+    new: &str,
+) -> Result<(), String> {
+    let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(new));
+    let (old_items, new_items) = (oracle(text).0, oracle(new).0);
+    let (old_left, new_left) = (
+        transient(text, &old_items, &mut old_blocks),
+        transient(new, &new_items, &mut new_blocks),
+    );
+    let fallback = |left: &[Range<usize>], at| left.iter().any(|range| range.contains(&at));
+    let empty = |text: &str, items: &[Read], left: &[Range<usize>], at: usize| {
+        fallback(left, at) || is_empty_marker(text, items, line_start(text, at))
+    };
+    for line in kept_lines(text, edit) {
+        let start = line.start;
+        let last = last_byte(text, start).expect("a kept line has text");
+        let to = landing(edit, last);
+        let left =
+            empty(text, &old_items, &old_left, last) && empty(new, &new_items, &new_left, to);
+        if !left
+            && line_kind(text, &old_blocks, start)
+                != line_kind(new, &new_blocks, line_start(new, to))
+        {
+            return Err(format!(
+                "line {start} of {text:?} at {caret} gave {new:?}: its leaf kind changed"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The last byte of the caret's text, past the caret on its line, where the edit keeps it: `None`
+/// on a line blank past the caret, or where a hunk removes that byte.
+pub(in crate::list_edit) fn caret_text(text: &str, caret: usize, edit: &ListEdit) -> Option<usize> {
+    let gone = |last: usize| {
+        edit.hunks
+            .iter()
+            .any(|hunk| (hunk.range.start.get()..hunk.range.end.get()).contains(&last))
+    };
+    last_byte(text, line_start(text, caret)).filter(|&last| last >= caret && !gone(last))
+}
+
+/// The caret's line keeps its leaf kind where the edit keeps its last byte and the caret stands
+/// before it: `⌫` writes before the text, which the line keeps (D5, P0a).
+pub(in crate::list_edit) fn text_kind_kept(
+    text: &str,
+    caret: usize,
+    edit: &ListEdit,
+    new: &str,
+) -> Result<(), String> {
+    let line = line_start(text, caret);
+    let Some(last) = caret_text(text, caret, edit) else {
+        return Ok(());
+    };
+    let (mut old_blocks, mut new_blocks) = (blocks(text), blocks(new));
+    transient(text, &oracle(text).0, &mut old_blocks);
+    transient(new, &oracle(new).0, &mut new_blocks);
+    let to = line_start(new, landing(edit, last));
+    if line_kind(text, &old_blocks, line) == line_kind(new, &new_blocks, to) {
+        return Ok(());
+    }
+    Err(format!(
+        "the caret's line of {text:?} at {caret} gave {new:?}: its leaf kind changed"
+    ))
+}
+
+/// Whether `line`, past its blanks, is a list marker and nothing else.
 fn is_bare_marker(line: &str) -> bool {
-    let rest = line.trim_matches([' ', '\t', '>']);
+    let rest = line.trim_matches([' ', '\t']);
     let digits = rest.trim_end_matches(['.', ')']);
     matches!(rest, "-" | "*" | "+")
         || (rest.len() == digits.len() + 1

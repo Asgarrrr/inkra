@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Rgba, Window, px};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Rgba, Task, Window, px};
 use inkra_vault::{EntryId, New};
 
-use crate::decorations;
 use crate::editor::EditorView;
-use crate::feature::Registry;
-use crate::pane::{CORE_PANES, sides};
+use crate::feature::{Catalog, Registry};
+use crate::pane::sides;
 use crate::restore::Opened;
+use crate::settings::SettingsStore;
 use crate::sidebar::{Cursor, NewFolder, NewNote};
-use crate::theme::{self, store::ThemeStore};
-use crate::vault::{GoneChanged, NoteClosed, NoteStore, Save, TrashFailed};
+use crate::theme;
+use crate::vault::{Failed, GoneChanged, NoteClosed, NoteStore, Op, Save};
 
 mod activation;
 mod closing;
@@ -36,6 +36,7 @@ mod quit;
 mod render;
 mod separator;
 mod session;
+mod settings;
 mod shown;
 mod split;
 mod surface;
@@ -52,11 +53,11 @@ use leave::Leave;
 use modal::Modal;
 use notice::Notice;
 use panes::VaultPanes;
-use session::{Restore, SessionFile};
+use session::SessionFile;
 use shown::{Bound, Shown};
 
 pub(crate) use docks::{FILES, FILES_PANE, ToggleLeftDock, ToggleRightDock};
-pub(crate) use features::{Activation, FeatureCx};
+pub(crate) use features::{Activation, Door, FeatureCx};
 pub(crate) use leave::Left;
 pub(crate) use notice::couldnt_open;
 pub(crate) use open_vault::OpenVault;
@@ -82,7 +83,7 @@ fn remember<T: PartialEq>(recent: &mut Vec<T>, item: T) {
 }
 
 pub(crate) struct AppShell {
-    /// Where each group sits; written only by `change_layout`, and by the launch.
+    /// Where each group sits; written only by `change_layout` and the restore landing (`land_restore`).
     layout: Layout,
     /// One per group of `layout`, with no other key.
     groups: HashMap<GroupId, Group>,
@@ -95,11 +96,12 @@ pub(crate) struct AppShell {
     modal: Option<Modal>,
     /// The notes shown, newest first; see `remember`.
     recent: Vec<EntryId>,
+    /// The file the last `NoteShown` carried, or the build's; then written only by `publish_shown`.
+    shown_file: Option<EntryId>,
     /// The commands run from the palette, by action name, newest first.
     recent_commands: Vec<&'static str>,
-    /// `None` unless a vault launched with a session file: nothing else writes one.
+    /// `None` unless a vault launched with a session file: nothing else writes or restores one.
     session: Option<SessionFile>,
-    restore: Restore,
     /// A left press on a title drag region, not yet moved or released (S3-D3).
     title_drag_armed: bool,
     /// A left press on a history arrow, held or having opened the menu.
@@ -114,8 +116,12 @@ pub(crate) struct AppShell {
     notice: Option<Notice>,
     /// Painted under everything where the window has no blur: an off-screen shot.
     backdrop: Option<Rgba>,
-    themes: ThemeStore,
-    features: Registry,
+    /// The vault's themes, listed before the picker opens.
+    theme_listing: Option<Task<()>>,
+    settings: SettingsStore,
+    /// What `⌘O` builds the next shell's registry from, and `install_layers` reads the layers from;
+    /// the registry itself is the vault's.
+    catalog: &'static Catalog,
 }
 
 impl AppShell {
@@ -135,18 +141,13 @@ impl AppShell {
             .map_or((None, None), |Opened { file, session }| {
                 (Some(file), session)
             });
-        let features = Self::vault_features(features, notes.read(cx).vault().is_some());
-        Self::declare_layers(&features, cx);
-        decorations::enable(features.enabled().map(|manifest| manifest.id), cx);
-        let (layout, mut groups, pending) = Self::restored_groups(
-            read,
-            &sides(CORE_PANES.iter().copied().chain(features.panes())),
-        );
-        let panes = notes
-            .read(cx)
-            .vault()
-            .cloned()
-            .map(|vault| VaultPanes::new(vault, &notes, cache, window, cx));
+        let catalog = features.catalog();
+        // With no vault the registry drops here: `panes` is its only owner.
+        let vault = notes.read(cx).vault().cloned();
+        let panes = vault.map(|vault| VaultPanes::new(vault, &notes, cache, features, window, cx));
+        Self::install_layers(catalog, panes.as_ref().map(|panes| &panes.features), cx);
+        let (layout, mut groups, pending) =
+            Self::restored_groups(read, &sides(panes.iter().flat_map(VaultPanes::decls)));
         if let Some(editor) = &editor {
             Self::watch_editor(editor, cx);
         }
@@ -178,8 +179,10 @@ impl AppShell {
         cx.subscribe_in(
             &notes,
             window,
-            |shell, _notes, event: &TrashFailed, window, cx| {
-                shell.trash_failed(event.0, window, cx);
+            |shell, _notes, event: &Failed, window, cx| {
+                if event.failure.op() == Op::Trash {
+                    shell.trash_failed(event.id, window, cx);
+                }
             },
         )
         .detach();
@@ -193,9 +196,10 @@ impl AppShell {
         Self::start_launch(window, cx);
         let first = notes.read(cx).current();
         let unwatched = notes.update(cx, |notes, _| notes.take_unwatched());
-        let (session, restore) = Self::open_session(file, pending, &notes, window, cx);
-        if let Some((editor, note)) = editor.zip(first) {
-            // `root` adopts the note it launches with, so its editor comes with `current`.
+        let session = Self::open_session(file, pending, &notes, window, cx);
+        // `root` adopts the note it launches with, so its editor comes with `current`. Restored
+        // centre groups start empty, so `showing()` reads this note or nothing.
+        let shown_file = editor.zip(first).map(|(editor, note)| {
             groups.insert(
                 layout.last_center(),
                 Group {
@@ -203,7 +207,8 @@ impl AppShell {
                     ..Group::new()
                 },
             );
-        }
+            note
+        });
         let shell = Self {
             layout,
             groups,
@@ -212,9 +217,10 @@ impl AppShell {
             focus_handle: cx.focus_handle(),
             modal: None,
             recent: Vec::new(),
+            // No listener exists yet, so the build's value is stored, not emitted.
+            shown_file,
             recent_commands: Vec::new(),
             session,
-            restore,
             title_drag_armed: false,
             press: None,
             leaving: None,
@@ -222,8 +228,9 @@ impl AppShell {
             left,
             notice: unwatched.as_ref().map(Notice::unwatched),
             backdrop: None,
-            themes: ThemeStore::default(),
-            features,
+            theme_listing: None,
+            settings: SettingsStore::default(),
+            catalog,
         };
         if cfg!(debug_assertions) {
             shell.check_layout(cx);
@@ -304,6 +311,24 @@ impl AppShell {
         self.create(New::Dir, window, cx);
     }
 
+    /// # Panics
+    /// With no vault. A `FeatureIx` and a `Begun` come only from the vault's registry, so a caller
+    /// holding one reads this.
+    fn panes(&self) -> &VaultPanes {
+        let Some(panes) = &self.panes else {
+            panic!("the shell has no vault");
+        };
+        panes
+    }
+
+    /// As `panes`.
+    fn panes_mut(&mut self) -> &mut VaultPanes {
+        let Some(panes) = &mut self.panes else {
+            panic!("the shell has no vault");
+        };
+        panes
+    }
+
     /// Reveals the tree first: the name field it focuses must be drawn.
     fn create(&mut self, new: New, window: &mut Window, cx: &mut Context<Self>) {
         self.reveal(FILES, window, cx);
@@ -317,13 +342,6 @@ impl AppShell {
 
 #[cfg(any(test, feature = "shot"))]
 impl AppShell {
-    fn panes(&self) -> &VaultPanes {
-        let Some(panes) = &self.panes else {
-            panic!("a vault is open");
-        };
-        panes
-    }
-
     pub(crate) fn tree_focus_handle(&self, cx: &App) -> FocusHandle {
         self.panes().sidebar.read(cx).focus_handle(cx)
     }

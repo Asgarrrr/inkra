@@ -7,7 +7,7 @@ use inkra_text::{ByteOffset, Hunk};
 
 use super::Window;
 use crate::list_edit::check::differential::{agreed, edit};
-use crate::list_edit::check::{Added, Changed, Place, Plan, Removed, WINDOWS, Who, spliced};
+use crate::list_edit::check::{Added, Changed, Place, Plan, Removed, WINDOWS, Who, copy_for_parse};
 use crate::list_edit::{Doc, continue_list};
 use crate::parse;
 
@@ -29,7 +29,7 @@ fn window(text: &str, caret: usize) -> Range<usize> {
 
 /// The old span of the window `hunks` and `plan` make on `text`.
 fn narrowed(text: &str, hunks: &[Hunk], plan: &Plan) -> Range<usize> {
-    let (markdown, (copy, len)) = (parse(text), spliced(text, hunks));
+    let (markdown, (copy, len)) = (parse(text), copy_for_parse(text, hunks));
     let parsed = parse(&copy);
     let old = Doc {
         text,
@@ -56,26 +56,26 @@ fn list(prefix: &str, indent: &str) -> String {
     items.join("\n")
 }
 
-/// From the leaf above the caret's line to the next sibling, which the plan names, and the line
-/// after it, where both parses hold the same containers again.
+/// From the leaf above the caret's line to the next sibling's, where both parses hold the same
+/// containers again: the plan does not name a sibling whose marker no hunk writes (R1).
 #[test]
-fn a_continued_item_reads_from_the_line_above_to_the_line_past_its_next_sibling() {
+fn a_continued_item_reads_from_the_line_above_to_its_next_siblings_line() {
     let text = list("", "");
-    assert_eq!(window(&text, end_of(&text, "- 4")), 3..7);
+    assert_eq!(window(&text, end_of(&text, "- 4")), 3..6);
     let quoted = list("> ", "");
-    assert_eq!(window(&quoted, end_of(&quoted, "> - 4")), 3..7);
+    assert_eq!(window(&quoted, end_of(&quoted, "> - 4")), 3..6);
     let nested = format!("- a\n{}\n- b", list("", "  "));
-    assert_eq!(window(&nested, end_of(&nested, "  - 4")), 4..8);
+    assert_eq!(window(&nested, end_of(&nested, "  - 4")), 4..7);
     // A quote above the outer item holds no line of it.
     let below_quote = format!("> q\n\n{nested}");
-    assert_eq!(window(&below_quote, end_of(&below_quote, "  - 4")), 6..10);
+    assert_eq!(window(&below_quote, end_of(&below_quote, "  - 4")), 6..9);
 }
 
 /// The new item takes the caret item's children: the window reads them all.
 #[test]
 fn a_continued_item_reads_the_children_it_takes() {
     let text = "- a\n- b\n  - c\n  - d\n  - e\n- f\n- g\n- h";
-    assert_eq!(window(text, 7), 0..7);
+    assert_eq!(window(text, 7), 0..6);
 }
 
 /// A definition in the window can make or unmake a label any line below repeats.
@@ -89,7 +89,7 @@ fn a_definition_in_the_window_reads_to_the_end() {
 #[test]
 fn a_definition_right_below_the_window_leaves_it_narrow() {
     let text = "- 0\n- 1\n# h\n[a]: /u";
-    assert_eq!(window(text, 3), 0..3);
+    assert_eq!(window(text, 3), 0..2);
 }
 
 /// `b` starts a paragraph in both parses, but in a quote only in the old one: the refdef above it
@@ -111,7 +111,8 @@ fn a_line_in_another_quote_depth_does_not_end_it() {
     assert_eq!(agreed(text, vec![edit(14..14, "> ")], plan), [2, 3, 4]);
 }
 
-/// `b` leaves the removed item, so the quote below it opens at the top level.
+/// `b` leaves the removed item, so the quote below it opens at the top level, as the plan means;
+/// `c` stays in one quote, so the result holds.
 #[test]
 fn a_line_another_item_holds_does_not_end_it() {
     let removed = Removed {
@@ -119,26 +120,27 @@ fn a_line_another_item_holds_does_not_end_it() {
         heir: None,
     };
     let plan = Plan {
-        removed: vec![removed],
+        removed: [removed].into(),
         ..Plan::default()
     };
     assert_eq!(
         agreed("- a\n\n  b\n\n  > c", vec![edit(0..2, "")], plan),
-        [2, 3]
+        Vec::<u8>::new()
     );
 }
 
-/// The quote the item holds above `bar` holds it, lazily, only in the old parse.
+/// The quote the item holds above `bar` holds it, lazily, only in the old parse: `bar` leaves it.
 #[test]
 fn a_line_a_quote_in_its_item_holds_does_not_end_it() {
     let text = "[a]: /x\n\np\n\n- > [a]: /u\n  bar\n  > c";
     assert_eq!(
         agreed(text, vec![edit(14..16, "")], Plan::default()),
-        [2, 4]
+        [2, 3, 4]
     );
 }
 
-/// The added `p` holds `x`, so the quote below lands in `p`, not at the top level.
+/// The added `p` holds `x`, so the quote below lands in `p`, not at the top level: its line's
+/// holder changes.
 #[test]
 fn a_line_under_more_items_does_not_end_it() {
     let added = Added {
@@ -154,12 +156,12 @@ fn a_line_under_more_items_does_not_end_it() {
         previous: None,
     };
     let plan = Plan {
-        changed: vec![Changed::placed(0, placed)],
+        changed: [Changed::placed(0, placed)].into(),
         added: vec![added],
         ..Plan::default()
     };
     let text = "  - x\n\n    e\n\n  > q";
-    assert_eq!(agreed(text, vec![edit(0..0, "- p\n")], plan), [2, 3]);
+    assert_eq!(agreed(text, vec![edit(0..0, "- p\n")], plan), [3]);
 }
 
 /// The added `p` takes `e` and `z` from `x`, which the plan does not say.
@@ -181,11 +183,12 @@ fn a_line_another_item_of_one_width_holds_does_not_end_it() {
     assert_eq!(agreed(text, vec![edit(5..7, "- ")], plan), [1]);
 }
 
-/// The wider marker leaves `> c` out of the item, so it opens at the top level.
+/// The wider marker leaves `> c` out of the item, so it opens at the top level: its line's holder
+/// changes.
 #[test]
 fn a_line_in_an_item_of_another_width_does_not_end_it() {
     let text = "- a\n\n    b\n\n  > c";
-    assert_eq!(agreed(text, vec![edit(1..1, " ")], Plan::default()), [2, 3]);
+    assert_eq!(agreed(text, vec![edit(1..1, " ")], Plan::default()), [3]);
 }
 
 /// The item's content starts at column 5 in both, but 3 columns past its quote part's end in the
@@ -203,6 +206,17 @@ fn a_line_in_an_item_as_wide_past_another_quote_part_does_not_end_it() {
 fn a_line_in_an_item_whose_marker_line_was_blank_does_not_end_it() {
     let text = "-   \n    # h\n   c";
     assert_eq!(agreed(text, vec![edit(4..4, "x")], Plan::default()), [3]);
+}
+
+/// An opener the plan names lies in the window, though both parses read `b` alike above it.
+#[test]
+fn the_window_reaches_an_opener_the_plan_names_below_where_the_parses_agree() {
+    let plan = Plan {
+        opened: vec![ByteOffset::new(6)],
+        ..Plan::default()
+    };
+    let text = "a\n\nb\n\n> c";
+    assert_eq!(narrowed(text, &[edit(0..1, "z")], &plan), 0..text.len());
 }
 
 /// A marker line given text holds the lines below as it did blank, one column past its marker: the
@@ -265,6 +279,14 @@ fn a_line_in_an_item_past_a_tab_before_its_quote_marker_does_not_end_it() {
         agreed(text, vec![edit(4..5, "\t>  ")], Plan::default()),
         [3]
     );
+}
+
+/// `c` leaves `b`, an item inside an inner quote, once `b` widens: the chain that holds `c` holds
+/// `b`, whose indent no command compares, and the quote inside `a` still ends no window.
+#[test]
+fn a_line_an_item_inside_an_inner_quote_holds_does_not_end_it() {
+    let text = "- a\n  > - b\n  >\n  >   c";
+    assert_eq!(agreed(text, vec![edit(9..9, " ")], Plan::default()), [3]);
 }
 
 /// Each `>`'s three columns count from the scan's end past the one before: `>>\t- a` indents its

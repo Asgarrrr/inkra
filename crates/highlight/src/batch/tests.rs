@@ -119,7 +119,10 @@ fn a_block_at_the_block_limit_goes_pending() {
 
     let batch = batch(&text, &markdown, &[], Some(whole(&text)));
 
-    assert_eq!((batch.lexed, batch.pending), (vec![], vec![0]));
+    assert_eq!(
+        (batch.lexed, batch.pending),
+        (vec![], vec![(0, Language::Rust)])
+    );
 }
 
 /// The limit counts the block's own bytes, not its end offset.
@@ -162,7 +165,7 @@ fn a_block_with_nothing_to_lex_takes_no_budget() {
 
     let batch = batch(&text, &markdown, &[], Some(whole(&text)));
 
-    assert_eq!(batch.pending, Vec::<usize>::new());
+    assert_eq!(batch.pending, []);
     assert_eq!(batch.lexed[0].2, vec![]);
     assert_ne!(batch.lexed[1].2, vec![]);
 }
@@ -182,7 +185,7 @@ fn dirty_blocks_fill_the_budget_in_order_past_one_that_does_not_fit() {
         .collect();
     let ends = ends(&markdown);
     assert_eq!(lexed, [ends[0], ends[2]]);
-    assert_eq!(batch.pending, [1]);
+    assert_eq!(batch.pending, [(1, Language::Rust)]);
 }
 
 #[test]
@@ -193,7 +196,7 @@ fn an_inexact_block_the_dirty_range_misses_goes_pending() {
 
     assert_eq!(batch.lexed.len(), 1);
     assert_eq!(batch.lexed[0].0, r(17, 32));
-    assert_eq!(batch.pending, [0]);
+    assert_eq!(batch.pending, [(0, Language::Rust)]);
 }
 
 /// A deletion right before the fence leaves an empty dirty range at the block's start (D7).
@@ -205,6 +208,6 @@ fn a_dirty_range_touching_a_block_meets_it() {
         let batch = batch(TWO_BLOCKS, &markdown, &[], Some(dirty.clone()));
 
         assert_eq!(batch.lexed[0].0, r(17, 32), "{dirty:?}");
-        assert_eq!(batch.pending, [0], "{dirty:?}");
+        assert_eq!(batch.pending, [(0, Language::Rust)], "{dirty:?}");
     }
 }

@@ -17,7 +17,18 @@ impl Check<'_> {
             return true;
         };
         let (old, new) = (self.old.markdown, self.new.markdown);
-        let after = line_end(self.old.text, last.range.end.get()) + 1;
+        // A transient item may read as no item and hand its lines on, and a removed item hands its
+        // lines to its heir; conditions 1 and 3 read them.
+        let removed = self.plan.removed.iter().map(|removed| removed.item);
+        let edited = self
+            .plan
+            .transient
+            .iter()
+            .copied()
+            .chain(removed)
+            .map(|at| old.structure.items[at].end.get())
+            .fold(last.range.end.get(), usize::max);
+        let after = line_end(self.old.text, edited) + 1;
         // A split leaf ends below the last hunk's line; condition 3 reads it (J1 amendment 3).
         let split = lines::leaf_at(&old.structure.leaves, after)
             .filter(|leaf| leaf.range.start.get() < after);
@@ -26,7 +37,7 @@ impl Check<'_> {
         });
         let by: isize = self.hunks.iter().map(Hunk::growth).sum();
         let past = (from..self.window.old.end, by, self.window.new.end);
-        let opened = |quote: &ByteOffset| self.plan.opened.contains(quote);
+        let opened = |quote: &Range<ByteOffset>| self.plan.opened.contains(&quote.start);
         same_past(
             (&old.structure.items, &new.structure.items),
             past.clone(),
@@ -36,8 +47,8 @@ impl Check<'_> {
         ) && same_past(
             (&old.structure.quotes, &new.structure.quotes),
             past.clone(),
-            |&quote| quote,
-            |&quote, by| moved(quote, by),
+            |quote| quote.start,
+            |quote, by| moved(quote.start, by),
             opened,
         ) && same_past(
             (&old.structure.leaves, &new.structure.leaves),

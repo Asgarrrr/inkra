@@ -15,6 +15,7 @@ use super::{BlockScrolls, DocumentLayout, LayoutInputs, line_build_count, shape_
 use crate::decorations;
 use crate::theme::{Appearance, Theme, builtin};
 
+mod colour;
 mod layer;
 mod list_width;
 mod same;
@@ -151,6 +152,19 @@ struct Inputs {
 }
 
 impl Inputs {
+    /// The caret at `text`'s end, nothing marked, the dark theme, wrapped at `wrap` pixels if any.
+    fn at_end(text: &str, wrap: Option<f32>) -> Self {
+        let end = ByteOffset::new(text.len());
+        Self {
+            selection: end..end,
+            marked: None,
+            wrap_width: wrap.map(px),
+            margin: px(76.),
+            code_block_wrap: false,
+            theme: builtin::dark(),
+        }
+    }
+
     /// `layout` is the carried layout, the one a click lands on.
     fn apply(&mut self, buffer: &mut Buffer, step: &Step, layout: &DocumentLayout) {
         match step {
@@ -223,7 +237,7 @@ impl Inputs {
                 let [a, b] = [*a, *b].map(|at| point(buffer, at));
                 let (start, end) = (a.min(b), a.max(b));
                 let markdown = inkra_markdown::parse(buffer.text());
-                let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, start..end);
+                let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, start..end).hunks;
                 let cycle = Diff::new(buffer.version(), hunks);
                 assert!(buffer.apply_diff(&cycle));
                 let start = cycle.map(start, Bias::Right);
@@ -290,7 +304,7 @@ fn check(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<(), TestCaseError> {
-    layer::declare(cx);
+    layer::install_alone(cx);
     let buffer = cx.new(|_| Buffer::new(text));
     let mut seen = layer::Seen::new(buffer.read(cx));
     let mut inputs = Inputs {

@@ -1,0 +1,22 @@
+# Quit spec, Q6: `eprint!` panics on a failed stderr write (a closed pipe); `no-print-below-app` covers the other crates.
+id: no-eprint-in-app
+language: Rust
+severity: error
+message: "an `eprint!` in `app`; write the line through `logger::stderr`, which cannot panic"
+files:
+  - crates/app/src/**/*.rs
+ignores:
+  - '**/tests.rs'
+  - '**/*_tests.rs'
+  - '**/test_support.rs'
+  - '**/tests/**'
+rule:
+  all:
+    - kind: macro_invocation
+      has:
+        field: macro
+        regex: '^(.*::)?eprint(ln)?$'
+    - not:
+        inside:
+          stopBy: end
+          matches: cfg-test-item

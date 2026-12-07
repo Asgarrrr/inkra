@@ -10,8 +10,19 @@ use crate::cmark::options;
 use crate::testing::landing;
 
 mod leaves;
+mod limits;
+mod numbers;
+mod regular;
+mod relaxed;
 
-pub(super) use leaves::{blocks, is_fallback_line, last_byte, line_kind, transient};
+pub(super) use leaves::{
+    blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
+};
+pub(super) use limits::{Key, Limit, Removes, known_limit, removed};
+pub(super) use numbers::numbered;
+use numbers::{Number, number_at};
+pub(super) use regular::regular;
+pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
 fn line_start(text: &str, at: usize) -> usize {
@@ -21,6 +32,16 @@ fn line_start(text: &str, at: usize) -> usize {
 /// The end of the line holding `at`, before its `\n`.
 fn line_end(text: &str, at: usize) -> usize {
     text[at..].find('\n').map_or(text.len(), |len| at + len)
+}
+
+/// The start of each line of `text`.
+fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1))
+}
+
+/// Whether `line` holds nothing past its blanks and `>`s.
+fn is_blank_line(line: &str) -> bool {
+    line.trim_matches([' ', '\t', '>']).is_empty()
 }
 
 /// An item as the oracle reads it.
@@ -36,9 +57,11 @@ pub(super) struct Read {
     pub(super) gutter: bool,
     /// The innermost quote it is in, leading or not, by its start.
     pub(super) quote: Option<usize>,
+    /// Its number, when ordered.
+    pub(super) number: Option<Number>,
 }
 
-/// Each item, and each leading quote's range, by a pulldown-cmark pass of its own.
+/// Each item, and each quote's range, leading or not, by a pulldown-cmark pass of its own.
 pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
     let text = format!("{text}\n");
     // Each open element: its tag kind, whether it is in the gutter, its list's index, whether it
@@ -49,8 +72,7 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
         match event {
             Event::Start(tag) => {
                 let parent = open.last().copied();
-                let leading = matches!(tag, Tag::BlockQuote(_)) && parent.is_none_or(|p| p.3);
-                let listed = matches!(tag, Tag::List(_) | Tag::Item) && parent.is_none_or(|p| p.1);
+                let (leading, gutter) = placed(container(&tag), parent.map(|p| (p.3, p.1)));
                 let list = match tag {
                     Tag::List(_) => {
                         lists += 1;
@@ -60,27 +82,25 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 };
                 let quote = parent.and_then(|p| p.4);
                 if matches!(tag, Tag::Item) {
-                    let skip = text.as_bytes()[range.start..]
-                        .iter()
-                        .take_while(|b| b" \t\n>".contains(b))
-                        .count();
+                    let marker = marker_at(&text, range.start);
                     items.push(Read {
-                        marker: range.start + skip,
+                        marker,
                         end: range.end,
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
-                        gutter: listed,
+                        gutter,
                         quote,
+                        number: number_at(&text, marker),
                     });
                 }
-                if leading {
+                if matches!(tag, Tag::BlockQuote(_)) {
                     quotes.push(range.clone());
                 }
                 let kind = u8::from(matches!(tag, Tag::Item));
                 let quote = matches!(tag, Tag::BlockQuote(_))
                     .then_some(range.start)
                     .or(quote);
-                open.push((kind, leading || listed, list, leading, quote));
+                open.push((kind, gutter, list, leading, quote));
             }
             Event::End(_) => {
                 open.pop();
@@ -91,25 +111,67 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
     (items, quotes)
 }
 
-/// Each item's depth and list, the lists renumbered by first appearance.
-pub(super) fn shape(items: &[Read]) -> Vec<(usize, usize)> {
-    let mut seen: Vec<usize> = Vec::new();
-    items
+/// An item's marker: its range's start past the blanks, line endings and `>`s pulldown-cmark
+/// puts before it.
+fn marker_at(text: &str, start: usize) -> usize {
+    let skip = text.as_bytes()[start..]
         .iter()
-        .map(|item| {
-            let list = seen
-                .iter()
-                .position(|&list| list == item.list)
-                .unwrap_or_else(|| {
-                    seen.push(item.list);
-                    seen.len() - 1
-                });
-            (item.depth, list)
-        })
-        .collect()
+        .take_while(|b| b" \t\n>".contains(b))
+        .count();
+    start + skip
 }
 
-/// The leading quotes and the gutter items holding the line starting at `line`, or opening on it.
+/// A container the gutter rule reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Container {
+    Quote,
+    List,
+    Item,
+}
+
+fn container(tag: &Tag<'_>) -> Option<Container> {
+    match tag {
+        Tag::BlockQuote(_) => Some(Container::Quote),
+        Tag::List(_) => Some(Container::List),
+        Tag::Item => Some(Container::Item),
+        _ => None,
+    }
+}
+
+/// Whether a container leads, as a quote, and whether it is in the gutter, leading or listed,
+/// under a parent with those two flags: a quote leads under leading quotes alone, and a list or an
+/// item is listed under gutter containers alone.
+pub(super) fn placed(container: Option<Container>, parent: Option<(bool, bool)>) -> (bool, bool) {
+    let leading = container == Some(Container::Quote) && parent.is_none_or(|(leading, _)| leading);
+    let listed = matches!(container, Some(Container::List | Container::Item))
+        && parent.is_none_or(|(_, gutter)| gutter);
+    (leading, leading || listed)
+}
+
+/// Each quote, list and item, in document order: its kind, its start, an item's at its marker, and
+/// its end.
+pub(super) fn containers_in(text: &str) -> Vec<(Container, usize, usize)> {
+    let text = format!("{text}\n");
+    let mut out = Vec::new();
+    for (event, range) in Parser::new_ext(&text, options()).into_offset_iter() {
+        let Event::Start(tag) = event else {
+            continue;
+        };
+        let Some(kind) = container(&tag) else {
+            continue;
+        };
+        let start = if kind == Container::Item {
+            marker_at(&text, range.start)
+        } else {
+            range.start
+        };
+        out.push((kind, start, range.end));
+    }
+    out
+}
+
+/// The quotes, leading or not, and the gutter items holding the line starting at `line`, or
+/// opening on it.
 pub(super) fn containers(text: &str, line: usize) -> (usize, usize) {
     let (items, quotes) = oracle(text);
     let inside = quotes
@@ -127,17 +189,26 @@ pub(super) fn containers(text: &str, line: usize) -> (usize, usize) {
 pub(super) const FRESH: usize = usize::MAX;
 
 /// The item a command acts on for the line starting at `line`: the innermost gutter item opening
-/// on it, else the innermost holding it.
+/// on it, else its holder: the last item whose marker lies before it, walked up through its parents
+/// until a gutter item ends past it (D1).
 pub(super) fn caret_item(text: &str, items: &[Read], line: usize) -> Option<usize> {
-    let gutter = |item: &&Read| item.gutter;
     let opening = items
         .iter()
-        .rposition(|item| gutter(&item) && line_start(text, item.marker) == line);
+        .rposition(|item| item.gutter && line_start(text, item.marker) == line);
     opening.or_else(|| {
-        items.iter().rposition(|item| {
-            gutter(&item) && line_start(text, item.marker) < line && line < item.end
-        })
+        let mut at = items.iter().rposition(|item| item.marker < line)?;
+        while !(items[at].gutter && line < block_end(text, &items[at])) {
+            at = parent(items, at)?;
+        }
+        Some(at)
     })
+}
+
+/// Where `item`'s block ends: its range's end without its last line ending (D1).
+fn block_end(text: &str, item: &Read) -> usize {
+    // The `\n` the oracle appends to parse is not the note's, so no range runs past the text.
+    let end = item.end.min(text.len());
+    end - usize::from(text[..end].ends_with('\n'))
 }
 
 /// The nearest item above `at` one level up.
@@ -187,13 +258,15 @@ fn ends_block(text: &str, items: &[Read], child: usize, parent: usize) -> bool {
         .is_empty()
 }
 
-/// The child list `at`'s block ends with, by its last child.
+/// The child list `at`'s block ends with, by its last child, when that list is in `at`'s quote.
 fn last_child(text: &str, items: &[Read], at: usize) -> Option<usize> {
     let depth = items[at].depth + 1;
     subtree(items, at)
         .rev()
         .find(|&child| items[child].depth == depth)
-        .filter(|&child| ends_block(text, items, child, at))
+        .filter(|&child| {
+            items[child].quote == items[at].quote && ends_block(text, items, child, at)
+        })
 }
 
 /// The items `⇧⇥` means for `at`: it and its descendants one level up in its parent's list. The
@@ -227,7 +300,7 @@ pub(super) fn outdented(text: &str, items: &[Read], at: usize) -> Option<Vec<Rea
         }
     }
     // Two of its child lists, one right after the other, of one kind and in one quote, merge, as any
-    // two do.
+    // two do: a renumbered adopted sibling writes its number, so its list shows (R1).
     let depth = items[at].depth;
     let children: Vec<usize> = (at + 1..items.len())
         .take_while(|&next| want[next].depth >= depth)
@@ -269,33 +342,7 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
     let below = text
         .get(end + 1..)
         .map(|below| &below[..line_end(below, 0)]);
-    is_empty_item(text, items, at)
-        && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
-}
-
-/// The lists that join once `at`, its list's one item, goes: the list above it and the list below
-/// it, of one kind, in the quote `at` is in, with only blank lines between them but `at`'s line
-/// (Open question 13).
-pub(super) fn joined_lists(text: &str, items: &[Read], at: usize) -> Option<(usize, usize)> {
-    let (depth, up) = (items[at].depth, parent(items, at));
-    let alone = items
-        .iter()
-        .filter(|item| item.list == items[at].list)
-        .count()
-        == 1;
-    let level = |&index: &usize| items[index].depth == depth && parent(items, index) == up;
-    let above = (0..at).rev().find(level)?;
-    let below = (at + 1..items.len()).find(level)?;
-    let blank = |range: Range<usize>| text[range].trim_matches([' ', '\t', '\n', '>']).is_empty();
-    let line = line_start(text, items[at].marker);
-    let between = blank(items[above].end.min(line)..line)
-        && blank(line_end(text, line)..line_start(text, items[below].marker));
-    let quoted = items[above].quote == items[at].quote && items[at].quote == items[below].quote;
-    (alone
-        && between
-        && quoted
-        && kind(text, items[above].marker) == kind(text, items[below].marker))
-    .then_some((items[above].list, items[below].list))
+    is_empty_item(text, items, at) && below.is_some_and(is_blank_line)
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.
@@ -315,7 +362,7 @@ pub(super) fn quotes_kept(text: &str, edit: &ListEdit, new: &str) -> Result<(), 
         let (to, nesting) = (landing(edit, quote.start), level(&old_quotes, quote.start));
         if !new_quotes
             .iter()
-            .any(|new| new.contains(&to) && level(&new_quotes, new.start) == nesting)
+            .any(|new| new.start == to && level(&new_quotes, new.start) == nesting)
         {
             return Err(format!(
                 "quote at {} lost: {text:?} gave {new:?}",
@@ -348,3 +395,6 @@ pub(super) fn is_empty_item(text: &str, items: &[Read], at: usize) -> bool {
         .trim()
         .is_empty()
 }
+
+#[cfg(test)]
+mod tests;

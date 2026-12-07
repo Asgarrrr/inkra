@@ -10,7 +10,7 @@ use gpui::{App, Context, Task, prelude::*};
 use inkra_vault::{EntryId, VaultError};
 
 use super::session::{Location, OpenNote, PendingSave, write_through};
-use super::{ConflictPreserved, NoteSaved, NoteStore, SaveFailed};
+use super::{Cause, ConflictPreserved, Failure, NoteSaved, NoteStore, Op};
 
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(30);
@@ -107,13 +107,21 @@ impl NoteStore {
         })
     }
 
-    /// Copies buffers out synchronously: shutdown holds the `AppCell`
-    /// borrowed, so a later borrow here would panic.
-    pub(crate) fn flush_all(
+    /// The store's last act, run by the quit hook and the vault switch: no rename starts once its
+    /// write has read its paths, or that write would land beside the moved file.
+    pub(crate) fn close(
         &mut self,
         cx: &mut Context<Self>,
-    ) -> impl Future<Output = Vec<VaultError>> + use<> {
-        let dirty: Vec<_> = self
+    ) -> impl Future<Output = Vec<Failure>> + use<> {
+        self.renaming.close();
+        self.flush_all(cx)
+    }
+
+    /// Writes every unsaved note off its chain. Copies buffers and titles out synchronously:
+    /// shutdown holds the `AppCell` borrowed, so a later borrow here would panic.
+    fn flush_all(&mut self, cx: &mut Context<Self>) -> impl Future<Output = Vec<Failure>> + use<> {
+        // Each write waits for its sequence number: `next_seq` cannot run while the sessions are read.
+        let planned: Vec<_> = self
             .sessions
             .live()
             // Skips a note mid-trash: this flush can't join its chain,
@@ -124,46 +132,44 @@ impl NoteStore {
                 if !note.is_dirty(cx) {
                     return None;
                 }
-                Some((
-                    note.writer(),
-                    self.write_path(id, location, cx)?,
-                    note.snapshot(cx).0,
-                    location.folder(),
-                ))
+                let write = self.write_path(id, location, cx).map(|path| {
+                    let (title, writer, fs) = (self.title(id, cx), note.writer(), self.fs());
+                    let (text, folder) = (note.snapshot(cx).0, location.folder());
+                    move |seq| async move {
+                        // `None` is a write overtaken by a newer one, not a failure.
+                        let written = write_through(writer, fs, path, text, seq, folder).await;
+                        let error = written?.err()?;
+                        Some(Failure::report(Op::Save, title, Cause::Fs(error)))
+                    }
+                });
+                Some(write.map_err(|cause| self.failure(id, Op::Save, cause, cx)))
             })
             .collect();
 
-        let fs = Arc::clone(&self.fs);
-        let writes: Vec<_> = dirty
-            .into_iter()
-            .map(|(writer, path, text, folder)| {
-                let seq = self.next_seq();
-                cx.background_spawn(write_through(
-                    writer,
-                    Arc::clone(&fs),
-                    path,
-                    text,
-                    seq,
-                    folder,
-                ))
-            })
-            .collect();
-
-        // `None` is a write overtaken by a newer one, not a failure.
+        let (mut failures, mut writes) = (Vec::new(), Vec::new());
+        for planned in planned {
+            match planned {
+                Ok(write) => writes.push(cx.background_spawn(write(self.next_seq()))),
+                Err(failure) => failures.push(failure),
+            }
+        }
         async move {
-            futures::future::join_all(writes)
-                .await
-                .into_iter()
-                .flatten()
-                .filter_map(Result::err)
-                .collect()
+            failures.extend(
+                futures::future::join_all(writes)
+                    .await
+                    .into_iter()
+                    .flatten(),
+            );
+            failures
         }
     }
 
-    fn write_path(&self, id: EntryId, location: &Location, cx: &App) -> Option<PathBuf> {
+    /// Where `id`'s next write goes, or why it has none: `write` and `flush_all` both ask
+    /// here, so neither skips a note with no path unreported.
+    fn write_path(&self, id: EntryId, location: &Location, cx: &App) -> Result<PathBuf, Cause> {
         match location {
-            Location::Vault => self.path_of(id, cx),
-            Location::Detached(path) | Location::Gone(path) => Some(path.clone()),
+            Location::Vault => self.path_of(id, cx).ok_or(Cause::NoPath),
+            Location::Detached(path) | Location::Gone(path) => Ok(path.clone()),
         }
     }
 
@@ -173,9 +179,12 @@ impl NoteStore {
                 let life = &this.sessions.get(id)?.life;
                 let (location, note) = life.bound_at()?;
                 let (text, version) = note.unsaved(cx)?;
-                let Some(path) = this.write_path(id, location, cx) else {
-                    this.failed(id, None, cx);
-                    return None;
+                let path = match this.write_path(id, location, cx) {
+                    Ok(path) => path,
+                    Err(cause) => {
+                        this.failed(id, cause, cx);
+                        return None;
+                    }
                 };
                 let (writer, folder) = (note.writer(), location.folder());
                 let fs = Arc::clone(&this.fs);
@@ -204,7 +213,7 @@ impl NoteStore {
             let saved = match written {
                 Ok(saved) => saved,
                 Err(error) => {
-                    this.failed(id, Some(error), cx);
+                    this.failed(id, Cause::Fs(error), cx);
                     return;
                 }
             };
@@ -232,28 +241,18 @@ impl NoteStore {
     }
 
     /// Retries on the note's chain while the error is transient and under `RETRY_LIMIT`.
-    fn failed(&mut self, id: EntryId, error: Option<VaultError>, cx: &mut Context<Self>) {
-        let failure = SaveFailed { id, error };
-        log::warn!(
-            "save {:?}: {}",
-            failure.id,
-            failure
-                .error
-                .as_ref()
-                .map_or("no path in the vault".into(), ToString::to_string)
-        );
-        if let Some(failures) = self.sessions.note_mut(failure.id).map(OpenNote::failed)
+    fn failed(&mut self, id: EntryId, cause: Cause, cx: &mut Context<Self>) {
+        if let Some(failures) = self.sessions.note_mut(id).map(OpenNote::failed)
             && failures <= RETRY_LIMIT
-            && failure.error.as_ref().is_some_and(is_transient)
+            && matches!(&cause, Cause::Fs(error) if is_transient(error))
         {
-            self.schedule_save(failure.id, retry_delay(failures), cx);
+            self.schedule_save(id, retry_delay(failures), cx);
         }
-        let kept = match &failure.error {
-            Some(VaultError::Unwritten { preserved, .. }) => Some(preserved.clone()),
+        let kept = match &cause {
+            Cause::Fs(VaultError::Unwritten { preserved, .. }) => Some(preserved.clone()),
             _ => None,
         };
-        let id = failure.id;
-        cx.emit(failure);
+        self.fail(id, Op::Save, cause, cx);
         // Last, so the conflict notice replaces the failure's and the retry's save does not clear it.
         if let Some(path) = kept {
             cx.emit(ConflictPreserved { id, path });

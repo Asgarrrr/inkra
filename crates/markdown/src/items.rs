@@ -7,9 +7,9 @@ use inkra_text::ByteOffset;
 use pulldown_cmark::{Event, Tag, TagEnd};
 
 use crate::Conceal;
-use crate::gutters::{Gutter, ItemPart, Task, WidthKey, gutter_at, quote_gutters};
 use crate::spans::{line_end, line_start, to_offsets};
 use crate::structure::Item;
+use gutter::{Gutter, ItemPart, Task, WidthKey, gutter_at, quote_gutters};
 use walk::{Held, Walk};
 
 /// A gutter item as the parse met it.
@@ -39,8 +39,6 @@ struct Pending {
 #[derive(Default)]
 pub(crate) struct Items {
     pending: Option<Pending>,
-    /// The items opened so far: the next one's index in `structure.items`.
-    count: usize,
     records: Vec<Record>,
     /// Each ordered list's width key, in document order.
     list_keys: Vec<WidthKey>,
@@ -66,14 +64,15 @@ struct LeafText {
 
 impl Items {
     /// Called with every event, in order, before the event's element opens: `opened` elements are
-    /// open, and an item this event opens is a gutter item when `gutter`. Returns the index of a
-    /// checked task item that gets a box, so it and the elements above it take `DONE` (task boxes
-    /// spec, D7).
+    /// open, and `item` is the index in `structure.items` of the item this event opens, a gutter
+    /// item when `gutter`. Returns the index of a checked task item that gets a box, so it and the
+    /// elements above it take `DONE` (task boxes spec, D7).
     pub(crate) fn event(
         &mut self,
         text: &str,
         event: &Event<'_>,
         range: &Range<usize>,
+        item: Option<usize>,
         opened: usize,
         gutter: bool,
     ) -> Option<usize> {
@@ -127,35 +126,34 @@ impl Items {
             Event::End(TagEnd::List(_)) => {
                 self.open.pop();
             }
-            Event::Start(Tag::Item) => {
-                let list = self.open.last().copied().flatten();
-                if let Some(list) = list {
-                    let marker = marker_start(text, range.start);
-                    let end = marker_end(text, marker) - 1;
-                    let key = &mut self.list_keys[list];
-                    // `CommonMark` caps a number at nine digits.
-                    key.digits = key
-                        .digits
-                        .max(u8::try_from(end - marker).unwrap_or(u8::MAX));
-                    key.delimiter = text.as_bytes()[end];
-                }
-                let record = gutter.then(|| {
-                    self.records.push(Record {
-                        end: range.end,
-                        marker: self.count,
-                        list,
-                        task: None,
-                    });
-                    self.records.len() - 1
-                });
-                self.pending = Some(Pending {
-                    start: range.start,
-                    index: opened,
-                    record,
-                });
-                self.count += 1;
-            }
             _ => {}
+        }
+        if let Some(item) = item {
+            let list = self.open.last().copied().flatten();
+            if let Some(list) = list {
+                let marker = marker_start(text, range.start);
+                let end = marker_end(text, marker) - 1;
+                let key = &mut self.list_keys[list];
+                // `CommonMark` caps a number at nine digits.
+                key.digits = key
+                    .digits
+                    .max(u8::try_from(end - marker).unwrap_or(u8::MAX));
+                key.delimiter = text.as_bytes()[end];
+            }
+            let record = gutter.then(|| {
+                self.records.push(Record {
+                    end: range.end,
+                    marker: item,
+                    list,
+                    task: None,
+                });
+                self.records.len() - 1
+            });
+            self.pending = Some(Pending {
+                start: range.start,
+                index: opened,
+                record,
+            });
         }
         done
     }
@@ -253,7 +251,7 @@ impl Items {
         );
         ItemPart {
             start,
-            indent: held.iter().map(|held| columns(held.record)).sum(),
+            slots: held.iter().map(|held| columns(held.record)).sum(),
             keys: first..keys.len(),
             task: opening.last().and_then(|item| item.task.clone()),
             marked: !opening.is_empty(),
@@ -297,73 +295,13 @@ fn digits(text: &str, marker: usize) -> Range<usize> {
     marker..marker + count
 }
 
-/// An item's marker, as `CommonMark` 5.2 reads it for its content start.
-pub(crate) struct Marker {
-    /// Its end, past a number's delimiter.
-    pub(crate) end: usize,
-    /// The blanks after it that its content start reads, five at most.
-    pub(crate) blanks: Range<usize>,
-    pub(crate) content: Content,
-    /// The column its content starts at, counted from the line's start.
-    pub(crate) content_column: usize,
-}
-
-/// What follows an item's marker on its line (`CommonMark` 5.2).
-pub(crate) enum Content {
-    /// No blank: the item is empty.
-    Empty,
-    /// One to four columns of blanks, its content past them.
-    Blanks(Range<usize>),
-    /// Five columns of blanks or more: its content past one column, then indented code.
-    Indented,
-}
-
-impl Marker {
-    /// The marker at `marker`, on the line starting at `line`.
-    pub(crate) fn at(text: &str, line: usize, marker: usize) -> Self {
-        let bytes = text.as_bytes();
-        let end = marker_end(text, marker);
-        let len = bytes[end..]
-            .iter()
-            .take(5)
-            .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
-            .count();
-        let after = column_after(0, &bytes[line..end]);
-        let blanks = &bytes[end..end + len];
-        let content = Content::read(after, end, blanks);
-        let content_column = Content::column(after, blanks);
-        Self {
-            end,
-            blanks: end..end + len,
-            content,
-            content_column,
-        }
-    }
-}
-
-impl Content {
-    /// The content after a marker ending at column `after`, `blanks` its first blanks at byte
-    /// `at`.
-    fn read(after: usize, at: usize, blanks: &[u8]) -> Self {
-        match column_after(after, blanks) - after {
-            0 => Self::Empty,
-            1..=4 => Self::Blanks(at..at + blanks.len()),
-            _ => Self::Indented,
-        }
-    }
-
-    /// The column the content starts at after a marker ending at column `after`, `blanks` its
-    /// first blanks: past one to four columns of them, else one column past the marker.
-    pub(crate) fn column(after: usize, blanks: &[u8]) -> usize {
-        match column_after(after, blanks) - after {
-            columns @ 1..=4 => after + columns,
-            _ => after + 1,
-        }
-    }
+/// Where `bytes`, a line's start, end between two tab stops: a phase in `0..4`, not a column.
+pub(crate) fn tab_phase(bytes: &[u8]) -> usize {
+    column_after(0, bytes) % 4
 }
 
 /// The column after `bytes` from `column`, a tab stopping at the next multiple of 4 (`CommonMark` 2.2).
-pub(crate) fn column_after(column: usize, bytes: &[u8]) -> usize {
+pub(in crate::items) fn column_after(column: usize, bytes: &[u8]) -> usize {
     bytes.iter().fold(column, |column, &byte| match byte {
         b'\t' => column + 4 - column % 4,
         _ => column + 1,
@@ -383,4 +321,10 @@ fn bullet(text: &str, marker: usize) -> Option<Conceal> {
     })
 }
 
+pub(crate) mod columns;
+pub(crate) mod gutter;
+pub(crate) mod kind;
+mod marker;
 mod walk;
+
+pub(crate) use marker::{Content, Marker};

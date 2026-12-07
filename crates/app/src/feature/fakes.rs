@@ -1,6 +1,7 @@
 //! Test features: one that counts its command, one that counts its activations after the
-//! first frame, one with a pane holding an input, one that colours each to-do marker through a layer,
-//! and key-conflict fakes the keymap tests check.
+//! first frame, one that overruns its budget, one bound to a typed chord, one with a pane holding
+//! an input, one that colours each to-do marker through a layer, and key-conflict fakes the keymap
+//! tests check.
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -11,16 +12,25 @@ use gpui::{
     Window, actions, div,
 };
 use inkra_layout::{Side, ViewId};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 
-use super::{CommandDecl, FeatureId, Manifest};
+use super::{Catalog, CommandDecl, FeatureId, Manifest};
 use crate::decorations::{self, Chunk, LayerDecl, LayerId, MarkStyle, TextChange};
-use crate::pane::{Pane, PaneDecl, PaneHeader, boxed};
+use crate::pane::{Pane, PaneDecl, PaneHeader, UnitAction};
 use crate::shell::Activation;
 use crate::theme::ColorToken;
 use crate::ui::IconName;
 
-actions!(fakes, [PingFake, ClashFake, MovePaneFakeToOtherDock]);
+pub(crate) mod late;
+pub(crate) mod slow;
+pub(crate) mod wiring;
+
+actions!(ping_fake, [PingFake]);
+actions!(slow_fake, [SlowFake]);
+actions!(typed_fake, [TypedFake]);
+actions!(pane_fake, [MovePaneFakeToOtherDock]);
+actions!(fakes, [ClashFake]);
 
 pub(crate) struct Ping {
     count: usize,
@@ -31,10 +41,11 @@ thread_local! {
     static EAGER: Cell<usize> = const { Cell::new(0) };
     static INPUT: RefCell<Option<WeakEntity<InputPane>>> = const { RefCell::new(None) };
     static PANE_ACTIVATIONS: Cell<usize> = const { Cell::new(0) };
-    static HEARD: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static HEARD: RefCell<Vec<(LayerId, &'static str)>> = const { RefCell::new(Vec::new()) };
     static DELAY: Cell<Option<Duration>> = const { Cell::new(None) };
     static SILENT: Cell<bool> = const { Cell::new(false) };
     static UNBOUNDED: Cell<bool> = const { Cell::new(false) };
+    static OPENS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A pane whose one element takes keyboard focus.
@@ -69,18 +80,17 @@ pub(crate) static PING_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<PingFake>(&["ctrl-alt-p"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: activate_ping,
 };
 
+/// Like `UNDO_FAKE`, `CHORD_FAKE` and `TWIN_FAKE`: invalid, read only through `bindings`, never in a registry.
 pub(crate) static CLASH_FAKE: Manifest = Manifest {
     id: FeatureId::new("clash_fake"),
     default_on: true,
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["cmd-o"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -91,9 +101,37 @@ pub(crate) static EAGER_FAKE: Manifest = Manifest {
     after_first_frame: true,
     commands: &[],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| EAGER.set(EAGER.get() + 1),
+};
+
+/// Past the 2 ms budget twice: its activation and its command each sleep 3 ms.
+pub(crate) static SLOW_FAKE: Manifest = Manifest {
+    id: FeatureId::new("slow_fake"),
+    default_on: true,
+    after_first_frame: false,
+    commands: &[CommandDecl::new::<SlowFake>(&[])],
+    panes: &[],
+    layers: &[],
+    activate: |fcx| {
+        overrun();
+        fcx.on_command::<SlowFake>(|_| overrun());
+    },
+};
+
+fn overrun() {
+    std::thread::sleep(Duration::from_millis(3));
+}
+
+/// Bound to `z x`, a chord a user also types: no core key starts with `z`.
+pub(crate) static TYPED_FAKE: Manifest = Manifest {
+    id: FeatureId::new("typed_fake"),
+    default_on: true,
+    after_first_frame: false,
+    commands: &[CommandDecl::new::<TypedFake>(&["z x"])],
+    panes: &[],
+    layers: &[],
+    activate: |fcx| fcx.on_command::<TypedFake>(|_| {}),
 };
 
 pub(crate) static UNDO_FAKE: Manifest = Manifest {
@@ -102,7 +140,6 @@ pub(crate) static UNDO_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["cmd-z"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -113,7 +150,6 @@ pub(crate) static CHORD_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["cmd-k"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -125,7 +161,6 @@ pub(crate) static TWIN_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[CommandDecl::new::<ClashFake>(&["ctrl-alt-p"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate: |_| {},
 };
@@ -136,10 +171,8 @@ pub(crate) static PANE_FAKE_DECL: PaneDecl = PaneDecl {
     id: PANE_FAKE_VIEW,
     title: "Pane fake",
     icon: IconName::Search,
-    icon_id: "dock-icon-pane_fake",
-    header_id: "panel-header-pane_fake",
     side: Side::Right,
-    move_action: boxed::<MovePaneFakeToOtherDock>,
+    move_action: UnitAction::of::<MovePaneFakeToOtherDock>(),
 };
 
 pub(crate) static PANE_FAKE: Manifest = Manifest {
@@ -148,7 +181,6 @@ pub(crate) static PANE_FAKE: Manifest = Manifest {
     after_first_frame: false,
     commands: &[],
     panes: &[&PANE_FAKE_DECL],
-    buttons: &[],
     layers: &[],
     activate: activate_pane,
 };
@@ -166,21 +198,22 @@ pub(crate) static TODO_FAKE: Manifest = Manifest {
     after_first_frame: true,
     commands: &[],
     panes: &[],
-    buttons: &[],
     layers: &[TODO_DECL],
     activate: |fcx| fcx.on_text_change(TODO_LAYER, todo_listener),
 };
 
-pub(crate) static CATALOG: &[&Manifest] = &[&PING_FAKE];
-pub(crate) static EAGER_CATALOG: &[&Manifest] = &[&EAGER_FAKE];
+pub(crate) static CATALOG: Catalog = Catalog::new(&[&PING_FAKE]);
+pub(crate) static EAGER_CATALOG: Catalog = Catalog::new(&[&EAGER_FAKE]);
+pub(crate) static SLOW_CATALOG: Catalog = Catalog::new(&[&SLOW_FAKE]);
+pub(crate) static TYPED_CATALOG: Catalog = Catalog::new(&[&TYPED_FAKE]);
 /// Backlinks first, so the fake pane docks right after it, as a second feature pane would.
-pub(crate) static PANE_CATALOG: &[&Manifest] = &[&crate::backlinks::MANIFEST, &PANE_FAKE];
-pub(crate) static TODO_CATALOG: &[&Manifest] = &[&PING_FAKE, &TODO_FAKE];
+pub(crate) static PANE_CATALOG: Catalog = Catalog::new(&[&crate::backlinks::MANIFEST, &PANE_FAKE]);
+pub(crate) static TODO_CATALOG: Catalog = Catalog::new(&[&PING_FAKE, &TODO_FAKE]);
 
 fn activate_ping(fcx: &mut Activation) {
     let ping = fcx.new(|_| Ping { count: 0 });
     PING.set(Some(ping.downgrade()));
-    fcx.on_command::<PingFake>(move |_, fcx| {
+    fcx.on_command::<PingFake>(move |fcx| {
         fcx.update(&ping, |ping, cx| {
             ping.count += 1;
             cx.notify();
@@ -206,7 +239,7 @@ fn activate_pane(fcx: &mut Activation) {
     });
     INPUT.set(Some(input.downgrade()));
     PANE_ACTIVATIONS.set(PANE_ACTIVATIONS.get() + 1);
-    fcx.register_pane(PANE_FAKE_VIEW, input);
+    fcx.register_pane(&PANE_FAKE_DECL, input);
 }
 
 /// The live `InputPane`'s focus and how many times it was hidden; `None` once no feature holds it.
@@ -221,6 +254,11 @@ pub(crate) fn pane_activations() -> usize {
     PANE_ACTIVATIONS.get()
 }
 
+/// How many times `open_todo` ran on this thread; the test scheduler runs background tasks there too.
+pub(crate) fn open_count() -> usize {
+    OPENS.get()
+}
+
 /// The warning colour over the to-do marker `word` at `start`.
 fn todo_mark((start, word): (usize, &str)) -> (Range<ByteOffset>, MarkStyle) {
     let warning = MarkStyle {
@@ -232,9 +270,11 @@ fn todo_mark((start, word): (usize, &str)) -> (Range<ByteOffset>, MarkStyle) {
     )
 }
 
-/// Marks each to-do marker of `text` before `deadline`, unless `set_unbounded` lifted it, in one
-/// chunk that ends where it stopped.
-pub(crate) fn open_todo(text: &str, deadline: Instant) -> Vec<Chunk> {
+/// Marks each to-do marker of `parsed`'s text before `deadline`, unless `set_unbounded` lifted it,
+/// in one chunk that ends where it stopped.
+pub(crate) fn open_todo(parsed: &ParsedText, deadline: Instant) -> Vec<Chunk> {
+    OPENS.set(OPENS.get() + 1);
+    let text = parsed.text();
     let mut stop = text.len();
     let mut marks = Vec::new();
     for found in text.match_indices("TODO") {
@@ -247,56 +287,52 @@ pub(crate) fn open_todo(text: &str, deadline: Instant) -> Vec<Chunk> {
     vec![(ByteOffset::new(0)..ByteOffset::new(stop), 0, marks)]
 }
 
-/// Notes what it heard, then, unless `set_silent` asked otherwise, publishes the warning colour
-/// over each to-do marker of `buffer`, after the delay `set_delay` asked for, if any.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a `Listener` takes the change by value"
-)]
+/// `listener` on `TODO_LAYER`.
 pub(crate) fn todo_listener(buffer: &Entity<Buffer>, change: TextChange, cx: &mut App) {
-    let heard = match change {
-        TextChange::Opened { fresh: true } => "opened+fresh",
-        TextChange::Opened { fresh: false } => "opened",
-        TextChange::Edited(_) => "edited",
-        TextChange::Lost => "lost",
-    };
-    HEARD.with_borrow_mut(|all| all.push(heard));
-    if SILENT.get() {
-        return;
-    }
-    let text = buffer.read(cx);
-    let marks = text.text().match_indices("TODO").map(todo_mark).collect();
-    let (chunk, at, buffer) = (
-        ByteOffset::new(0)..text.len(),
-        text.edit_mark(),
-        buffer.downgrade(),
-    );
-    let Some(delay) = DELAY.get() else {
-        decorations::publish(
-            TODO_LAYER,
-            &buffer,
-            Vec::new(),
-            vec![(chunk, 0, marks)],
-            at,
-            cx,
+    listener(TODO_LAYER)(buffer, change, cx);
+}
+
+/// Notes what it heard on `layer`, then, unless `set_silent` asked otherwise, publishes the
+/// warning colour over each to-do marker of `buffer` there, after the delay `set_delay` asked for,
+/// if any.
+pub(crate) fn listener(layer: LayerId) -> impl Fn(&Entity<Buffer>, TextChange, &mut App) {
+    move |buffer, change, cx| {
+        let heard = match change {
+            TextChange::Opened { fresh: true } => "opened+fresh",
+            TextChange::Opened { fresh: false } => "opened",
+            TextChange::Edited(_) => "edited",
+            TextChange::Lost => "lost",
+        };
+        HEARD.with_borrow_mut(|all| all.push((layer, heard)));
+        if SILENT.get() {
+            return;
+        }
+        let text = buffer.read(cx);
+        let marks = text.text().match_indices("TODO").map(todo_mark).collect();
+        let (chunk, at, buffer) = (
+            ByteOffset::new(0)..text.len(),
+            text.edit_mark(),
+            buffer.downgrade(),
         );
-        return;
-    };
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(delay).await;
-        let chunks = vec![(chunk, 0, marks)];
-        cx.update(|cx| decorations::publish(TODO_LAYER, &buffer, Vec::new(), chunks, at, cx));
-    })
-    .detach();
+        let Some(delay) = DELAY.get() else {
+            decorations::publish(layer, &buffer, Vec::new(), vec![(chunk, 0, marks)], at, cx);
+            return;
+        };
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(delay).await;
+            let chunks = vec![(chunk, 0, marks)];
+            cx.update(|cx| decorations::publish(layer, &buffer, Vec::new(), chunks, at, cx));
+        })
+        .detach();
+    }
 }
 
-/// Declares `TODO_DECL` alone and switches it on, as a shell with `TODO_FAKE` on does.
-pub(crate) fn declare_todo(cx: &mut App) {
-    decorations::declare([&TODO_DECL], cx);
-    decorations::enable([TODO_FAKE.id], cx);
+/// Installs `TODO_DECL` alone, switched on, as a shell with `TODO_FAKE` on does.
+pub(crate) fn install_todo(cx: &mut App) {
+    decorations::install([&TODO_DECL], [TODO_FAKE.id], cx);
 }
 
-/// Makes `todo_listener` note what it heard and publish nothing.
+/// Makes each `listener` note what it heard and publish nothing.
 pub(crate) fn set_silent(silent: bool) {
     SILENT.set(silent);
 }
@@ -307,12 +343,21 @@ pub(crate) fn set_unbounded(unbounded: bool) {
     UNBOUNDED.set(unbounded);
 }
 
-/// Makes `todo_listener` publish `delay` after it computed, as a background task would.
+/// Makes each `listener` publish `delay` after it computed, as a background task would.
 pub(crate) fn set_delay(delay: Option<Duration>) {
     DELAY.set(delay);
 }
 
 /// What `todo_listener` heard on this thread since the last call, in order.
 pub(crate) fn heard() -> Vec<&'static str> {
-    HEARD.take()
+    heard_on(TODO_LAYER)
+}
+
+/// What a `listener` heard on `layer` on this thread since the last call, in order.
+pub(crate) fn heard_on(layer: LayerId) -> Vec<&'static str> {
+    HEARD.with_borrow_mut(|all| {
+        all.extract_if(.., |(on, _)| *on == layer)
+            .map(|(_, heard)| heard)
+            .collect()
+    })
 }

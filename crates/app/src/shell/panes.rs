@@ -8,10 +8,11 @@ use inkra_layout::ViewId;
 use inkra_vault::{Departures, Vault};
 
 use super::{AppShell, FILES};
+use crate::feature::Registry;
 use crate::images::Images;
 use crate::index::IndexSync;
 use crate::open::FileActivated;
-use crate::pane::PaneEntry;
+use crate::pane::{CORE_PANES, PaneDecl, PaneEntry};
 use crate::sidebar::Sidebar;
 use crate::vault::NoteStore;
 
@@ -22,7 +23,10 @@ pub(super) struct VaultPanes {
     pub(super) sidebar: Entity<Sidebar>,
     pub(super) images: Entity<Images>,
     /// Each registered pane: Files from the start, a feature's once it activates.
+    /// A switched-off feature's entries outlive its slot: the detach that closes its panes calls `hidden`.
     pub(super) entries: HashMap<ViewId, PaneEntry>,
+    /// Here, not on the shell: with no vault no feature exists, so no switch can revive one.
+    pub(super) features: Registry,
     /// The vault's `departures` at the last walk of the tabs for gone files; `None` before the first.
     pub(super) checked: Option<Departures>,
     /// The tree's `FileActivated`, the vault (tab titles, the session file and a waiting
@@ -35,6 +39,7 @@ impl VaultPanes {
         vault: Entity<Vault>,
         notes: &Entity<NoteStore>,
         cache: Option<PathBuf>,
+        features: Registry,
         window: &mut Window,
         cx: &mut Context<AppShell>,
     ) -> Self {
@@ -61,8 +66,14 @@ impl VaultPanes {
             sidebar,
             images,
             entries,
+            features,
             checked: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The core panes, then each enabled feature's: a shell with no vault has none, so no dock.
+    pub(super) fn decls(&self) -> impl Iterator<Item = &'static PaneDecl> + '_ {
+        CORE_PANES.iter().copied().chain(self.features.panes())
     }
 }

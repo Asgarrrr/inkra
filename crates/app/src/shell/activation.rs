@@ -9,7 +9,6 @@ use inkra_markdown::Link;
 use inkra_text::{Buffer, ByteOffset};
 use inkra_vault::EntryId;
 
-use super::features::NoteShown;
 use super::group::Group;
 use super::parked::Parked;
 use super::surface::Landing;
@@ -256,7 +255,7 @@ impl AppShell {
                     .sidebar
                     .update(cx, |sidebar, cx| sidebar.follow(id, since, cx));
             }
-            cx.emit(NoteShown(file));
+            self.publish_shown(cx);
         }
         match (&self.center().shown, note) {
             (Shown::View(_), _) => {}
@@ -265,7 +264,7 @@ impl AppShell {
         }
     }
 
-    /// Detached: the editor is created once and rebound, so it lives as long as the shell.
+    /// Detached: gpui drops a released editor's listeners (`App::release_dropped_entities`).
     /// Its notify is a caret move or an edit, which the session saves.
     pub(super) fn watch_editor(editor: &Entity<EditorView>, cx: &mut Context<Self>) {
         cx.subscribe(editor, |shell, _, event: &LinkFollowed, cx| {

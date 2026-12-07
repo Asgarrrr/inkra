@@ -79,6 +79,24 @@ fn cmd_z_undoes_tab_and_shift_tab_in_one_step(cx: &mut TestAppContext) {
     }
 }
 
+/// Each key renumbers the siblings below what it moves, in the same undo step (D6, D9).
+#[gpui::test]
+fn tab_and_shift_tab_renumber_the_list_below_in_one_step(cx: &mut TestAppContext) {
+    for (note, from, key, moved) in [
+        ("1. a\n2. b\n3. c", 9, "tab", "1. a\n   1. b\n2. c"),
+        ("1. a\n   1. b\n2. c", 12, "shift-tab", "1. a\n2. b\n3. c"),
+        // A hand-numbered sibling was in sequence with nothing: it keeps its number.
+        ("1. a\n5. b\n9. c", 9, "tab", "1. a\n   1. b\n9. c"),
+    ] {
+        let (window, mut cx) = editor(cx, note, from);
+        cx.simulate_keystrokes(key);
+        assert_eq!(state(&window, &mut cx).0, moved, "{note:?} {key}");
+
+        cx.simulate_keystrokes("cmd-z");
+        assert_eq!(state(&window, &mut cx).0, note, "{note:?} {key}");
+    }
+}
+
 /// A write that skips `refresh` leaves the parse behind the text: neither key edits, not even by
 /// the plain `\t`.
 #[gpui::test]
@@ -119,11 +137,17 @@ fn keys_in_a_row_nest_and_unnest_a_new_item(cx: &mut TestAppContext) {
 }
 
 /// A lease notifies the buffer's observers, which would schedule an autosave for an edit that
-/// writes nothing.
+/// writes nothing. A batch the judge refuses writes nothing either, not even the plain `\t` (D10).
 #[gpui::test]
 fn a_key_that_moves_nothing_notifies_no_observer(cx: &mut TestAppContext) {
-    for (note, keys) in [("- a", "tab"), ("- a", "shift-tab"), ("ab", "shift-tab")] {
-        let (window, mut cx) = editor(cx, note, note.len());
+    for (note, caret, keys) in [
+        ("- a", 3, "tab"),
+        ("- a", 3, "shift-tab"),
+        ("ab", 2, "shift-tab"),
+        ("1. a\n10. a\n   >    > - a", 5, "tab"),
+        ("- a\n  - x\n  - \n\n  - c", 14, "shift-tab"),
+    ] {
+        let (window, mut cx) = editor(cx, note, caret);
         let notified = Rc::new(Cell::new(0));
         let count = Rc::clone(&notified);
         let _guard = window

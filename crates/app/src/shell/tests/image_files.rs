@@ -124,12 +124,13 @@ fn a_png_renamed_to_a_note_under_its_tab_still_shows_the_image_once_shown_again(
     vault.check();
 }
 
-/// The read follows the rename's move, not the vault's stale path, so the image still draws once the rescan lands.
+/// The read follows the new name the vault lists before the rescan, so the image still draws once the rescan lands.
+/// `picture.png` keeps the row the click hits.
 #[gpui::test]
 fn an_image_opened_before_its_rename_rescan_lands_is_drawn(cx: &mut TestAppContext) {
     let mut vault = vault(cx, png(40, 30));
     let gate = vault.fs.block_read_dir("/vault");
-    let _renamed = vault.rename_photo("shot.png");
+    let _renamed = vault.rename_photo("picture.png");
     vault.cx.run_until_parked();
 
     vault.click_photo();

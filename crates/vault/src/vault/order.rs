@@ -11,16 +11,13 @@ use crate::fs::Kind;
 pub(super) fn compare(a: &Key<'_>, b: &Key<'_>) -> Ordering {
     let (a_components, b_components) = (&a.components, &b.components);
     for (i, (x, y)) in a_components.iter().zip(b_components.iter()).enumerate() {
-        if x == y {
-            continue;
-        }
         let x_is_dir = i + 1 < a_components.len() || a.kind == Kind::Dir;
         let y_is_dir = i + 1 < b_components.len() || b.kind == Kind::Dir;
-        return match (x_is_dir, y_is_dir) {
-            (true, false) => Ordering::Less,
-            (false, true) => Ordering::Greater,
-            _ => x.cmp(y),
-        };
+        // Kind even under equal names: a walk can find a file at a folder whose rows it kept.
+        let order = y_is_dir.cmp(&x_is_dir).then_with(|| x.cmp(y));
+        if order != Ordering::Equal {
+            return order;
+        }
     }
     // An ancestor of the other: the ancestor comes first.
     a_components.len().cmp(&b_components.len())
@@ -57,10 +54,21 @@ pub(super) fn sorted(rows: Vec<Row>) -> Vec<Row> {
 
 /// The index of the row at `path` in `entries`, sorted by `compare`, unless that row is not a `kind`.
 pub(super) fn position(entries: &[Entry], path: &RelPath, kind: Kind) -> Option<usize> {
+    search(entries, path, kind).filter(|&at| entries[at].kind == kind)
+}
+
+/// The index of the row at `path` in `entries`, sorted by `compare`, whatever its kind.
+pub(super) fn at(entries: &[Entry], path: &RelPath) -> Option<usize> {
+    [Kind::Dir, Kind::Note]
+        .into_iter()
+        .find_map(|kind| search(entries, path, kind))
+}
+
+/// The query's kind places `path` among its siblings, so a row of another kind there may be missed.
+fn search(entries: &[Entry], path: &RelPath, kind: Kind) -> Option<usize> {
     let query = Key::new(path, kind);
-    // `compare` reads a kind only where components diverge, so a row at exactly `path` is `Equal`.
-    let at = entries
+    // A note and an asset at `path` are both files to `compare`, so either is `Equal` to the query.
+    entries
         .binary_search_by(|entry| compare(&Key::new(&entry.path, entry.kind), &query))
-        .ok()?;
-    (entries[at].kind == kind).then_some(at)
+        .ok()
 }

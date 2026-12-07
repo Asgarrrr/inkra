@@ -22,39 +22,32 @@ fn overflow(buffer: &mut Buffer) {
 }
 
 #[test]
-fn a_failed_publish_after_hearing_is_heard_lost_once() {
+fn a_publish_past_the_log_after_hearing_is_not_heard() {
     let mut buffer = Buffer::new("abc");
     let old = buffer.edit_mark();
     overflow(&mut buffer);
     let mut layer = HeardLayer::<char>::new(buffer.edit_mark());
     layer.hear(&buffer);
 
-    assert_eq!(
-        layer.publish(&buffer, Vec::new(), marked(), old),
-        Some(Moved::Whole)
-    );
+    assert_eq!(layer.publish(&buffer, Vec::new(), marked(), old), None);
 
-    assert_eq!(layer.hear(&buffer), Some(TextChange::Lost));
     assert_eq!(layer.hear(&buffer), None);
 }
 
 #[test]
-fn a_stale_late_publish_before_the_first_hearing_makes_the_open_stale() {
+fn a_publish_past_the_log_keeps_a_landed_open_fresh() {
     let mut buffer = Buffer::new("abc");
     let old = buffer.edit_mark();
     overflow(&mut buffer);
     let mut layer = HeardLayer::new(buffer.edit_mark());
     layer.land(&buffer, marked());
 
-    assert_eq!(
-        layer.publish(&buffer, Vec::new(), marked(), old),
-        Some(Moved::Whole)
-    );
+    assert_eq!(layer.publish(&buffer, Vec::new(), marked(), old), None);
 
-    assert!(layer.layer().is_empty());
+    assert!(!layer.layer().is_empty());
     assert_eq!(
         layer.hear(&buffer),
-        Some(TextChange::Opened { fresh: false })
+        Some(TextChange::Opened { fresh: true })
     );
 }
 

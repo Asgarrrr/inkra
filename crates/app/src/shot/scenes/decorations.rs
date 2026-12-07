@@ -28,8 +28,7 @@ pub(super) fn todo_marks(stage: &mut Stage) -> WindowHandle<AppShell> {
     stage.keys(window, keys.trim_end());
     stage.probe(window, "the note's buffer", |shell, cx| {
         let buffer = shell.note_buffer(cx)?;
-        decorations::declare([&TODO_MARKS], cx);
-        decorations::enable([FEATURE], cx);
+        decorations::install([&TODO_MARKS], [FEATURE], cx);
         let warning = MarkStyle {
             color: Some(ColorToken::Warning),
         };

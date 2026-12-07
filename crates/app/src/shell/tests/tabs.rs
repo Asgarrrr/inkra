@@ -171,6 +171,22 @@ fn typing_on_both_sides_of_a_switch_is_two_undo_steps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_run_that_cancels_after_a_switch_leaves_the_typing_before_it_to_undo(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx, a, _b) = ab_focused(cx);
+    open(&window, &mut cx, a);
+    cx.simulate_keystrokes("cmd-t");
+    open(&window, &mut cx, a);
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("ctrl-tab");
+    cx.simulate_input("y");
+    cx.simulate_keystrokes("backspace");
+
+    cx.simulate_keystrokes("cmd-z");
+
+    assert_eq!(text_of(&window, &mut cx, a), "alpha");
+}
+
+#[gpui::test]
 fn a_switch_drops_a_composition_and_keeps_its_text(cx: &mut TestAppContext) {
     let (_fs, window, mut cx, a, _b) = ab_focused(cx);
     open(&window, &mut cx, a);
@@ -343,7 +359,7 @@ fn closing_an_inactive_tab_does_not_seal_the_active_notes_undo_group(cx: &mut Te
     assert_eq!(text_of(&window, &mut cx, a), "alpha");
 }
 
-/// M1 in the app: the fresh tab's id is not the one the load was keyed by.
+/// Invariant 1 in the app: the fresh tab's id is not the one the load was keyed by.
 #[gpui::test]
 fn a_load_landing_after_its_only_tab_was_closed_lands_nowhere(cx: &mut TestAppContext) {
     let (fs, window, mut cx, a, _b) = ab_focused(cx);

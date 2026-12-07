@@ -13,6 +13,7 @@ mod note_set;
 mod notes;
 pub mod persist;
 mod query;
+mod read;
 mod search;
 mod seed;
 #[cfg(test)]
@@ -25,9 +26,6 @@ mod stems;
 mod target;
 #[cfg(test)]
 mod test_support;
-mod text_cache;
-#[cfg(test)]
-mod text_cache_tests;
 mod varint;
 #[cfg(test)]
 mod varint_tests;
@@ -43,13 +41,11 @@ pub use live::LiveIndex;
 pub use names::NamesSnapshot;
 pub use note_set::NoteSet;
 pub use notes::Resolution;
-pub use search::{
-    Candidate, HITS_PER_NOTE, Hit, NoteHits, READ_FAILURES, Read, Searched, TextFound, TextSearch,
-};
+pub use read::{Candidate, READ_FAILURES, Read, TEXT_CACHE_BYTES, TextCache};
+pub use search::{HITS_PER_NOTE, Hit, NoteHits, Searched, TextFound, TextSearch};
 pub use slot::{Failures, Landed, Slot};
 pub use source::{Source, SourceLink};
 pub use target::{NoteRef, Style, Target};
-pub use text_cache::{TEXT_CACHE_BYTES, TextCache};
 pub use words::{
     Lookup, MergeWhen, MergedWords, NoteQuery, RetiredWords, TermHit, WordsMerge, WordsSnapshot,
 };

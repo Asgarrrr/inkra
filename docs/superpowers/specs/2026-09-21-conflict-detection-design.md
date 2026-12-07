@@ -1,6 +1,6 @@
 # Conflict detection: never clobber a note another writer changed
 
-Status: **designed, not implemented.**
+Status: **built 2026-09-21.**
 
 Every `file:line` under `vendor/zed-reference` below was read in that checkout,
 at pinned commit `526c95d`. Every `file:line` without a prefix is this repo.

@@ -9,7 +9,7 @@ use crate::gutters::{cut, gutter_conceals};
 use crate::items::Items;
 use crate::spans::{backtick_runs, lines, push, to_offsets};
 use crate::structure::Collector;
-use crate::{Conceal, Gutter, Structure, Styles, WidthKey};
+use crate::{Conceal, Conceals, Gutter, Structure, Styles, WidthKey};
 use open::Open;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct Markdown {
     /// Sorted, non-overlapping, never empty, never across a `\n`.
     pub spans: Vec<Span>,
     /// Sorted by `marker.start`; markers never overlap, never empty, never across a `\n`.
-    pub conceals: Vec<Conceal>,
+    pub conceals: Conceals,
     /// In document order, never empty; a setext heading's underline is not part of it.
     pub headings: Vec<Heading>,
     /// Sorted by `range.start`; one per line inside a leading quote, lazy lines included, or held
@@ -28,7 +28,7 @@ pub struct Markdown {
     /// Sorted by `range.start`; blocks never nest or overlap.
     pub code_blocks: Vec<CodeBlock>,
     /// What `⌘L` reads; the layout reads none of it (task boxes spec, D1).
-    pub structure: Structure,
+    pub(crate) structure: Structure,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +73,37 @@ pub fn parse(text: &str) -> Markdown {
     }
 }
 
+/// A text and its parse, made together: `new` is the one constructor, so no other text can travel
+/// with this parse.
+#[derive(Debug)]
+pub struct ParsedText {
+    text: String,
+    markdown: Markdown,
+}
+
+impl ParsedText {
+    #[must_use]
+    pub fn new(text: String) -> Self {
+        let markdown = parse(&text);
+        Self { text, markdown }
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn markdown(&self) -> &Markdown {
+        &self.markdown
+    }
+
+    #[must_use]
+    pub fn into_parts(self) -> (String, Markdown) {
+        (self.text, self.markdown)
+    }
+}
+
 fn parse_terminated(text: &str) -> Markdown {
     let mut out = Out {
         text,
@@ -89,9 +120,9 @@ fn parse_terminated(text: &str) -> Markdown {
     let mut structure = Collector::new(text, events.reference_definitions());
 
     for (event, range) in events {
-        structure.event(text, &event, &range);
+        let opens = structure.event(text, &event, &range);
         let gutter = Open::in_gutter(open.last());
-        if let Some(item) = items.event(text, &event, &range, open.len(), gutter) {
+        if let Some(item) = items.event(text, &event, &range, opens, open.len(), gutter) {
             for element in &mut open[item..] {
                 element.styles |= Styles::DONE;
                 element.indent |= Styles::DONE;
@@ -167,11 +198,9 @@ fn parse_terminated(text: &str) -> Markdown {
     let mut conceals = out.conceals;
     conceals.append(&mut walked.bullets);
     conceals.extend(gutter_conceals(text, &walked.gutters));
-    // A few sorted runs: the stable sort merges them in near-linear time.
-    conceals.sort_by_key(|conceal| conceal.marker.start);
     Markdown {
         spans: out.spans,
-        conceals,
+        conceals: conceals.into(),
         headings,
         gutters: walked.gutters,
         width_keys: walked.width_keys,

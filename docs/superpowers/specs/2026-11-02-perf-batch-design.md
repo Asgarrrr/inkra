@@ -1,6 +1,6 @@
 # Performance batch 2: measure, then change
 
-Status: **in progress 2026-11-02.** S1 records the baseline and lands item 3.
+Status: **built 2026-11-02**, S1 to S6. S1 records the baseline and lands item 3.
 S2 corrects the item 1 probe, reverses its drop, and carries shaped lines.
 S3 carries them across a change in line count.
 S4 paints only the lines and quote bars inside the content mask.
@@ -92,7 +92,8 @@ by 8%. Its cause is a separate question, outside this batch.
 
 `shape_document` takes `LayoutInputs` and `previous: Option<&DocumentLayout>`.
 Line `i` reuses `previous`'s line `i` shape (`Rc<LineShape>`) when every
-`shape_text` argument is equal: text, font size, runs and wrap width.
+`shape_text` argument is equal: text, font size, runs and wrap width. Since the
+incremental layout spec's D13 the runs are font runs; colour is painted.
 `line_clamp` is always `None`. An argument added later joins the key.
 Prefix shapes (`show`, gutter prefixes) are not carried; gpui's cache serves them.
 

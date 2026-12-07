@@ -24,20 +24,101 @@ pub(super) struct Candidate {
     pub(super) plan: Plan,
 }
 
+impl Candidate {
+    /// A candidate whose caret lands at byte `caret` of the text before the edit.
+    pub(super) fn new(hunks: Vec<Hunk>, caret: usize, plan: Plan) -> Self {
+        Self {
+            hunks,
+            caret: ByteOffset::new(caret),
+            plan,
+        }
+    }
+}
+
 /// The parse the command means the result to have, as changes to the old parse. What the plan
 /// does not name keeps its place.
 #[derive(Debug, Default)]
 pub(super) struct Plan {
-    /// Old items the edit removes, sorted by index.
-    pub(super) removed: Vec<Removed>,
-    /// Old items the edit keeps but changes, sorted by index.
-    pub(super) changed: Vec<Changed>,
+    /// Old items the edit removes.
+    pub(super) removed: ByItem<Removed>,
+    /// Old items the edit keeps but changes.
+    pub(super) changed: ByItem<Changed>,
     /// Items that open in the result, in document order: the ones the hunks write, and a fallback
     /// marker that opens once no paragraph is left for it to continue (D8).
     pub(super) added: Vec<Added>,
     /// Quote openers in the result that no old quote maps to: an exit's quote opening again on
     /// the lines below it (J1 amendment 1).
     pub(super) opened: Vec<ByteOffset>,
+    /// Old empty items that may read as no item until text arrives: each one a `⇥` or `⇧⇥` batch
+    /// moves, a moved item's descendants and the siblings `⇧⇥` adopts included, and the
+    /// descendants of an item `⌫` removes, since the edit can leave it under a paragraph (D4, D5,
+    /// D8).
+    pub(super) transient: ByItem<usize>,
+}
+
+/// Entries sorted by the old item each names, one per item, so the judge finds one by binary
+/// search: no other order can be built.
+#[derive(Debug)]
+pub(super) struct ByItem<T>(Vec<T>);
+
+/// An entry of `ByItem`: the old item it names.
+pub(super) trait Named {
+    fn item(&self) -> usize;
+}
+
+impl Named for usize {
+    fn item(&self) -> usize {
+        *self
+    }
+}
+
+impl Named for Removed {
+    fn item(&self) -> usize {
+        self.item
+    }
+}
+
+impl Named for Changed {
+    fn item(&self) -> usize {
+        self.item
+    }
+}
+
+impl<T> Default for ByItem<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T: Named> FromIterator<T> for ByItem<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(entries: I) -> Self {
+        let mut entries: Vec<T> = entries.into_iter().collect();
+        entries.sort_by_key(T::item);
+        debug_assert!(
+            entries
+                .windows(2)
+                .all(|pair| pair[0].item() < pair[1].item()),
+            "an item named twice"
+        );
+        Self(entries)
+    }
+}
+
+impl<T: Named, const N: usize> From<[T; N]> for ByItem<T> {
+    fn from(entries: [T; N]) -> Self {
+        entries.into_iter().collect()
+    }
+}
+
+impl<T: Named> ByItem<T> {
+    fn get(&self, item: usize) -> Option<&T> {
+        let at = self.0.binary_search_by_key(&item, T::item).ok()?;
+        Some(&self.0[at])
+    }
+
+    pub(super) fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.0.iter()
+    }
 }
 
 #[derive(Debug)]
@@ -88,6 +169,9 @@ pub(super) enum Who {
     Old(usize),
     /// An index in `Plan::added`.
     New(usize),
+    /// A result item the plan does not name, which opens on the old fallback line starting at
+    /// this offset (R2); the judge's alone, never a plan's.
+    Fallback(usize),
 }
 
 #[derive(Debug)]
@@ -101,32 +185,20 @@ pub(super) struct Added {
 
 impl Plan {
     fn removal(&self, item: usize) -> Option<&Removed> {
-        let at = self
-            .removed
-            .binary_search_by_key(&item, |removed| removed.item);
-        at.ok().map(|at| &self.removed[at])
+        self.removed.get(item)
     }
 
     fn change(&self, item: usize) -> Option<&Changed> {
-        let at = self
-            .changed
-            .binary_search_by_key(&item, |changed| changed.item);
-        at.ok().map(|at| &self.changed[at])
+        self.changed.get(item)
     }
 
     /// Where old item `item`, its marker at `marker`, opens in the result: at its planned marker,
-    /// else at `map` of its own; `None` when a hunk rewrites it and the plan gives no place.
-    fn marker_of(
-        &self,
-        hunks: &[Hunk],
-        item: usize,
-        marker: usize,
-        map: impl FnOnce(usize) -> usize,
-    ) -> Option<usize> {
+    /// else where `map` lands its own; `None` when a hunk rewrites it and the plan gives no place.
+    fn marker_of(&self, map: &mut Map<'_, Hunk>, item: usize, marker: usize) -> Option<usize> {
         match self.change(item).and_then(|changed| changed.marker) {
             Some(planned) => Some(planned.get()),
             // A rewritten marker's place comes from the plan alone.
-            None => (!replaced(hunks, marker)).then(|| map(marker)),
+            None => (!map.replaces(marker)).then(|| map.at(marker)),
         }
     }
 }
@@ -136,7 +208,7 @@ pub(super) const PARSES: usize = 3;
 
 /// The parse of the result `candidate` makes, when it holds.
 pub(super) fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     #[cfg(test)]
     COPIES.set(COPIES.get() + 1);
     let parsed = parse(&copy);
@@ -144,6 +216,16 @@ pub(super) fn judge(doc: Doc<'_>, candidate: &Candidate) -> Option<Markdown> {
         text: &copy[..len],
         markdown: &parsed,
     };
+    #[cfg(test)]
+    JUDGED.with_borrow_mut(|judged| {
+        if let Some(judged) = judged {
+            judged.push(ListEdit {
+                hunks: candidate.hunks.clone(),
+                caret: candidate.caret,
+                parsed: parsed.clone(),
+            });
+        }
+    });
     #[cfg(test)]
     if DIFFERENTIAL.get() {
         differential::same_verdict(doc, new, candidate);
@@ -173,7 +255,7 @@ pub(super) fn first_holding(
 
 /// `text` with `hunks` applied, then a `\n` when it lacks one, so `parse` reads it as the result
 /// and copies it no second time; and the result's length.
-pub(super) fn spliced(text: &str, hunks: &[Hunk]) -> (String, usize) {
+pub(super) fn copy_for_parse(text: &str, hunks: &[Hunk]) -> (String, usize) {
     let mut copy = splice::spliced(text, hunks);
     let len = copy.len();
     if !copy.ends_with('\n') {
@@ -182,38 +264,14 @@ pub(super) fn spliced(text: &str, hunks: &[Hunk]) -> (String, usize) {
     (copy, len)
 }
 
-/// Where the old offset `at` lands in the result, by the map.
-pub(super) fn mapped(hunks: &[Hunk], at: usize) -> usize {
-    Map::new(hunks).at(at)
-}
-
-/// Whether a hunk replaces the byte at `at`, which the map then cannot place.
-pub(super) fn replaced(hunks: &[Hunk], at: usize) -> bool {
-    let next = hunks.partition_point(|hunk| hunk.range.end.get() <= at);
-    hunks
-        .get(next)
-        .is_some_and(|hunk| hunk.range.start.get() <= at)
-}
-
-/// Whether each entry's item is past the one before it.
-fn sorted<T>(entries: &[T], item: impl Fn(&T) -> usize) -> bool {
-    entries
-        .windows(2)
-        .all(|pair| item(&pair[0]) < item(&pair[1]))
-}
-
-/// One candidate's check: the old parse, the result's, the window the conditions read, and what
-/// each result item is in the plan.
+/// One candidate's check: the old parse, the result's, and the window the conditions read.
 struct Check<'a> {
     old: Doc<'a>,
     new: Doc<'a>,
     hunks: &'a [Hunk],
     plan: &'a Plan,
     window: Window,
-    /// The result items above the window, each its old item.
-    above: usize,
-    /// Each result item's item in the plan from `above` on, by index; filled by condition 1.
-    who: Vec<Who>,
+    takers: Vec<lines::Taker>,
 }
 
 impl<'a> Check<'a> {
@@ -225,67 +283,60 @@ impl<'a> Check<'a> {
 
     fn within(old: Doc<'a>, new: Doc<'a>, candidate: &'a Candidate, window: Window) -> Self {
         let plan = &candidate.plan;
-        debug_assert!(
-            sorted(&plan.removed, |removed| removed.item),
-            "removals not sorted: {:?}",
-            plan.removed
-        );
-        debug_assert!(
-            sorted(&plan.changed, |changed| changed.item),
-            "changes not sorted: {:?}",
-            plan.changed
-        );
         Self {
             old,
             new,
             hunks: &candidate.hunks,
-            plan: &candidate.plan,
+            plan,
             window,
-            above: 0,
-            who: Vec::new(),
+            takers: lines::takers(old, &candidate.hunks, plan),
         }
     }
 
-    fn holds(mut self) -> bool {
-        self.items() && self.quotes() && self.lines() && self.bounds()
+    fn holds(&self) -> bool {
+        self.items()
+            .is_some_and(|assignment| self.quotes() && self.lines(&assignment) && self.bounds())
     }
 }
 
 /// The conditions `candidate` fails, by number; condition 3 runs only once condition 1 holds.
 #[cfg(test)]
 pub(super) fn failed(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     let parsed = parse(&copy);
     let new = Doc {
         text: &copy[..len],
         markdown: &parsed,
     };
-    failing(Check::new(doc, new, candidate))
+    failing(&Check::new(doc, new, candidate))
 }
 
 /// The conditions `candidate` fails when they read both notes whole, as J1's judge read them: the
 /// reference the narrowing must agree with.
 #[cfg(test)]
 pub(super) fn failed_whole(doc: Doc<'_>, candidate: &Candidate) -> Vec<u8> {
-    let (copy, len) = spliced(doc.text, &candidate.hunks);
+    let (copy, len) = copy_for_parse(doc.text, &candidate.hunks);
     let parsed = parse(&copy);
     let new = Doc {
         text: &copy[..len],
         markdown: &parsed,
     };
-    failing(Check::within(doc, new, candidate, Window::whole(doc, new)))
+    failing(&Check::within(doc, new, candidate, Window::whole(doc, new)))
 }
 
 #[cfg(test)]
-fn failing(mut check: Check<'_>) -> Vec<u8> {
+fn failing(check: &Check<'_>) -> Vec<u8> {
     let mut failed = Vec::new();
-    if !check.items() {
+    let assignment = check.items();
+    if assignment.is_none() {
         failed.push(1);
     }
     if !check.quotes() {
         failed.push(2);
     }
-    if !failed.contains(&1) && !check.lines() {
+    if let Some(assignment) = &assignment
+        && !check.lines(assignment)
+    {
         failed.push(3);
     }
     if !check.bounds() {
@@ -303,6 +354,18 @@ thread_local! {
     /// The old span of each window the judge read, for the tests that bound it.
     pub(super) static WINDOWS: std::cell::RefCell<Vec<std::ops::Range<usize>>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// Each candidate the judge read, as the edit it makes, while `judging` collects them.
+    static JUDGED: std::cell::RefCell<Option<Vec<ListEdit>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// What `press` returns, and each candidate the judge read on the way, so P0b can ask P0a about a
+/// refused one.
+#[cfg(test)]
+pub(super) fn judging<T>(press: impl FnOnce() -> T) -> (T, Vec<ListEdit>) {
+    JUDGED.set(Some(Vec::new()));
+    let pressed = press();
+    (pressed, JUDGED.take().unwrap_or_default())
 }
 
 #[cfg(test)]

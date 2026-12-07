@@ -17,8 +17,6 @@ mod viewport;
 
 use std::rc::Rc;
 
-#[cfg(test)]
-use gpui::Bounds;
 use gpui::{
     App, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     MouseButton, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled,
@@ -30,10 +28,11 @@ use inkra_text::{Buffer, ByteOffset, Version};
 
 use crate::decorations;
 use crate::open::Open;
+use crate::settings;
 use crate::text_input::{self, Mode, TextInput};
 use crate::theme;
 use element::TextElement;
-use viewport::{Reveal, Viewport};
+use viewport::{Reveal, ScrollTo, Viewport};
 
 pub(crate) use parked::ParkedView;
 pub(crate) use view_state::ViewState;
@@ -57,8 +56,8 @@ pub(crate) struct EditorView {
     pinned: Option<ParkedSelection>,
     is_selecting: bool,
     viewport: Viewport,
-    /// Where prepaint last put the text: a reused layout can keep an older margin (D13).
-    place: Option<element::Place>,
+    /// The margin prepaint last put the text at: a reused layout can keep an older one (D13).
+    margin: Option<Pixels>,
     /// Every layout holds a clone: never replaced, or a drawn layout would read a stale table.
     scrolls: layout::BlockScrolls,
     /// The pointer's gesture, not the note's: `open_buffer` keeps it.
@@ -74,6 +73,7 @@ impl EditorView {
     pub(crate) fn new(buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Self {
         let end = buffer.read(cx).len();
         let subscriptions = Self::watch_buffer(&buffer, cx);
+        let viewport = buffer.update(cx, |buffer, _| Viewport::new(buffer));
 
         let mut view = Self {
             input: TextInput::new(buffer, Selection::at(end), Mode::Multiline, cx),
@@ -81,15 +81,15 @@ impl EditorView {
             parsed_at: None,
             pinned: None,
             is_selecting: false,
-            viewport: Viewport::default(),
-            place: None,
+            viewport,
+            margin: None,
             scrolls: layout::BlockScrolls::default(),
             gesture: block_scroll::Gesture::default(),
             bar_expiry: None,
             _buffer: subscriptions,
         };
         // The buffer outlives the view, so its anchors would only add to the count.
-        cx.on_release(|view, cx| view.forget_scrolls(cx)).detach();
+        cx.on_release(|view, cx| view.forget_anchors(cx)).detach();
         view.refresh(cx);
         view
     }
@@ -115,8 +115,20 @@ impl EditorView {
         );
         // Reset, not compared: versions are per buffer, so two notes can share one.
         self.parsed_at = None;
-        // Clears the layout too: `reveal_cursor` would scroll by the old note's geometry.
-        self.swap_view(top, &scrolls, |input| input.rebind(buffer, selection), cx);
+        let left = std::mem::replace(
+            &mut self.viewport,
+            buffer.update(cx, |buffer, _| Viewport::new(buffer)),
+        );
+        self.input
+            .buffer()
+            .update(cx, |buffer, _| left.forget(buffer));
+        // Clears the layout too: a hit test would read the old note's geometry.
+        self.swap_view(
+            top,
+            &scrolls,
+            |input, _| input.rebind(buffer, selection),
+            cx,
+        );
         self.refresh(cx);
     }
 
@@ -138,15 +150,17 @@ impl EditorView {
         if self.parsed_at != Some(version) {
             self.markdown = parses::parsed(self.input.buffer(), cx);
             self.parsed_at = Some(version);
+            // An edit places its caret on text not yet parsed: this lands it (task boxes spec, D2).
+            let markdown = Rc::clone(&self.markdown);
+            self.input
+                .set_snap(move |offset, bias| markdown.snap(offset, bias), cx);
             if let Some(pinned) = &self.pinned {
                 let peeked = pinned.peek(self.input.buffer().read(cx));
                 // Unfocused, so no composition to lose.
                 if &peeked != self.input.state().selection() {
-                    self.input.reset_state(peeked);
+                    self.input.reset_state(peeked, cx);
                 }
             }
-            // An edit places its caret on text not yet parsed (task boxes spec, D2).
-            self.snap_selection(cx);
         }
         let dropped = self.scrolls.sync(self.input.buffer().read(cx), |offset| {
             self.is_block_start(offset)
@@ -160,7 +174,7 @@ impl EditorView {
         }
     }
 
-    /// Covers writes that bypass `edit_buffer`; tests make them today.
+    /// Covers writes this view's `edit_buffer` did not make: a reload, another view on the buffer.
     fn on_buffer_changed(&mut self, _: Entity<Buffer>, cx: &mut Context<Self>) {
         self.refresh(cx);
         cx.notify();
@@ -172,7 +186,7 @@ impl EditorView {
         let Some(last) = self.input.last_layout().cloned() else {
             return;
         };
-        let margin = self.place.map_or(last.margin(), |place| place.margin);
+        let margin = self.margin.unwrap_or(last.margin());
         let layout = self.layout_at(last.style(), last.wrap_width(), margin, window, cx);
         if !Rc::ptr_eq(&layout, &last) {
             self.input.set_layout(layout);
@@ -198,7 +212,7 @@ impl EditorView {
             style,
             wrap_width,
             margin,
-            code_block_wrap: theme::code_block_wrap(cx),
+            code_block_wrap: settings::code_block_wrap(cx),
             theme: theme::current(cx),
             scrolls: &self.scrolls,
             decorations: decorations::drawn(self.input.buffer(), cx),
@@ -228,7 +242,7 @@ impl EditorView {
         self.input
             .buffer()
             .update(cx, |buffer, _| buffer.finalize_transaction());
-        self.view_state()
+        self.view_state(cx)
     }
 
     /// A view back onto the bound buffer: no resubscribe and no reparse, unlike `open_buffer`.
@@ -238,89 +252,33 @@ impl EditorView {
             top,
             scrolls,
         } = view.clipped(self.input.buffer().read(cx));
+        self.input
+            .buffer()
+            .update(cx, |buffer, _| self.viewport.reset(buffer));
         self.swap_view(
             Some(top),
             &scrolls,
-            |input| input.reset_state(selection),
+            |input, cx| input.reset_state(selection, cx),
             cx,
         );
     }
 
     /// Reads a waiting scroll request before the drawn frame, so two switches in one frame keep it.
-    pub(crate) fn view_state(&self) -> ViewState {
+    pub(crate) fn view_state(&self, cx: &App) -> ViewState {
         ViewState {
             selection: self.input.state().selection().clone(),
-            top: self
-                .viewport
-                .capture(self.input.last_layout().map(Rc::as_ref), self.cursor()),
+            top: self.viewport.capture(
+                self.input.buffer().read(cx),
+                self.cursor(),
+                self.input.last_layout().map(Rc::as_ref),
+            ),
             scrolls: self.scrolls.entries(),
         }
     }
 
-    /// The page, then the caret's block against the same layout; a deferred reveal reaches the
-    /// block in prepaint.
-    fn reveal_cursor(&mut self, how: Reveal, cx: &mut Context<Self>) {
-        let cursor = self.cursor();
-        let layout = self.input.last_layout().cloned();
-        if self.viewport.reveal(layout.as_deref(), cursor, how)
-            && let Some(layout) = layout
-        {
-            self.reveal_block(&layout, cx);
-        }
-    }
-}
-
-#[cfg(test)]
-impl EditorView {
-    pub(crate) fn buffer(&self) -> &Entity<Buffer> {
-        self.input.buffer()
-    }
-
-    pub(crate) fn parsed_at(&self) -> Option<Version> {
-        self.parsed_at
-    }
-
-    pub(crate) fn selected(&self) -> std::ops::Range<ByteOffset> {
-        self.input.state().selection().range()
-    }
-
-    fn spans(&self) -> &[inkra_markdown::Span] {
-        &self.markdown.spans
-    }
-
-    pub(crate) fn text_bounds(&self) -> Option<Bounds<Pixels>> {
-        self.input.last_bounds()
-    }
-
-    fn drawn_layout(&self) -> &layout::DocumentLayout {
-        let Some(layout) = self.input.last_layout() else {
-            panic!("the editor has not been drawn");
-        };
-        layout
-    }
-
-    /// Scrolls so the row holding `offset` starts at the viewport's top; takes effect at the next draw.
-    pub(crate) fn scroll_to_top(&mut self, offset: ByteOffset, cx: &mut Context<Self>) {
-        self.viewport.scroll_row_to_top(self.drawn_layout(), offset);
-        cx.notify();
-    }
-
-    /// The offset at the viewport's top-left, read from the last layout.
-    pub(crate) fn offset_at_top(&self) -> ByteOffset {
-        self.viewport.offset_at_top(self.drawn_layout())
-    }
-
-    pub(crate) fn row_count(&self) -> usize {
-        self.drawn_layout().row_count()
-    }
-
-    pub(crate) fn scroll_y(&self) -> Pixels {
-        self.viewport.handle().offset().y
-    }
-
-    /// Whether the caret's whole row lies inside the viewport, read from the last layout.
-    pub(crate) fn caret_in_view(&self) -> bool {
-        self.viewport.shows_row(self.drawn_layout(), self.cursor())
+    /// The page, then the caret's block, both in the next prepaint (first-frame spec, D5).
+    fn reveal_cursor(&mut self, how: Reveal) {
+        self.viewport.request(ScrollTo::Cursor(how));
     }
 }
 
@@ -345,7 +303,7 @@ impl Focusable for EditorView {
 
 impl Render for EditorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        // A reload applied without a buffer notify would otherwise shape stale spans.
+        // Installing, switching or listening to a decoration layer notifies no buffer: the draw syncs it.
         self.refresh(cx);
         let colors = theme::current(cx).colors;
         actions::on_actions(text_input::on_actions(div(), cx), cx)
@@ -362,15 +320,13 @@ impl Render for EditorView {
             .flex_col()
             .items_center()
             .size_full()
-            .overflow_y_scroll()
-            .restrict_scroll_to_axis()
-            .track_scroll(self.viewport.handle())
+            // The mask the text paints in: the element scrolls it, the `div` never does.
+            .overflow_y_hidden()
             .bg(colors.editor_background)
             .text_color(colors.md_text)
             .text_size(theme::BODY_TEXT_SIZE)
             .line_height(theme::BODY_LINE_HEIGHT)
-            .p_4()
-            // The only child: its prepaint moves this div's offset and shifts only itself.
+            .px(theme::EDITOR_PADDING)
             .child(TextElement {
                 editor: cx.entity(),
             })

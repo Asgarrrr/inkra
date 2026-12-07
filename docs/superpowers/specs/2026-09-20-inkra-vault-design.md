@@ -1,6 +1,6 @@
 # inkra-vault: open, list, save
 
-Status: designed (2026-09-20), not implemented. Revised after red/blue team
+Status: **built 2026-09-21.** Revised after red/blue team
 review — the first draft was found **not implementable**, with three critical
 defects. Section "What the review changed" records them, because the corrected
 design only makes sense against the version it replaces.
@@ -353,11 +353,59 @@ is what the buffer model assumes.
 This does not round-trip a CRLF file: saving rewrites it as LF. Recorded under
 Deferred with its own trigger, rather than left as a surprise.
 
+### The `Fs` contract
+
+`Fs` has one contract and two backends. Each rule is one test in `crates/vault/tests/fs/` that
+runs on `RealFs`, in a temporary folder, and on `MemFs`, and asserts what both observe. A rule
+sets up and observes through `Fs` alone. Where the backends disagree, `RealFs` answers for the
+kernel and the fake moves, unless `RealFs` has a bug.
+
+A path resolves as the kernel resolves it: root-down, the first missing ancestor is
+`NotFound`, the first file ancestor `NotADirectory`. A folder where a file is expected is
+`IsADirectory`; a file where a folder is expected is `NotADirectory`. `create_parents` under a
+file is `AlreadyExists`, because std's `create_dir_all` meets the file itself. `rename` checks
+its source before anything else, so a missing `from` is `NotFound`, onto itself included.
+
+On both backends, two live nodes never share an identity unless one is a hard link of the
+other; the random-sequence rule checks it after every call. On `RealFs` a freed identity may
+come back, since the kernel may reuse an inode. Only `MemFs` promises that no mint returns one:
+its counter holds the highest inode that entered, minted or given by a fixture, and a mint takes
+the one after (`mem_fs/identity_tests.rs`). A fixture may still give a freed one back, as a
+kernel reuses an inode. A given `u64::MAX` is admitted, and the next mint panics.
+
+Three kinds of test stay on one backend: the `RealFs` facts `MemFs` does not model
+(`tests/fs/real_fs.rs`), `MemFs`'s gates, counters and fixtures (`mem_fs/tests.rs`), and the
+trash. No contract rule calls `Fs::trash`, and an ast-grep rule refuses one: on `RealFs` it
+would fill the developer's Trash (create-rename-delete spec).
+
 ### `MemFs`
 
-Behind a `test-support` feature, as Zed gates `FakeFs`. A `BTreeMap<PathBuf,
-(String, Mtime, FileIdentity)>` with synthesized inodes and an injectable
-error — not a simulated kernel.
+Behind a `test-support` feature, as Zed gates `FakeFs`. One `BTreeMap<PathBuf, Node>`, where a
+node is a folder or a file with its mtime and identity, closed under parents: one path cannot
+be both, and nothing sits under a file. Every operation finds its path through one lookup
+that answers the kernel's kinds. Not a simulated kernel. It does not model:
+
+- permissions and modes. `make_unreadable`, `make_unwritable`, `make_uncreatable`,
+  `make_untrashable` and the `fail_next_*` injectors stand in, each at one exact path, never
+  consulted while resolving another;
+- hard links beyond a shared identity. Two names hold copies, so a save through one does not
+  reach the other; `RealFs` writes a linked note in place. A test of that save writes it with
+  `insert_file` (file-watcher spec, Deferred: "`MemFs::save` in place for a hard-linked path").
+  A rename between two links of one inode is `AlreadyExists`; `RealFs` answers `Ok` and keeps
+  both names;
+- `.` and `..`. `MemFs` compares `Path`s, which drop a `.` past the first component and keep
+  `..` as a plain name (`mem_fs/tests.rs`); `RelPath` drops `.` and refuses `..` before a path
+  reaches `Fs`;
+- symlinks, and case and normalization folding (Deferred: "Case-insensitive `MemFs`");
+- the platform Trash. `trashed` keeps what `trash` took, a folder with its subtree; the kind of
+  a failed trash is the platform's;
+- a folder's size. A folder lists size 0, and `read_bytes` of a folder is `IsADirectory`
+  whatever `max_len`; `RealFs` answers `FileTooLarge` when the folder's platform size passes it;
+- temp files and crash leftovers; wall-clock and sub-second mtimes (a write ticks one second,
+  `insert_with_mtime` sets one); name length limits and non-UTF-8 names; devices (`device` is
+  1 unless a fixture gives one); the watcher's timing.
+
+A test of any of these runs on `RealFs` only.
 
 Two consequences the first draft missed:
 
@@ -600,6 +648,10 @@ pub enum VaultError {
     NotUtf8 { path: PathBuf },
 }
 ```
+
+`Io.path` is the path the failing call touched, which may be a temp, a conflict
+copy or a folder. It is for the log. The subject of an operation is its
+caller's; the app carries it in `Failure`.
 
 `OutsideRoot` was drafted here as a third variant and is not built. Nothing
 constructs it: `RelPath::new` rejects `..` and absolute paths by returning

@@ -1,6 +1,6 @@
 # No vault, expressed once
 
-Status: **proposed 2026-09-30, refreshed 2026-10-01** against
+Status: **built 2026-10-01**, after a refresh against
 `arch/no-vault-tabs` at `240b442` (restore-tabs #47, index-status-once and
 index-turn-effects landed). Refactor plus one behaviour fix: `⌘N` with no
 vault open no longer opens a name field that can create nothing.
@@ -224,6 +224,19 @@ guards are then unreachable without a vault, but they read the store's
    built once in `AppShell::new`.
 3. A detached note never shares a store with a vault. Held by `NoteStore`'s
    two constructors and `adopt` becoming private.
+4. A feature exists only in vault mode (registry audit 2026-12-03). `VaultPanes`
+   owns the feature `Registry`; the shell keeps only its `Catalog`, for `⌘O` and for
+   the layers `install_layers` declares. A
+   shell with no vault drops the registry it is given, so no settings switch can
+   turn a feature on, and every `FeatureCx` holds the vault and its index
+   (feature registry spec, D3 and D4).
+5. A pane exists only in vault mode, `Files` included (owner decision, audit
+   2026-12-03, SHELL-01). `VaultPanes::decls` lists the core panes, then each
+   enabled feature's, and the layout is built from that list. A shell with no
+   vault therefore has no pane, so its layout holds no dock and nothing guards
+   a dock reader or `change_layout` on the vault. The centre splits, moves and
+   closes groups as it does with a vault. The session is not saved, as before:
+   only a vault launch writes one.
 
 ## Deviations from Zed
 
@@ -238,6 +251,10 @@ guards are then unreachable without a vault, but they read the store's
   sidebar entity does not exist without a vault; the shell draws its empty
   column. Reason: with no folder, `⌘N` has nowhere to create, and an existing
   but empty tree is what let the dead name field happen.
+- Zed's features register per workspace, which exists with zero worktrees. Ours
+  live in `VaultPanes` (invariant 4). Reason: every built-in feature reads the
+  index or the vault, and a registry kept beside no vault let a settings switch
+  revive a feature with nothing to read.
 
 ## Tests
 

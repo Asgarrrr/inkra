@@ -428,8 +428,8 @@ fn a_setext_heading_starting_with_a_hash_conceals_nothing() {
 fn an_indented_atx_heading_starts_at_its_hashes() {
     let conceals = parse("   # T").conceals;
     assert_eq!(
-        conceals,
-        vec![Conceal {
+        conceals[..],
+        [Conceal {
             element: ByteOffset::new(3)..ByteOffset::new(6),
             marker: ByteOffset::new(3)..ByteOffset::new(5),
             replacement: "",
@@ -613,7 +613,7 @@ fn check_invariants(text: &str) {
             );
         }
     }
-    for conceal in &conceals {
+    for conceal in conceals.iter() {
         let (start, end) = (conceal.marker.start.get(), conceal.marker.end.get());
         assert!(start < end, "empty marker {conceal:?} in {text:?}");
         assert!(
@@ -788,4 +788,5 @@ mod headings;
 mod item_properties;
 mod items;
 mod last_line;
+mod parsed_text;
 mod tasks;

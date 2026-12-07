@@ -6,7 +6,7 @@ mod text;
 
 pub use hit::{Hit, NoteHits, Searched};
 pub use run::HITS_PER_NOTE;
-pub use text::{Candidate, READ_FAILURES, Read, TextFound, TextSearch};
+pub use text::{TextFound, TextSearch};
 
 #[cfg(test)]
 mod model_tests;

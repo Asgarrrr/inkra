@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -8,9 +9,9 @@ use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{NoteClosed, TrashFailed};
+use crate::vault::{NoteClosed, Op};
 
-use crate::test_support::{detached_store, edit, opened, two_notes};
+use crate::test_support::{detached_store, edit, failures, opened, two_notes};
 
 /// A write pending when the delete is issued would otherwise land after
 /// it and recreate the note; `block_save` makes this reproducible.
@@ -110,19 +111,13 @@ async fn a_failed_trash_keeps_the_note_and_reports_it(cx: &mut TestAppContext) {
 
     opened(&store, cx, a).await;
 
-    let failed = Rc::new(RefCell::new(Vec::new()));
-    let _guard = cx.update(|cx| {
-        let failed = Rc::clone(&failed);
-        cx.subscribe(&store, move |_, event: &TrashFailed, _| {
-            failed.borrow_mut().push(*event);
-        })
-    });
+    let (failed, _failures) = failures(&store, cx);
 
     fs.remove(Path::new("/vault/a.md"));
     assert!(!store.update(cx, |store, cx| store.trash(a, cx)).await);
     cx.run_until_parked();
 
-    assert_eq!(*failed.borrow(), [TrashFailed(a)]);
+    assert_eq!(*failed.borrow(), [(a, Op::Trash)]);
     store.update(cx, |store, _| {
         assert!(store.buffer_for(a).is_some(), "the buffer is kept");
         assert_eq!(store.current(), Some(a));
@@ -165,6 +160,49 @@ async fn a_delete_during_the_autosave_window_trashes_the_newest_text(cx: &mut Te
         Some("Xalpha"),
         "the pending write must land before the delete takes the file"
     );
+}
+
+/// Moving the file would put the older text in the Trash and close the buffer holding the newer.
+#[gpui::test]
+async fn a_trash_whose_preempted_write_failed_keeps_the_note_and_its_file(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, _b) = two_notes(cx, &fs);
+    let buffer = opened(&store, cx, a).await;
+    let (failed, _failures) = failures(&store, cx);
+    edit(&buffer, cx, "X");
+    fs.fail_next_saves("/vault/a.md", 1, ErrorKind::StorageFull);
+
+    assert!(!store.update(cx, |store, cx| store.trash(a, cx)).await);
+    cx.run_until_parked();
+
+    assert_eq!(*failed.borrow(), [(a, Op::Save), (a, Op::Trash)]);
+    assert_eq!(fs.trashed(Path::new("/vault/a.md")), None);
+    assert_eq!(
+        fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
+        Some("alpha")
+    );
+    store.update(cx, |store, cx| {
+        assert_eq!(store.current(), Some(a));
+        let kept = store.buffer_for(a).map(|kept| kept.read(cx).text());
+        assert_eq!(kept, Some("Xalpha"));
+    });
+}
+
+/// The trash preempted the save, not dropped it: its refusal owes no save, and the save path retries no lasting fault.
+#[gpui::test]
+async fn a_refused_trash_does_not_retry_a_save_that_failed_for_good(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, _b) = two_notes(cx, &fs);
+    let buffer = opened(&store, cx, a).await;
+    let (failed, _failures) = failures(&store, cx);
+    edit(&buffer, cx, "X");
+    fs.make_unwritable("/vault/a.md");
+
+    assert!(!store.update(cx, |store, cx| store.trash(a, cx)).await);
+    cx.executor().advance_clock(AUTOSAVE_DELAY * 2);
+    cx.run_until_parked();
+
+    assert_eq!(*failed.borrow(), [(a, Op::Save), (a, Op::Trash)]);
 }
 
 /// `Ops::cancel` returning the chain before the line that clears

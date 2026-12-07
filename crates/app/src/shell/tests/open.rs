@@ -8,7 +8,8 @@ use inkra_vault::EntryId;
 use inkra_vault::mem_fs::MemFs;
 
 use super::{
-    at, check, click_row, editor, open, select, shell_focused, showing, tab_files, text_of, trash,
+    at, check, click_row, editor, has_modal, open, select, shell_focused, showing, tab_files,
+    text_of, trash,
 };
 use crate::picker::runs::SEARCH_DEBOUNCE;
 use crate::shell::AppShell;
@@ -255,12 +256,6 @@ fn cmd_click_on_a_backlink_opens_its_source_in_a_new_tab(cx: &mut TestAppContext
     check(&window, &mut cx);
 }
 
-fn has_modal(window: &WindowHandle<AppShell>, cx: &mut TestAppContext) -> bool {
-    window
-        .update(cx, |shell, _, _| shell.modal.is_some())
-        .unwrap()
-}
-
 #[gpui::test]
 fn cmd_enter_in_quick_open_opens_the_pick_in_a_new_tab(cx: &mut TestAppContext) {
     let Abc {
@@ -301,8 +296,9 @@ fn cmd_enter_in_vault_search_opens_the_hit_in_a_new_tab_with_it_selected(cx: &mu
     cx.simulate_keystrokes("down cmd-enter");
 
     assert_eq!(tab_files(&window, &mut cx), (vec![Some(a), Some(b)], 1));
-    let selected =
-        editor(&window, &mut cx).update(&mut cx, |editor, _| editor.view_state().selection.range());
+    let selected = editor(&window, &mut cx).update(&mut cx, |editor, cx| {
+        editor.view_state(cx).selection.range()
+    });
     assert_eq!(selected, at(5)..at(9));
     check(&window, &mut cx);
 }

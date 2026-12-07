@@ -3,7 +3,7 @@
 use std::mem;
 use std::path::PathBuf;
 
-use inkra_vault::Mtime;
+use inkra_vault::Stamp;
 
 use super::Folder;
 
@@ -64,10 +64,14 @@ impl Swap {
 
 impl<B> Lifecycle<B> {
     /// A load that lands during our trash opens trashing.
+    ///
+    /// # Panics
+    /// If a note is already bound: a lifecycle binds once, and a second binding would drop its edits.
     pub(in crate::vault) fn open(&mut self, location: Location, bound: B) {
         *self = match mem::replace(self, Self::Closed) {
-            Self::Closed | Self::Open(..) => Self::Open(location, bound),
-            Self::Trashing(_) => Self::Trashing(Some((location, bound))),
+            Self::Closed => Self::Open(location, bound),
+            Self::Trashing(None) => Self::Trashing(Some((location, bound))),
+            Self::Open(..) | Self::Trashing(Some(_)) => panic!("a lifecycle binds once"),
         };
     }
 
@@ -107,13 +111,13 @@ impl<B> Lifecycle<B> {
         matches!(self, Self::Open(..))
     }
 
-    /// After a swap (watcher spec, F7 and F9): `now` is the live entry's mtime, `before` the replaced
+    /// After a swap (watcher spec, F7 and F9): `now` is the live entry's stamp, `before` the replaced
     /// state's, `last` the replaced state's path. A trashing note still flips back: its own save's re-key
     /// can return the entry mid-trash.
     pub(in crate::vault) fn swapped(
         &mut self,
-        now: Option<Mtime>,
-        before: Option<Mtime>,
+        now: Option<Stamp>,
+        before: Option<Stamp>,
         last: impl FnOnce() -> Option<PathBuf>,
     ) -> Swap {
         let trashing = matches!(self, Self::Trashing(_));

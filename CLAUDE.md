@@ -56,7 +56,7 @@ Everything in this repo — docs, comments, commits, identifiers — is English.
   After changing `highlight` logic, run the diff command with
   `-p inkra-highlight --test-package inkra-highlight -f 'crates/highlight/src/**/*.rs'`.
   After changing `app` logic, run it with `-j 2 -p inkra-app --test-package inkra-app
-  -f 'crates/app/src/**/*.rs' -- --lib -- editor field shell shot theme`, then rerun any miss on
+  -f 'crates/app/src/**/*.rs' -- --lib -- editor field shell shot theme settings`, then rerun any miss on
   the full suite. The full suite times a mutant out after ~6 min, and a runaway layout walk
   fills 48 GB well before that.
 - compare: `./scripts/bench-compare.sh [--sizes 500,5000,50000] [--runs 5] [--apps inkra,obsidian]`
@@ -106,12 +106,15 @@ Everything in this repo — docs, comments, commits, identifiers — is English.
 
 - Offsets are `ByteOffset`, `Utf16Offset` and, in layout, `DisplayOffset`;
   never mix them, never add a char offset. Move and delete by grapheme.
-- Mutate a buffer only inside `Buffer::transact_at`, through its `Txn`. A
-  one-step gesture (paste, cut, `apply_diff`) uses `Buffer::transact` instead:
-  it merges with neither neighbour and is a no-op when it edits nothing.
-  `finalize_transaction` is only for sealing without an edit.
-  Exception: a tab switch's, an open's, a back's capture, or a group switch's pin, calls it
-  on the note left even with no edit, so typing on both sides of `⌃Tab` is two undo steps (tabs spec, A3).
+- Mutate a buffer only inside `Buffer::transact_at`, through its `Txn`; an edit
+  within `GROUP_INTERVAL` of the open step joins it. A one-step gesture (paste,
+  cut, `apply_diff`) uses `Buffer::transact` instead: one closed step that merges
+  with neither neighbour, and a no-op when it edits nothing. Only the open step
+  can grow: the newest step, while the last change to the history was a timed
+  edit to it. A `transact` that edits, an undo, a redo or `finalize_transaction`
+  closes it for good. A tab switch's, an open's or a back's capture, and a group
+  switch's pin, call `finalize_transaction` on the note left even with no edit,
+  so typing on both sides of `⌃Tab` is two undo steps (tabs spec, A3).
 - `Buffer` assumes LF: text entering from outside (load, paste) goes through
   `inkra_vault::normalize_line_endings`.
 - Only `app` reads a clock; `text` and `editor` take the `Instant` as an argument.
@@ -149,6 +152,8 @@ Read the spec before changing its area:
   indented blocks: fence conceals, `CodeBlock`, `CODE_BLOCK`, the background, the label
 - `docs/superpowers/specs/2026-11-07-code-block-scroll-design.md` — a code block's
   horizontal scroll; replaces decision 5 of the code-blocks spec
+- `docs/superpowers/specs/2026-11-13-decoration-layer-design.md` — how a feature colours the
+  text: marks over markdown, their shift through edits, chunked publishes, a note opened coloured
 - `docs/superpowers/specs/2026-11-14-code-highlighting-design.md` — highlighting
   in code blocks: our own lexers in `inkra-highlight`, token classes, the `syntax` layer,
   large blocks; `2026-11-11-code-highlighting-design.md` is the superseded tree-sitter pick
@@ -239,6 +244,8 @@ Read the spec before changing its area:
   and docks, L1–L7, the title row from the top groups, the gestures, session v2
 - `docs/superpowers/specs/2026-11-04-themes-components-design.md` — semantic tokens, `GlobalTheme`, `ui::Color` and `Label`,
   vault themes in `.inkra/`, `settings.json`, hot reload, the theme picker
+- `docs/superpowers/specs/2026-11-12-feature-registry-design.md` — features: the `Manifest`,
+  `Activation` and `FeatureCx`, the pane contract, the switch per vault, the disable transaction
 - `docs/superpowers/specs/2026-09-21-clipboard-design.md` — copy, cut, paste
 - `docs/superpowers/specs/2026-09-21-autosave-design.md` and
   `2026-09-21-conflict-detection-design.md` — the save path

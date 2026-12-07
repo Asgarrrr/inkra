@@ -95,9 +95,9 @@ impl TextInput {
         self.last_bounds = None;
     }
 
-    /// Only `EditorView::restore` calls this; it clips `selection` first. A composition drops, as in `rebind`.
-    pub(crate) fn reset_state(&mut self, selection: Selection) {
-        self.state = EditorState::new(selection);
+    /// `selection` fits the buffer: `restore` clips it, a pin's peek resolves it. A composition drops.
+    pub(crate) fn reset_state(&mut self, selection: Selection, cx: &App) {
+        self.state.reset(self.buffer.read(cx), selection);
     }
 
     pub(crate) fn buffer(&self) -> &Entity<Buffer> {
@@ -159,14 +159,18 @@ impl TextInput {
         self.last_layout = Some(layout);
     }
 
-    /// Moves the selection out of what `snap` forbids, after the text changed.
-    pub(crate) fn snap(&mut self, snap: impl Fn(ByteOffset, Bias) -> ByteOffset) {
-        self.state.snap(snap);
+    /// Where a caret may rest in the buffer as it stands, until its next version.
+    pub(crate) fn set_snap(
+        &mut self,
+        snap: impl Fn(ByteOffset, Bias) -> ByteOffset + 'static,
+        cx: &App,
+    ) {
+        self.state.set_snap(self.buffer.read(cx), snap);
     }
 
     /// A change from disk: the selection and the composition follow their text.
-    pub(crate) fn map_through(&mut self, diff: &Diff) {
-        self.state.map_through(diff);
+    pub(crate) fn map_through(&mut self, diff: &Diff, cx: &App) {
+        self.state.map_through(self.buffer.read(cx), diff);
     }
 
     /// `"TextInput <host>"`: the shared bindings match every host, a host's own only it.
@@ -183,6 +187,16 @@ impl TextInput {
     }
 }
 
+/// What `⌫` does in a host (list editing spec, D5).
+pub(crate) enum Markup {
+    /// Delete a grapheme.
+    Plain,
+    /// The parse lags the text: edit nothing (D9).
+    Stale,
+    /// The list edit's diff, and its caret in the text before it.
+    Edit { diff: Diff, caret: ByteOffset },
+}
+
 /// The view that owns a `TextInput`. Two implementers: `EditorView`, `NameField`.
 pub(crate) trait InputHost: Render + Sized {
     fn input(&self) -> &TextInput;
@@ -191,21 +205,27 @@ pub(crate) trait InputHost: Render + Sized {
     fn after_edit(&mut self, edited: bool, window: &mut Window, cx: &mut Context<Self>);
     /// After every `move_cursor`; `old` is the selection before the move.
     fn after_move(&mut self, old: Range<ByteOffset>, window: &mut Window, cx: &mut Context<Self>);
-    /// Where a caret may rest in the text as last parsed, for `EditorState`'s moves and deletions.
-    fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static;
 
-    /// The only path that mutates the text. The lease notifies the buffer's
-    /// observers on drop; it is dropped before `after_edit`, which may read the buffer.
+    /// The edit `⌫` makes instead of deleting a grapheme, as the text was last parsed. A host that
+    /// returns `Edit` has seeded its parse (D10).
+    fn backspace_markup(&self, _: &mut App) -> Markup {
+        Markup::Plain
+    }
+
+    /// The only path that mutates the text, and the only edit stamp: the executor clock, which
+    /// tests advance. The lease notifies the buffer's observers on drop; it is dropped before
+    /// `after_edit`, which may read the buffer.
     fn edit_buffer<R>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&mut EditorState, &mut Buffer) -> R,
+        f: impl FnOnce(&mut EditorState, &mut Buffer, Instant) -> R,
     ) -> R {
+        let now = cx.background_executor().now();
         let input = self.input_mut();
         let before = input.buffer.read(cx).version();
         let mut buffer = input.buffer.as_mut(cx);
-        let result = f(&mut input.state, &mut buffer);
+        let result = f(&mut input.state, &mut buffer, now);
         // A second lease panics, so this one ends before anything reads the buffer.
         drop(buffer);
         let edited = input.buffer.read(cx).version() != before;
@@ -266,7 +286,7 @@ pub(crate) trait InputHost: Render + Sized {
 
     /// Not an edit: no hook runs. It still repaints, since the underline goes.
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.input_mut().state.set_marked_range(None);
+        self.input_mut().state.unmark();
         cx.notify();
     }
 
@@ -278,8 +298,7 @@ pub(crate) trait InputHost: Render + Sized {
         cx: &mut Context<Self>,
     ) {
         let text = self.input().mode.admit(new_text);
-        let now = Instant::now();
-        self.edit_buffer(window, cx, |state, buffer| {
+        self.edit_buffer(window, cx, |state, buffer, now| {
             state.replace_in_range(
                 buffer,
                 now,
@@ -298,8 +317,7 @@ pub(crate) trait InputHost: Render + Sized {
         cx: &mut Context<Self>,
     ) {
         let text = self.input().mode.admit(new_text);
-        let now = Instant::now();
-        self.edit_buffer(window, cx, |state, buffer| {
+        self.edit_buffer(window, cx, |state, buffer, now| {
             state.mark_and_replace_in_range(
                 buffer,
                 now,

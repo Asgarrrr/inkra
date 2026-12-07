@@ -1,9 +1,13 @@
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::MemFs;
+use futures::channel::oneshot;
+
 use super::errors::{io, stamp_of};
-use crate::fs::{Result, Saved, Stamp, VaultError};
+use super::tree::{Body, Node, Slot};
+use super::{Identity, MemFs, State};
+use crate::conflict::conflict_path;
+use crate::fs::{FileIdentity, Mtime, Result, Saved, Stamp, VaultError};
 use crate::temp::temp_path;
 
 impl MemFs {
@@ -19,59 +23,92 @@ impl MemFs {
         if let Some(wait) = blocked {
             let _ = wait.await;
         }
-        {
+        // `RealFs::save`'s steps, each failing at the path it touches: the copy, then the temp.
+        // `fail_next_saves` alone fires first, before any copy (quit-and-failures spec, As built).
+        let temp = temp_path(path);
+        self.state().injected_save_failure(path, &temp)?;
+        let preserved = self.preserve(path, expected)?;
+        let written = {
             let mut state = self.state();
-            state.injected_save_failure(path)?;
-            if state.unwritable.contains(path) {
-                return Err(io(path, ErrorKind::PermissionDenied));
-            }
-            if state.missing_parent(path) {
-                return Err(io(path, ErrorKind::NotFound));
-            }
-        }
-
-        // Guard scoped to this block: `state()`'s mutex is not reentrant.
-        let preserved = {
-            let state = self.state();
-            match state.files.get(path) {
-                Some((existing, mtime, _)) if stamp_of(existing, *mtime) != expected => {
-                    let destination = crate::conflict::conflict_path(path, *mtime, |candidate| {
-                        state.exists(candidate)
-                    });
-                    Some((destination, existing.clone(), stamp_of(existing, *mtime)))
-                }
-                _ => None,
-            }
+            state
+                .refused_write(path, &temp)
+                .and_then(|()| match preserved {
+                    Some(_) => state.injected_failure_after_preserve(path, &temp),
+                    None => Ok(()),
+                })
+                .and_then(|()| state.write_note(path, &temp, text))
         };
-        if let Some((destination, bytes, stamp)) = preserved.clone() {
-            self.insert_bytes(destination.clone(), bytes);
-            if let Err(source) = self.state().injected_failure_after_preserve(path) {
-                return Err(VaultError::Unwritten {
-                    preserved: destination,
-                    stamp,
-                    source: Box::new(source),
-                });
-            }
-        }
-
-        let (stamp, identity, blocked) = {
-            let mut state = self.state();
-            let identity = Self::fresh_identity(&mut state);
-            let bytes = text.as_bytes().to_vec();
-            let mtime = Self::put_file(&mut state, path.to_path_buf(), bytes, Some(identity));
-            let stamp = stamp_of(text.as_bytes(), mtime);
-            // As `RealFs::save`: a temporary file, renamed onto the note.
-            state.changed(&temp_path(path));
-            state.changed(path);
-            (stamp, identity, state.blocked_after_saves.remove(path))
-        };
+        let (stamp, identity, blocked) = written.map_err(|source| match preserved.clone() {
+            Some((preserved, stamp)) => VaultError::Unwritten {
+                preserved,
+                stamp,
+                source: Box::new(source),
+            },
+            None => source,
+        })?;
         if let Some(wait) = blocked {
             let _ = wait.await;
         }
         Ok(Saved {
             stamp,
             identity,
-            preserved: preserved.map(|(destination, _, _)| destination),
+            preserved: preserved.map(|(destination, _)| destination),
         })
+    }
+
+    /// As `RealFs::preserve`: a file changed since `expected` is copied beside the note first.
+    /// The copy is the first file a conflicting save creates, so a read-only folder refuses it.
+    fn preserve(&self, path: &Path, expected: Stamp) -> Result<Option<(PathBuf, Stamp)>> {
+        let mut state = self.state();
+        let Ok(Slot::Taken(Node {
+            body: Body::File(existing),
+            mtime,
+            ..
+        })) = state.tree.resolve(path)
+        else {
+            return Ok(None);
+        };
+        let stamp = stamp_of(existing, *mtime);
+        if stamp == expected {
+            return Ok(None);
+        }
+        let (bytes, mtime) = (existing.clone(), *mtime);
+        let destination = state.copy_aside(path, mtime, bytes)?;
+        Ok(Some((destination, stamp)))
+    }
+}
+
+impl State {
+    /// `bytes` at the first free conflict name beside `note`, found and written as one step.
+    fn copy_aside(&mut self, note: &Path, mtime: Mtime, bytes: Vec<u8>) -> Result<PathBuf> {
+        let taken = |candidate: &Path| matches!(self.tree.resolve(candidate), Ok(Slot::Taken(_)));
+        let destination = conflict_path(note, mtime, taken);
+        if self.unwritable.contains(note) {
+            return Err(io(&destination, ErrorKind::PermissionDenied));
+        }
+        let stamped = self.mint.fresh();
+        self.tree.store(&destination, Body::File(bytes), stamped);
+        self.changed(&destination);
+        Ok(destination)
+    }
+
+    /// The save's row of the lookup: a folder or a file above is the note's, a missing folder the temp's.
+    fn write_note(
+        &mut self,
+        path: &Path,
+        temp: &Path,
+        text: &str,
+    ) -> Result<(Stamp, FileIdentity, Option<oneshot::Receiver<()>>)> {
+        let bytes = text.as_bytes().to_vec();
+        let written = self.write_file(path, bytes, Identity::Fresh, None);
+        let (mtime, identity) = written.map_err(|kind| match kind {
+            ErrorKind::NotFound => io(temp, kind),
+            kind => io(path, kind),
+        })?;
+        let stamp = stamp_of(text.as_bytes(), mtime);
+        // As `RealFs::save`: a temporary file, renamed onto the note.
+        self.changed(temp);
+        self.changed(path);
+        Ok((stamp, identity, self.blocked_after_saves.remove(path)))
     }
 }

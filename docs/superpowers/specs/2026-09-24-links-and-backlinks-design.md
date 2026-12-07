@@ -480,8 +480,9 @@ character input (`Keystroke::with_simulated_ime` gives a ⌘ chord no
 `key_char`), which matches what a ⌘ chord does on macOS but is not the same
 code path; the macOS platform source is not vendored to confirm it.
 
-The editor subscription is detached, like `AppShell`'s others: the editor is
-created once and rebound after, so it lives as long as the shell.
+The editor subscription is detached, like `AppShell`'s others. A group drops
+its editor when it stops showing a note, and gpui drops a released entity's
+listeners with it (`App::release_dropped_entities`), so none outlives its editor.
 
 > **Corrected.** Found in review of slice 5: following a link to the note
 > already showing would have jumped its caret to the start.

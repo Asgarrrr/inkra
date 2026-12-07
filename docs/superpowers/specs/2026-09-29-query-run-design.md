@@ -391,6 +391,11 @@ design above:
 - **`IndexDelegate::search`** is `fn search(snapshot, query, jobs, cancel) ->
   impl Future<Output = Option<Self::Found>> + Send`: edition 2024 captures the
   lifetimes, so no `'a`. Both delegates implement it as an `async fn`.
+  **Later, 2026-12-04:** `search(reads, snapshot, query, cancel)`. The delegate's
+  `Reads`, built on the foreground by `reads(cx)`, is all it works with besides the
+  snapshot and the query: quick open's is the `Background` jobs `find_notes` scans
+  with, vault search's the `Reader` it reads candidates through. Each delegate had
+  ignored one of the two inputs since vault search began reading candidates.
 - **Quick open's `scanning`** calls a new `List::clear` (cancel the excerpts,
   drop the rows) instead of replacing the list with an empty one of the new run.
   Nothing is drawn from an empty list, so no behaviour changes.

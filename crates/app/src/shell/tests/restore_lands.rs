@@ -15,7 +15,7 @@ use inkra_vault::{EntryId, Fs, Vault};
 use super::dock_menu::{default_docks, docks, side_of};
 use super::session_writes::{SESSION, saved_tabs, tab, wait};
 use super::splits::{centre, close, editor_in, last, shown_in, tabs_in};
-use super::{check, tab_files};
+use super::{check, editor_focused, tab_files};
 use crate::backlinks::BACKLINKS;
 use crate::bootstrap::{Launch, read_session, root};
 use crate::feature::Registry;
@@ -149,16 +149,6 @@ pub(super) fn selection(
     cx: &mut VisualTestContext,
 ) -> Range<ByteOffset> {
     super::editor(window, cx).update(cx, |editor, _| editor.selected())
-}
-
-pub(super) fn editor_focused(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {
-    window
-        .update(cx, |shell, window, cx| {
-            shell
-                .editor()
-                .is_some_and(|editor| editor.focus_handle(cx).is_focused(window))
-        })
-        .unwrap()
 }
 
 pub(super) fn at(range: Range<usize>) -> Range<ByteOffset> {

@@ -2,7 +2,6 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
 
 use futures::FutureExt;
 use gpui::{
@@ -13,7 +12,7 @@ use inkra_text::ByteOffset;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, New};
 
-use super::edit::Rejection;
+use super::edit::{EditState, Rejection};
 use super::rows::Item;
 use super::{Kind, Row, Sidebar};
 use crate::keymap::key_bindings;
@@ -51,7 +50,7 @@ impl Sidebar {
     pub(crate) fn rejection_message(&self) -> Option<&'static str> {
         self.rows
             .edit()
-            .and_then(|edit| edit.rejected)
+            .and_then(EditState::rejected)
             .map(Rejection::message)
     }
 
@@ -515,8 +514,8 @@ async fn an_edited_note_is_marked_in_the_tree_until_it_is_saved(cx: &mut TestApp
         "opening a note changes nothing about it"
     );
 
-    buffer.update(cx, |buffer, _| {
-        buffer.transact_at(Instant::now(), |buffer| {
+    buffer.update(cx, |buffer, cx| {
+        buffer.transact_at(cx.background_executor().now(), |buffer| {
             buffer.insert(ByteOffset::new(0), "X");
         });
     });
@@ -652,6 +651,36 @@ fn the_rows_below_a_create_field_shift_down_by_one(cx: &mut TestAppContext) {
     });
     let expected = [Some("a"), None, Some("b"), Some("c")].map(|name| name.map(str::to_owned));
     assert_eq!(rows, expected, "the field takes row 1");
+}
+
+/// A selection under a collapsed folder has no row, so the field must not land on another one.
+#[gpui::test]
+fn renaming_a_selection_with_no_row_opens_nothing(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/Archive/old.md", "o");
+    fs.insert_file("/vault/a.md", "alpha");
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (sidebar, mut visual) = drawn(cx, fs as Arc<dyn Fs>);
+    let old = sidebar.update(cx, |sidebar, cx| {
+        sidebar
+            .vault
+            .read(cx)
+            .entries()
+            .find(|entry| entry.display_name() == "old")
+            .map(|entry| entry.id)
+            .expect("the note is in the vault")
+    });
+    sidebar.update(cx, |sidebar, cx| sidebar.select_for_test(old, cx));
+    visual.update(|window, cx| window.focus(&sidebar.focus_handle(cx), cx));
+    let before = sidebar.read_with(cx, |sidebar, _| sidebar.item_count());
+
+    visual.simulate_keystrokes("enter");
+    visual.run_until_parked();
+
+    sidebar.read_with(cx, |sidebar, _| {
+        assert!(!sidebar.is_editing());
+        assert_eq!(sidebar.item_count(), before);
+    });
 }
 
 /// A hidden target has no row, so the field closes rather than land on an undrawn one.

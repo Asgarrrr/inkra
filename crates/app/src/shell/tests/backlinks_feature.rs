@@ -13,15 +13,18 @@ use inkra_vault::mem_fs::MemFs;
 use super::dock_menu::side_of;
 use super::dragging::drag;
 use super::pane_features::{SETTINGS, right_dock, switch};
-use super::restore_lands::{backlinks_left, launch_as, save_docks, vault};
-use super::session_writes::SESSION;
-use super::splits::{centre, check_layout};
+use super::restore_lands::{
+    backlinks_left, launch, launch_as, notes_group, save_docks, save_text, vault,
+};
+use super::session_writes::{SESSION, tab};
+use super::splits::{centre, check_layout, close};
 use super::tab_bar::click;
-use super::{keys, open, shell_focused};
+use super::{keys, open, shell_focused, vault_switches};
 use crate::backlinks::{BACKLINKS, BacklinksPanel};
 use crate::bootstrap::Launch;
-use crate::feature::{BUILTIN, Registry};
-use crate::settings;
+use crate::feature::{BUILTIN, Catalog, Registry};
+use crate::restore::Session;
+use crate::settings::Switches;
 use crate::shell::docks::{MoveFilesToOtherDock, SplitView};
 use crate::shell::{AppShell, FILES};
 use crate::test_support;
@@ -75,16 +78,18 @@ fn assert_gone(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) {
         .unwrap();
 }
 
-/// The launch activates backlinks after the first frame; with no scan or watch left to redraw the
-/// shell, its body still draws.
+/// The launch activates backlinks after the first frame; with no scan, watch or other feature left
+/// to redraw the shell, its body still draws.
 #[gpui::test]
 fn backlinks_activated_by_the_launch_draws_its_body(cx: &mut TestAppContext) {
+    static BACKLINKS_ONLY: Catalog = Catalog::new(&[&crate::backlinks::MANIFEST]);
     let fs = vault();
     fs.make_unwatchable("/vault");
     let scanned = block_on(Vault::scan(&*fs, Path::new("/vault"))).unwrap();
     let launched = Launch::Vault(scanned, None, None);
+    let features = Registry::new(&BACKLINKS_ONLY, &Switches::default());
 
-    let (_window, mut cx) = launch_as(cx, &fs, launched, Registry::default());
+    let (_window, mut cx) = launch_as(cx, &fs, launched, features);
     cx.run_until_parked();
 
     assert!(cx.debug_bounds("backlinks-message").is_some());
@@ -135,16 +140,10 @@ fn restart_with_backlinks_disabled_restores_without_it(cx: &mut TestAppContext) 
     let fs = vault();
     save_docks(&fs, backlinks_left());
     fs.insert_file(SETTINGS, r#"{"features":{"backlinks":false}}"#);
-    let switches = block_on(settings::read(
-        &*fs,
-        Path::new("/vault/.inkra"),
-        &mut Vec::new(),
-    ))
-    .features
-    .unwrap_or_default();
+    let switches = vault_switches(&*fs);
     let launched = Launch::Vault(Vault::new(Path::new("/vault")), Some(SESSION.into()), None);
 
-    let (window, mut cx) = launch_as(cx, &fs, launched, Registry::new(BUILTIN, &switches));
+    let (window, mut cx) = launch_as(cx, &fs, launched, Registry::new(&BUILTIN, &switches));
     cx.run_until_parked();
 
     assert_gone(&window, &mut cx);
@@ -164,6 +163,29 @@ fn reenabled_backlinks_returns_to_its_dock(cx: &mut TestAppContext) {
         right_dock(window, &mut cx),
         (vec![FILES, BACKLINKS], Some(FILES))
     );
+    check_layout(&window, &mut cx);
+}
+
+/// Alone in the right dock, backlinks took its group with it: switched on, it returns in a new one.
+#[gpui::test]
+fn reenabled_backlinks_alone_on_its_side_returns_in_a_new_group(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = linked_shell(cx);
+    let right_groups = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, _, _| {
+                let groups = shell.layout.dock_groups(Side::Right).into_iter();
+                groups
+                    .map(|group| shell.group(group).views().map(|(_, view)| view).collect())
+                    .collect::<Vec<Vec<_>>>()
+            })
+            .unwrap()
+    };
+    switch(&fs, "backlinks", false, &mut cx);
+    assert!(right_groups(&mut cx).is_empty());
+
+    switch(&fs, "backlinks", true, &mut cx);
+
+    assert_eq!(right_groups(&mut cx), [[BACKLINKS]]);
     check_layout(&window, &mut cx);
 }
 
@@ -205,6 +227,84 @@ fn hidden_backlinks_rebuild_zero_times_then_once_on_show(cx: &mut TestAppContext
 
     assert_eq!(rebuilds(&mut cx), before + 1);
     assert_eq!(sources(&window, &mut cx), ["a", "c"]);
+}
+
+#[gpui::test]
+fn backlinks_switched_on_while_a_note_shows_lists_its_backlinks(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = linked_shell(cx);
+    switch(&fs, "backlinks", false, &mut cx);
+    open_named(&window, &mut cx, "b");
+
+    switch(&fs, "backlinks", true, &mut cx);
+
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+}
+
+#[gpui::test]
+fn restored_hidden_backlinks_list_the_shown_note_once_revealed(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/vault/a.md", "alpha [[b]]");
+    fs.insert_file("/vault/b.md", "beta");
+    let center = notes_group(vec![tab("b.md", 0, 0)], 0);
+    let session = Session::new(
+        "/vault".into(),
+        0,
+        center,
+        Some(backlinks_left()),
+        None,
+        [false, true],
+    );
+    save_text(&fs, session.encode().unwrap());
+    let (window, mut cx) = launch(cx, &fs);
+    cx.run_until_parked();
+
+    keys(&mut cx, "cmd-\\");
+
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+}
+
+#[gpui::test]
+fn reopening_the_shown_note_rebuilds_backlinks_zero_times(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx) = linked_shell(cx);
+    open_named(&window, &mut cx, "b");
+    let rebuilds =
+        |cx: &mut VisualTestContext| panel(&window, cx).read_with(cx, |p, _| p.rebuilds());
+    let before = rebuilds(&mut cx);
+
+    open_named(&window, &mut cx, "b");
+    open_named(&window, &mut cx, "b");
+
+    assert_eq!(rebuilds(&mut cx), before);
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+}
+
+#[gpui::test]
+fn moving_between_groups_showing_one_note_rebuilds_backlinks_zero_times(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx) = linked_shell(cx);
+    open_named(&window, &mut cx, "b");
+    keys(&mut cx, "cmd-k right");
+    let rebuilds =
+        |cx: &mut VisualTestContext| panel(&window, cx).read_with(cx, |p, _| p.rebuilds());
+    let before = rebuilds(&mut cx);
+
+    keys(&mut cx, "cmd-k cmd-left");
+    keys(&mut cx, "cmd-k cmd-right");
+    keys(&mut cx, "cmd-k cmd-left");
+
+    assert_eq!(rebuilds(&mut cx), before);
+    assert_eq!(sources(&window, &mut cx), ["a"]);
+    close(&mut cx);
+}
+
+#[gpui::test]
+fn reloading_the_shown_note_lists_its_new_self_link(cx: &mut TestAppContext) {
+    let (fs, window, mut cx) = linked_shell(cx);
+    open_named(&window, &mut cx, "b");
+
+    fs.insert_file("/vault/b.md", "beta [[b]]");
+    cx.run_until_parked();
+
+    assert_eq!(sources(&window, &mut cx), ["a", "b"]);
 }
 
 #[gpui::test]

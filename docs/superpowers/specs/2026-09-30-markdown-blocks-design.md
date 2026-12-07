@@ -488,7 +488,7 @@ span `> - [ ] ` is `QUOTE | MARKER`, and the gutter covers `> ` only.
 9. **"Box bounds are built in shape, beside `bars`"** meets the line
    ceilings. `crates/app/src/editor/layout/shape.rs` (464 lines) and
    `layout/mod.rs` (412) are listed in `scripts/line-ceilings.tsv`; a listed
-   file must stay exactly at its ceiling (`scripts/line-ceilings.sh:36-41`).
+   file must stay exactly at its ceiling (`check` in `scripts/line-ceilings.sh`).
    See "The module" below.
 10. **S2 is superseded** by `2026-11-07-code-blocks-design.md`, built
     2026-11-07. A box's bounds depend on none of the geometry that came later:
@@ -588,7 +588,7 @@ Line budget, counted on today's code:
   field holding both vectors, and `quote_bars` (158-161) reads through it.
   Net 0 or less.
 - A listed file that shrinks must have its ceiling lowered in the same change:
-  `./scripts/line-ceilings.sh --lower` (`scripts/line-ceilings.sh:58-87`).
+  `./scripts/line-ceilings.sh --lower` (`lower` in `scripts/line-ceilings.sh`).
   No ceiling rises.
 
 ### The hit test and the click

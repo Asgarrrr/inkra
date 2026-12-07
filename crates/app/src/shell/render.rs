@@ -9,6 +9,7 @@ use inkra_layout::{Axis, Member, Side, SplitPath, Surface};
 use super::AppShell;
 use super::dock_drag::SHELL_GROUP;
 use super::members::Slot;
+use crate::feature::Registry;
 use crate::index::{IndexSync, RebuildIndex};
 
 impl AppShell {
@@ -101,7 +102,7 @@ impl Render for AppShell {
                 self.pane_decls().fold(root, |root, pane| {
                     let id = pane.id;
                     root.on_boxed_action(
-                        &*(pane.move_action)(),
+                        &*pane.move_action.build(),
                         cx.listener(move |shell, _: &dyn Action, window, cx| {
                             shell.move_to_other_dock(id, window, cx);
                         }),
@@ -109,17 +110,20 @@ impl Render for AppShell {
                 })
             })
             .map(|root| {
-                self.features.enabled().fold(root, |root, manifest| {
-                    let id = manifest.id;
-                    manifest.commands.iter().fold(root, |root, decl| {
-                        root.on_boxed_action(
-                            &*(decl.action)(),
-                            cx.listener(move |shell, action: &dyn Action, window, cx| {
-                                shell.run_command(id, action, window, cx);
-                            }),
-                        )
+                self.features()
+                    .into_iter()
+                    .flat_map(Registry::enabled)
+                    .fold(root, |root, (feature, manifest)| {
+                        manifest.commands.iter().fold(root, |root, decl| {
+                            let action = decl.action();
+                            root.on_boxed_action(
+                                &*action.build(),
+                                cx.listener(move |shell, _: &dyn Action, window, cx| {
+                                    shell.run_command(feature, action, window, cx);
+                                }),
+                            )
+                        })
                     })
-                })
             })
             .on_action(cx.listener(Self::split_view))
             .on_action(cx.listener(Self::select_theme))

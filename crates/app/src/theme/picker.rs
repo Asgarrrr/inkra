@@ -5,7 +5,10 @@ use std::sync::Arc;
 use gpui::{AnyElement, App, Context, EventEmitter, IntoElement, Pixels, SharedString, actions};
 use inkra_index::{NoteQuery, word_starts};
 
-use super::{Theme, store::Choice};
+use super::{
+    Theme,
+    store::{Choice, Chosen},
+};
 use crate::open::Open;
 use crate::picker::{Arrival, Picker, PickerDelegate, Update};
 use crate::theme;
@@ -16,13 +19,11 @@ actions!(theme, [SelectTheme]);
 #[derive(Clone)]
 pub(crate) struct ThemeRow {
     pub(crate) label: SharedString,
-    pub(crate) choice: Choice,
-    /// `None` follows the system.
-    pub(crate) theme: Option<Arc<Theme>>,
+    pub(crate) chosen: Chosen,
 }
 
-/// The confirmed row's choice, for the shell to adopt.
-pub(crate) struct ThemeChosen(pub(crate) Choice);
+/// The confirmed row, for the shell to adopt.
+pub(crate) struct ThemeChosen(pub(crate) Chosen);
 
 impl EventEmitter<ThemeChosen> for Picker<ThemeDelegate> {}
 
@@ -107,7 +108,7 @@ impl PickerDelegate for ThemeDelegate {
         let arrival = if query.trim().is_empty() {
             shown
                 .iter()
-                .position(|&ix| self.rows[ix].choice == self.current)
+                .position(|&ix| self.rows[ix].chosen.choice == self.current)
                 .unwrap_or(0)
         } else {
             0
@@ -130,7 +131,7 @@ impl PickerDelegate for ThemeDelegate {
 
     fn selected_changed(&mut self, ix: usize, cx: &mut Context<Picker<Self>>) {
         if let Some(row) = self.row(ix) {
-            theme::install(row.theme.clone(), cx);
+            theme::install(row.chosen.theme.clone(), cx);
         }
     }
 
@@ -140,11 +141,11 @@ impl PickerDelegate for ThemeDelegate {
             return;
         };
         self.confirmed = true;
-        theme::install(row.theme, cx);
-        cx.emit(ThemeChosen(row.choice));
+        theme::install(row.chosen.theme.clone(), cx);
+        cx.emit(ThemeChosen(row.chosen));
     }
 
-    fn render_row(&self, ix: usize, _: bool, _: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, _: &mut Context<Picker<Self>>) -> AnyElement {
         Label::new(self.row_label(ix)).into_any_element()
     }
 

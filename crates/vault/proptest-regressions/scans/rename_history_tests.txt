@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1c82fd15f74fc5c7dc01941371bb30c83b960210103cd4c49b1400e1616e3d82 # shrinks to steps = [MoveDirOutside { dir: 5 }, RenameOnDisk { entry: 7, name: 6 }]
+cc 2b74dbfa1d818110fa4c6a3dcae6e57bae1f6d076269d47d5670ea400d249dc1 # shrinks to steps = [MoveOutside { note: 2 }, RenameOnDisk { entry: 0, name: 3 }, Save { note: 2, in_place: false }, DeleteOutside(Index(14757395258967641293)), RenameInVault, Save { note: 0, in_place: false }]

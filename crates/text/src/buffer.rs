@@ -8,12 +8,14 @@ use crate::offset::{ByteOffset, Utf16Offset};
 mod anchors;
 mod graphemes;
 mod history;
+mod hull;
 mod lines;
 mod log;
 mod utf16;
 
-use history::Transaction;
+pub use graphemes::{clip_grapheme, previous_grapheme};
 pub use history::{GROUP_INTERVAL, Txn, Version};
+use history::{Open, Transaction};
 use log::SpliceLog;
 pub use log::{EditMark, Splice};
 use utf16::utf16_len;
@@ -21,8 +23,8 @@ use utf16::utf16_len;
 pub struct Buffer {
     text: String,
     undo_stack: Vec<Transaction>,
+    open: Option<Open>,
     redo_stack: Vec<Transaction>,
-    grouping_blocked: bool,
     next_edit_id: u64,
     /// Every anchor ever created, `None` once forgotten; slots are never reused.
     anchors: Vec<Option<AnchorState>>,
@@ -40,8 +42,8 @@ impl Buffer {
         Self {
             text: text.into(),
             undo_stack: Vec::new(),
+            open: None,
             redo_stack: Vec::new(),
-            grouping_blocked: false,
             next_edit_id: 1,
             anchors: Vec::new(),
             utf16: Cell::new((ByteOffset::default(), Utf16Offset::default())),

@@ -1,16 +1,16 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use inkra_text::ByteOffset;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
-use crate::test_support::detached_store;
+use crate::test_support::{detached_store, failures};
 use crate::vault::store::AUTOSAVE_DELAY;
-use crate::vault::{ConflictPreserved, NoteSaved, NoteStore, SaveFailed};
+use crate::vault::{ConflictPreserved, NoteSaved, NoteStore, Op};
 
 use super::open_shell;
 
@@ -287,7 +287,7 @@ fn a_keystroke_after_cmd_s_does_not_cancel_the_write_it_asked_for(cx: &mut TestA
     );
 }
 
-/// `SaveFailed` is the only report of a failed write; nothing else can
+/// `Failed` is the only report of a failed write; nothing else can
 /// fail one, so this is what keeps the emit under test.
 #[gpui::test]
 fn a_failed_write_reports_it_and_leaves_the_note_dirty(cx: &mut TestAppContext) {
@@ -296,20 +296,17 @@ fn a_failed_write_reports_it_and_leaves_the_note_dirty(cx: &mut TestAppContext) 
     fs.make_unwritable("/vault/a.md");
 
     let (mut visual, notes) = open_shell(cx, Arc::clone(&fs) as Arc<dyn Fs>);
-
-    let failures = Arc::new(AtomicUsize::new(0));
-    let _guard = cx.update(|cx| {
-        let failures = Arc::clone(&failures);
-        cx.subscribe(&notes, move |_, _: &SaveFailed, _| {
-            failures.fetch_add(1, Ordering::SeqCst);
-        })
-    });
+    let (failed, _guard) = failures(&notes, cx);
 
     visual.simulate_input("X");
     cx.executor().advance_clock(AUTOSAVE_DELAY);
     cx.run_until_parked();
 
-    assert_eq!(failures.load(Ordering::SeqCst), 1, "the write failed once");
+    assert_eq!(
+        *failed.borrow(),
+        [(EntryId::DETACHED, Op::Save)],
+        "the write failed once"
+    );
     assert_eq!(
         fs.read_to_string(Path::new("/vault/a.md")).as_deref(),
         Some("before")
@@ -366,4 +363,74 @@ fn a_detached_write_emits_note_saved(cx: &mut TestAppContext) {
         Some("Xbefore")
     );
     assert_eq!(saved.load(Ordering::SeqCst), 1);
+}
+
+/// Counts `NoteSaved`: one per write that landed.
+fn count_saves(
+    notes: &gpui::Entity<NoteStore>,
+    cx: &mut TestAppContext,
+) -> (Arc<AtomicUsize>, gpui::Subscription) {
+    let saved = Arc::new(AtomicUsize::new(0));
+    let guard = cx.update(|cx| {
+        let saved = Arc::clone(&saved);
+        cx.subscribe(notes, move |_, _: &NoteSaved, _| {
+            saved.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    (saved, guard)
+}
+
+/// Each keystroke notifies, as a lease does: the save scheduled by the first must find nothing.
+fn keystrokes(
+    buffer: &gpui::Entity<inkra_text::Buffer>,
+    keys: &[(u64, usize, usize, &str)],
+    cx: &mut TestAppContext,
+) {
+    let start = Instant::now();
+    for &(ms, from, to, text) in keys {
+        buffer.update(cx, |buffer, cx| {
+            buffer.transact_at(start + Duration::from_millis(ms), |buffer| {
+                buffer.replace(ByteOffset::new(from)..ByteOffset::new(to), text);
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_run_that_cancels_leaves_the_note_clean_and_writes_nothing(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/loose.md", "before");
+    let (buffer, notes) = detached_store(cx, Arc::clone(&fs) as Arc<dyn Fs>, "/loose.md");
+    let (saved, _guard) = count_saves(&notes, cx);
+
+    keystrokes(&buffer, &[(0, 6, 6, "x"), (50, 6, 7, "")], cx);
+    notes.update(cx, |notes, cx| {
+        assert!(!notes.is_dirty(EntryId::DETACHED, cx));
+    });
+    cx.executor().advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
+
+    assert_eq!(saved.load(Ordering::SeqCst), 0);
+}
+
+/// `⌫` then `y` remove and insert one byte each: a run that keeps the length still changed the text.
+#[gpui::test]
+fn typing_after_a_save_and_an_erase_reaches_the_disk(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    fs.insert_file("/loose.md", "before");
+    let (buffer, notes) = detached_store(cx, Arc::clone(&fs) as Arc<dyn Fs>, "/loose.md");
+
+    keystrokes(&buffer, &[(0, 6, 6, "x")], cx);
+    notes.update(cx, NoteStore::save_current);
+    cx.run_until_parked();
+    keystrokes(&buffer, &[(50, 6, 7, ""), (100, 6, 6, "y")], cx);
+    cx.executor().advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
+
+    assert_eq!(
+        fs.read_to_string(Path::new("/loose.md")).as_deref(),
+        Some("beforey")
+    );
 }

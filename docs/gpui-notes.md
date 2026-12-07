@@ -123,14 +123,15 @@ that never paints will not exercise it.
 
 Two traps, both found by adversarial review:
 
-- **Caret rebasing.** `new_selected_range_utf16` in
-  `replace_and_mark_text_in_range` is relative to the *newly inserted text*, in
-  UTF-16 units. Rebase it while still in UTF-16 and convert once. Converting
-  first resolves it against the whole buffer; adding the insertion point on top
-  then counts the offset twice, which puts the caret before the character just
-  typed for every composition away from offset zero. Zed does the UTF-16-first
-  version (`editor/src/input.rs:3054-3062`), and so does gpui's own
-  example (`examples/input.rs:394-403`).
+- **Selected-range rebasing.** `new_selected_range_utf16` in
+  `replace_and_mark_text_in_range` is a UTF-16 range relative to the *newly
+  inserted text*. `Buffer::from_utf16_within` resolves it: it rebases both
+  ends on the insertion start in UTF-16, clamps them to the inserted text, and
+  converts once. No caller adds the insertion point, so none can add it twice
+  or drop an end. gpui's example clamps the same way (`examples/input.rs:394-403`);
+  Zed keeps both ends but clips only to the document (`editor/src/input.rs:3054-3062`).
+  The result lands on char boundaries, not grapheme boundaries: it is the
+  input method's selection inside text it owns.
 - **Stale layout.** `last_layout`/`last_bounds` are written in `paint` and read
   by `bounds_for_range`, `character_index_for_point` and mouse hit-testing.
   Between an edit and the next paint they describe the previous text.
@@ -138,6 +139,15 @@ Two traps, both found by adversarial review:
   than index (`src/text_system/line_layout.rs:58-114`), so this cannot panic —
   only return a stale position. Inherent to the single-shot-layout pattern,
   shared with gpui's own example.
+
+**Open: the replacement range while composing.** `EditorState::target_range`
+reads `replacementRange` as document-absolute. gpui's example does the same
+(`examples/input.rs:356-360`, `:380-384`). Zed reads it relative to the marked
+text while one exists (`editor/src/input.rs:2961-2971`). Zed's
+`replace_text_in_range` ignores it then and replaces the marked text
+(`editor/src/input.rs:2873-2877`). No IME session has settled which reading is
+right. If Zed's is right, resolve it with `Buffer::from_utf16_within` against
+the marked range.
 
 Storing `last_layout`/`last_bounds` back onto the entity at the end of `paint`
 is the sanctioned pattern, not a shortcut (`examples/input.rs:609-612`).
@@ -197,6 +207,7 @@ state needs a `GlobalElementId`, and ours already lives on the entity.
 | Shape one line | `WindowTextSystem::shape_line` | `gpui/src/text_system.rs:672` |
 | Shape multi-line, wrapped | `WindowTextSystem::shape_text` → `SmallVec<[WrappedLine; 1]>` | `gpui/src/text_system.rs:716` |
 | Paint run backgrounds (wrap-aware) | `ShapedLine`/`WrappedLine::paint_background` | `gpui/src/text_system/line.rs:160`, `:420` |
+| Paint glyphs in colours given at paint time (one row, no wraps) | `LineLayout::paint(.., decoration_runs, ..)` | `gpui/src/text_system/line.rs:391` |
 | Pixel position → byte index | `WrappedLineLayout::index_for_position`, `closest_index_for_position` | `gpui/src/text_system/line_layout.rs:368`, `:381` |
 | Byte index → pixel position | `WrappedLineLayout::position_for_index` | `gpui/src/text_system/line_layout.rs:448` |
 | Merge highlight ranges into runs | `StyledText::compute_runs` | `gpui/src/elements/text.rs:429` |
@@ -212,6 +223,13 @@ document into one `SharedString` per frame is correct but makes the cache
 useless across edits — one keystroke invalidates the single key covering
 everything. Splitting per logical line fixes this for free: unedited lines keep
 an identical key and skip platform shaping.
+
+`shape_text` cuts a font run wherever the colour, underline or strikethrough
+changes (`gpui/src/text_system.rs:744-774`), and each font run costs a CoreText
+font of its own. A `WrappedLine` keeps gpui's decoration runs private, so its
+colours are fixed when it is shaped. The editor shapes with one colour and
+paints each row with `LineLayout::paint` over the line's own paint runs
+(incremental layout spec, D13).
 
 No cursor blink primitive exists in gpui 0.2.2. Zed implements its own
 (`vendor/zed-reference/crates/editor/src/blink_manager.rs`).

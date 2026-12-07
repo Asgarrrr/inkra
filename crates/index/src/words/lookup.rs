@@ -2,9 +2,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use inkra_vault::EntryId;
 
-use super::ordinal::Ordinal;
+use super::ordinal::{Alive, Ordinal};
 use super::query::NoteQuery;
 use super::score::{bm25, idf};
+use super::segment::Segment;
 use super::store::WordsSnapshot;
 
 /// How a note holds one term: how many of its words start with it, and whether one equals it.
@@ -75,19 +76,12 @@ impl WordsSnapshot {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            let (mut hits, mut df) = (Vec::new(), 0);
-            for (word, postings) in self.segment.with_prefix(term) {
-                let whole = word == &**term;
-                for (ordinal, count) in postings {
-                    if self.alive.contains(ordinal) && add(&mut hits, ordinal, count, whole) {
-                        df += 1;
-                    }
-                }
-            }
+            let mut hits = Vec::new();
+            let mut df = segment_hits(self.tiers.segment(), self.tiers.alive(), term, &mut hits);
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            for (&ordinal, words) in self.fresh.iter() {
+            for (&ordinal, words) in self.tiers.fresh().iter() {
                 for (word, count) in words.with_prefix(term) {
                     if add(&mut hits, ordinal, count, word == &**term) {
                         df += 1;
@@ -112,11 +106,28 @@ impl WordsSnapshot {
 
     /// BM25's `N`: the live notes with words.
     fn live_notes(&self) -> u32 {
-        let Ok(notes) = u32::try_from(self.alive.len() + self.fresh.len()) else {
+        let Ok(notes) = u32::try_from(self.tiers.live()) else {
             panic!("ordinals are u32, so the notes with words fit one");
         };
         notes
     }
+}
+
+/// Adds the hits of the alive notes whose segment words start with `term`; returns the notes new
+/// to `hits`, for `df`.
+// Its own frame keeps the loop's `hits` and `df` in registers; inlined, `lookup` spills them.
+#[inline(never)]
+fn segment_hits(segment: &Segment, alive: &Alive, term: &str, hits: &mut Vec<TermHit>) -> u32 {
+    let mut df = 0;
+    for (word, postings) in segment.with_prefix(term) {
+        let whole = word == term;
+        for (ordinal, count) in postings {
+            if alive.contains(ordinal) && add(hits, ordinal, count, whole) {
+                df += 1;
+            }
+        }
+    }
+    df
 }
 
 /// Adds a word's `count` to the note's hit; true when the note had none, to count it once in `df`.

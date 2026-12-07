@@ -47,11 +47,105 @@ fn an_item_the_plan_does_not_add_fails_the_items_alone() {
     assert_eq!(fails("- a", &unplanned), [1]);
 }
 
+/// An item written where an old fallback marker stood is the hunk's, not the fallback line's, so
+/// R2 does not let it open unnamed.
+#[test]
+fn an_item_a_hunk_writes_over_a_fallback_marker_needs_the_plan() {
+    let unplanned = candidate(vec![edit(6..6, "- b\n  ")], Plan::default());
+    assert!(fails("- a\n  - ", &unplanned).contains(&1));
+}
+
+/// A blank line after `r` ends the quote inside the item, so `z` leaves it: no gutter counts that
+/// quote, but the line's containers still change.
+#[test]
+fn a_line_that_leaves_a_quote_inside_its_item_fails_the_lines() {
+    let blank = candidate(vec![edit(17..17, "\n  ")], Plan::default());
+    assert_eq!(fails("- a\n\n  > q\n  > r\n  z", &blank), [3]);
+}
+
+/// A hunk past the text start leaves the line its head, which holds no leaf before the hunk: the
+/// result reads a paragraph there, so the kinds differ (J1 amendment 4).
+#[test]
+fn a_head_that_holds_no_leaf_fails_the_lines() {
+    let joined = candidate(vec![edit(3..4, "")], Plan::default());
+    assert_eq!(fails("- > a", &joined), [3]);
+}
+
+/// `q` enters a quote that opens at its own text start, inside its item.
+#[test]
+fn a_line_that_enters_a_quote_inside_its_item_fails_the_quotes_and_the_lines() {
+    let quoted = candidate(vec![edit(5..5, "> ")], Plan::default());
+    assert_eq!(fails("- a\n\n  q", &quoted), [2, 3]);
+}
+
+/// The inner quote's opener survives at a mapped offset, but nested one level shallower.
+#[test]
+fn a_quote_kept_one_level_shallower_fails_the_quotes() {
+    let outer_gone = candidate(vec![edit(0..2, "")], Plan::default());
+    assert!(fails("> > a", &outer_gone).contains(&2));
+}
+
+/// Condition 1 reads the list of an ordered item whose number a hunk writes: `3)` starts a list.
+#[test]
+fn a_rewritten_number_that_starts_a_list_fails_the_items() {
+    let restarted = Plan {
+        changed: [Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(5)),
+            place: None,
+            takes: None,
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(5..7, "3)")], restarted);
+    assert!(fails("1. a\n2. b", &rewrite).contains(&1));
+}
+
+/// An item the result reads as a fallback, under a paragraph it cannot interrupt, may not open
+/// (R2).
+#[test]
+fn a_kept_item_the_result_reads_as_a_fallback_passes_the_items() {
+    let joined = candidate(vec![edit(2..3, "")], Plan::default());
+    assert!(!fails("p\n\n- ", &joined).contains(&1));
+}
+
+/// An empty item the plan removes and the hunks keep is no fallback the result may open.
+#[test]
+fn a_removed_empty_item_the_hunks_keep_fails_the_items() {
+    let removed = Plan {
+        removed: [Removed {
+            item: 1,
+            heir: None,
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let kept = candidate(vec![edit(2..3, "b")], removed);
+    assert_eq!(fails("- a\n- ", &kept), [1]);
+}
+
 /// L1's regression: the split leaves `9. a` under a paragraph it cannot interrupt.
 #[test]
 fn a_split_that_turns_an_item_into_text_fails_the_items() {
     let split = candidate(vec![edit(8..8, "\n    ")], Plan::default());
     assert!(fails("10. a\n\t# h\n\t9. a", &split).contains(&1));
+}
+
+/// `⌫` on the empty marker line hands `c` to `a`, whose paragraph then runs on below the hunk's
+/// line: condition 4 starts past the removed item's lines, which condition 3 reads.
+#[test]
+fn a_leaf_the_result_joins_past_the_last_hunks_line_passes_the_boundaries() {
+    let removed = Plan {
+        removed: [Removed {
+            item: 1,
+            heir: Some(Who::Old(0)),
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let gone = candidate(vec![edit(3..6, "")], removed);
+    assert_eq!(fails("- a\n- \n  c\n\n  d", &gone), Vec::<u8>::new());
 }
 
 /// The two quotes join: the second's opener no longer opens one.
@@ -65,10 +159,11 @@ fn a_lost_quote_fails_the_quotes_alone() {
 #[test]
 fn a_line_that_changes_its_leaf_kind_fails_the_lines_alone() {
     let removed = Plan {
-        removed: vec![Removed {
+        removed: [Removed {
             item: 0,
             heir: None,
-        }],
+        }]
+        .into(),
         ..Plan::default()
     };
     let backspace = candidate(vec![edit(5..7, "")], removed);
@@ -93,28 +188,33 @@ fn a_line_that_changes_its_holder_fails_the_lines_alone() {
     assert_eq!(fails("- a\nb", &unprefixed), [3]);
 }
 
-/// The plan's lookups binary-search its removals and changes, so each must be sorted by item, an
-/// item once.
+/// The plan's lookups binary-search its removals and changes, so the order a plan names them in
+/// gives the same verdict.
 #[test]
-#[should_panic(expected = "sorted")]
-fn a_plan_whose_removals_are_out_of_order_is_a_caller_bug() {
-    let removed = [1, 0].map(|item| Removed { item, heir: None }).into();
-    let plan = Plan {
-        removed,
-        ..Plan::default()
+fn a_plan_names_its_removals_in_any_order() {
+    let removing = |order: [usize; 2]| {
+        let removed = order.map(|item| Removed { item, heir: None }).into();
+        let plan = Plan {
+            removed,
+            ..Plan::default()
+        };
+        fails("- a\n- b", &candidate(vec![edit(0..7, "")], plan))
     };
-    fails("- a\n- b", &candidate(vec![edit(0..7, "")], plan));
+    assert_eq!(removing([1, 0]), Vec::<u8>::new());
+    assert_eq!(removing([0, 1]), Vec::<u8>::new());
 }
 
+/// The check is a `debug_assert!`, so a release build has nothing to panic.
+#[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "sorted")]
+#[should_panic(expected = "an item named twice")]
 fn a_plan_that_changes_one_item_twice_is_a_caller_bug() {
     let place = Place {
         parent: None,
         previous: None,
     };
     let plan = Plan {
-        changed: vec![Changed::placed(0, place), Changed::placed(0, place)],
+        changed: [Changed::placed(0, place), Changed::placed(0, place)].into(),
         ..Plan::default()
     };
     fails("- a\n- b", &candidate(Vec::new(), plan));
@@ -135,11 +235,12 @@ fn one_item(marker: usize) -> Plan {
     }
 }
 
-/// The quote keeps its opener's offset but moves into the item: no leading `>` nests it now.
+/// The added item wraps the quote: one quote still holds `a`'s text, so condition 2 holds; the
+/// order of the containers is no condition's, and `a`'s holder is the item the plan adds.
 #[test]
-fn a_quote_that_loses_its_nesting_fails_the_quotes_and_its_lines() {
+fn a_quote_an_added_item_wraps_keeps_its_nesting() {
     let wrapped = candidate(vec![edit(0..0, "- ")], one_item(0));
-    assert_eq!(fails("> a", &wrapped), [2, 3]);
+    assert_eq!(fails("> a", &wrapped), Vec::<u8>::new());
 }
 
 #[test]
@@ -153,11 +254,19 @@ fn a_line_whose_text_start_a_hunk_replaces_is_no_kept_line() {
 fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
     let text = "- p\n  - \n\npara\n- [a]: /u";
     let markdown = parse(text);
-    let mut plan = plans::outdented_fallback(doc(text, &markdown), 0, 4, ByteOffset::new(4));
-    plan.removed.push(Removed {
-        item: 1,
-        heir: None,
-    });
+    let plan = Plan {
+        removed: [Removed {
+            item: 1,
+            heir: None,
+        }]
+        .into(),
+        added: vec![plans::outdented_fallback(
+            doc(text, &markdown),
+            0,
+            ByteOffset::new(4),
+        )],
+        ..Plan::default()
+    };
     let hunks = vec![edit(4..6, ""), edit(15..17, "")];
     assert_eq!(failed(doc(text, &markdown), &candidate(hunks, plan)), [3]);
 }
@@ -166,7 +275,7 @@ fn an_exempt_leaf_exempts_no_line_of_another_leaf() {
 #[test]
 fn a_removed_marker_lines_text_goes_to_its_first_items_heir() {
     let plan = |outer, inner| Plan {
-        removed: vec![
+        removed: [
             Removed {
                 item: 1,
                 heir: outer,
@@ -175,7 +284,8 @@ fn a_removed_marker_lines_text_goes_to_its_first_items_heir() {
                 item: 2,
                 heir: inner,
             },
-        ],
+        ]
+        .into(),
         ..Plan::default()
     };
     let text = "- x\n- - a";
@@ -216,12 +326,12 @@ fn a_rewritten_marker_holds_at_the_offset_its_plan_gives() {
         previous: Some(Who::Old(1)),
     };
     let planned = Plan {
-        changed: vec![rewritten(2, 12, place)],
+        changed: [rewritten(2, 12, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), planned)), Vec::<u8>::new());
     let unplanned = Plan {
-        changed: vec![Changed::placed(2, place)],
+        changed: [Changed::placed(2, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), unplanned)), [1]);
@@ -236,12 +346,12 @@ fn a_renumbering_that_grows_a_digit_needs_its_marker_in_the_plan() {
         previous: Some(Who::Old(0)),
     };
     let planned = Plan {
-        changed: vec![rewritten(1, 5, place)],
+        changed: [rewritten(1, 5, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), planned)), Vec::<u8>::new());
     let unplanned = Plan {
-        changed: vec![Changed::placed(1, place)],
+        changed: [Changed::placed(1, place)].into(),
         ..Plan::default()
     };
     assert_eq!(fails(text, &candidate(hunks(), unplanned)), [1]);
@@ -252,11 +362,58 @@ fn a_renumbering_that_grows_a_digit_needs_its_marker_in_the_plan() {
 fn an_item_that_leaves_the_transient_reading_holds() {
     let text = "- p\n  - ";
     let markdown = parse(text);
-    let plan = plans::outdented_fallback(doc(text, &markdown), 0, 4, ByteOffset::new(4));
+    let plan = Plan {
+        added: vec![plans::outdented_fallback(
+            doc(text, &markdown),
+            0,
+            ByteOffset::new(4),
+        )],
+        ..Plan::default()
+    };
     let outdent = candidate(vec![edit(4..6, "")], plan);
     assert_eq!(failed(doc(text, &markdown), &outdent), Vec::<u8>::new());
     let enter = continue_list(text, &markdown, ByteOffset::new(8));
     assert_eq!(enter.map(|edit| edit.hunks), Some(vec![edit(4..6, "")]));
+}
+
+/// `⇥` on `- p\n- |`: the item reads as no item and `p` as a heading until text arrives, so its
+/// line holds only with the transient mark, which hands it to the item's new parent (D8).
+#[test]
+fn an_item_that_enters_the_transient_reading_holds_when_marked() {
+    let text = "- p\n- ";
+    let hunks = || vec![edit(4..4, "  ")];
+    let place = Place {
+        parent: Some(Who::Old(0)),
+        previous: None,
+    };
+    let marked = Plan {
+        changed: [Changed::placed(1, place)].into(),
+        transient: [1].into(),
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
+    let unmarked = Plan {
+        changed: [Changed::placed(1, place)].into(),
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), unmarked)), [3]);
+}
+
+/// A transient item that reads as no item hands its children to its planned parent (D8).
+#[test]
+fn a_transient_item_read_as_no_item_hands_its_children_to_its_planned_parent() {
+    let text = "1. a\n1. \n   - b";
+    let hunks = || vec![edit(5..5, "   "), edit(12..12, "   ")];
+    let place = Place {
+        parent: Some(Who::Old(0)),
+        previous: None,
+    };
+    let marked = Plan {
+        changed: [Changed::placed(1, place)].into(),
+        transient: [1].into(),
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
 }
 
 /// The copies `↩` at `caret` parses.
@@ -285,4 +442,112 @@ fn the_judge_parses_no_more_than_its_bound() {
     COPIES.set(0);
     assert!(first_holding(doc(text, &markdown), failing).is_none());
     assert_eq!(COPIES.get(), PARSES);
+}
+
+/// An empty marker line, an item's or a fallback's, keeps the quotes that hold it: it leaves none
+/// below the line above, though it has no text to keep.
+#[test]
+fn an_empty_marker_line_that_leaves_a_quote_fails_the_lines() {
+    for (text, range) in [
+        ("> - a\n> - ", 6..8),
+        ("> p\n> * ", 4..6),
+        ("> > p\n> > * ", 8..10),
+        ("> a\n>\n> - ", 6..8),
+    ] {
+        let unquoted = candidate(vec![edit(range.clone(), "")], Plan::default());
+        assert!(
+            fails(text, &unquoted).contains(&3),
+            "{text:?} with {range:?}"
+        );
+    }
+    // A marker inside an inner quote is no fallback item (D8), so the item opened there is unnamed.
+    let unquoted = candidate(vec![edit(12..14, "")], Plan::default());
+    assert_eq!(fails("- a\n\n  > p\n  > * ", &unquoted), [1]);
+}
+
+/// `2. b` joins `a`'s paragraph once the blank line goes: an expected item the result lacks, with no
+/// fallback on its line, fails the items.
+#[test]
+fn an_expected_item_the_result_lacks_fails_the_items() {
+    let joined = candidate(vec![edit(3..4, "")], Plan::default());
+    assert_eq!(fails("- a\n\n  2. b\n- c", &joined), [1, 4]);
+}
+
+/// R1: a bullet whose marker a hunk writes may leave its list; `* b` starts one.
+#[test]
+fn a_rewritten_bullet_that_starts_a_list_passes_the_items() {
+    let restarted = Plan {
+        changed: [Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..5, "*")], restarted);
+    assert!(!fails("- a\n- b", &rewrite).contains(&1));
+}
+
+/// An empty marker line stays at its marker: the line a hunk appends at its end is another.
+#[test]
+fn a_line_appended_below_an_empty_marker_line_leaves_it_in_place() {
+    let appended = candidate(vec![edit(1..1, "\nb")], Plan::default());
+    assert_eq!(fails("-", &appended), []);
+}
+
+/// R1 reads the list of an item whose marker a hunk writes as a number: `1.` over a bullet starts a
+/// list.
+#[test]
+fn a_number_written_over_a_bullet_that_starts_a_list_fails_the_items() {
+    let numbered = Plan {
+        changed: [Changed {
+            item: 1,
+            marker: Some(ByteOffset::new(4)),
+            place: None,
+            takes: None,
+        }]
+        .into(),
+        ..Plan::default()
+    };
+    let rewrite = candidate(vec![edit(4..5, "1.")], numbered);
+    assert!(fails("- a\n- b", &rewrite).contains(&1));
+}
+
+/// Condition 4 starts past a transient item's lines: read as no item, as `⇧⇥` leaves it under the
+/// outdented item's paragraph, it hands them to its planned parent, which condition 3 reads (D8).
+#[test]
+fn condition_4_starts_past_a_transient_items_lines() {
+    let text = "- p\n  - a\n  9. \n     a";
+    let hunks = || vec![edit(4..6, ""), edit(12..14, "1.")];
+    let changed = || {
+        let outdented = Place {
+            parent: None,
+            previous: Some(Who::Old(0)),
+        };
+        let under = Place {
+            parent: Some(Who::Old(1)),
+            previous: None,
+        };
+        [
+            Changed {
+                takes: Some(Who::Old(0)),
+                ..Changed::placed(1, outdented)
+            },
+            rewritten(2, 10, under),
+        ]
+        .into()
+    };
+    let marked = Plan {
+        changed: changed(),
+        transient: [2].into(),
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), marked)), Vec::<u8>::new());
+    let unmarked = Plan {
+        changed: changed(),
+        ..Plan::default()
+    };
+    assert_eq!(fails(text, &candidate(hunks(), unmarked)), [3, 4]);
 }

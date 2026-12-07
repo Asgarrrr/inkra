@@ -38,25 +38,6 @@ pub(crate) fn follows_system(cx: &App) -> bool {
         .is_none_or(|global| global.follows_system)
 }
 
-/// Whether a code block wraps at the column rather than scrolling; `settings.json` sets it.
-struct CodeBlockWrap(bool);
-
-impl Global for CodeBlockWrap {}
-
-/// Off unless set, so a test needs no setup.
-pub(crate) fn code_block_wrap(cx: &App) -> bool {
-    cx.try_global::<CodeBlockWrap>().is_some_and(|wrap| wrap.0)
-}
-
-/// Redraws every window, and only on a change: the layouts shape differently.
-pub(crate) fn set_code_block_wrap(wrap: bool, cx: &mut App) {
-    if code_block_wrap(cx) == wrap {
-        return;
-    }
-    cx.set_global(CodeBlockWrap(wrap));
-    cx.refresh_windows();
-}
-
 /// Redraws every window; an equal theme keeps the current pointer, so its layouts stay cached.
 fn set(theme: Arc<Theme>, follows_system: bool, cx: &mut App) {
     let same = **current(cx) == *theme;
@@ -151,6 +132,12 @@ pub(crate) const BODY_COLUMN_CHARS: f32 = 70.;
 /// What a narrow pane keeps on each side of the text (live-preview spec, D13).
 pub(crate) const EDITOR_MARGIN_MIN: Pixels = px(16.);
 
+/// The editor's room around its text: beside it on the `div`, above and below it in the scroll.
+pub(crate) const EDITOR_PADDING: Pixels = px(EDITOR_PADDING_F32);
+
+/// `EDITOR_PADDING` for a `const` that negates it: `Neg` on `Pixels` is not `const`.
+pub(crate) const EDITOR_PADDING_F32: f32 = 16.;
+
 /// Ships with macOS, the only platform today; a second platform makes this per-platform.
 pub(crate) const CODE_FONT_FAMILY: &str = "Menlo";
 
@@ -177,7 +164,7 @@ pub(crate) const CODE_BLOCK_BAR_INSET: Pixels = px(1.);
 
 pub(crate) const CODE_BLOCK_BAR_RADIUS: Pixels = px(1.5);
 
-/// Chrome: the sidebar today, a status line or tab bar later. Stated, not
+/// Chrome text: rows, tabs, headers, labels and banners. Stated, not
 /// inherited — gpui's default line box (`phi()` on 16px) is taller than a 22px row.
 pub(crate) const UI_TEXT_SIZE: Pixels = px(14.);
 /// One line of chrome text, and therefore exactly one picker or backlink row: a
@@ -217,15 +204,16 @@ pub(crate) const TREE_TOP_GAP: Pixels = px(4.);
 /// One level of the tree.
 pub(crate) const INDENT_STEP: Pixels = px(12.);
 
-/// The line between two groups of a picker's rows.
+/// Every chrome hairline: under a strip or a header, around the active tab, beside a dock, between groups.
 pub(crate) const RULE_WIDTH: Pixels = px(1.);
 
-/// The mock's backlinks header (D4).
+/// Every pane's header row (`PanelHeader`).
 pub(crate) const PANEL_HEADER_HEIGHT: Pixels = px(34.);
 
-pub(crate) const HEADER_COUNT_TEXT_SIZE: Pixels = px(11.5);
+/// Small chrome text (`LabelSize::Small`): a header's count, a tooltip.
+pub(crate) const SMALL_TEXT_SIZE: Pixels = px(11.5);
 
-pub(crate) const HEADER_COUNT_LINE_HEIGHT: Pixels = px(16.);
+pub(crate) const SMALL_LINE_HEIGHT: Pixels = px(16.);
 
 /// The reference's title row.
 pub(crate) const TITLE_BAR_HEIGHT: Pixels = px(40.);

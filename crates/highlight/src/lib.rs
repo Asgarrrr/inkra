@@ -6,7 +6,7 @@ use inkra_text::ByteOffset;
 
 pub use backlog::{Backlog, TASK_BYTES, backlog, lex_backlog, lex_pending};
 pub use batch::{BLOCK_LIMIT, Batch, BlockChunk, batch, block_marks};
-pub use open::{OPEN_PARSE_LIMIT, open_chunks};
+pub use open::open_chunks;
 pub use plan::MAIN_THREAD_BUDGET;
 use state::LineState;
 
@@ -99,21 +99,6 @@ pub fn highlight<'a>(
     lines.fold(LineState::default(), |state, (start, line)| {
         lex(state, line, start, out)
     });
-}
-
-/// A code block's tokens over its content `lines`, in the language of its info word at `info` in
-/// `text`; none without a word or for an unknown one.
-#[must_use]
-pub(crate) fn block_tokens<'a>(
-    text: &str,
-    info: Option<Range<ByteOffset>>,
-    lines: impl Iterator<Item = (ByteOffset, &'a str)>,
-) -> Vec<(Range<ByteOffset>, TokenClass)> {
-    let mut tokens = Vec::new();
-    if let Some(language) = info_language(text, info) {
-        highlight(language, lines, &mut tokens);
-    }
-    tokens
 }
 
 /// The language of the info word at `info` in `text`; `None` without a word or for an unknown one.

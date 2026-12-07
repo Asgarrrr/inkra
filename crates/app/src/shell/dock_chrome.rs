@@ -13,7 +13,8 @@ use super::drop_marker;
 use super::group::selector;
 use super::members::Slot;
 use super::{AppShell, LEFT_DOCK_WIDTH, RIGHT_DOCK_WIDTH};
-use crate::pane::{PaneDecl, PaneHeader};
+use crate::feature::Registry;
+use crate::pane::{HeaderButton, PaneDecl, PaneHeader};
 use crate::theme;
 use crate::ui::{IconButton, IconName, PanelHeader, Tooltip, h_flex, keep_focus, lower_header};
 
@@ -56,23 +57,13 @@ fn side_column(selector: &'static str, width: Pixels) -> Div {
 }
 
 impl AppShell {
-    /// With no vault nothing draws a dock, whatever the layout holds.
-    pub(super) fn is_dock_drawn(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.is_drawn(side)
-    }
-
-    /// No vault or an empty dock: there is no dock to toggle (rule 3).
-    pub(super) fn has_dock_toggle(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.dock(side).is_some()
-    }
-
-    /// `None` with no vault or an undrawn dock. A hidden view keeps its entity, so it comes back as it was left.
+    /// `None` for an undrawn dock. A hidden view keeps its entity, so it comes back as it was left.
     pub(super) fn render_dock(
         &self,
         side: Side,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_dock_drawn(side) {
+        if !self.layout.is_drawn(side) {
             return None;
         }
         let root = self.layout.dock(side)?;
@@ -122,19 +113,18 @@ impl AppShell {
         let body = self.group_body(
             group,
             selector(format_args!("dock-{}-drop-overlay", name(side)), k),
-            view.and_then(|view| self.render_view_body(view)),
+            view.map(|view| self.render_view_body(view)),
             cx,
         );
         Self::group_column(base, (slot, path), k, header, rows, body, cx)
     }
 
-    /// What `view` draws under its header: an empty body until its feature registers it; `None` with no vault.
-    pub(super) fn render_view_body(&self, view: ViewId) -> Option<AnyElement> {
-        let panes = self.panes.as_ref()?;
-        Some(match panes.entries.get(&view) {
-            Some(entry) => entry.view().into_any_element(),
-            None => div().into_any_element(),
-        })
+    /// What `view` draws under its header: an empty body until its feature registers it.
+    pub(super) fn render_view_body(&self, view: ViewId) -> AnyElement {
+        self.pane_entry(view).map_or_else(
+            || div().into_any_element(),
+            |entry| entry.view().into_any_element(),
+        )
     }
 
     /// The view's own first row. A press keeps the focus, as every header's does.
@@ -145,25 +135,37 @@ impl AppShell {
             .map_or(PaneHeader::Title { count: None }, |entry| entry.header(cx));
         let (header, own) = match header {
             PaneHeader::Title { count } => (
-                PanelHeader::new(decl.header_id, decl.title).when_some(count, PanelHeader::count),
+                PanelHeader::new(view.name(), decl.title).when_some(count, PanelHeader::count),
                 &[][..],
             ),
-            PaneHeader::Buttons(buttons) => (PanelHeader::bar(decl.header_id), buttons),
+            PaneHeader::Buttons(buttons) => (PanelHeader::bar(view.name()), buttons),
         };
         let contributed = self
-            .features
-            .enabled()
-            .flat_map(|manifest| manifest.buttons)
-            .filter(|contributed| contributed.pane == view)
-            .map(|contributed| &contributed.button);
+            .features()
+            .into_iter()
+            .flat_map(Registry::enabled)
+            .flat_map(|(_, manifest)| manifest.commands)
+            .flat_map(|decl| {
+                let buttons = decl
+                    .buttons()
+                    .iter()
+                    .filter(move |button| button.pane == view);
+                buttons.map(|button| HeaderButton {
+                    id: button.id,
+                    icon: button.icon,
+                    tooltip: button.tooltip,
+                    action: decl.action(),
+                })
+            });
         let header = own
             .iter()
+            .copied()
             .chain(contributed)
             .fold(header, |header, button| {
                 let action = button.action;
                 header.child(
                     IconButton::new(button.id, button.icon, button.tooltip)
-                        .on_click(move |_, window, cx| window.dispatch_action(action(), cx)),
+                        .on_click(move |_, window, cx| window.dispatch_action(action.build(), cx)),
                 )
             });
         Some(
@@ -181,7 +183,7 @@ impl AppShell {
         k: usize,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_dock_drawn(side) {
+        if !self.layout.is_drawn(side) {
             return None;
         }
         let active = self.group(group).shown.view();
@@ -214,7 +216,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (view, colors) = (decl.id, theme::current(cx).colors);
-        IconButton::new(decl.icon_id, decl.icon, decl.title)
+        let name = view.name();
+        // Unique as an element id: a view sits in exactly one tab.
+        IconButton::new(name, decl.icon, decl.title)
+            .debug_selector(move || format!("dock-icon-{name}"))
             .toggled(active)
             .tooltip(Tooltip::text(decl.title))
             .on_mouse_down(MouseButton::Right, Self::open_menu_on_press(view, cx))

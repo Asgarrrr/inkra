@@ -1,63 +1,62 @@
-//! Condition 3: every kept line keeps its leaf kind, its quote depth and its intended holder; the
-//! D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec, D10). A line a
-//! hunk splits past its text start keeps its head, so the head is checked as a kept line (J1
-//! amendment 4).
+//! Condition 3: every kept line keeps its leaf kind, the quotes that hold it and its intended
+//! holder; the D8 exemption reads a leaf a fallback line ends as a paragraph (list editing spec,
+//! D10). A line a hunk splits past its text start keeps its head, so the head is checked as a kept
+//! line (J1 amendment 4).
 
 use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
 use super::cursors::{Below, Leaves};
-use super::{Check, Map, Who};
-use crate::list_edit::{Doc, Line, blanks};
+use super::items::Assignment;
+use super::{Check, Map, Plan, Who};
+use crate::list_edit::{Doc, Empty, Line};
 use crate::spans::{line_end, line_ranges, line_start};
 use crate::{Gutter, Item, Leaf, LeafKind};
 
 impl Check<'_> {
-    pub(super) fn lines(&self) -> bool {
+    /// Condition 3, reading each result item's item in the plan as condition 1 assigned it.
+    pub(super) fn lines(&self, assignment: &Assignment) -> bool {
         let (old, new) = (self.old, self.new);
         let window = &self.window;
         let mut map = Map::new(self.hunks);
-        let mut hunks = self.hunks.iter().peekable();
         let mut old_leaves = Leaves::new(old, window.old.start);
         let mut new_leaves = Leaves::new(new, window.new.start);
         let (mut old_lines, mut new_lines) = (
             Walk::new(old, window.old.start),
             Walk::new(new, window.new.start),
         );
-        let takers = self.takers();
         let (mut old_transient, mut new_transient) = (Transient::default(), Transient::default());
         let lines = line_ranges(old.text, window.old.start);
         for range in lines.take_while(|range| range.start < window.old.end) {
             let (line, was_before) = old_lines.line(range);
-            let start = text_start(&line);
-            // A blank line or an empty marker line has no text to keep.
-            if start == line.range.end {
+            // A blank line holds nothing a parse keeps (D1).
+            if line.is_blank() {
                 continue;
             }
-            while hunks
-                .next_if(|hunk| hunk.range.end.get() <= start)
-                .is_some()
-            {}
-            if replaces(hunks.peek().copied(), start) {
+            let start = anchor(&line);
+            if map.replaces(start) {
                 continue;
             }
             let to = map.at(start);
             let moved = line_start(new.text, to);
             let (moved, is_before) = new_lines.line(moved..line_end(new.text, moved));
-            let head = hunks
-                .peek()
+            let head = map
+                .ahead(start)
                 .map_or(line.range.end, |hunk| hunk.range.start.get());
             let head = head.min(line.range.end);
             let (was, is) = (
                 old_leaves.at(start, head),
                 new_leaves.at(to, moved.range.end),
             );
-            let kept = depth(&line) == depth(&moved)
-                && self.holder_kept((&line, was_before), (&moved, is_before), &takers)
-                && old_transient.kind(old, was) == new_transient.kind(new, is);
-            // A fallback line is an empty marker line, skipped where the result reads one too (D8).
-            if !(kept || empty_marker(&line, was_before) && empty_marker(&moved, is_before)) {
+            // A fallback line is an empty marker line, whose leaf kind is exempt where the result
+            // reads one too (D8).
+            let kind = old_transient.kind(old, was) == new_transient.kind(new, is)
+                || empty_marker(&line, was_before) && empty_marker(&moved, is_before);
+            let kept = quotes(&line) == quotes(&moved)
+                && self.holder_kept(assignment, (&line, was_before), (&moved, is_before))
+                && kind;
+            if !kept {
                 return false;
             }
         }
@@ -69,27 +68,73 @@ impl Check<'_> {
     /// parent condition 1 checks.
     fn holder_kept(
         &self,
+        assignment: &Assignment,
         (line, was_before): (&Line<'_>, usize),
         (moved, is_before): (&Line<'_>, usize),
-        takers: &[Taker],
     ) -> bool {
         if opener(moved, is_before).is_some() {
             return true;
         }
-        // The lines of a removed item's marker line go where its other lines go.
-        let old = opener(line, was_before)
-            .or_else(|| line.holder_from(was_before.checked_sub(1)))
-            .map(Who::Old);
         let holder = moved
             .holder_from(is_before.checked_sub(1))
-            .map(|at| self.who(at));
-        holder == self.intended(old, moved.range.start, takers)
+            .map(|at| assignment.who(at));
+        let start = moved.range.start;
+        let old = self.chain_holder(line, was_before);
+        holder == self.past_transient(assignment, self.intended(old, start), start)
+    }
+
+    /// The gutter item meant to hold `line`, `before` items opening above it. Its old chain, the
+    /// items that hold it or open on it and the quotes between them, outermost first, is read with
+    /// each removed item replaced by its heir, or dropped when it has none. An item is in the
+    /// gutter while no quote stands below a kept item above it (D1, D5).
+    fn chain_holder(&self, line: &Line<'_>, before: usize) -> Option<Who> {
+        let old = self.old.markdown;
+        let items = &old.structure.items;
+        let start = line.range.start;
+        // The lines of a removed item's marker line go where its other lines go.
+        let innermost = opener(line, before).or_else(|| {
+            let mut at = before.checked_sub(1)?;
+            while items[at].end.get() <= start {
+                at = items[at].parent()?;
+            }
+            Some(at)
+        })?;
+        let marker = items[innermost].marker;
+        let mut chain: Vec<usize> =
+            std::iter::successors(Some(innermost), |&at| items[at].parent()).collect();
+        chain.reverse();
+        let mut quotes = (old.structure.quotes.iter())
+            .filter(|quote| quote.contains(&marker))
+            .peekable();
+        let (mut gutter, mut kept, mut deepest) = (true, false, None);
+        for at in chain {
+            let item_marker = items[at].marker;
+            while quotes
+                .next_if(|quote| quote.contains(&item_marker))
+                .is_some()
+            {
+                gutter &= !kept;
+            }
+            let mut who = Some(Who::Old(at));
+            while let Some(Who::Old(removed)) = who
+                && let Some(removal) = self.plan.removal(removed)
+            {
+                who = removal.heir;
+            }
+            if let Some(who) = who {
+                kept = true;
+                if gutter {
+                    deepest = Some(who);
+                }
+            }
+        }
+        deepest
     }
 
     /// The holder the plan means for a line starting at `start` in the result, once held by
     /// `old`: past each removed item to its heir, then to the lowest item that takes it above the
     /// line.
-    fn intended(&self, old: Option<Who>, start: usize, takers: &[Taker]) -> Option<Who> {
+    pub(super) fn intended(&self, old: Option<Who>, start: usize) -> Option<Who> {
         let mut holder = old;
         while let Some(Who::Old(at)) = holder
             && let Some(removed) = self.plan.removal(at)
@@ -97,45 +142,41 @@ impl Check<'_> {
             holder = removed.heir;
         }
         let holder = holder?;
-        let taker = takers
+        let taker = self
+            .takers
             .iter()
             .filter(|taker| taker.takes == holder && taker.marker < start)
             .max_by_key(|taker| taker.marker);
         Some(taker.map_or(holder, |taker| taker.who))
     }
+}
 
-    /// The items that take another's lines, with their markers in the result.
-    fn takers(&self) -> Vec<Taker> {
-        let mut map = Map::new(self.hunks);
-        let items = &self.old.markdown.structure.items;
-        let changed = self.plan.changed.iter().filter_map(|changed| {
-            let marker = changed
-                .marker
-                .map_or_else(|| map.at(items[changed.item].marker.get()), ByteOffset::get);
-            Some(Taker {
-                marker,
-                who: Who::Old(changed.item),
-                takes: changed.takes?,
-            })
-        });
-        let added = self
-            .plan
-            .added
-            .iter()
-            .enumerate()
-            .filter_map(|(at, added)| {
-                Some(Taker {
-                    marker: added.marker.get(),
-                    who: Who::New(at),
-                    takes: added.takes?,
-                })
-            });
-        changed.chain(added).collect()
-    }
+/// The items `plan` has take another's lines, with their markers in the result.
+pub(super) fn takers(old: Doc<'_>, hunks: &[Hunk], plan: &Plan) -> Vec<Taker> {
+    let mut map = Map::new(hunks);
+    let items = &old.markdown.structure.items;
+    let changed = plan.changed.iter().filter_map(|changed| {
+        let marker = changed
+            .marker
+            .map_or_else(|| map.at(items[changed.item].marker.get()), ByteOffset::get);
+        Some(Taker {
+            marker,
+            who: Who::Old(changed.item),
+            takes: changed.takes?,
+        })
+    });
+    let added = plan.added.iter().enumerate().filter_map(|(at, added)| {
+        Some(Taker {
+            marker: added.marker.get(),
+            who: Who::New(at),
+            takes: added.takes?,
+        })
+    });
+    changed.chain(added).collect()
 }
 
 /// An item that takes `takes`'s lines below its marker.
-struct Taker {
+pub(super) struct Taker {
     marker: usize,
     who: Who,
     takes: Who,
@@ -166,7 +207,7 @@ impl Transient {
         let last = line_start(doc.text, range.end);
         let items = &doc.markdown.structure.items;
         let before = items.partition_point(|item| item.marker.get() < last);
-        let kind = if reads_fallback(&doc.line(last..line_end(doc.text, last)), before) {
+        let kind = if fallback(&doc.line(last..line_end(doc.text, last)), before).is_some() {
             LeafKind::Paragraph
         } else {
             leaf.kind
@@ -176,19 +217,21 @@ impl Transient {
     }
 }
 
-/// Whether `hunk`, the first that ends past a line's text start `start`, replaces it.
-fn replaces(hunk: Option<&Hunk>, start: usize) -> bool {
-    hunk.is_some_and(|hunk| hunk.range.start.get() <= start)
+/// The byte that places a non-blank line in the result: its typed start, or on an empty marker line
+/// its last container byte, a marker or an inner `>`.
+fn anchor(line: &Line<'_>) -> usize {
+    let start = line.typed_start();
+    if start < line.range.end {
+        return start;
+    }
+    let head = &line.doc.text[line.range.start..start];
+    line.range.start + head.trim_end_matches([' ', '\t']).len() - 1
 }
 
-/// The first byte of a line's text, past its quote part, its item part and its blanks.
-fn text_start(line: &Line<'_>) -> usize {
-    let start = line.text_start();
-    start + blanks(&line.doc.text[start..line.range.end])
-}
-
-fn depth(line: &Line<'_>) -> usize {
-    line.gutter.map_or(0, |gutter| gutter.depth)
+/// How many quotes hold `line`'s text: those its gutter counts, and those inside its innermost
+/// item, the one its own text opens included.
+pub(super) fn quotes(line: &Line<'_>) -> usize {
+    line.gutter.map_or(0, |gutter| gutter.depth) + line.text_quotes()
 }
 
 /// The first item whose marker lies on `line`, `before` items opening above it.
@@ -201,15 +244,18 @@ fn opener(line: &Line<'_>, before: usize) -> Option<usize> {
 }
 
 /// Whether `line`, `before` items opening above it, is an empty marker line: no text past its
-/// text start, or a fallback item.
+/// typed start, or a fallback item.
 fn empty_marker(line: &Line<'_>, before: usize) -> bool {
-    text_start(line) == line.range.end || reads_fallback(line, before)
+    line.typed_start() == line.range.end || fallback(line, before).is_some()
 }
 
-/// Whether the fallback reads an empty item on `line`, `before` items opening above it, where no
-/// item opens.
-fn reads_fallback(line: &Line<'_>, before: usize) -> bool {
-    !line.is_blank() && opener(line, before).is_none() && line.empty_fallback().is_some()
+/// The empty item the fallback reads on `line`, `before` items opening above it, where no item
+/// opens.
+pub(super) fn fallback(line: &Line<'_>, before: usize) -> Option<Empty> {
+    if line.is_blank() || opener(line, before).is_some() {
+        return None;
+    }
+    line.empty_fallback()
 }
 
 /// The leaf that holds `at`.
@@ -242,11 +288,6 @@ impl<'a> Walk<'a> {
             .gutters
             .first_from(start)
             .filter(|gutter| gutter.range.start.get() == start);
-        let line = Line {
-            doc: self.doc,
-            range,
-            gutter,
-        };
-        (line, self.items.at(start))
+        (Line::new(self.doc, range, gutter), self.items.at(start))
     }
 }

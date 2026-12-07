@@ -11,7 +11,7 @@ use crate::feature::{FeatureId, Manifest};
 use crate::index::{IndexSync, IndexWatch, NotesChanged};
 use crate::one_line::one_line;
 use crate::open::FileActivated;
-use crate::pane::{Pane, PaneDecl, PaneHeader, boxed};
+use crate::pane::{Pane, PaneDecl, PaneHeader, UnitAction};
 use crate::row_text::LitText;
 use crate::shell::Activation;
 use crate::ui::IconName;
@@ -29,7 +29,7 @@ mod tests;
 
 use job::{Job, READ_SOURCES, Wanted};
 
-actions!(docks, [MoveBacklinksToOtherDock]);
+actions!(backlinks, [MoveBacklinksToOtherDock]);
 
 pub(crate) const BACKLINKS: ViewId = ViewId::new("backlinks");
 
@@ -37,40 +37,40 @@ pub(crate) static BACKLINKS_PANE: PaneDecl = PaneDecl {
     id: BACKLINKS,
     title: "Backlinks",
     icon: IconName::Link,
-    icon_id: "dock-icon-backlinks",
-    header_id: "panel-header-backlinks",
     side: Side::Right,
-    move_action: boxed::<MoveBacklinksToOtherDock>,
+    move_action: UnitAction::of::<MoveBacklinksToOtherDock>(),
 };
 
+const FEATURE: FeatureId = FeatureId::new("backlinks");
+
 pub(crate) static MANIFEST: Manifest = Manifest {
-    id: FeatureId::new("backlinks"),
+    id: FEATURE,
     default_on: true,
     after_first_frame: false,
     commands: &[],
     panes: &[&BACKLINKS_PANE],
-    buttons: &[],
     layers: &[],
     activate,
 };
 
 /// Activated once its pane shows, so `shown()` is read late and `NoteShown` keeps it current.
 fn activate(fcx: &mut Activation) {
-    let (Some(index), Some(vault)) = (fcx.index(), fcx.vault()) else {
-        return;
-    };
-    let panel = fcx.new(|cx| BacklinksPanel::new(index, vault, cx));
+    let (index, vault) = (fcx.index(), fcx.vault());
+    let shown = fcx.shown();
+    let panel = fcx.new(|cx| {
+        let mut panel = BacklinksPanel::new(index, vault, cx);
+        panel.set_file(shown, cx);
+        panel
+    });
     // A note linking to itself lists itself.
     fcx.subscribe(&panel, |event: &FileActivated, fcx| {
         fcx.open(event.file, None, event.open);
     });
-    let shown = fcx.shown();
-    fcx.update(&panel, |panel, cx| panel.set_file(shown, cx));
     fcx.on_note_shown({
         let panel = panel.clone();
         move |file, fcx| fcx.update(&panel, |panel, cx| panel.set_file(file, cx))
     });
-    fcx.register_pane(BACKLINKS, panel);
+    fcx.register_pane(&BACKLINKS_PANE, panel);
 }
 
 impl EventEmitter<FileActivated> for BacklinksPanel {}
@@ -159,11 +159,9 @@ impl BacklinksPanel {
     }
 
     pub(crate) fn set_file(&mut self, file: Option<EntryId>, cx: &mut Context<Self>) {
-        if file != self.file {
-            self.slots.clear();
-            self.job = None;
-            self.failures = Failures::default();
-        }
+        self.slots.clear();
+        self.job = None;
+        self.failures = Failures::default();
         self.file = file;
         self.rebuild(cx);
     }

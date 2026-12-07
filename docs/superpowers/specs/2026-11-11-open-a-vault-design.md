@@ -30,7 +30,7 @@ The state one vault owns today, and where it lives:
 | The `Vault` entity | `NoteStore.vault` (`crates/app/src/vault/store.rs:37-57`) and `VaultPanes.vault` (`crates/app/src/shell/panes.rs:18`) | `root` (`bootstrap.rs:98-105`) |
 | The watcher | `NoteStore._watch`, started before the first scan (`vault/store.rs:43-52`) | `NoteStore::new` |
 | Open notes, buffers, the save queue, unsaved text | `NoteStore.sessions` and its chains (`vault/save.rs:76-100`) | `NoteStore::new` |
-| The last-resort quit flush | `NoteStore._quit`, `on_app_quit(flush_all)` (`vault/store.rs:67-74`) | `NoteStore::new` |
+| The last-resort quit flush | `NoteStore._quit`, `on_app_quit` running `NoteStore::close` (`vault/store.rs`) | `NoteStore::new` |
 | `IndexSync`, its loads and its cache writer | `VaultPanes.links` (`panes.rs:19,39`); `CacheWriter` (`crates/app/src/index/cache_writer.rs:16-27`) | `VaultPanes::new` |
 | The sidebar, backlinks, `Images` | `VaultPanes` (`panes.rs:20-22`) | `VaultPanes::new` |
 | The session file, its writer and throttle | `AppShell.session` (`crates/app/src/shell/session.rs:37-45`) | `open_session` (`session.rs:72-106`) |
@@ -147,7 +147,7 @@ vault, two watchers and two session writers share one session file. Several
 windows must solve that anyway, but this feature should not.
 
 **Several windows.** The maintainer wants several windows and tab tear-off
-eventually (`docs/roadmap.md`, Application, `180-219`). B does not block it: a
+eventually; no roadmap entry records it yet. B does not block it: a
 window is one shell, and a second window is `open_window` with the same
 builder. The open action then only picks "this window" or "a new window", as
 Zed's `OpenPathPromptMode` does (`workspace.rs:1602`). This spec builds no
@@ -234,9 +234,10 @@ nothing.
    The old shell is untouched.
 4. **Settle** with "Open Anyway". *Cancelled* stops.
 5. **Commit, in one synchronous `cx.update`, no await inside.** If `leaving`
-   is not `Some(Open)`, stop. Otherwise: start the old store's `flush_all`
-   (`vault/save.rs:105-152`) and detach its future; build the new shell from
-   step 3's reads; `replace_root`; focus the new shell; `adopt_theme`.
+   is not `Some(Open)`, stop. Otherwise: start the old store's `close`
+   (`NoteStore::close` in `vault/save.rs`: no rename starts after it, then
+   `flush_all`) and detach its future; build the new shell from step 3's
+   reads; `replace_root`; focus the new shell; `adopt_theme`.
 
 Step 5 is the single commit point. Text typed into the old shell during
 steps 3 and 4 is not lost: `flush_all` copies every dirty buffer in that turn
@@ -281,7 +282,7 @@ accepted, with its reason:
 | `flush_all`'s writes | D3, step 5 | Wanted: they are the commit point's writes |
 
 What must die is the old `NoteStore` and the old `Vault`: a live store keeps
-its watcher and its `on_app_quit(flush_all)`, which at quit would write old
+its watcher and its `on_app_quit` hook, which at quit would write old
 notes again. Nothing found holds either strongly once `VaultPanes` drops (the
 sidebar's `Entity<NoteStore>`, `sidebar/mod.rs:40`, drops with it). A test
 pins it (Tests, `the_old_vault_is_released`).
@@ -679,11 +680,12 @@ verified each finding against `cee05c8b`. What changed:
   handler. The Tests section's `the_old_shell_hears_nothing` became `the_old_shell_is_released`:
   no event reaches the old shell's subscriptions from outside gpui once its store is released,
   and a released subscriber is what makes them inert.
-- Step 5's `flush_all` is not only detached: it is kept as `Left`, handed to the new shell, and
+- Step 5's `close` is not only detached: it is kept as `Left`, handed to the new shell, and
   joined by that shell's settle. A quit right after a switch then waits on the writes the old
   shell left (`a_quit_right_after_a_switch_waits_for_the_left_writes`). A failed left write
-  reaches the new shell's notice through `left_unsaved`, named by file stem: its note left with
-  the old store. `Left::then` chains the old shell's own `Left`, so it holds every replaced
+  reaches the new shell's notice through `left_unsaved` as a `Failure`. The old store titled it
+  when `flush_all` copied the buffer, because its note left with that store. A detached note
+  reads as its tab does, “a.md”. `Left::then` chains the old shell's own `Left`, so it holds every replaced
   shell's pending writes: a second switch past `QUIT_WAIT` drops none
   (`a_quit_after_two_switches_waits_for_the_first_left_writes`).
 - That test uses `detached` on `/notes/a.md`, not a vault at `/a`.

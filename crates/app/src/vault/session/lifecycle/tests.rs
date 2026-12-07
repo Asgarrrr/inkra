@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use inkra_vault::Mtime;
+use inkra_vault::{Mtime, Stamp};
 use proptest::prelude::*;
 
 use super::{Lifecycle, Location, PendingSave, Swap};
@@ -10,8 +10,11 @@ fn path() -> PathBuf {
     PathBuf::from("/vault/a.md")
 }
 
-fn mtime(secs: u64) -> Mtime {
-    Mtime(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
+fn stamp(secs: u64) -> Stamp {
+    Stamp {
+        mtime: Mtime(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)),
+        size: 0,
+    }
 }
 
 fn open(location: Location) -> Lifecycle<()> {
@@ -33,7 +36,7 @@ fn detached() -> Location {
 #[test]
 fn a_present_note_deleted_on_disk_goes_gone_at_its_last_path() {
     let mut life = open(Location::Vault);
-    let swap = life.swapped(None, Some(mtime(1)), || Some(path()));
+    let swap = life.swapped(None, Some(stamp(1)), || Some(path()));
     assert_eq!(
         swap,
         Swap {
@@ -48,14 +51,14 @@ fn a_present_note_deleted_on_disk_goes_gone_at_its_last_path() {
 #[test]
 fn no_last_path_leaves_the_note_present() {
     let mut life = open(Location::Vault);
-    assert_eq!(life.swapped(None, Some(mtime(1)), || None), Swap::NONE);
+    assert_eq!(life.swapped(None, Some(stamp(1)), || None), Swap::NONE);
     assert_eq!(life, open(Location::Vault));
 }
 
 #[test]
 fn a_gone_note_whose_entry_returns_comes_back_and_reloads() {
     let mut life = open(gone());
-    let swap = life.swapped(Some(mtime(1)), None, || unreachable!());
+    let swap = life.swapped(Some(stamp(1)), None, || unreachable!());
     assert_eq!(
         swap,
         Swap {
@@ -78,7 +81,7 @@ fn a_gone_note_with_no_entry_stays_gone_without_asking_its_path() {
 fn our_own_trash_is_never_gone() {
     let mut life = trashing(Location::Vault);
     assert_eq!(
-        life.swapped(None, Some(mtime(1)), || Some(path())),
+        life.swapped(None, Some(stamp(1)), || Some(path())),
         Swap::NONE
     );
     assert_eq!(life, trashing(Location::Vault));
@@ -87,7 +90,7 @@ fn our_own_trash_is_never_gone() {
 #[test]
 fn a_trashing_gone_note_whose_entry_returns_flips_back() {
     let mut life = trashing(gone());
-    let swap = life.swapped(Some(mtime(1)), None, || unreachable!());
+    let swap = life.swapped(Some(stamp(1)), None, || unreachable!());
     assert_eq!(
         swap,
         Swap {
@@ -100,7 +103,7 @@ fn a_trashing_gone_note_whose_entry_returns_flips_back() {
 
 #[test]
 fn a_detached_note_is_outside_the_swap() {
-    for (now, before) in [(None, None), (Some(mtime(1)), None), (None, Some(mtime(1)))] {
+    for (now, before) in [(None, None), (Some(stamp(1)), None), (None, Some(stamp(1)))] {
         let mut life = open(detached());
         assert_eq!(life.swapped(now, before, || Some(path())), Swap::NONE);
         assert_eq!(life, open(detached()));
@@ -112,11 +115,11 @@ fn a_note_that_is_not_bound_is_outside_the_swap() {
     for mut life in [Lifecycle::<()>::Closed, Lifecycle::Trashing(None)] {
         let before = life.clone();
         assert_eq!(
-            life.swapped(None, Some(mtime(1)), || Some(path())),
+            life.swapped(None, Some(stamp(1)), || Some(path())),
             Swap::NONE
         );
         assert_eq!(
-            life.swapped(Some(mtime(2)), None, || Some(path())),
+            life.swapped(Some(stamp(2)), None, || Some(path())),
             Swap::NONE
         );
         assert_eq!(life, before);
@@ -124,10 +127,10 @@ fn a_note_that_is_not_bound_is_outside_the_swap() {
 }
 
 #[test]
-fn only_a_changed_mtime_reloads() {
+fn only_a_changed_stamp_reloads() {
     let mut life = open(Location::Vault);
     assert_eq!(
-        life.swapped(Some(mtime(1)), Some(mtime(1)), || None),
+        life.swapped(Some(stamp(1)), Some(stamp(1)), || None),
         Swap::NONE
     );
     let changed = Swap {
@@ -135,17 +138,17 @@ fn only_a_changed_mtime_reloads() {
         reload: true,
     };
     assert_eq!(
-        life.swapped(Some(mtime(2)), Some(mtime(1)), || None),
+        life.swapped(Some(stamp(2)), Some(stamp(1)), || None),
         changed
     );
-    assert_eq!(life.swapped(Some(mtime(2)), None, || None), changed);
+    assert_eq!(life.swapped(Some(stamp(2)), None, || None), changed);
     assert_eq!(life, open(Location::Vault));
 }
 
 #[test]
 fn a_trashing_note_whose_file_changed_still_asks_a_reload() {
     let mut life = trashing(Location::Vault);
-    let swap = life.swapped(Some(mtime(2)), Some(mtime(1)), || None);
+    let swap = life.swapped(Some(stamp(2)), Some(stamp(1)), || None);
     assert_eq!(
         swap,
         Swap {
@@ -277,14 +280,15 @@ fn a_load_opens_a_closed_note() {
 }
 
 #[test]
-fn a_second_load_replaces_the_bound_note_in_its_phase() {
-    let mut life = Lifecycle::Open(Location::Vault, 1);
-    life.open(detached(), 2);
-    assert_eq!(life, Lifecycle::Open(detached(), 2));
+#[should_panic(expected = "a lifecycle binds once")]
+fn opening_an_open_note_again_panics() {
+    open(Location::Vault).open(detached(), ());
+}
 
-    let mut life = Lifecycle::Trashing(Some((Location::Vault, 1)));
-    life.open(gone(), 2);
-    assert_eq!(life, Lifecycle::Trashing(Some((gone(), 2))));
+#[test]
+#[should_panic(expected = "a lifecycle binds once")]
+fn opening_a_bound_trashing_note_again_panics() {
+    trashing(Location::Vault).open(gone(), ());
 }
 
 #[test]
@@ -407,7 +411,8 @@ fn event() -> impl Strategy<Value = Event> {
 
 proptest! {
     /// As in the store: one id loads at one kind of location, `EntryId::DETACHED` never has an entry,
-    /// and failed and done follow a begun trash. Everything else comes in any order.
+    /// failed and done follow a begun trash, and a load lands only on an unbound lifecycle.
+    /// Everything else comes in any order.
     #[test]
     fn no_event_sequence_reaches_a_wrong_state(
         detached_id in any::<bool>(),
@@ -418,11 +423,13 @@ proptest! {
         for event in events {
             let was_gone = life.is_gone();
             match event {
-                Event::Open => life.open(if detached_id { detached() } else { Location::Vault }, ()),
+                Event::Open if life.bound().is_none() => {
+                    life.open(if detached_id { detached() } else { Location::Vault }, ());
+                }
                 Event::Swapped(now, before, last) => {
                     let swap = life.swapped(
-                        now.map(|secs| mtime(secs.into())),
-                        before.map(|secs| mtime(secs.into())),
+                        now.map(|secs| stamp(secs.into())),
+                        before.map(|secs| stamp(secs.into())),
                         || last.then(path),
                     );
                     prop_assert_eq!(swap.flipped, was_gone != life.is_gone());
@@ -440,7 +447,7 @@ proptest! {
                     life.trash_done();
                     (in_flight, done) = (false, true);
                 }
-                Event::TrashFailed | Event::TrashDone => {}
+                Event::Open | Event::TrashFailed | Event::TrashDone => {}
             }
             prop_assert!(!matches!(life, Lifecycle::Trashing(Some((Location::Detached(_), ())))));
             prop_assert_eq!(in_flight || done, matches!(life, Lifecycle::Trashing(_)));

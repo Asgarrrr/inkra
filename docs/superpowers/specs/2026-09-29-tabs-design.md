@@ -104,9 +104,11 @@ Every operation that leaves a tab takes the leaving tab's current place as an
 argument, so a stale place never enters a stack. The model returns the place
 to show; `app` applies it.
 
-Invariants, each a proptest over random operation sequences:
+Invariants, each a proptest over random operation sequences; code and tests
+cite them by number, and H8 (S4, below) by its name:
 
-1. There is at least one tab; closing the last tab leaves one empty tab.
+1. There is at least one tab; closing or taking the last tab leaves one empty
+   tab, with a fresh id.
 2. Tab ids are unique; the active id is a tab.
 3. The MRU is a permutation of the tab ids, the active id first. A reorder
    changes neither the MRU nor the active id.
@@ -177,6 +179,8 @@ stays the note on screen.
 typing on both sides of `⌃Tab` on the same note is two undo steps. This is an
 exception to CLAUDE.md's "neither side when it edits nothing", written there.
 The undo stack is per note, shared by the tabs showing it.
+The step closed by the switch stays closed through an undo of the steps typed after
+it (audit CORE-12).
 
 A switch drops an IME composition and keeps the composed text, as `rebind`
 does today and as Zed does on blur. A test pins it.
@@ -235,6 +239,12 @@ then red/blue on the diff, `/code-review`, a reviewer against this spec, and an
 Opus quality pass, then `./scripts/check.sh` and a render.
 
 ## As built (S0)
+
+**Superseded in part, 2026-12-06**, by `2026-12-05-first-frame-design.md`, As built (F1): the
+prepaint shift, `Resolution::moved` and the only-child invariant are gone, since the element owns
+the scroll. `a_reveal_with_no_viewport_height_waits_for_a_frame_with_one` is deleted: `resolve`
+runs only in prepaint, with the element's own height, so no viewport resolves without one. The
+lever below is shipped. `ParkedTop` is `AnchoredTop`, the live top's type.
 
 Plan: `docs/superpowers/plans/2026-09-29-tabs-s0.md`. Built as planned, with
 these deviations:
@@ -751,7 +761,7 @@ replaces the last S6 bullet: `show` no longer forgets a note being trashed.
 
 - **The rule: a note leaves the tabs only on `NoteClosed`.** While its trash
   is pending, every tab, stack and closed entry keeps it. `NoteClosed`
-  forgets it everywhere, as before. `TrashFailed` shows it again in the
+  forgets it everywhere, as before. A failed trash's `Failed` shows it again in the
   active tab if that tab is still on it, at the top of the note.
 - **`Shown` replaces `Option<Bound>`.** `Empty`, `Bound(Bound)` or
   `Trashing(EntryId)`. Only `Bound` holds an editor (T2), so nothing can be
@@ -767,7 +777,7 @@ replaces the last S6 bullet: `show` no longer forgets a note being trashed.
   open; a trash outcome updates the tab like a landing and keeps it.** `show`
   is the user path: it drops `activation`, then calls `display`. `display`
   binds, shows `Trashing` or shows `Empty`, and touches no `activation`. The
-  `NoteClosed` and `TrashFailed` handlers (`note_closed`, `trash_failed`)
+  `NoteClosed` and failed-trash handlers (`note_closed`, `trash_failed`)
   call `display`. So an open started from a `Trashing` tab, here or in a new
   tab, lands whatever the trash's outcome.
 - **`Parked` holds `(EntryId, Option<ParkedView>)`.** A tab left while
@@ -777,7 +787,7 @@ replaces the last S6 bullet: `show` no longer forgets a note being trashed.
   same loss hits a tab that arrives at the note while `Trashing`, even with a
   view parked before the trash: `display` drops the view it unparked. The
   view cannot be re-anchored without an editor. A failed trash is rare.
-- **The focus on `TrashFailed`.** The shell focuses the note only if its root
+- **The focus on a failed trash.** The shell focuses the note only if its root
   holds the focus, or if an open picker restores to the root (`land_focus`
   then retargets the dismissal, `Modal::restores`). The root holds it when
   the `Trashing` tab took it there through `show_place`. A tree the user

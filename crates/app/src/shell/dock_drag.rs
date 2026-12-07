@@ -43,9 +43,9 @@ impl Render for DraggedView {
 }
 
 impl AppShell {
-    /// Whether a drag draws `side`'s drop strip: a vault is open and the side has no views.
+    /// Whether a drag draws `side`'s drop strip: the side has no views.
     fn has_drop_strip(&self, side: Side) -> bool {
-        self.panes.is_some() && self.layout.dock(side).is_none()
+        self.layout.dock(side).is_none()
     }
 
     /// Whether a point falls in a drawn drop strip, which takes a view's drop from any group under it.

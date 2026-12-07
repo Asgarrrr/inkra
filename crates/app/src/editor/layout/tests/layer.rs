@@ -63,11 +63,10 @@ pub(super) fn paint() -> impl Strategy<Value = Paint> {
     ]
 }
 
-/// Declares the layer alone and switches it on, with no entry left from an earlier case.
-pub(super) fn declare(cx: &mut App) {
-    decorations::declare([], cx);
-    decorations::declare([&LAYER], cx);
-    decorations::enable([FEATURE], cx);
+/// Installs the layer alone, switched on, with no entry left from an earlier case.
+pub(super) fn install_alone(cx: &mut App) {
+    decorations::install([], [], cx);
+    decorations::install([&LAYER], [FEATURE], cx);
 }
 
 /// Every edit mark seen, with the text at it, oldest first.
@@ -138,7 +137,7 @@ pub(super) fn apply(paint: &Paint, buffer: &Entity<Buffer>, seen: &Seen, cx: &mu
             let chunks = chunks.iter().map(|spec| chunk(text, spec)).collect();
             decorations::seed(buffer, vec![(LAYER.id, chunks)], cx);
         }
-        Paint::Enable(on) => decorations::enable(on.then_some(FEATURE), cx),
+        Paint::Enable(on) => decorations::install([&LAYER], on.then_some(FEATURE), cx),
         Paint::Lose => buffer.update(cx, |buffer, _| {
             buffer.transact(|txn| {
                 for _ in 0..129 {

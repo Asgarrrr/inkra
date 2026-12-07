@@ -8,7 +8,7 @@ use gpui::{
 
 use inkra_text::{Buffer, ByteOffset};
 
-use super::{InputAdapter, InputHost};
+use super::{InputAdapter, InputHost, painted_caret, painted_selection};
 use crate::editor::EditorView;
 use crate::field::NameField;
 use crate::keymap::key_bindings;
@@ -108,6 +108,46 @@ fn composing_marks_the_text_in_utf16_until_unmarked(cx: &mut TestAppContext) {
         input.marked_text_range(window, cx)
     });
     assert_eq!(marked, None);
+}
+
+fn compose_a_selected_clause<V: InputHost>(view: &Entity<V>, visual: &mut VisualTestContext) {
+    visual.update(|window, cx| window.focus(&view.read(cx).input().focus_handle().clone(), cx));
+    platform(view, visual, |input, window, cx| {
+        input.replace_text_in_range(None, "x", window, cx);
+        input.replace_and_mark_text_in_range(None, "漢字", Some(1..2), window, cx);
+    });
+    visual.run_until_parked();
+
+    let (marked, selected) = platform(view, visual, |input, window, cx| {
+        let selected = input.selected_text_range(false, window, cx);
+        (input.marked_text_range(window, cx), selected)
+    });
+    assert_eq!(marked, Some(1..3));
+    assert_eq!(selected.map(|s| (s.range, s.reversed)), Some((2..3, false)));
+    assert!(painted_selection() > 0, "the clause paints as a selection");
+    assert_eq!(painted_caret(), None, "a selection hides the caret");
+}
+
+#[gpui::test]
+fn the_input_methods_selected_clause_is_reported_back_on_both_hosts(cx: &mut TestAppContext) {
+    let (view, mut visual) = field(cx, "");
+    compose_a_selected_clause(&view, &mut visual);
+
+    let (view, mut visual) = editor(cx, "");
+    compose_a_selected_clause(&view, &mut visual);
+}
+
+#[gpui::test]
+fn a_selected_range_past_the_composition_stays_in_it(cx: &mut TestAppContext) {
+    let (view, mut visual) = field(cx, "xyz");
+
+    let selected = platform(&view, &mut visual, |input, window, cx| {
+        input.replace_and_mark_text_in_range(Some(0..0), "ab", Some(2..5), window, cx);
+        input.selected_text_range(false, window, cx)
+    });
+
+    assert_eq!(text(&view, &mut visual), "abxyz");
+    assert_eq!(selected.map(|s| s.range), Some(2..2));
 }
 
 #[gpui::test]

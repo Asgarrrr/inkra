@@ -1,8 +1,9 @@
 use proptest::prelude::*;
 
+use inkra_markdown::parse;
 use inkra_text::ByteOffset;
 
-use super::{Language, TokenClass, block_tokens, highlight};
+use super::{LANGUAGES, Language, TokenClass, block_marks, highlight};
 
 #[test]
 fn every_info_word_of_the_languages_table_resolves_in_any_case() {
@@ -41,18 +42,17 @@ fn an_unknown_info_word_resolves_to_none() {
 
 #[test]
 fn a_block_lexes_by_its_info_word_and_not_without_a_known_one() {
+    let marks = |text: &str| {
+        let markdown = parse(text);
+        block_marks(text, &markdown.spans, &markdown.code_blocks[0])
+    };
     let at = ByteOffset::new;
-    let lines = || [(at(8), "let")].into_iter();
-    let keyword = [(at(8)..at(11), TokenClass::Keyword)];
     assert_eq!(
-        block_tokens("```xrs\nlet\n```", Some(at(4)..at(6)), lines()),
-        keyword
+        marks("```rs\nlet\n```"),
+        [(at(6)..at(9), TokenClass::Keyword)]
     );
-    assert_eq!(
-        block_tokens("```rsx\nlet\n```", Some(at(3)..at(6)), lines()),
-        []
-    );
-    assert_eq!(block_tokens("```rs\n\nlet\n```", None, lines()), []);
+    assert_eq!(marks("```rsx\nlet\n```"), []);
+    assert_eq!(marks("```\nlet\n```"), []);
 }
 
 static FRAGMENTS: &[&str] = &[
@@ -110,6 +110,8 @@ static FRAGMENTS: &[&str] = &[
     "esac",
     "for ",
     "[[",
+    "]] ",
+    " =~ ",
     "=",
     "|",
     "&",
@@ -139,6 +141,13 @@ static FRAGMENTS: &[&str] = &[
     "a:hover",
     "--x",
     "^=",
+    "<script>",
+    "</script>",
+    "<style>",
+    "</style>",
+    ",",
+    "function ",
+    "interface ",
 ];
 
 proptest! {
@@ -154,17 +163,7 @@ proptest! {
             lines.push((start, line));
             start += line.len() + gap;
         }
-        for language in [
-            Language::Rust,
-            Language::Python,
-            Language::Json,
-            Language::Bash,
-            Language::JavaScript,
-            Language::TypeScript,
-            Language::Tsx,
-            Language::Css,
-            Language::Html,
-        ] {
+        for (language, _, _) in LANGUAGES {
             let mut out = Vec::new();
             let offsets = lines.iter().map(|&(start, line)| (ByteOffset::new(start), line));
             highlight(language, offsets, &mut out);

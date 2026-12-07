@@ -110,6 +110,11 @@ from a dock it reaches `last_center`.
 L1, L2 and L6 span the layout and the groups' tabs: the app's one writer
 (below) checks them after every change in debug builds.
 
+**With no vault** (owner decision, audit 2026-12-03, SHELL-01): the shell has
+no pane, so its layout holds no dock (no-vault spec, invariant 5). The centre
+splits by every gesture, as with a vault. A launch on one note shows it in
+both halves (D8); the empty state shows "No vault is open." in each group.
+
 ## Tabs (`inkra-tabs`)
 
 A `Tabs` stays one group. Two changes:
@@ -118,7 +123,9 @@ A `Tabs` stays one group. Two changes:
   id is unique in its group *(delegated, S11)*;
 - `take(id) -> Detached` and `put(detached, at)` move a tab between groups with
   its back and forward stacks. `take` on the active tab runs the leave's `park`
-  as `activate` does; the tabs spec's H8 holds on both sides.
+  as `activate` does; the tabs spec's H8 holds on both sides. `take` on a
+  group's only tab leaves an empty one with a fresh id, as `close` does (tabs
+  spec, invariant 1), so the centre's last group needs no stand-in tab.
 
 The closed stack stays per group. `⌘⇧T` reopens into the focused group
 *(delegated)*. `forget(note)` runs on every group.
@@ -318,7 +325,10 @@ S2's choices:
   offset: a wheel scroll on an inactive group would leave a pinned top anchor
   stale. Revisit when a user notices the jump.
 - One parse per buffer version, shared by every view of the buffer through the
-  `Parses` global *(delegated)*. N views of one note parse once per edit.
+  `Parses` global *(delegated)*. N views of one note parse once per edit. A
+  note's first version takes the parse made with its text (`parses::buffer`):
+  off the main thread by `open_note`, on it before the first frame by a launch
+  by path.
 - Shaping stays per view, since each view has its own width *(delegated)*.
 
 S3's choices:

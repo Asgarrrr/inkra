@@ -18,7 +18,7 @@ fn indexed(files: &[(&str, &str)]) -> Harness {
 #[test]
 #[should_panic(expected = "a load slot")]
 fn a_live_index_without_a_load_slot_is_refused() {
-    let _ = LiveIndex::new(0);
+    let _ = LiveIndex::new(0, false);
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn a_vault_change_before_the_scan_does_no_work() {
 #[should_panic(expected = "one build applies per turn")]
 fn a_second_build_in_one_turn_is_refused() {
     let mut h = Harness::new(&[("a.md", "")]);
-    let mut other = LiveIndex::new(1);
+    let mut other = LiveIndex::new(1, false);
     let (Some(first), Some(second)) = (
         h.live.start_build(h.vault.shared_entries()),
         other.start_build(h.vault.shared_entries()),

@@ -32,14 +32,19 @@ impl AppShell {
             .collect()
     }
 
-    /// Each group's active view, where that group is in the centre or a drawn dock.
+    /// It is in the centre or in a drawn dock.
+    pub(super) fn is_group_drawn(&self, group: GroupId) -> bool {
+        match self.layout.surface_of(group) {
+            Surface::Center => true,
+            Surface::Dock(side) => self.layout.is_drawn(side),
+        }
+    }
+
+    /// Each drawn group's active view.
     pub(super) fn visible_views(&self) -> HashSet<ViewId> {
         self.layout
             .groups()
-            .filter(|&group| match self.layout.surface_of(group) {
-                Surface::Center => true,
-                Surface::Dock(side) => self.is_dock_drawn(side),
-            })
+            .filter(|&group| self.is_group_drawn(group))
             .filter_map(|group| self.group(group).shown.view())
             .collect()
     }
@@ -55,9 +60,6 @@ impl AppShell {
     ) {
         if self.modal_menu().is_some() {
             self.dismiss_modal(window, cx);
-        }
-        if self.panes.is_none() {
-            return;
         }
         let (layout, tabs) = (self.layout.clone(), self.tab_state());
         let visible = self.visible_views();
@@ -91,16 +93,17 @@ impl AppShell {
         let focused = entry
             .focus(cx)
             .is_some_and(|focus| focus.contains_focused(window, cx));
-        entry.hidden(cx);
+        self.call_hidden(view, window, cx);
         if focused {
             self.land_focus(window, cx);
         }
     }
 
     fn pane_shown(&mut self, view: ViewId, window: &mut Window, cx: &mut Context<Self>) {
-        match self.pane_entry(view) {
-            Some(entry) => entry.shown(cx),
-            None => self.wake_pane(view, window, cx),
+        if self.pane_entry(view).is_some() {
+            self.call_shown(view, window, cx);
+        } else {
+            self.wake_pane(view, window, cx);
         }
     }
 

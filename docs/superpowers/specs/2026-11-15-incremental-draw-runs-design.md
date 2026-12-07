@@ -1,6 +1,6 @@
 # Incremental layout: rebuild only the lines an edit changes
 
-Status: **proposed** 2026-11-15, amended after red-team review the same day.
+Status: **built 2026-11-16**, S0 to S4. Proposed 2026-11-15, amended after red-team review the same day.
 Builds on the perf batch (`2026-11-02-perf-batch-design.md`, S2 and S3 carry
 shapes), soft wrap (`2026-09-23-soft-wrap-design.md`, D2 and D6), the
 decoration layer (`2026-11-13-decoration-layer-design.md`, D7 and D11) and
@@ -65,6 +65,11 @@ Parts, measured alone on the final state of each note:
 | Collect N placed records of 32 B, with an `Rc` clone each | 14–20 µs | — |
 | Parse diff, common prefix and shifted suffix over the five vectors | 44–75 µs | — |
 | Opening from scratch, `shape_document(None)` | 105–157 ms | 28–29 ms |
+
+The two opening figures are low because both notes repeat their lines. gpui's
+line cache returns a line already shaped in the same frame, so most lines were
+never shaped. A bind of a real note costs far more ("Alternative considered",
+the bind).
 
 Runs per note: 50,400 → 99,412 with colours (1000 blocks), 36,473 → 102,103
 (one block). Sizes: `TextRun` 144 B, `LineLayout` 3144 B, `Option<Prefix>`
@@ -196,7 +201,6 @@ Any source that cannot answer makes the whole note dirty:
 
 - the splice log no longer reaches the mark (256 entries);
 - the previous layout was shaped from another buffer;
-- the parse diff answers `None`;
 - the decoration log cannot answer (D8).
 
 The existing `is_shaped_from` clauses still force a full rebuild on a style,
@@ -213,7 +217,7 @@ second fallback above.
 ### D6. The parse diff compares what the layout reads, mapped through the splices
 
 `changed` lives in `inkra-markdown`, which owns `Markdown`. It returns byte
-ranges in the new text, or `None` to fall back. It scans each vector by common
+ranges in the new text. It scans each vector by common
 prefix, then by common suffix shifted by the net delta. The layout reads this
 projection:
 
@@ -307,10 +311,10 @@ No site can bump without logging. The four sites:
 |---|---|---|
 | Sync | `decorations::sync`, when a layer's `catch_up` moved | `Shift`; `Whole` when a layer was lost |
 | Publish | `decorations::publish`, when the marks changed | `Whole` until S3, then `Range` |
-| Switch | `decorations::enable`, per entry whose layer switched | `Whole` |
-| Seed | `land` in `decorations/open.rs`, when the seed landed | `Whole`: the marks cover the note |
+| Switch | `enable` in `decorations/mod.rs`, which `decorations::install` calls, per entry whose layer a switch-off cleared | `Whole` |
+| Seed | `decorations::seed`, when a layer's `HeardLayer::land` changed its marks | `Whole`: the marks cover the note |
 
-`HeardLayer::catch_up` returns `Result<bool, Lost>` instead of `bool`, so
+`HeardLayer::catch_up` returns `Option<Moved>` instead of `bool`, so
 `sync` can tell a lost layer from a shift. `Layer::catch_up` already returns
 `Lost` and clears its marks.
 
@@ -413,17 +417,44 @@ walks both. Nothing else is dirtied, not even the lines of either selection.
   - `a_drag_rebuilds_only_its_moving_edge`
 
   The 13 existing `shapes.rs` tests stay green. Two of them move to the
-  one-buffer helper, as above. `a_composition_reshapes_only_its_line` keeps
-  its count of 1 only because the marked lines are dirty from S1a (D5.4).
+  one-buffer helper, as above. Since D13, `a_composition_reshapes_only_its_line`
+  is `a_composition_rebuilds_only_its_line_and_hands_none_to_shape_text`: the marked line
+  is dirty (D5.4) and rebuilt, and its underline is paint, so it keeps its shape.
 
 ### D11. The bench
 
 `crates/app/benches/layout.rs` uses criterion (a workspace dependency) and
 gpui's `bench-support` feature, with `gpui_platform::bench_text_system()`. A
 criterion `main` runs on the main thread, which the Mac platform needs. It
-builds the two notes above and measures one keystroke's `shape_document` in
-three cases: the 1000 blocks typing in prose, and the one block typing in
-prose and in the block. Each case runs with and without colours. Run it with
+builds the 1000-block note above and two one-block notes: about 200 KB of the
+same prose, then one Rust block of 100 KiB or 250 KiB, both under
+`BLOCK_LIMIT`. It also builds a dense note: 1600 distinct lines of about
+390 B, each with 40 hidden ranges, 628 KB. Group `layout/frame` measures one
+keystroke's or one caret move's `shape_document`: the 1000 blocks typing in
+prose, the dense note typing inside a strong element, and each one-block note
+typing in prose, typing in the block, and moving the caret into and out of the
+block. Each case runs with and without colours. With colours, a
+keystroke lands every pending block before the frame, as if its background
+task had landed, and the setup panics on a block left uncoloured. Until the
+design audit of 2026-12-05 the one block was 300 KB, over `BLOCK_LIMIT`, so
+its coloured cases coloured nothing. Group `layout/quote` types `"`, then `x`,
+then `"` at the start of the code of a lone Rust block of 8 KiB or 64 KiB, with
+colours, and measures the frame after each key once its colours have landed.
+Each quote recolours every line below it, which rebuilds them. Until D13 it
+also reshaped them, although no width changes. Group `layout/bind` lays out
+7100 of the 1000-block note's sections, about 4.2 MB, from scratch with
+colours, as the first frame after a
+bind does. gpui shapes a repeated line once a frame, so its lines repeat no
+more than a real note's: each prose line ends with its number, and a code line
+ends with one space for each earlier pass over the fixture, which adds no
+token. Within a pass, code lines repeat as code does. Every
+setup but one draws two empty frames, so gpui's line cache holds no shape when the
+timing starts, as in the app, where a line shaped two frames ago is gone from
+it. Before 2026-12-05 the bench window never drew, so every iteration after
+the first could time cache hits for the lines it reshaped. Group `layout/walk`
+is that one: it lays the dense note out from scratch with colours while every
+shape hits gpui's line cache, so it times the walk around the shapes, which a
+bind's CoreText cost hides. Run it with
 `cargo bench -p inkra-app --features bench --bench layout -- --quick`. The
 `bench` feature gates `inkra_app::bench`, which reaches the `pub(crate)`
 layout as `shot` does. It is a before/after
@@ -442,6 +473,29 @@ and allocates 1.02 MB. So the one-block cases meet 0.5 ms, the 1000-block note
 misses it by about 0.1 ms, and every case allocates slightly over 1 MB. Against
 the baseline table, the gain is about 16–21 ms and 128–237 MB per keystroke.
 
+These figures hold only while an edit's dirty set stays small. As built,
+`carry` (`layout/dirty.rs`) gives up, and every line is rebuilt, when:
+
+- there is no previous layout, or it was shaped from another buffer. An open
+  and a tab switch start from none: `bind` makes a new editor or rebinds the
+  group's, and `TextInput::rebind` drops the layout;
+- the style, the theme, the wrap width, `code_block_wrap` or the margin
+  changed (S1a deviation 4). The wrap width changes on a resize below the
+  column cap;
+- the splice log no longer reaches the previous layout's mark (256 entries);
+- the decoration log cannot answer: a lost layer, a switch or a seed logs
+  `Whole`, the log keeps 64 bumps, and a layer behind the buffer has no
+  revision (S1b deviation 4).
+
+A structure edit dirties most lines with no fallback. A fence or an unclosed
+`<!--` changes how every later line parses. A front matter opener on line one
+restyles each line up to the `---` that closes it, as front matter
+(`markdown/src/parse/open.rs`, `tag_styles`; the test
+`frontmatter_marks_its_fences`). `changed` dirties each line whose items
+differ (D6). In each case a line shaped the frame before, with the same text,
+font size, font runs and wrap width, hits gpui's line cache. Every other line
+costs what it costs in a bind ("Alternative considered", the bind).
+
 ### D12. Crate ownership
 
 | Crate | Change |
@@ -453,6 +507,67 @@ the baseline table, the gain is about 16–21 ms and 128–237 MB per keystroke.
 
 No gpui type goes below `app`. Each new function in `text`, `markdown` and
 `editor` takes offsets and returns offsets.
+
+### D13. Colour is painted, never shaped
+
+Added by the design audit of 2026-12-05 (lane S-C). A line's glyphs depend on
+its text, fonts, size and wrap width. Its colour, underline and strikethrough
+do not, so they stay out of what is shaped.
+
+- `LineShape` holds `wrapped: Arc<WrappedLineLayout>`, the shown text, the
+  size, the wrap width and `fonts: Vec<FontRun>`: a length and a `Font` per
+  run. No field can hold a colour, and the shape is keyed on these fields
+  alone. `LineShape::carry_or_shape` returns a candidate's shape with these
+  arguments, else shapes a new one.
+- `LineLayout.paint_runs` holds the line's paint runs, gpui `DecorationRun`s:
+  colour, underline, strikethrough. `runs::apart` splits `line_runs`' output
+  into font runs and paint runs, each with equal neighbours merged.
+- A colour-only change still dirties its lines (D5), and a dirty line is
+  rebuilt. Its shape is found among the candidates as before, and colour is
+  not part of its key, so the dirty set cannot cause a reshape on a colour
+  change. A theme change rebuilds every line and reshapes none.
+- gpui cuts a font run wherever colour, underline or strikethrough changes
+  (`gpui/src/text_system.rs:744-774`), and each run has a fixed cost ("Alternative
+  considered", the bind). `LineShape::new` gives every run the same colour, so a
+  colour boundary cuts no font run.
+- A `WrappedLine` keeps gpui's decoration runs private, so it cannot be
+  painted in other colours. At a line's first paint, `rows::cut` cuts its
+  glyphs at the wrap boundaries into one `gpui::LineLayout` per row, held in
+  `LineShape::row_layouts`. `DocumentLayout::paint` paints each row one row
+  below the last with the public `LineLayout::paint`, which takes the paint
+  runs. A row keeps the line's byte indices, so the line's paint runs colour
+  every row. A line with no wrap paints its unwrapped layout, with no copy.
+- After its first paint, a wrapped line holds its glyphs twice: in
+  `wrapped.unwrapped_layout`, and copied into its row layouts. Hit testing and
+  `rows` read the first; paint reads the second. The copy lives as long as the
+  shape.
+- Which inline style falls on which side: bold, headings (weight), emphasis
+  (italic) and code (family) change the font; colour, links, quotes, markers,
+  strikethrough, a done task and the composition underline are paint. No
+  style sets a background.
+- Prefixes (`show`), list marks and block labels still shape with their
+  colour through `shape_line`. They are a few short runs per line, and gpui
+  holds them only for two frames.
+
+Kerning and ligatures across a colour boundary in one font now apply, as they
+would in plain text: a glyph after a link or a strikethrough can sit up to a
+pixel from where it sat.
+
+Known limit: a ligature across a paint boundary paints in one style. In
+`[f](x)ire` with a font that joins `fi`, the link's `f` and the plain `i` would
+shape into one glyph at the `f`'s index. gpui's `paint_line` skips a paint run
+that starts inside a glyph (`gpui/src/text_system/line.rs:646-656`), so the
+ligature takes the `f`'s colour, and a paint run on the `i` alone paints
+neither its colour nor its underline. Before D13 the colour boundary cut the
+font run, and gpui's own `shape_line` does the same (`text_system.rs:871-905`:
+a font run ends at any colour, underline or strikethrough change), so the two
+letters shaped apart and no ligature formed. The limit is latent today. On
+2026-12-05 a probe shaped `afib`, `affb`, `aflb`, `affib`, `a->b`, `a=>b`,
+`a!=b`, `a==b` and `awwwb` through CoreText at 18 px, in `.SystemUIFont` and
+in Menlo, the body and code fonts. Every case gave one glyph per byte, with the
+same glyph ids whether the text was one colour or two
+(`target/audit/2026-12-05/colour-apart/ligatures.txt`). A font with default
+ligatures, such as a coding font a later setting picks, would show it.
 
 ## Slices
 
@@ -520,9 +635,9 @@ marked lines follow.
 - **Old-to-new line mapping.** A clean new line at `s` maps to the old line at
   `s` minus the net delta before it. A debug assertion checks that both lines
   have the same length.
-- **Typing a fence.** It dirties every line after it, so it costs what a full
-  shape costs today: 28–157 ms at 500 KB from scratch. This is not a
-  regression. See the open questions and "Alternative considered".
+- **Typing a fence.** It restyles every line after it, so those lines cost
+  what they cost in a bind ("Alternative considered", the bind). This is not
+  a regression. See the open questions.
 - **`layer-compact-marks`.** That branch changes `layer.rs`. S3 rebases on it.
   This spec cites `layer.rs` by symbol for that reason.
 
@@ -535,46 +650,67 @@ Zed is close: it wraps unstyled text in the background
 (`element.rs`, `layout_lines`). Xi's rope science notes discuss the limits of
 incremental wrap (part 6; not read for this spec, see Unverified).
 
-What this design leaves as a full rebuild, at 28–157 ms on a 500 KB note:
-
-- opening a note;
-- a theme switch;
-- a style change;
-- a resize below the column cap, where the wrap width changes;
-- a margin change that a heading reads;
-- a `code_block_wrap` toggle;
-- typing a fence, or any structure change that dirties most lines;
-- a layer switch, a seed landing, or an overflowed splice log.
-
-Above the column cap a resize changes no wrap width, so it stays cheap.
+What this design leaves as a full rebuild is listed under D11, as built: a
+bind, a settings change such as a resize below the column cap, an overflowed
+log, a lost, switched or seeded layer, and a structure edit. Above the column
+cap a resize changes no wrap width, so it stays cheap.
 
 The viewport alternative bounds every one of these by the screen. It was not
 chosen now for three reasons:
 
 - Our row heights depend on styled runs: heading sizes, bold widths and
-  conceals. An estimate is wrong for most unmeasured lines, so the scroll bar,
-  `row_for_y`, reveals and link landing (`Reveal::Top`) would jump as lines
-  get measured.
+  conceals. An estimate is wrong for most unmeasured lines, so the element's
+  height, `row_for_y`, reveals and link landing (`Reveal::Top`) would jump as
+  lines get measured. The editor has no scroll bar; only a code block has one.
 - It needs the element to own its vertical scroll. That is the roadmap's
   `TextElement` scroll-anchor row, not built yet.
 - It does not remove this design's need: a viewport layout still needs to know
   which visible lines an edit changed. The dirty set carries over unchanged.
 
 It would win when full rebuilds, not keystrokes, are what a user feels. The
-roadmap's Virtualization row (2–3 d) is this alternative. Its trigger today
-is "a profile on a real note showing per-frame shaping costs anything". S4
-replaces it with this: "after incremental layout ships, a profile on a real
-note shows a full rebuild above 16 ms on a common gesture (open, theme switch,
-resize below the column cap, typing a fence)". The measured open already
-exceeds that at 500 KB, so the trigger turns on real notes and real gestures,
-not on the synthetic one.
+roadmap's Virtualization row is this alternative. Its trigger today is "a
+profile on a real note showing per-frame shaping costs anything". S4 replaces
+it with this: "after incremental layout ships, a profile on a real note shows
+a full rebuild above 16 ms on a common gesture (open, theme switch, resize
+below the column cap, typing a fence)". The bind below meets it on real notes.
+
+**The bind, measured cold on 2026-12-05.** A bind shapes every distinct line:
+`TextInput::rebind` drops the layout, and gpui's line cache keeps a line only
+until the frame after it was drawn. The repo's 73 specs, with colours and a
+700 px wrap, bind in 1.9–4.2 ms per KB. That is 18 ms at 5 KB, 70 ms at
+24 KB, 126 ms at 50 KB and 293 ms at 151 KB. Synthetic notes bind in 180 ms
+for 518 KB of plain prose, 4.2 s for 709 KB of dense markdown and about 24 s
+at 4.2 MB. A tab switch pays it again. The 28–157 ms at 500 KB this spec
+quoted were low because their notes repeat their lines ("Measured baseline").
+
+The cause is a fixed 37–58 µs per font run. gpui's macOS layer makes a new
+`CTFont` for every run (`gpui_apple/src/text_system.rs`, `layout_line`), and
+CoreText rebuilds that font's shaping data each time: 52–56 % of a bind. gpui
+ends a font run at each colour change, so 21–26 % of runs split on colour
+alone. Upstream reuses the sized fonts since 2026-12-02 (`0c0ff0988182`); our
+pin, `a1f2e21c`, is 375 commits before it. Spike S-J carried the same change:
+the specs' bind fell by 71–91 %, 151 KB to 38 ms, with identical glyphs.
+Neither that fix nor colour kept apart from glyph shape makes a bind
+proportional to the screen (design audit 2026-12-05, R-S-A and S-J).
+
+The walk around the shapes is the rest of a bind. It was quadratic in a line's
+markup: `line_runs` mapped each cut through `to_display`, which scans the
+line's segments from the start. It now maps a line's cuts in one pass
+(`to_display_sorted`). Group `layout/walk`, the dense note with every shape
+cached, fell from 21.2 ms (21.1–21.6) to 13.1 ms (12.8–13.2), over four quiet
+rounds. A bind barely sees it: `layout/bind` read 3.88–4.06 s before and
+3.89–4.01 s after. A keystroke in the dense note stays at 0.90–0.95 ms. The
+largest part of the walk left is `rows`, with 16 % of its samples. It maps two
+offsets per row back through `to_buffer`, and each call scans the line's
+segments from the start.
 
 ## Open questions
 
 1. *Keep `LineShape.runs`?* They are compared only for dirty lines now, but they
    stay resident: 14–15 MB at 100k runs. **Recommend** keeping them. The churn
    goes away with S1a, and residency belongs to the memory lead of the
-   2026-11-08 bench refresh.
+   2026-11-08 bench refresh. Since D13 they are `LineShape.fonts`, one per
+   font, and the colours sit in `LineLayout.paint_runs`.
 2. *Typing a fence in a large note.* **Recommend** accepting today's cost. If a
    profile shows it, the answer is the viewport alternative above or Zed's
    background rewrap with an interpolated snapshot (`WrapMap::flush_edits`).
@@ -668,14 +804,14 @@ in one sitting:
 
 S1a deviations from this spec:
 
-1. `changed(old, new, edit)` takes one `Splice`, the hull of every splice since
+1. `changed(old, new, edit)` takes one `Splice`, the composed splice of every splice since
    the previous layout, and never answers `None`. The coarse form reads only
    the edit's start, the end of the removed bytes and the shift after them,
-   and the hull gives all three.
+   and the composed splice gives all three.
 2. `Splice::map(offset, bias)` ships in S1a, not S2. The old marked range must
-   map into the new text (D5.4), and the hull is a `Splice`.
-3. The splices compose into the hull through `inkra_highlight::dirty`, which
-   already composes them. The dirty lines are the hull's lines; growing each
+   map into the new text (D5.4), and the composed splice is a `Splice`.
+3. `inkra_highlight::dirty` makes the composed splice: it already composes
+   the splices. The dirty lines are the composed splice's lines; growing each
    splice separately would give the same lines or fewer, for more code.
 4. A margin change rebuilds the whole note, even where `is_shaped_from` keeps
    the layout because no line reads the margin. Carrying across it would need
@@ -688,8 +824,8 @@ S1a deviations from this spec:
    stale colours and the colours-on cases would time the wrong work.
 7. A selection change rebuilds the whole note only when a conceal on a clean
    line flips activity, where S1a said any touched-conceal change does.
-   Comparing the touched sets through the hull is unsound: an old selection
-   inside the removed bytes maps onto the hull's edge, and two elements
+   Comparing the touched sets through the composed splice is unsound: an old selection
+   inside the removed bytes maps onto the composed splice's edge, and two elements
    collapse into one. A flip on a dirty line costs nothing, since the line is
    rebuilt.
 8. A line with no gutter passes no geometry on, which replaces D7's seed. The
@@ -704,7 +840,7 @@ S1a deviations from this spec:
    pass 400 lines. The colours variant of the keystroke test is S1b's.
 
 Architecture run 5 replaces deviation 3: `Splice::compose` in `inkra-text`
-composes the splices into the hull, and `inkra_highlight::dirty` is gone. It
+composes the splices into one, and `inkra_highlight::dirty` is gone. It
 derives the removed length from the splices' net length delta, where `carry`
 read the old length from the previous layout's last line.
 
@@ -864,7 +1000,7 @@ keystroke now rebuilds its line, not the whole block.
 `replace` compares the marks of each change of a batch, clipped to its mapped
 range, before and after, by common prefix and common suffix. Its answer runs
 from the first to the last mark left between them, on either side. `publish`
-returns the hull of these answers. The batch's answer can hold a mark that a
+returns the span of these answers. The batch's answer can hold a mark that a
 later change of the batch put back: each change is compared alone. Before S3,
 `replace` stopped comparing after the first change of a batch; it now compares
 every change, which costs one more collect of the change's marks inside
@@ -887,7 +1023,7 @@ The `inkra-editor` proptests check two properties. Every byte whose style
 changed lies inside the range, for a removal or a chunk, late or not. And for
 a publish at the buffer's edit mark, the range runs from the first to the last
 mark inside the chunk that is in one list and not the other. That second
-property fails when the range widens to the chunk. A batch answers the hull of
+property fails when the range widens to the chunk. A batch answers the span of
 its changes published one at a time.
 
 S3 deviations from this spec:
@@ -977,6 +1113,53 @@ Deviations after S4, from architecture run 5:
 2. The layout bench is `frame`, group `layout/frame`, not `keystroke`: it
    measures caret moves too. Criterion baselines saved under
    `layout/keystroke` no longer compare.
+
+Bench baseline of the design audit, 2026-12-05, with cold shapes (D11):
+`cargo bench -p inkra-app --features bench --bench layout -- 'one-block|quote|bind'`,
+three runs on a machine shared with other builds (load 4–7). Each cell gives
+the median of the three runs, then low–high. A run marked * was far off the
+other two.
+
+| Case | Colours | No colours |
+|---|---|---|
+| 100 KiB block, type in prose | 335 us, 332–338 | 338 us, 335–626* |
+| 100 KiB block, type in the block | 272 us, 270–276 | 227 us, 225–268* |
+| 100 KiB block, caret into or out of it | 185 us, 185–186 | 185 us, 184–187 |
+| 250 KiB block, type in prose | 438 us, 432–476 | 426 us, 424–437 |
+| 250 KiB block, type in the block | 418 us, 394–654* | 319 us, 317–326 |
+| 250 KiB block, caret into or out of it | 272 us, 271–298 | 269 us, 269–273 |
+
+Group `layout/quote`, with colours:
+
+| Key | 8 KiB block | 64 KiB block |
+|---|---|---|
+| `"`, opens a string to the block's end | 1.55 ms, 1.54–1.57 | 7.96 ms, 7.90–8.02 |
+| `x`, inside it | 13.9 us, 13.8–14.0 | 65.0 us, 64.4–71.0 |
+| `"`, closes it | 5.21 ms, 5.17–5.25 | 33.6 ms, 33.4–33.6 |
+
+Group `layout/bind`, 4.2 MB with colours, its code lines made distinct by
+trailing spaces: 2.71 s, 2.55–2.73. The same session measured the earlier
+note, with a number ending every line, code lines included, at 2.71 s,
+2.69–2.74: the number's token and run cost nothing measurable. While the bench
+window never drew, the same cases read 0.14–0.15 ms for the 8 KiB opening
+quote and 2.1–2.3 ms for the 64 KiB closing one. A bind of 8000 sections whose
+lines repeat read 117–124 ms warm, also with a window that never drew, and
+204–217 ms cold in a one-off measure no committed case reproduces.
+
+D13, 2026-12-05: the base and D13 bench binaries run in turn, three times each,
+under load 4–28 from other builds. Each cell gives the median, then low–high.
+
+| Case | Base | D13 |
+|---|---|---|
+| 8 KiB block, `"` opens | 2.37 ms, 2.36–2.38 | 178 us, 176–180 |
+| 8 KiB block, `"` closes | 8.01 ms, 7.97–8.02 | 305 us, 304–306 |
+| 64 KiB block, `"` opens | 12.09 ms, 12.07–12.22 | 1.28 ms, 1.27–1.29 |
+| 64 KiB block, `"` closes | 51.63 ms, 51.32–52.85 | 2.38 ms, 2.33–2.82 |
+| bind, 4.2 MB with colours | 3.88 s, 3.87–3.89 | 2.49 s, 2.46–2.80 |
+
+In a second round of `layout/frame`, every D13 median but one sits 7–25 %
+below its base median. Typing in the 100 KiB block without colours reads 3 %
+slower, inside its 10 % spread, and read 4 % faster in the first round.
 
 ## Unverified
 

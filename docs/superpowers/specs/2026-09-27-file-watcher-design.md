@@ -271,6 +271,9 @@ elsewhere in the same walk (renamed away) mints a fresh id.
   A re-key therefore records, when it is queued, whether the live vault
   already mapped its inode to the note; such an in-place re-key replays as an
   ordinary `reidentify`, the save's mtime winning as it does outside a scan.
+- Our own rename never reaches it against a base that lacks the rename: a walk
+  whose base predates one is dropped (open-first O2, 2026-12-03). Its "previous
+  entry" is always the one the live vault lists.
 - A walk says how much it answers for in one field, `Walk::reach`: `Partial`,
   `Whole` or `Incomplete`, so "whole and failed" cannot be written. `Whole` is
   set only by a walk from the root. `applied` forgets the identities of
@@ -341,8 +344,9 @@ note:
   vault and no watch (`bootstrap.rs:30-50`, `store.rs:51-55`).
 - The new state has no entry for the id, after F9's reclaim: gone from disk
   (F9, W2c). No reload check.
-- The new entry's mtime differs from the previous state's entry for the id, or
-  the previous state has none: queue a reload check.
+- The new entry's `Stamp` (mtime and size) differs from the previous state's
+  entry for the id, or the previous state has none: queue a reload check. A
+  write that keeps the mtime, as a coarse clock allows, still changes the size.
 - Otherwise nothing.
 
 This is O(open notes): two `Vault::entry` lookups each (`vault.rs:101-107`), no
@@ -359,10 +363,10 @@ of every write queued before it. It proceeds in this order:
 
 1. Foreground, one update. Stop if the note is not `Lifecycle::Open` (closed,
    or `Trashing`; `session/lifecycle.rs`, `is_open`), the note is dirty (`is_dirty`, `store.rs:101-105`), or
-   `vault.absolute(id)` is `None`. Else take the path and the entry's mtime.
+   `vault.absolute(id)` is `None`. Else take the path and the entry's stamp.
 2. Background. Read the expected stamp (`Writer::expected`). Stop if the entry's
-   mtime (taken in step 1) equals the expected stamp's mtime. Else `fs.load(path)`. Stop if the load fails, or if
-   `loaded.stamp == expected`.
+   stamp (taken in step 1) equals it. Else `fs.load(path)`. Stop if the load
+   fails, or if `loaded.stamp == expected`.
 3. On to F8 with the loaded file.
 
 A failed load is logged, as a failed scan is (`NoteStore::swapped`), and the
@@ -372,19 +376,19 @@ next swap (F9).
 **Our own save's echo loads nothing.**
 
 - No scan runs during the save. `write` re-keys the live vault to the saved
-  mtime (`save.rs`, `Scans::reidentify`) before the echo's scan takes its
-  base. The echo's swap finds the same mtime in both states and queues nothing.
+  stamp (`save.rs`, `Scans::reidentify`) before the echo's scan takes its
+  base. The echo's swap finds the same stamp in both states and queues nothing.
   This is Zed's "identical `File`" (`buffer_store.rs:564-592`).
 - A scan runs during the save. The re-key is recorded and replayed onto the new
   state only (`Scans::reidentify`, then `replace` in
-  `crates/vault/src/scans.rs`), so the live state still holds the old mtime
-  and the swap queues a check. Step 2 finds the entry's mtime
-  equal to the expected stamp's, which `write_through` set from the same
+  `crates/vault/src/scans.rs`), so the live state still holds the old stamp
+  and the swap queues a check. Step 2 finds the entry's stamp
+  equal to the expected stamp, which `write_through` set from the same
   `saved.stamp` (`writer.rs:50-53`), and stops before loading.
 
 - A check queued earlier, for an external change, can run while a scan holds
   the save's re-key: a scan started by the save's own echo, or any other. Step
-  1 then reads the live entry's old mtime, and step 2 loads once and stops at
+  1 then reads the live entry's old stamp, and step 2 loads once and stops at
   `loaded.stamp == expected`. One spare load, never a reload
   (`a_check_queued_before_our_save_loads_once_while_a_scan_holds_the_rekey`,
   `vault/tests/reload.rs`).
@@ -467,7 +471,8 @@ Invariants:
   2 s (`a_reload_schedules_no_autosave`, test 17b).
 - `Reloaded` is emitted before `notify`. gpui runs effects in order
   (`gpui/src/app.rs:2117-2142`), so the view maps its offsets (below) before
-  `on_buffer_changed` reparses (`editor/mod.rs`).
+  `on_buffer_changed` reads the parse the reload kept (`editor/mod.rs`,
+  `editor/parses.rs`).
 - A diff with no hunks (a touch, or the same bytes rewritten) edits nothing,
   emits nothing and notifies nothing. Step 4 still adopts the loaded stamp.
   Today such a touch makes the next save preserve the unchanged bytes as a
@@ -513,8 +518,10 @@ The selection and the marked range are plain `ByteOffset`s in `EditorState`
 (`store.rs:20-27`), shared with the view.
 
 Today the view learns of a change it did not make through `cx.observe`
-(`EditorView::new`, `open_buffer`). `on_buffer_changed` (`mod.rs`) reparses and
-repaints and leaves the selection alone. The view's own changes, typing and
+(`EditorView::new`, `open_buffer`). `on_buffer_changed` (`mod.rs`) reads the
+new version's parse from `Parses` (`parses.rs`), which parses on a miss and
+holds a reload's own parse, and repaints; it does not map the selection
+through the change. The view's own changes, typing and
 undo, go through `edit_buffer` (`mod.rs`), where `EditorState` places
 the caret itself (`state.rs:65-78`, `:281-301`). A reload is the first foreign
 change to a note that stays open. A selection left past the new end panics:
@@ -807,6 +814,14 @@ entry holds that save's mtime.
   outside. A file then appears at `shared.md`. The lower id reclaims it; the
   other finds that id in `open`, refuses, and stays gone.
 
+**A displaced note's save (2026-12-03).** Our rename onto a path the vault
+still lists for another note's stale row takes that row's path, not its id
+(open-first O2). If the displaced note then saves at its last path, it writes
+into the file our rename put there, and that inode answers to the displaced
+note from then on: the renamed note loses its id at the next walk. The path
+override this replaced (quit-and-failures Q7) reached the same state. Recorded,
+not guarded, as F9's limit.
+
 **Writing a gone note.**
 
 - Typing makes the note dirty; autosave writes it to its last path. `write()`
@@ -822,10 +837,10 @@ entry holds that save's mtime.
   selection and the index need nothing. The index keys by id, and ids stay
   stable. Its `forget` and `apply` heal a note that left and came back through
   the next diff.
-- The reload check that the swap queues finds the entry's mtime equal to the
-  expected stamp's, which the save set, and stops before loading (F7, the
+- The reload check that the swap queues finds the entry's stamp equal to the
+  expected stamp, which the save set, and stops before loading (F7, the
   echo). A later save landing during the echo's scan is replayed after the
-  reclaim, so the entry holds its mtime and the check stops the same way.
+  reclaim, so the entry holds its stamp and the check stops the same way.
 - The race path already kept the id before this rule, so the rule is
   consistent with it. If a scan runs while the recreating save lands, the swap
   replays its re-key, and `reidentify` moves the row minted for the inode to
@@ -871,7 +886,10 @@ a `Lifecycle::Trashing` note.
 entry, and a gone note would stay open. Now, when the entry is absent and the
 note is open, `trash` takes the success path's close branch: `open` and
 `observers` removed, `current` cleared, `NoteClosed`, a rescan. Unsaved text
-is discarded: the confirmation already says it will be lost. Details:
+is discarded. The confirmation does not say so: only a present note has a row
+to trash, and its prompt says "Its unsaved changes are saved first." A note
+whose file leaves the vault while that prompt is open still loses its unsaved
+text (audit 2026-12-03, VAULT-01 review). Details:
 
 - The close stays an operation on the note's chain, and it decides there, as
   `trash` resolves its path there (`tree_ops.rs`, `trash_target`). An entry
@@ -902,6 +920,16 @@ is discarded: the confirmation already says it will be lost. Details:
   last loaded. Otherwise, or with no file there, it closes the note and
   touches nothing: a file that appeared at the path meanwhile is not the
   note's. Never "trash whatever sits at the path".
+  The step asks one question of the file at the last path: is it the
+  note's last write? Three answers (`Owner::of`). Absent (`NotFound`) or
+  not ours (another stamp, or not UTF-8, which the note never writes): the
+  note closes and the file stays. Ours: the file is trashed. Unknown (any
+  other load error, and the file may be the note's own write): the trash
+  fails like any failed trash, with its notice, and the note and the file
+  stay (audit 2026-12-03, VAULT-04 review).
+  Gap: a folder at the path (`IsADirectory`) or a parent that is not a
+  folder (`NotADirectory`) proves the file absent but reads as unknown,
+  because `MemFs::load` answers `NotFound` there and no test can pin them.
   - A load, not a new `Fs` stat method: `reload` already compares a loaded
     stamp with the expected one, a trash of a gone note is rare, and a note
     is small. A second `Fs` backend owes nothing new.
@@ -992,10 +1020,10 @@ new to the vault at its last path.
   - A present dirty note whose trash waits on its preempted write
     (`block_save`), its folder removed outside meanwhile: the trash resolves
     `true`, the note leaves `open` and `current`, `NoteClosed` is emitted, and
-    no `TrashFailed`.
+    no trash failure.
   - A dirty gone note whose autosave recreated the file, trashed while the
     echo's swap is held (`block_read_dir`): the file is trashed, the note
-    closes, and no `TrashFailed`. Failed first: the file stayed on disk.
+    closes, and no trash failure. Failed first: the file stayed on disk.
   - A gone note with an unrelated file at its path, trashed while the swap is
     held: the note closes, and the file stays untouched.
 - Shell: the banner shows only while the note showing is gone, following

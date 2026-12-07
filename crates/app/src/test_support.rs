@@ -3,17 +3,23 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 use futures::executor::block_on;
 use gpui::{Entity, Subscription, TestAppContext, prelude::*};
 use inkra_index::{Group, NoteIndex, NoteMatch, NoteQuery};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, Serial, Vault};
 
+use crate::editor::parses;
 use crate::index::IndexSync;
-use crate::vault::{ConflictPreserved, NoteStore};
+use crate::vault::{AUTOSAVE_DELAY, ConflictPreserved, Failed, NoteStore, Op};
+
+/// A byte offset, for a test's literal positions.
+pub(crate) fn at(offset: usize) -> ByteOffset {
+    ByteOffset::new(offset)
+}
 
 /// A vault of empty notes, `files` relative to `/vault`.
 pub(crate) fn vault(files: &[&str]) -> Arc<MemFs> {
@@ -47,7 +53,8 @@ pub(crate) fn detached_store(
 ) -> (Entity<Buffer>, Entity<NoteStore>) {
     // Loaded, not fabricated: a fabricated stamp would mismatch on the first write and mint a conflict file.
     let loaded = block_on(fs.load(Path::new(path))).expect("the caller inserts the file first");
-    let buffer = cx.update(|cx| cx.new(|_| Buffer::new(loaded.text)));
+    let parsed = ParsedText::new(loaded.text);
+    let buffer = cx.update(|cx| parses::buffer(parsed, cx));
     let notes = cx.update(|cx| {
         let buffer = buffer.clone();
         cx.new(|cx| NoteStore::detached(fs, buffer, PathBuf::from(path), loaded.stamp, cx))
@@ -130,14 +137,38 @@ pub(crate) fn conflicts(
     (preserved, subscription)
 }
 
+/// The note and the operation of each failure, in order.
+pub(crate) type Failures = Rc<RefCell<Vec<(EntryId, Op)>>>;
+
+/// Every `Failed` the store emits.
+pub(crate) fn failures(
+    notes: &Entity<NoteStore>,
+    cx: &mut TestAppContext,
+) -> (Failures, Subscription) {
+    let failed = Rc::new(RefCell::new(Vec::new()));
+    let subscription = cx.update(|cx| {
+        let failed = Rc::clone(&failed);
+        cx.subscribe(notes, move |_, event: &Failed, _| {
+            failed.borrow_mut().push((event.id, event.failure.op()));
+        })
+    });
+    (failed, subscription)
+}
+
 /// Inserts `text` at the start; only the notify fires the autosave observer.
 pub(crate) fn edit(buffer: &Entity<Buffer>, cx: &mut TestAppContext, text: &str) {
     buffer.update(cx, |buffer, cx| {
-        buffer.transact_at(Instant::now(), |buffer| {
+        buffer.transact_at(cx.background_executor().now(), |buffer| {
             buffer.insert(ByteOffset::new(0), text);
         });
         cx.notify();
     });
+}
+
+/// Lets the autosave timer fire and every write it starts land.
+pub(crate) fn autosave(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
 }
 
 /// The ids quick open lists for `query`.

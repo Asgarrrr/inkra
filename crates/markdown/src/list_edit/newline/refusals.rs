@@ -119,16 +119,9 @@ fn a_split_that_changes_the_head_of_its_line_takes_the_plain_key() {
 #[test]
 fn a_known_limit_around_a_fallback_line_takes_the_plain_key() {
     for case in [
-        // `fallback_below`: the fallback marker would open as an item below a blank line or an
-        // empty fallback item.
-        "- a\n  b|\n  - ",
-        "- a\n  * |\n  - ",
-        // `fallback_child_holds_below`: the fallback child would list with `- c`, hold `x` or
-        // the second `1.`, or leave `z` out of the list.
-        "- a|\n  - \n  - c",
-        "- a|\n  - \n\n  - c",
+        // `fallback_opens_above_held`: the fallback item that opens would hold `x`, or leave `z`
+        // out of the list.
         "- a|\n  - \n    x",
-        "1. a|\n   1. \n   1. ",
         "- a|\n  * \nz",
         // `paragraph_below_fallback`: `a` would turn into indented code.
         "- a\n  10. |\n      a",
@@ -164,11 +157,16 @@ fn a_known_limit_that_refuses_takes_the_plain_key() {
     check(&[("- a|# h", "- a\n- |# h")]);
 }
 
-/// Prefixes the generator never writes, so P0b does not measure them: `>` with no space, a quote
-/// opener indented by two, continuation text that looks like a marker. Each refuses (Known limits).
+/// The judge does not check a split's tail: with a tab after the caret, the written prefix's width
+/// decides its kind, here code turned into a paragraph (Known limits).
+#[test]
+fn a_known_limit_where_the_prefix_width_decides_a_tails_kind() {
+    check(&[(">>  \t-|\tb", ">>  \t-\n>> |\tb")]);
+}
+
+/// Continuation text that looks like a marker, which the generator never writes, so P0b does not
+/// measure it, refuses (Known limits).
 #[test]
 fn a_prefix_the_generator_never_writes_takes_the_plain_key() {
-    for case in [">- - a|", ">   10. a|\n  > a", "1. a|\n   10. a"] {
-        assert_eq!(enter(case), None, "{case:?}");
-    }
+    assert_eq!(enter("1. a|\n   10. a"), None);
 }

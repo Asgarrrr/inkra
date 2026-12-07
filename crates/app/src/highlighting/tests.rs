@@ -4,14 +4,12 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Entity, Subscription, TestAppContext, prelude::*};
-use inkra_text::{Buffer, ByteOffset, Txn};
+use inkra_markdown::ParsedText;
+use inkra_text::{Buffer, Txn};
 
 use super::*;
 use crate::editor::EditorView;
-
-pub(super) fn at(offset: usize) -> ByteOffset {
-    ByteOffset::new(offset)
-}
+pub(super) use crate::test_support::at;
 
 /// The ticks one `settle` allows: far more than any test here takes to park.
 const SETTLE_TICKS: usize = 1_000;
@@ -50,8 +48,7 @@ fn opened(
 ) -> (Entity<Buffer>, Subscription) {
     let buffer = cx.new(|_| Buffer::new(text));
     let listening = cx.update(|cx| {
-        decorations::declare(MANIFEST.layers, cx);
-        decorations::enable([FEATURE], cx);
+        decorations::install(MANIFEST.layers, [FEATURE], cx);
         let (listening, _) = listen(cx);
         before(&buffer, cx);
         listening
@@ -186,7 +183,8 @@ pub(super) fn kept(text: &str, relexed: &[usize]) -> Vec<(usize, usize, ColorTok
 /// Lands the first `count` blocks of `buffer`'s text, planted, as the open function would.
 pub(super) fn seed(buffer: &Entity<Buffer>, count: usize, cx: &mut App) {
     let mut calls = 0;
-    let mut chunks: Vec<_> = inkra_highlight::open_chunks(buffer.read(cx).text(), || {
+    let parsed = ParsedText::new(buffer.read(cx).text().to_owned());
+    let mut chunks: Vec<_> = inkra_highlight::open_chunks(&parsed, || {
         calls += 1;
         calls <= count
     })
@@ -325,7 +323,7 @@ fn far() -> Instant {
 #[gpui::test]
 fn a_seeded_open_lexes_nothing_on_its_first_hearing(cx: &mut TestAppContext) {
     let (buffer, _listening) = opened(cx, PROSE_RUST_NOPE, |buffer, cx| {
-        let mut opened = open::open(PROSE_RUST_NOPE, far());
+        let mut opened = open::open(&ParsedText::new(PROSE_RUST_NOPE.into()), far());
         plant(&mut opened);
         decorations::seed(buffer, vec![(SYNTAX, opened)], cx);
     });
@@ -440,10 +438,12 @@ fn a_block_renamed_inside_an_html_block_is_coloured_when_it_comes_back(cx: &mut 
 fn the_declared_open_function_lands_colours_the_first_hearing_keeps(cx: &mut TestAppContext) {
     let buffer = cx.new(|_| Buffer::new(PROSE_RUST_NOPE));
     let listening = cx.update(|cx| {
-        decorations::declare(MANIFEST.layers, cx);
-        decorations::enable([FEATURE], cx);
-        let mut opened =
-            decorations::run_openers(PROSE_RUST_NOPE, &decorations::openers(cx), far());
+        decorations::install(MANIFEST.layers, [FEATURE], cx);
+        let parsed = ParsedText::new(PROSE_RUST_NOPE.into());
+        let mut opened: Vec<_> = decorations::openers(cx)
+            .into_iter()
+            .map(|(layer, open)| (layer, open(&parsed, far())))
+            .collect();
         for (_, opened) in &mut opened {
             plant(opened);
         }

@@ -10,7 +10,7 @@ use crate::parse::line_start_prefix;
 use crate::spans::{last_before, line_ranges, line_start};
 use crate::splice::{Map, spliced};
 use crate::structure::{Fallback, Structure};
-use crate::{Markdown, parse};
+use crate::{ListEdit, Markdown, parse};
 
 /// Parses of a spliced copy per `⌘L`: the first candidates, the second ones, then the batch
 /// without the lines no candidate makes a task (D6, amended for T4b).
@@ -19,8 +19,6 @@ const ROUNDS: usize = 3;
 /// One cycled line: its start, and the splices still to try, in order.
 struct Cycled {
     start: usize,
-    /// Its one candidate is its task's flip, which lands as it stands (D6).
-    flips: bool,
     candidates: vec::IntoIter<Hunk>,
 }
 
@@ -34,20 +32,18 @@ impl Cycled {
 /// parse of `text`, reads it: each takes the state after the first cycled line's, and the whole
 /// batch, applied at once, reparses each changed line as a task in that state, and every item and
 /// quote still opens at its byte, so no markup turns to text. None for a line `structure` skips,
-/// nor for a blank line when the selection spans more than one.
+/// nor for a blank line when the selection spans more than one. The edit carries the parse of its
+/// result, for the app to seed (list editing spec, D10); its caret is the selection's end: the app
+/// maps the selection.
 #[must_use]
-pub fn cycle_tasks(text: &str, markdown: &Markdown, selection: Range<ByteOffset>) -> Vec<Hunk> {
+pub fn cycle_tasks(text: &str, markdown: &Markdown, selection: Range<ByteOffset>) -> ListEdit {
     let lines = cycled_lines(text, &markdown.structure.skipped, &selection);
-    let Some(first) = lines.first() else {
-        return Vec::new();
-    };
     let at = |line: &Range<usize>| markdown.task_at(ByteOffset::new(line.start));
-    let checked = at(first).is_some_and(|task| !task.checked);
+    let checked = lines.first().and_then(at).is_some_and(|task| !task.checked);
     let mut cycled: Vec<Cycled> = lines
         .into_iter()
         .map(|line| Cycled {
             start: line.start,
-            flips: at(&line).is_some(),
             candidates: candidates(text, markdown, line, checked).into_iter(),
         })
         .collect();
@@ -56,12 +52,20 @@ pub fn cycle_tasks(text: &str, markdown: &Markdown, selection: Range<ByteOffset>
         if cycled.is_empty() {
             break;
         }
-        let landed = landed(text, &markdown.structure, &cycled, checked);
+        let hunks: Vec<&Hunk> = cycled.iter().filter_map(Cycled::splice).collect();
+        #[cfg(test)]
+        PARSES.set(PARSES.get() + 1);
+        let parsed = parse(&spliced(text, &hunks));
+        let landed = landed(&markdown.structure, &parsed, &cycled, &hunks, checked);
         if landed.iter().all(|&landed| landed) {
-            return cycled
-                .into_iter()
-                .filter_map(|mut line| line.candidates.next())
-                .collect();
+            return ListEdit {
+                hunks: cycled
+                    .into_iter()
+                    .filter_map(|mut line| line.candidates.next())
+                    .collect(),
+                caret: selection.end,
+                parsed,
+            };
         }
         for (line, landed) in cycled.iter_mut().zip(landed) {
             if !landed {
@@ -69,7 +73,11 @@ pub fn cycle_tasks(text: &str, markdown: &Markdown, selection: Range<ByteOffset>
             }
         }
     }
-    Vec::new()
+    ListEdit {
+        hunks: Vec::new(),
+        caret: selection.end,
+        parsed: Markdown::default(),
+    }
 }
 
 /// The lines `selection` touches, each without its newline: the first, then every line starting
@@ -147,7 +155,7 @@ fn candidates(text: &str, markdown: &Markdown, line: Range<usize>, checked: bool
 /// what goes before it: the content start (D6). Its blanks count in columns from the line's start;
 /// one to four go before it, of five or more only one, and an empty item gains a space of its own.
 fn checkbox_at(text: &str, line: usize, marker: usize) -> (usize, &'static str) {
-    let marker = Marker::at(text, line, marker);
+    let marker = Marker::typed(text, line, marker);
     match marker.content {
         Content::Empty => (marker.end, " "),
         Content::Blanks(blanks) => (blanks.end, ""),
@@ -163,25 +171,23 @@ fn fallback(text: &str, line: &Range<usize>, lead: usize) -> Option<(usize, &'st
     Some((fallback.in_text(at), before))
 }
 
-/// Whether each line's current splice, applied with all the others to one copy, leaves the line
-/// a task in the state `checked` as one parse of the copy reads it. An item or quote of `before`,
-/// the structure of `text`, that no longer opens at its byte in the copy fails the nearest cycled
-/// line at or above it: a splice reaches its own line and those below. Every cycled line has a
-/// splice. A round of flips only lands as it stands, and parses nothing (D6).
-fn landed(text: &str, before: &Structure, cycled: &[Cycled], checked: bool) -> Vec<bool> {
-    if cycled.iter().all(|line| line.flips) {
-        return vec![true; cycled.len()];
-    }
-    let hunks: Vec<&Hunk> = cycled.iter().filter_map(Cycled::splice).collect();
-    let spliced = spliced(text, &hunks);
-    #[cfg(test)]
-    PARSES.set(PARSES.get() + 1);
-    let parsed = parse(&spliced);
+/// Whether each line's current splice, one of `hunks`, leaves the line a task in the state
+/// `checked` as `parsed`, the parse of the copy they all make, reads it. An item or quote of
+/// `before`, the structure of the text, that no longer opens at its byte in the copy fails the
+/// nearest cycled line at or above it: a splice reaches its own line and those below. Every cycled
+/// line has a splice.
+fn landed(
+    before: &Structure,
+    parsed: &Markdown,
+    cycled: &[Cycled],
+    hunks: &[&Hunk],
+    checked: bool,
+) -> Vec<bool> {
     // A splice lies inside its line, so a line moves by the growth of the splices before it.
     let mut shift = 0;
     let mut landed: Vec<bool> = cycled
         .iter()
-        .zip(&hunks)
+        .zip(hunks)
         .map(|(line, hunk)| {
             let start = ByteOffset::new(line.start.saturating_add_signed(shift));
             let landed = parsed
@@ -193,15 +199,19 @@ fn landed(text: &str, before: &Structure, cycled: &[Cycled], checked: bool) -> V
         .collect();
     let after = &parsed.structure;
     let items =
-        moved(before.items.iter().map(|item| item.marker.get()), &hunks).filter(|&(_, to)| {
+        moved(before.items.iter().map(|item| item.marker.get()), hunks).filter(|&(_, to)| {
             after
                 .items
                 .binary_search_by_key(&ByteOffset::new(to), |item| item.marker)
                 .is_err()
         });
-    let quotes = before.quotes.iter().map(|quote| quote.get());
-    let quotes = moved(quotes, &hunks)
-        .filter(|&(_, to)| after.quotes.binary_search(&ByteOffset::new(to)).is_err());
+    let quotes = before.quotes.iter().map(|quote| quote.start.get());
+    let quotes = moved(quotes, hunks).filter(|&(_, to)| {
+        after
+            .quotes
+            .binary_search_by_key(&ByteOffset::new(to), |quote| quote.start)
+            .is_err()
+    });
     for (at, _) in items.chain(quotes) {
         let blamed = cycled.partition_point(|line| line.start <= at);
         landed[blamed.saturating_sub(1)] = false;

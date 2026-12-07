@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use gpui::{App, AppContext as _, Entity, EntityId, Task, WeakEntity};
-use inkra_highlight::{BlockChunk, backlog, lex_backlog};
+use inkra_highlight::{BlockChunk, Language, backlog, lex_backlog};
 use inkra_markdown::Markdown;
 use inkra_text::{Buffer, EditMark};
 
@@ -29,7 +29,7 @@ pub(super) fn spawn(
     flights: &Rc<RefCell<Flights>>,
     buffer: &Entity<Buffer>,
     markdown: &Markdown,
-    pending: &[usize],
+    pending: &[(usize, Language)],
     cx: &mut App,
 ) {
     let id = buffer.entity_id();
@@ -52,8 +52,8 @@ pub(super) fn spawn(
     }
 }
 
-/// D10's landing, in its order: `chunks` at `at`, or nothing when the log dropped the splices
-/// since, then a replan of the current text that spawns the next task.
+/// D10's landing, in its order: `chunks` at `at`, where the layer can still map them, then a replan
+/// of the current text that spawns the next task. Gone with the listener once the feature is off.
 fn land(
     flights: &Weak<RefCell<Flights>>,
     buffer: &WeakEntity<Buffer>,
@@ -67,22 +67,12 @@ fn land(
     // Its own task: dropped after the borrow ends, and never seen by the replan below.
     let landing = flights.borrow_mut().tasks.remove(&buffer.entity_id());
     drop(landing);
-    // Off, the publish lands nothing and the replan would respawn this task forever (S2c deviation 8).
-    if !decorations::enabled(SYNTAX, cx) {
-        return;
-    }
     let Some(strong) = buffer.upgrade() else {
         return;
     };
     #[cfg(debug_assertions)]
     let carried = Carried::new(&chunks, at);
-    let text = strong.read(cx);
-    let (chunks, at) = if text.edits_since(at).is_some() {
-        (chunks.into_iter().map(styled).collect(), at)
-    } else {
-        // At `at` the publish would be lost and clear the chunks the main thread published since.
-        (Vec::new(), text.edit_mark())
-    };
+    let chunks = chunks.into_iter().map(styled).collect();
     decorations::publish(SYNTAX, buffer, Vec::new(), chunks, at, cx);
     #[cfg(debug_assertions)]
     carried.assert_held(&strong, cx);

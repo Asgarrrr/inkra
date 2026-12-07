@@ -6,7 +6,8 @@ use gpui::{Context, Entity, EventEmitter, Window};
 use inkra_text::ByteOffset;
 use inkra_vault::{EntryId, Vault};
 
-use crate::feature::FeatureId;
+use super::Call;
+use crate::feature::FeatureIx;
 use crate::index::IndexSync;
 use crate::open::Open;
 use crate::picker::{Picker, PickerDelegate};
@@ -17,7 +18,10 @@ pub(crate) struct FeatureCx<'a, 'b> {
     pub(super) shell: &'a mut AppShell,
     pub(super) window: &'a mut Window,
     pub(super) cx: &'a mut Context<'b, AppShell>,
-    pub(super) feature: FeatureId,
+    pub(super) feature: FeatureIx,
+    /// The shell's vault's, cloned where the context is built: a feature exists only with a vault.
+    pub(super) index: Entity<IndexSync>,
+    pub(super) vault: Entity<Vault>,
 }
 
 impl FeatureCx<'_, '_> {
@@ -29,17 +33,17 @@ impl FeatureCx<'_, '_> {
         entity.update(self.cx, f)
     }
 
-    /// `None` with no vault: `expect_used` is denied, so the type says it.
-    pub(crate) fn index(&self) -> Option<Entity<IndexSync>> {
-        self.shell.panes.as_ref().map(|panes| panes.links.clone())
+    pub(crate) fn index(&self) -> Entity<IndexSync> {
+        self.index.clone()
     }
 
-    pub(crate) fn vault(&self) -> Option<Entity<Vault>> {
-        self.shell.panes.as_ref().map(|panes| panes.vault.clone())
+    pub(crate) fn vault(&self) -> Entity<Vault> {
+        self.vault.clone()
     }
 
+    /// What the last `NoteShown` carried.
     pub(crate) fn shown(&self) -> Option<EntryId> {
-        self.shell.showing()
+        self.shell.shown_file
     }
 
     pub(crate) fn recent(&self) -> Vec<EntryId> {
@@ -56,8 +60,9 @@ impl FeatureCx<'_, '_> {
         });
     }
 
-    /// A modal owned by the feature: switching it off closes the modal. Each `E` reaches `on_pick` while it is on.
-    pub(crate) fn open_picker<D, E: 'static>(
+    /// Opens a modal owned by the feature, or closes one of the same kind; switching the feature off
+    /// closes it. Each `E` reaches `on_pick` while it is on.
+    pub(crate) fn toggle_picker<D, E: 'static>(
         &mut self,
         delegate: impl FnOnce(&mut Context<Picker<D>>) -> D,
         on_pick: impl Fn(&E, &mut FeatureCx) + 'static,
@@ -65,20 +70,17 @@ impl FeatureCx<'_, '_> {
         D: PickerDelegate,
         Picker<D>: EventEmitter<E>,
     {
-        let Some(picker) = self.shell.toggle_picker(self.window, self.cx, delegate) else {
-            return;
-        };
-        let id = self.feature;
-        let subscription = self.cx.subscribe_in(
-            &picker,
+        let feature = self.feature;
+        self.shell.toggle_picker(
             self.window,
-            move |shell, _, event: &E, window, cx| {
-                shell.with_feature(id, window, cx, |mut fcx| on_pick(event, &mut fcx));
+            self.cx,
+            Some(feature),
+            delegate,
+            move |shell, event: &E, window, cx| {
+                shell.timed(feature, Call::OnPick, window, cx, |mut fcx| {
+                    on_pick(event, &mut fcx);
+                });
             },
         );
-        if let Some(modal) = &mut self.shell.modal {
-            modal.hold(subscription);
-            modal.owner = Some(id);
-        }
     }
 }

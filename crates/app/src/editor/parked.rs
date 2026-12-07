@@ -4,14 +4,14 @@ use gpui::{App, Entity, Pixels};
 use inkra_editor::ParkedSelection;
 use inkra_text::{Anchor, Bias, Buffer};
 
-use super::viewport::ParkedTop;
+use super::viewport::AnchoredTop;
 use super::{EditorView, ViewState};
 
 /// Owns its buffer and is not `Clone`: its anchors resolve only there, and only once.
 pub(crate) struct ParkedView {
     buffer: Entity<Buffer>,
     selection: ParkedSelection,
-    top: ParkedTop,
+    top: AnchoredTop,
     /// Each block's start biased as `BlockScrolls` biases it.
     scrolls: Vec<(Anchor, Pixels)>,
 }
@@ -55,11 +55,7 @@ impl ParkedView {
             top: top.unpark(buffer),
             scrolls: scrolls
                 .into_iter()
-                .map(|(anchor, x)| {
-                    let start = buffer.resolve(anchor);
-                    buffer.forget(anchor);
-                    (start, x)
-                })
+                .map(|(anchor, x)| (buffer.take(anchor), x))
                 .collect(),
         })
     }

@@ -1,15 +1,14 @@
-//! `EditorView` as the host of its `TextInput`: the hooks around every edit and move.
+//! `EditorView` as the host of its `TextInput`: the hooks around every edit and move, and what
+//! `⌫` removes in a list.
 
 use std::ops::Range;
-use std::rc::Rc;
 
-use gpui::{Context, Window};
-use inkra_markdown::touched;
-use inkra_text::{Bias, ByteOffset};
+use gpui::{App, Context, Window};
+use inkra_text::ByteOffset;
 
 use super::viewport::Reveal;
 use super::{EditorView, parses};
-use crate::text_input::{InputHost, TextInput};
+use crate::text_input::{InputHost, Markup, TextInput};
 
 impl InputHost for EditorView {
     fn input(&self) -> &TextInput {
@@ -24,7 +23,7 @@ impl InputHost for EditorView {
     /// Then drops the seed no parse took: a list command's diff that did not land (D10).
     fn after_edit(&mut self, _: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.reshape(window, cx);
-        self.reveal_cursor(Reveal::Minimal, cx);
+        self.reveal_cursor(Reveal::Minimal);
         parses::unseed(self.input.buffer(), cx);
     }
 
@@ -32,14 +31,30 @@ impl InputHost for EditorView {
     fn after_move(&mut self, old: Range<ByteOffset>, window: &mut Window, cx: &mut Context<Self>) {
         let new = self.input.state().selection().range();
         let conceals = &self.markdown.conceals;
-        if !touched(conceals, &old).eq(touched(conceals, &new)) {
+        if !conceals.touched(&old).eq(conceals.touched(&new)) {
             self.reshape(window, cx);
         }
-        self.reveal_cursor(Reveal::Minimal, cx);
+        self.reveal_cursor(Reveal::Minimal);
     }
 
-    fn snap(&self) -> impl Fn(ByteOffset, Bias) -> ByteOffset + 'static {
-        let markdown = Rc::clone(&self.markdown);
-        move |offset, bias| markdown.snap(offset, bias)
+    /// A selection and marked text take the plain key (list editing spec, D5).
+    fn backspace_markup(&self, cx: &mut App) -> Markup {
+        let state = self.input.state();
+        if !state.selection().is_empty() || state.marked_range().is_some() {
+            return Markup::Plain;
+        }
+        let buffer = self.input.buffer().read(cx);
+        let Some(parsed_at) = self.parsed_at.filter(|&at| at == buffer.version()) else {
+            return Markup::Stale;
+        };
+        let edit = inkra_markdown::remove_markup(buffer.text(), self.markdown(), state.cursor());
+        let Some(edit) = edit else {
+            return Markup::Plain;
+        };
+        let caret = edit.caret;
+        Markup::Edit {
+            diff: self.seeded(parsed_at, edit, cx),
+            caret,
+        }
     }
 }

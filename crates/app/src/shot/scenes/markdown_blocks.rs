@@ -121,7 +121,7 @@ fn lists_end(stage: &mut Stage) -> WindowHandle<AppShell> {
     window
 }
 
-pub(super) const SCENES: [Scene; 14] = [
+pub(super) const SCENES: [Scene; 18] = [
     Scene {
         name: "markdown-blocks",
         shows: "quotes: bars per level, every row at the gutter's edge, a lazy line, a heading and a list in a quote; tasks open, done, nested by spaces and by a tab, ordered, after a bullet, after a number, quoted with a lazy line under its text, and wrapped, beside a plain bullet: each task's box in a slot where the bullet's `•` is, on its first row, a slot's gap before its text, and its text in the bullet's text column; under the open task a nested task and a nested bullet, their box and `•` under the open task's text; an ordered task's number in its slot then its box, a task after a bullet its `•` then its box; open a grey outline, done an accent fill with a check and its text struck and dimmed on every row, the nested open task under it unstruck, none on the lazy line; the last ordered task, the caret on its number, reads raw `2. [ ] ` ending at its text, which stays in the ordered task's text column",
@@ -192,6 +192,26 @@ pub(super) const SCENES: [Scene; 14] = [
         shows: "`- a`, enter, tab, then enter at the end of `a`: an empty `•` under `a`'s, and under its text an empty child `•` where tab put it, the caret right of the first",
         open: fallback_child,
     },
+    Scene {
+        name: "list-enter-quote-in-item",
+        shows: "`- a` holding a quote `> q`, `> r`, then enter at the end of `r`: a third `>` row under the other two, its `>` at `a`'s text column, the caret right of it, no `•` added",
+        open: quote_in_item_enter,
+    },
+    Scene {
+        name: "list-tab-quote-in-item",
+        shows: "`- a` over `- b` holding a quote `> q`, `> r`, then tab on `r`: `b`'s `•` one slot right, under `a`'s text, and both quote rows with it, their `>` at `b`'s text column",
+        open: quote_in_item_tab,
+    },
+    Scene {
+        name: "list-shift-tab-quote-in-item",
+        shows: "`- a` over a nested `- b` holding a quote `> q`, `> r`, then shift-tab on `r`: `b`'s `•` under `a`'s, and both quote rows with it, their `>` at `b`'s text column",
+        open: quote_in_item_shift_tab,
+    },
+    Scene {
+        name: "list-backspace-hands-over",
+        shows: "`- a` over `- b` holding `- c`, then backspace at `b`'s text start: `b`'s `•` gone, `b` a line of `a` at its text, `c`'s `•` under `a`'s text, the caret before `b`",
+        open: hands_over,
+    },
 ];
 
 /// `note` with `keys` pressed in it, focused.
@@ -244,4 +264,24 @@ fn unnests(stage: &mut Stage) -> WindowHandle<AppShell> {
 
 fn fallback_child(stage: &mut Stage) -> WindowHandle<AppShell> {
     typed(stage, "- a", "cmd-down enter tab up end enter")
+}
+
+fn quote_in_item_enter(stage: &mut Stage) -> WindowHandle<AppShell> {
+    typed(stage, "- a\n\n  > q\n  > r", "cmd-down enter")
+}
+
+fn quote_in_item_tab(stage: &mut Stage) -> WindowHandle<AppShell> {
+    typed(stage, "- a\n- b\n\n  > q\n  > r", "cmd-down tab")
+}
+
+fn quote_in_item_shift_tab(stage: &mut Stage) -> WindowHandle<AppShell> {
+    typed(
+        stage,
+        "- a\n  - b\n\n    > q\n    > r",
+        "cmd-down shift-tab",
+    )
+}
+
+fn hands_over(stage: &mut Stage) -> WindowHandle<AppShell> {
+    typed(stage, "- a\n- b\n  - c", "cmd-up down end left backspace")
 }

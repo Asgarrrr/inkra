@@ -95,6 +95,33 @@ fn the_right_dock_counts_both_insets(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_hidden_dock_keeps_its_least_room(cx: &mut TestAppContext) {
+    let (_fs, window, mut cx, a, _b) = ab_focused(cx);
+    open(&window, &mut cx, a);
+    let min = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, window, _| {
+                assert_eq!(shell.layout.dock_groups(Side::Left).len(), 1);
+                let group = shell.layout.dock_groups(Side::Left)[0];
+                shell.min_sizes(window)[&(group, Axis::Horizontal)]
+            })
+            .unwrap()
+    };
+    let drawn = min(&mut cx);
+    window
+        .update(&mut cx, |shell, window, cx| {
+            shell.toggle_dock(Side::Left, window, cx);
+            assert!(!shell.layout.is_drawn(Side::Left));
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    let hidden = min(&mut cx);
+    assert!((hidden - drawn).abs() < 0.5, "{hidden} {drawn}");
+    close(&mut cx);
+}
+
+#[gpui::test]
 fn no_vault_counts_the_lights_and_no_toggle(cx: &mut TestAppContext) {
     let (window, mut cx) = no_vault(cx, &Arc::new(MemFs::new()));
     let min = window

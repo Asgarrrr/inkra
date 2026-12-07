@@ -38,7 +38,7 @@ fn loaded_at(files: &[(&str, &str, Mtime)]) -> Harness {
     let mut h = Harness {
         vault: scan(&fs),
         fs,
-        live: LiveIndex::new(SLOTS),
+        live: LiveIndex::new(SLOTS, false),
         pending: Pending::default(),
     };
     let _ = h.built();
@@ -68,12 +68,10 @@ fn cache_of(index: &NoteIndex) -> Outcome {
 
 /// A new launch over `fs`, waiting for the cache; nothing is built yet.
 fn launch(fs: MemFs) -> Harness {
-    let mut live = LiveIndex::new(SLOTS);
-    live.await_cache();
     Harness {
         vault: scan(&fs),
         fs,
-        live,
+        live: LiveIndex::new(SLOTS, true),
         pending: Pending::default(),
     }
 }
@@ -174,7 +172,7 @@ fn cold(h: &mut Harness) -> Harness {
     let mut cold = Harness {
         fs: mem::take(&mut h.fs),
         vault: h.vault.clone(),
-        live: LiveIndex::new(SLOTS),
+        live: LiveIndex::new(SLOTS, false),
         pending: Pending::default(),
     };
     let _ = cold.built();
@@ -441,7 +439,7 @@ fn no_merge_starts_while_waiting() {
 }
 
 #[test]
-#[should_panic(expected = "a cache outcome lands once, after `await_cache`")]
+#[should_panic(expected = "a cache outcome lands once, on an index built awaiting it")]
 fn an_outcome_nobody_awaits_panics() {
     let mut h = Harness::new(&[("a.md", "")]);
     let _ = h.turn(|t| t.cached(Outcome::Missing));

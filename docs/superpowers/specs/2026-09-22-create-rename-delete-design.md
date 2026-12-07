@@ -37,6 +37,8 @@ next sibling, else previous (`:2993-3070`); identity survives a rename by
 inode, reconciled during the rescan (`crates/worktree/src/worktree.rs:3326-3358`),
 which `Vault::apply` already does; an explicit rescan after our own mutation
 rather than waiting on a watcher (`crates/project/src/worktree_store.rs:721-730`).
+Deviation (2026-12-03): our rename also writes itself into the vault before that
+rescan (quit-and-failures Q7); Zed's scanner refreshes the two paths before its next read.
 
 Rejected: `RelPath` semantics that let a typed name create nested directories;
 the undo manager over filesystem operations (`:2159-2181`) — Trash is the
@@ -208,12 +210,22 @@ helper. One new injector, `make_uncreatable(path)`, matching `make_unwritable`.
 `MemFs` keys a case-sensitive, normalization-sensitive `BTreeMap`, so it cannot
 model step 3 above. **This design fires the deferred "Case-insensitive
 `MemFs`" row.** Rather than take that on here, the case and normalization tests
-live in `vault/tests/real_fs.rs`, which already exists for exactly this reason —
-"a fake filesystem cannot prove the real one's symlink and dotfile filtering".
+live in `vault/tests/fs/real_fs/paths.rs`, with the other `RealFs` facts `MemFs`
+does not model.
 
-`RealFs::trash` gets **no automated test**: every run would deposit a file in
-the developer's real Trash. Verified once by hand, and stated here so the gap
-is not mistaken for coverage.
+What the suite tests about trash, by backend:
+
+- `MemFs`: a trashed note leaves the vault and keeps its bytes; a folder goes
+  with its subtree; a missing path fails; `make_untrashable` refuses; a trash
+  sends the path it touched to the watch. The app's trash flows run on `MemFs`.
+- `RealFs`: one test, `trash_of_a_missing_path_fails`. It trashes a path that
+  never exists, so the call fails and no file reaches the OS.
+- A successful `RealFs::trash` has **no automated test**, by rule: every run
+  would deposit a file in the developer's real Trash. Verified once by hand,
+  and stated here so the gap is not mistaken for coverage. The ast-grep rule
+  `no-trash-in-contract` refuses `trash` as a name in the code of
+  `vault/tests/fs`, outside `trash_of_a_missing_path_fails`. It reads
+  identifiers, so a comment may still say the word.
 
 ### `inkra-app`
 
@@ -334,16 +346,27 @@ clears `current` when it matched, and emits:
 pub(crate) struct NoteClosed(pub(crate) EntryId);
 ```
 
-On failure it clears `trashing` and emits `TrashFailed`. Success-ordered, not
+On failure it restores the note (`Lifecycle::trash_failed`), gives back the
+save the trash dropped: it schedules an autosave only when `begin_trash`
+answered `PendingSave::Drop`, a gone note's cancelled save (VAULT-01 review). A
+preempted save already ran, and text typed after it schedules its own. It reports
+`Failure { op: Trash, cause }` through `NoteStore::fail` (a log line and the
+notice "Couldn't move “a” to the Trash: <reason>"). That one `Failed` also
+rebinds a `Trashing` tab. Success-ordered, not
 optimistic: an optimistic close that then failed would leave the editor blank
-and the buffer unreachable, which is worse than the `SaveFailed` path, where
+and the buffer unreachable, which is worse than a failed save, where
 the note at least stays visibly dirty.
 
 `AppShell` subscribes to `NoteClosed` and sets `self.editor = None`, falling
 back to `render_empty`. Same seam as `NoteActivated`, so a tab bar later
 subscribes to it rather than being wired in separately.
 
-Unsaved text in a trashed note is lost. The prompt says so.
+A present note's unsaved text is saved first, and the Trash gets it. If the
+note is still dirty when the trash runs (that save failed, or typing followed
+it), the trash fails with the notice "Couldn't move “a” to the Trash: it has
+unsaved changes." (`Cause::Unsaved`): the file and the buffer stay, and nothing
+is lost. A note gone from the vault keeps the watcher spec's
+rule (F9): its unsaved text is discarded (audit 2026-12-03, VAULT-01).
 
 ### The sidebar
 
@@ -359,21 +382,13 @@ because dispatch bubbles from the focused leaf up the whole ancestor chain.
 
 #### Edit state
 
-```rust
-struct EditState {
-    /// `None` while creating — nothing exists yet. `Some` is a rename.
-    target: Option<EntryId>,
-    parent: Option<EntryId>,
-    kind: Kind,
-    field: Entity<NameField>,
-    /// Set by a rejected `Confirm`, cleared by the next one. Not recomputed
-    /// per keystroke.
-    rejected: Option<Rejection>,
-    _confirmed: Subscription,
-}
-```
+> **Superseded.** The draft's `EditState { target, kind, rejected }` is gone.
+> One `Editing` value, a create or a rename, now describes the edit, with its
+> rejection: see the sidebar-rows spec
+> (`2026-09-29-sidebar-rows-design.md`, amendment 2026-12-05). A rejection is
+> set by a rejected `Confirm` and is not recomputed per keystroke.
 
-`Rejection` is `app`'s own type: a `NameProblem` from `vault`, or `Duplicate`,
+`NameRejection` is `app`'s own type: a `NameProblem` from `vault`, or `Duplicate`,
 which `check_name` cannot answer — it needs the live `Vault` snapshot, not a
 property of a path. `Vault::name_taken` in `inkra-vault` answers it from that
 snapshot, against the target parent's children, synchronously before the
@@ -473,8 +488,9 @@ when it is a note, at the vault root when there is nothing selected.
 #### Delete
 
 `Window::prompt(PromptLevel::Info, …)` — "Move “{name}” to the Trash?", buttons
-`["Move to Trash", "Cancel"]`, with the detail "It has unsaved changes, which
-will be lost." when the note is dirty. Re-entrancy is not a hazard: the
+`["Move to Trash", "Cancel"]`, with the detail "Its unsaved changes are saved
+first." when the note is dirty. A row is a present note; one that leaves the
+vault while the prompt waits loses its unsaved text (F9). Re-entrancy is not a hazard: the
 `prompt_builder` is taken and restored synchronously inside one call
 (`window.rs:6459-6481`).
 
@@ -589,7 +605,7 @@ Precedent: the existing ordering tests in `app/src/vault.rs`.
 | Order every filesystem operation on one note | the per-`EntryId` chain | `app/src/vault.rs` |
 | Create, rename or trash, from any caller | `NoteStore::create` / `rename` / `trash` | `app/src/vault.rs` |
 | Tell anyone the note on screen was closed under it | `NoteClosed` | `app/src/vault.rs` |
-| Tell anyone a delete failed | `TrashFailed` | `app/src/vault.rs` |
+| Tell anyone a delete failed | `Failed` with `Op::Trash` | `app/src/vault.rs` |
 | A single-line editable text view | `NameField` | `app/src/field.rs` |
 | The sidebar's in-place create/rename row | `EditState` | `app/src/sidebar.rs` |
 | Confirm before something destructive | `Window::prompt`, first used here | `app/src/sidebar.rs` |

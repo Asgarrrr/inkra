@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e6f2cb72c2a5629771235a49196fbd5b2bad6df12b12c2c3b2689c8080f32728 # shrinks to (files, pick, dest) = (["a", "ad/a", "ad/ad/a", "b", "bd/a", "bd/b", "c.mdd/ad/a", "d.mdd/ad/a", "d.mdd/bd/a", "d.mdd/c.mdd/a", "e.pngd/ad/a"], 2436469615657385640, Row(4195509649836320804))

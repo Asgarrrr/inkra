@@ -1,202 +1,225 @@
 //! `⇥` and `⇧⇥`: indent and outdent the items a selection touches, each with its block (list
 //! editing spec, D4, D7, D8).
 
-use std::iter;
 use std::ops::Range;
 
 use inkra_text::ByteOffset;
 
-use super::check::spliced;
-use super::shift::Moves;
-use super::{Doc, Empty, Kind, Line, ListEdit};
-use crate::cycle::cycled_lines;
-use crate::items::Content;
+use super::check::{Candidate, Place, Who, first_holding};
+use super::plans::Batch;
+use super::renumber::{Start, count_on, marker_kind, walk};
+use super::{Doc, Empty, ItemEdit, Kind, Line};
+use crate::Markdown;
+use crate::items::columns::Indent;
 use crate::spans::line_start;
-use crate::{Markdown, parse};
+use touched::Touched;
 
-/// The edit `⇥` makes on the items `selection` touches, or `None` when it touches none; with no
-/// hunks, none can move. Its caret is the selection's end: the app maps the selection (D9).
+mod touched;
+
+/// What `⇥` does on the items `selection` touches, or `None` when it touches none. Its caret is the
+/// selection's end: the app maps the selection (D9).
 #[must_use]
 pub fn indent_items(
     text: &str,
     markdown: &Markdown,
     selection: Range<ByteOffset>,
-) -> Option<ListEdit> {
-    // An empty fallback item's marker already sits where a child's parses once text arrives (D8).
-    edit(Doc { text, markdown }, selection, |doc, touched, moves| {
+) -> Option<ItemEdit> {
+    judged(Doc { text, markdown }, selection, |doc, touched, batch| {
+        // An empty fallback item's marker already sits where a child's parses once text arrives (D8).
         for run in touched.runs(doc) {
-            indent_run(doc, run, moves);
+            indent_run(doc, run, batch);
         }
     })
 }
 
-/// The edit `⇧⇥` makes on the items `selection` touches, as `indent_items` returns it.
+/// What `⇧⇥` does on the items `selection` touches, as `indent_items` returns it.
 #[must_use]
 pub fn outdent_items(
     text: &str,
     markdown: &Markdown,
     selection: Range<ByteOffset>,
-) -> Option<ListEdit> {
-    edit(Doc { text, markdown }, selection, |doc, touched, moves| {
-        let mut counted = None;
+) -> Option<ItemEdit> {
+    judged(Doc { text, markdown }, selection, |doc, touched, batch| {
+        let mut beside = None;
         for run in touched.runs(doc) {
-            counted = outdent_run(doc, run, &touched.items, counted, moves);
+            let (next, moved) = outdent_run(doc, run, &touched.items, beside, batch);
+            // `↩`'s exit shares the run and marks none (D10, condition 1).
+            mark_empty(doc, moved, batch);
+            beside = next;
         }
         for (line, empty) in &touched.fallbacks {
-            outdent_fallback(line, empty, moves);
+            outdent_fallback(line, empty, batch);
         }
     })
 }
 
-/// The moves `command` makes on what `selection` touches, as one edit.
-fn edit<'a>(
+/// The batch `write` builds on what `selection` touches, as one candidate: nothing when no item
+/// moves, which parses nothing, or when the judge refuses it, so no run moves alone (D4, D10).
+fn judged<'a>(
     doc: Doc<'a>,
     selection: Range<ByteOffset>,
-    command: impl FnOnce(Doc<'a>, &Touched<'a>, &mut Moves),
-) -> Option<ListEdit> {
+    write: impl FnOnce(Doc<'a>, &Touched<'a>, &mut Batch),
+) -> Option<ItemEdit> {
     let touched = Touched::read(doc, &selection)?;
-    let mut moves = Moves::default();
-    command(doc, &touched, &mut moves);
-    let hunks = moves.hunks(doc);
-    // Until J2 judges them, `⇥` and `⇧⇥` parse their result unchecked, so the app seeds it.
-    let parsed = if hunks.is_empty() {
-        Markdown::default()
-    } else {
-        parse(&spliced(doc.text, &hunks).0)
-    };
-    Some(ListEdit {
-        hunks,
-        caret: selection.end,
-        parsed,
-    })
-}
-
-/// What the lines a selection touches give, by `⌘L`'s rule: each its caret item, or an empty
-/// fallback item; none on a code line. An item moves with a touched ancestor only (D4, D8).
-struct Touched<'a> {
-    /// In document order.
-    items: Vec<usize>,
-    fallbacks: Vec<(Line<'a>, Empty)>,
-}
-
-impl<'a> Touched<'a> {
-    fn read(doc: Doc<'a>, selection: &Range<ByteOffset>) -> Option<Self> {
-        let mut items = Vec::new();
-        let mut fallbacks = Vec::new();
-        for range in cycled_lines(doc.text, &doc.markdown.structure.skipped, selection) {
-            let line = doc.line(range);
-            if let Some(item) = line.item() {
-                items.push(item);
-                continue;
-            }
-            if line.in_code() {
-                continue;
-            }
-            match line.empty_fallback() {
-                Some(empty) => fallbacks.push((line, empty)),
-                None => items.extend(line.holder()),
-            }
-        }
-        if items.is_empty() && fallbacks.is_empty() {
-            return None;
-        }
-        items.sort_unstable();
-        items.dedup();
-        let structure = &doc.markdown.structure;
-        let touched = items.clone();
-        let moves_with = |at: Option<usize>| {
-            iter::successors(at, |&at| structure.items[at].parent())
-                .any(|at| touched.binary_search(&at).is_ok())
-        };
-        items.retain(|&at| !moves_with(structure.items[at].parent()));
-        fallbacks.retain(|(line, _)| !moves_with(line.holder()));
-        Some(Self { items, fallbacks })
+    let mut batch = Batch::default();
+    write(doc, &touched, &mut batch);
+    let (hunks, plan) = batch.written(doc);
+    if hunks.is_empty() {
+        return Some(ItemEdit::Nothing);
     }
-
-    /// Its items in runs of consecutive siblings.
-    fn runs(&self, doc: Doc<'_>) -> impl Iterator<Item = &[usize]> {
-        self.items
-            .chunk_by(move |&above, &below| doc.next_sibling(above) == Some(below))
-    }
+    let caret = selection.end;
+    let candidate = Candidate { hunks, caret, plan };
+    Some(first_holding(doc, [candidate]).map_or(ItemEdit::Nothing, ItemEdit::Edit))
 }
 
 /// `⇥` on a run: its first item's previous sibling becomes its parent. Its markers land on that
-/// sibling's content column, and join the list its last child ends its block with (D4). An empty
+/// sibling's content indent, and join the list its last child ends its block with (D4). An empty
 /// sibling above a blank line ends there and holds no child, so nothing moves (owner decision).
-fn indent_run(doc: Doc<'_>, run: &[usize], moves: &mut Moves) {
+/// An empty item may read as no item under its new parent until text arrives (D8).
+fn indent_run(doc: Doc<'_>, run: &[usize], batch: &mut Batch) {
     let Some(parent) = doc
         .previous_sibling(run[0])
         .filter(|&above| !ends_at_blank(doc, above))
     else {
         return;
     };
-    let by = doc.content_column(parent).cast_signed() - doc.marker_column(run[0]).cast_signed();
+    let target = doc.content_indent(parent);
     let items = &doc.markdown.structure.items;
-    let joined = doc
-        .last_child(parent)
-        .filter(|&child| ends_block(doc, child, parent))
-        .map(|child| Kind::at(doc.text, items[child].marker.get()));
+    // It follows, and counts on from, the child it joins or the item an earlier run moved it under.
+    let follows = joined_child(doc, parent, items[parent].end.get()).map(|child| {
+        match batch.parent_of(child) {
+            Some(Who::Old(under)) => under,
+            _ => child,
+        }
+    });
+    let kind = follows.map(|at| marker_kind(doc, at));
+    let mut previous = follows.map(Who::Old);
+    let holder = Some(Who::Old(parent));
     for (step, &at) in (0..).zip(run) {
-        let marker = match (joined, Kind::at(doc.text, items[at].marker.get())) {
-            (Some(kind), _) => kind.nth(step + 1),
-            // A list that starts past 1 cannot interrupt its new parent's paragraph.
-            (None, Kind::Number { delimiter, .. }) => Kind::first(delimiter).nth(step),
-            (None, kind @ Kind::Bullet(_)) => kind.nth(0),
-        };
-        shift_item(doc, at, by, marker, moves);
+        let marker = marker_kind(doc, at).moved(kind, step);
+        shift_item(doc, at, target, marker, batch);
+        batch.place(
+            at,
+            Place {
+                parent: holder,
+                previous,
+            },
+            None,
+        );
+        mark_empty(doc, at..block_end(doc, items[at].end.get()), batch);
+        previous = Some(Who::Old(at));
     }
+    // The list the run leaves closes up below its new parent.
+    let after = (marker_kind(doc, parent), 1);
+    count_on(
+        doc,
+        run[run.len() - 1],
+        after,
+        Some(Who::Old(parent)),
+        batch,
+    );
+}
+
+/// The index past the items whose markers stand before byte `end`.
+pub(super) fn block_end(doc: Doc<'_>, end: usize) -> usize {
+    let items = &doc.markdown.structure.items;
+    items.partition_point(|item| item.marker.get() < end)
+}
+
+/// Marks each empty item of `items`, which the batch moves or whose ancestor it removes, transient:
+/// the edit can leave it under a paragraph, where it reads as no item until text arrives (D8).
+pub(super) fn mark_empty(doc: Doc<'_>, items: Range<usize>, batch: &mut Batch) {
+    for at in items.filter(|&at| empty_line(doc, at).is_some()) {
+        batch.transient(at);
+    }
+}
+
+/// Item `at`'s marker line, when it holds no text past its item part.
+pub(super) fn empty_line(doc: Doc<'_>, at: usize) -> Option<Line<'_>> {
+    let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
+    (line.item() == Some(at) && line.is_blank_past(line.text_start())).then_some(line)
 }
 
 /// Whether item `at` is empty and a blank line follows its marker line: its block ends there.
 fn ends_at_blank(doc: Doc<'_>, at: usize) -> bool {
-    let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
-    line.item() == Some(at)
-        && line.is_blank_past(line.text_start())
-        && line.below().next().is_some_and(|below| below.is_blank())
+    empty_line(doc, at)
+        .is_some_and(|line| line.below().next().is_some_and(|below| below.is_blank()))
 }
 
-/// Whether only blank lines follow `child`'s block in `parent`'s, so a run placed after it joins
-/// `child`'s list.
-fn ends_block(doc: Doc<'_>, child: usize, parent: usize) -> bool {
-    let items = &doc.markdown.structure.items;
-    let end = items[parent].end.get();
-    doc.line_at(items[child].end.get())
-        .below()
-        .take_while(|line| line.range.start < end)
-        .all(|line| line.is_blank())
+/// The child `holder`'s block ends with, when only blank lines follow its block up to `until`, so
+/// items placed there join its list (R1). A list inside a quote they are not in is none they join.
+fn joined_child(doc: Doc<'_>, holder: usize, until: usize) -> Option<usize> {
+    let child = doc.last_child(holder)?;
+    let end = doc.markdown.structure.items[child].end.get();
+    let blank_after = || {
+        doc.line_at(end)
+            .below()
+            .take_while(|line| line.range.start < until)
+            .all(|line| line.is_blank())
+    };
+    (doc.is_gutter_item(child) && blank_after()).then_some(child)
+}
+
+/// `joined_child` when it shares `first`'s kind: the list `first` opens goes on into its list
+/// (R1).
+pub(super) fn joined_list(
+    doc: Doc<'_>,
+    holder: usize,
+    until: usize,
+    first: usize,
+) -> Option<usize> {
+    let kind = |at: usize| Kind::at(doc.text, doc.markdown.structure.items[at].marker.get()).byte();
+    joined_child(doc, holder, until).filter(|&child| kind(child) == kind(first))
+}
+
+/// Where a run outdented: beside which parent, its last item, and the step its numbers reached.
+#[derive(Clone, Copy)]
+pub(super) struct Beside {
+    parent: usize,
+    last: usize,
+    step: u64,
 }
 
 /// `⇧⇥` on a run: its items become siblings of their parent in place, with its kind. The rest of
 /// the parent's block follows the last one at its content column, and the siblings there become
 /// its children (D4). A later touched sibling moves on its own, so the rest stops at its block.
-/// `counted` is the parent the run before outdented beside and the step it reached; returns this
-/// run's.
+/// `before` is where the run before outdented, which this run follows beside the same parent;
+/// returns where this one did, and the items it moves, the rest of the block's included.
 pub(super) fn outdent_run(
     doc: Doc<'_>,
     run: &[usize],
     touched: &[usize],
-    counted: Option<(usize, u64)>,
-    moves: &mut Moves,
-) -> Option<(usize, u64)> {
+    before: Option<Beside>,
+    batch: &mut Batch,
+) -> (Option<Beside>, Range<usize>) {
     let items = &doc.markdown.structure.items;
-    let parent = items[run[0]].parent()?;
+    let Some(parent) = items[run[0]].parent() else {
+        return (None, 0..0);
+    };
     let marker = |at: usize| items[at].marker.get();
     // On its parent's marker line, an item has no blanks of its own to cut (amendment 1).
     if line_start(doc.text, marker(run[0])) == line_start(doc.text, marker(parent)) {
-        return counted;
+        return (before, 0..0);
     }
-    let by = doc.marker_column(parent).cast_signed() - doc.marker_column(run[0]).cast_signed();
+    let target = doc.marker_indent(parent);
     let kind = Kind::at(doc.text, marker(parent));
-    let mut step = counted
-        .filter(|&(at, _)| at == parent)
-        .map_or(1, |(_, step)| step);
-    let mut column = 0;
+    let before = before.filter(|before| before.parent == parent);
+    let mut step = before.map_or(1, |before| before.step);
+    let mut previous = Who::Old(before.map_or(parent, |before| before.last));
+    let grandparent = items[parent].parent().map(Who::Old);
+    let last = run[run.len() - 1];
+    let mut content = target;
     for &at in run {
-        column = shift_item(doc, at, by, kind.nth(step), moves);
+        content = shift_item(doc, at, target, (kind, step), batch);
+        let place = Place {
+            parent: grandparent,
+            previous: Some(previous),
+        };
+        batch.place(at, place, (at == last).then_some(Who::Old(parent)));
+        previous = Who::Old(at);
         step += 1;
     }
-    let last = run[run.len() - 1];
-    let by = column.cast_signed() - doc.content_column(parent).cast_signed();
+    let by = content - doc.content_indent(parent);
     let next = touched
         .iter()
         .copied()
@@ -208,113 +231,154 @@ pub(super) fn outdent_run(
         .line_at(items[last].end.get())
         .below()
         .take_while(|line| line.range.start < end);
-    moves.lines(rest, by);
-    // Its siblings below, or a child list of the parent right below it (amendment 3).
-    let below = items.partition_point(|item| item.marker.get() < items[last].end.get());
-    let adopted = items.get(below).is_some_and(|item| {
-        let line = line_start(doc.text, item.marker.get());
-        item.parent() == Some(parent)
-            && (item.list() == items[last].list() || !doc.line_at(line - 1).is_blank())
-    });
-    if adopted {
-        adopt(doc, below..next.unwrap_or(items.len()), by, moves);
+    batch.lines(rest, by);
+    let below = items[last].end.get();
+    if let Some(below) = adopted(doc, below, parent, Some(items[last].list())) {
+        let siblings = below..next.unwrap_or(items.len());
+        let until = line_start(doc.text, items[below].marker.get());
+        let joined = joined_list(doc, last, until, below);
+        adopt(
+            doc,
+            siblings,
+            (Who::Old(last), joined),
+            (content, by),
+            batch,
+        );
     }
-    Some((parent, step))
+    count_on(doc, parent, (kind, step), Some(Who::Old(last)), batch);
+    (
+        Some(Beside { parent, last, step }),
+        run[0]..block_end(doc, end),
+    )
 }
 
-/// The list from `siblings.start` on, before `siblings.end`, which the rest of its old parent's
-/// block moved by `by`: it keeps its kind, and an ordered run renumbers from 1 while its numbers
-/// ran in sequence, since a list that starts past 1 cannot interrupt the paragraph of the item now
-/// above it (D4, D6).
-fn adopt(doc: Doc<'_>, siblings: Range<usize>, by: isize, moves: &mut Moves) {
+/// The first item past byte `end`, when an item outdented from `parent` ending there adopts its list:
+/// its siblings below, of `list`, or a child list of the parent right below it (amendment 3). A list
+/// inside a quote that opens in the parent moves with the rest, as its lines do.
+fn adopted(doc: Doc<'_>, end: usize, parent: usize, list: Option<usize>) -> Option<usize> {
     let items = &doc.markdown.structure.items;
-    let mut sibling = Some(siblings.start);
-    let mut next = None;
-    for step in 0.. {
-        let Some(at) = sibling.filter(|at| siblings.contains(at)) else {
-            return;
-        };
-        let Kind::Number {
-            value, delimiter, ..
-        } = Kind::at(doc.text, items[at].marker.get())
-        else {
-            return;
-        };
-        if next.is_some_and(|next| value != next) {
-            return;
-        }
-        next = Some(value + 1);
-        let (_, shift) = rewrite(doc, at, by, Kind::first(delimiter).nth(step), moves);
-        moves.lines(doc.line_at(items[at].marker.get()).held(at), shift - by);
-        sibling = doc.next_sibling(at);
-    }
+    let below = items.partition_point(|item| item.marker.get() < end);
+    let item = items.get(below)?;
+    let line = line_start(doc.text, item.marker.get());
+    (item.parent() == Some(parent)
+        && doc.is_gutter_item(below)
+        && (Some(item.list()) == list || !doc.line_at(line - 1).is_blank()))
+    .then_some(below)
 }
 
-/// `⇧⇥` on an empty fallback item: it outdents to its holder's marker column, with its holder's
-/// kind, and the rest of its holder's block takes the move of its content column; with no holder,
-/// it stays (D7, D8).
-pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, moves: &mut Moves) {
+/// The list from `siblings.start` on, before `siblings.end`, adopted under `parent`, after `joined`
+/// when it goes on that child's list: it counts on from `joined`, keeps its number past a blank
+/// line, else restarts at `1`. Its markers land at `target`, its old block already moved by `by`
+/// (D4, D6).
+fn adopt(
+    doc: Doc<'_>,
+    siblings: Range<usize>,
+    (parent, joined): (Who, Option<usize>),
+    (target, by): (Indent, isize),
+    batch: &mut Batch,
+) {
+    let first = siblings.start;
+    let kind = |at: usize| marker_kind(doc, at);
+    let line = line_start(doc.text, doc.markdown.structure.items[first].marker.get());
+    let marker = match (joined, doc.line_at(line - 1).is_blank()) {
+        (Some(child), _) => kind(first).moved(Some(kind(child)), 0),
+        (None, true) => (kind(first), 0),
+        (None, false) => kind(first).moved(None, 0),
+    };
+    let start = Start {
+        first,
+        marker,
+        place: Place {
+            parent: Some(parent),
+            previous: joined.map(Who::Old),
+        },
+        after: None,
+    };
+    walk(doc, start, siblings.end, Some((target, by)), batch);
+}
+
+/// `⇧⇥` on an empty fallback item: it outdents to its holder's marker indent, with its holder's
+/// kind, and the rest of its holder's block takes the move of its content; a child list of the
+/// holder right below it is adopted as an item's is, being in no list; with no holder, it stays
+/// (D7, D8).
+pub(super) fn outdent_fallback(line: &Line<'_>, empty: &Empty, batch: &mut Batch) {
     let doc = line.doc;
     let Some(holder) = line.holder() else {
         return;
     };
-    let by = line
-        .column(empty.marker)
-        .saturating_sub(doc.marker_column(holder));
-    moves.line(line.range.start, -by.cast_signed());
-    let end = doc.markdown.structure.items[holder].end.get();
-    let marker = Kind::at(doc.text, doc.markdown.structure.items[holder].marker.get()).nth(1);
-    // An empty marker line's content starts one past its marker (`CommonMark` 5.2).
-    let column = doc.marker_column(holder) + marker.len() + 1;
-    let rest = line.below().take_while(|below| below.range.start < end);
-    moves.lines(
-        rest,
-        column.cast_signed() - doc.content_column(holder).cast_signed(),
+    let target = doc.marker_indent(holder);
+    batch.line(
+        line.range.start,
+        -(line.indent(empty.marker) - target).max(0),
     );
-    moves.marker(doc.text, empty.marker, marker);
+    let end = doc.markdown.structure.items[holder].end.get();
+    let marker = (
+        Kind::at(doc.text, doc.markdown.structure.items[holder].marker.get()),
+        1,
+    );
+    // An empty marker line's content starts one past its marker (`CommonMark` 5.2).
+    let content = line.content_at(target, marker, " ");
+    let rest = line.below().take_while(|below| below.range.start < end);
+    let by = content - doc.content_indent(holder);
+    batch.lines(rest, by);
+    batch.marker(doc.text, empty.marker, marker.0.nth(marker.1));
+    let outdented = batch.fallback(holder, empty.marker);
+    if let Some(below) = adopted(doc, line.range.end, holder, None) {
+        let siblings = below..doc.markdown.structure.items.len();
+        adopt(doc, siblings, (outdented, None), (content, by), batch);
+    }
+    count_on(doc, holder, (marker.0, 2), Some(outdented), batch);
 }
 
-/// Item `at` moved `by` columns with its block, its marker rewritten as `marker`; its other lines
-/// take the move of its content column (D7). Returns its new content column.
-fn shift_item(doc: Doc<'_>, at: usize, by: isize, marker: String, moves: &mut Moves) -> usize {
-    let (column, shift) = rewrite(doc, at, by, marker, moves);
-    let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
-    moves.line(line.range.start, by);
-    moves.lines(line.held(at), shift);
-    column
-}
-
-/// Item `at`'s marker rewritten as `marker` on a line moved `by` columns: its new content column,
-/// and how far that moved. The blanks after it count from its new end, so a tab there reads anew.
-fn rewrite(
+/// Item `at` moved with its block to `target`, its marker rewritten as `marker`; its other lines
+/// take the move of its content (D7). Returns its new content indent.
+fn shift_item(
     doc: Doc<'_>,
     at: usize,
-    by: isize,
-    marker: String,
-    moves: &mut Moves,
-) -> (usize, isize) {
-    let old = doc.marker(at);
-    let end = doc
-        .marker_column(at)
-        .saturating_add_signed(by)
-        .saturating_add(marker.len());
-    let column = Content::column(end, &doc.text.as_bytes()[old.blanks.clone()]);
-    moves.marker(
-        doc.text,
-        doc.markdown.structure.items[at].marker.get(),
-        marker,
-    );
-    (
-        column,
-        column.cast_signed() - old.content_column.cast_signed(),
-    )
+    target: Indent,
+    marker: (Kind, u64),
+    batch: &mut Batch,
+) -> Indent {
+    let (content, shift) = rewrite(doc, at, target, marker, batch);
+    let line = doc.line_at(doc.markdown.structure.items[at].marker.get());
+    batch.line(line.range.start, target - doc.marker_indent(at));
+    batch.lines(line.held(at), shift);
+    content
+}
+
+/// Item `at`'s marker rewritten as `marker` on its line moved to `target`: its new content indent,
+/// and how far that moved. The blanks after it count from its new end, so a tab there reads anew.
+pub(super) fn rewrite(
+    doc: Doc<'_>,
+    at: usize,
+    target: Indent,
+    marker: (Kind, u64),
+    batch: &mut Batch,
+) -> (Indent, isize) {
+    let at_marker = doc.markdown.structure.items[at].marker.get();
+    let blanks = &doc.text[doc.marker(at).blanks];
+    let content = doc.line_at(at_marker).content_at(target, marker, blanks);
+    batch.marker(doc.text, at_marker, marker.0.nth(marker.1));
+    (content, content - doc.content_indent(at))
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
+
+#[cfg(test)]
+mod refusals;
+
+#[cfg(test)]
+mod known_refusals;
 
 #[cfg(test)]
 mod properties;
 
 #[cfg(test)]
 mod selections;
+
+#[cfg(test)]
+mod tab_numbers;
+
+#[cfg(test)]
+mod shift_tab_numbers;

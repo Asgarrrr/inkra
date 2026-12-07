@@ -13,13 +13,13 @@ use gpui::{
 use inkra_index::live::Status;
 use inkra_index::{IndexSnapshot, NoteQuery, Searched, TextFound, TextSearch};
 use inkra_text::ByteOffset;
-use inkra_vault::{EntryId, Jobs, Vault};
+use inkra_vault::{EntryId, Vault};
 
 use crate::count::thousands;
 use crate::feature::{CommandDecl, FeatureId, Manifest};
 use crate::index::{IndexSync, Reader};
 use crate::open::Open;
-use crate::pane::{HeaderButton, PaneButton, boxed};
+use crate::pane::PaneButton;
 use crate::picker::runs::{IndexDelegate, Landed, Ran, Run, Runs, indexing_footer};
 use crate::picker::{Arrival, Picker, PickerDelegate, Update};
 use crate::shell::{Activation, FILES};
@@ -36,34 +36,30 @@ mod tests;
 
 actions!(vault_search, [SearchVault]);
 
-const VAULT_SEARCH: FeatureId = FeatureId::new("vault_search");
+const FEATURE: FeatureId = FeatureId::new("vault_search");
 
 pub(crate) static MANIFEST: Manifest = Manifest {
-    id: VAULT_SEARCH,
+    id: FEATURE,
     default_on: true,
     after_first_frame: false,
-    commands: &[CommandDecl::new::<SearchVault>(&["cmd-shift-f"])],
-    panes: &[],
-    buttons: &[PaneButton {
-        pane: FILES,
-        button: HeaderButton {
+    commands: &[
+        CommandDecl::new::<SearchVault>(&["cmd-shift-f"]).with_buttons(&[PaneButton {
+            pane: FILES,
             id: "sidebar-search",
             icon: IconName::Search,
             tooltip: "Search vault",
-            action: boxed::<SearchVault>,
-        },
-    }],
+        }]),
+    ],
+    panes: &[],
     layers: &[],
     activate,
 };
 
 /// No state of its own: each search builds its delegate on the index and the vault.
 fn activate(fcx: &mut Activation) {
-    fcx.on_command::<SearchVault>(|_, fcx| {
-        let (Some(links), Some(vault)) = (fcx.index(), fcx.vault()) else {
-            return;
-        };
-        fcx.open_picker(
+    fcx.on_command::<SearchVault>(|fcx| {
+        let (links, vault) = (fcx.index(), fcx.vault());
+        fcx.toggle_picker(
             |cx| VaultSearchDelegate::new(&links, vault, cx),
             |event: &HitActivated, fcx| fcx.open(event.note, Some(event.range.clone()), event.open),
         );
@@ -188,7 +184,6 @@ impl IndexDelegate for VaultSearchDelegate {
         reader: Reader,
         snapshot: &IndexSnapshot,
         query: &NoteQuery,
-        _: &dyn Jobs,
         cancel: &AtomicBool,
     ) -> Option<Found> {
         let started = Instant::now();
@@ -223,7 +218,7 @@ impl IndexDelegate for VaultSearchDelegate {
         let found = landed.found;
         let elapsed = found.started.elapsed();
         if cfg!(not(debug_assertions)) {
-            eprintln!("{}", search_line(found.first_hits, elapsed, found.reads));
+            crate::logger::stderr(search_line(found.first_hits, elapsed, found.reads));
         }
         if !found.stale.is_empty() {
             self.links
@@ -313,7 +308,7 @@ impl PickerDelegate for VaultSearchDelegate {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, cx: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement {
         match self.results.rows.get(ix) {
             Some(Row::Header(header)) => render::header(header, ix > 0, cx),
             Some(Row::Hit(hit)) => render::hit(hit, self.results.digits, theme::current(cx)),

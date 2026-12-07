@@ -15,7 +15,7 @@ pub(super) enum Shown {
     Empty,
     Bound(Bound),
     Image(EntryId),
-    /// The note's trash is pending: no editor until `NoteClosed` or `TrashFailed`.
+    /// The note's trash is pending: no editor until `NoteClosed` or the trash's `Failed`.
     /// Entered only from a bound note, so a failed trash always finds its buffer again.
     Trashing(EntryId),
     View(ViewId),

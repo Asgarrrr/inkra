@@ -3,7 +3,7 @@
 Status: **implemented**, slices 0 to 2 merged 2026-11-13 as PR #41 (`6a932d54`).
 Revision 4 closes O1 and O5 and aligns D3 and D6 with the code.
 Revision 5: slice 3 moves vault search onto the registry.
-Revision 6 splits the door in two: `Activation` wires, `FeatureCx` reads and acts (D3).
+Revision 6 splits the feature's context in two: `Activation` wires, `FeatureCx` reads and acts (D3).
 Revision 1 was attacked by three reviews, revision 2 by a second red team (see
 Review). Revision 3 applied their fixes and four owner verdicts: decorations
 leave this spec, the host surface is built now, switches are per vault, and
@@ -29,7 +29,7 @@ Inkra has no such base today. Every feature is wired by hand:
 | Palette | lists the dispatch path's rendered `on_action` listeners; hide list is an array checked with `.contains` | `command_palette/commands.rs`, gpui `key_dispatch.rs:363-379` |
 | Quick open | an `on_action` handler on the shell reading `panes.links`, `showing`, `recent` | `shell.rs:297-308`, `shell/render.rs:79` |
 | Backlinks | built eagerly with the vault; called directly on activation; rebuilds on every index change, shown or not | `shell/panes.rs:38-47`, `shell/activation.rs:226`, `backlinks/mod.rs:66-90` |
-| Settings | `.inkra/settings.json` read by the theme store; hot reload through `ConfigChanged` | `theme/store.rs:152`, `vault/events.rs:74`, `shell.rs:175` |
+| Settings | `.inkra/settings.json` owned by `settings.rs`; hot reload through `ConfigChanged` | `settings.rs:131`, `vault/events.rs:74`, `shell/settings.rs:64` |
 | Registry | none; `lib.rs` is a flat module list | `crates/app/src/lib.rs` |
 
 Two audits back this spec, both in `.superpowers/explorations/2026-11-12-extensions/`
@@ -103,15 +103,15 @@ else depends on it. Otherwise it is core.
 | editor, live preview, code blocks | backlinks |
 | vault, `Fs`, watcher | quick open (`⌘P`) |
 | file tree | vault search (`⌘⇧F`) |
-| tabs, splits, docks | code highlighting, when it lands |
+| tabs, splits, docks | code highlighting |
 | index and link resolution | |
 | following a link | |
 | settings, themes, command palette | |
 
 Each core item fails the test on the code. The file tree is the only surface for
-new folder, rename and trash (`keymap.rs:71,74`). The palette is the only door to a
+new folder, rename and trash (`keymap.rs:74,77`). The palette is the only way to run a
 command with no key (`SelectTheme`, `RebuildIndex`). Following a link resolves
-through the index (`activation.rs:246-257`). A core item uses a registry contract
+through the index (`shell/activation.rs:278-301`). A core item uses a registry contract
 where one exists (Files implements `Pane`) and has no manifest. The tree gets a
 switch when its operations have a second surface; the palette when a second
 surface lists every command.
@@ -132,7 +132,7 @@ pub(crate) struct Manifest {
     default_on: bool,
     commands: &'static [CommandDecl], // action name, label, default keys, hidden
     panes: &'static [PaneDecl],       // ViewId, title, icon, default dock
-    buttons: &'static [PaneButton],   // buttons added to other panes' headers
+    buttons: &'static [PaneButton],   // buttons added to other panes' headers (as built, on the command: D5)
     triggers: &'static [Trigger],     // PaneShown, CommandRun, AfterFirstFrame
     activate: fn(&mut FeatureCx) -> FeatureHandle,
 }
@@ -156,39 +156,67 @@ pub(crate) struct FeatureHandle {
 }
 ```
 
-An action adapter (D8) takes the handle out of the registry, calls the handler,
-and puts the handle back. The handler reaches its state through the entity it
-captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window, an
+Superseded by the "As built" paragraph below: an action adapter (D8) takes the handle out of
+the registry, calls the handler, and puts the handle back. The handler reaches its state through
+the entity it captured. `FeatureCx` holds an `Option<&mut Window>`: an action brings a window, an
 event subscription does not.
 
-As built (`feature/mod.rs`, `feature/registry.rs`, `shell/features/`): `activate`
-is `fn(&mut Activation)` and returns nothing; the registry creates the handle and
-`Activation` fills it. The manifest has no `name`, and `after_first_frame: bool`
-replaces `triggers` (D6). The manifest also lists `buttons`, header buttons it adds
-to other panes (D5). Handlers are `Rc<dyn Fn(&dyn Action, &mut FeatureCx)>`.
-The handle holds handlers, entities and subscriptions, and no tasks: a feature's
-tasks live in its own entity and end with it. `FeatureCx` holds a `&mut Window`,
-not an `Option`, since every activation and handler runs with a window.
+As built (`feature/mod.rs`, `feature/catalog.rs`, `feature/command.rs`, `feature/registry.rs`, `shell/features/`):
+`activate` is `fn(&mut Activation)` and returns nothing. The manifest has no `name`, and `after_first_frame: bool` replaces
+`triggers` (D6). A catalog is `Catalog::new(&[...])`, a `const fn` evaluated in a `static`, and
+`FeatureId::new` is a `const fn` too. A broken rule fails the build: the id form `[a-z_]+`,
+distinct ids, distinct pane ids, a pane id that is not a core pane's, a button's pane that is a
+core or catalog pane (D5), distinct layer names, a layer that is its manifest's, and layers that
+imply `after_first_frame`. `TypeId ==` is not
+const, so `Registry::new` asserts in every build that no two commands or move actions share an
+action type, and that a feature's namespace holds exactly its manifest's actions (D8). Every shell
+test builds a registry, so each test catalog meets both asserts. A command is its
+action type: `CommandDecl` stores `UnitAction::of::<A>()`, and `A` has no data. `CommandDecl` has
+no `label`: the palette names a command by its action's name (`humanize`). A handler is
+`Rc<dyn Fn(&mut FeatureCx)>`. The registry addresses a feature by `FeatureIx`, its position in
+the catalog, and only the registry makes one. `Registry::begin` gives a `Begun` for a dormant
+feature only, and `Registry::finish` takes it with the handle: it is the one writer of an active
+slot. A `Begun` carries its manifest, so the shell activates a feature without a second registry
+lookup. `Activation` fills its own handle and pane list, and the shell stores them once `activate`
+returns, so the slot stays dormant while `activate` runs. An activation wires exactly what its
+manifest declares, each item once: `on_command`, `register_pane` and `on_text_change` assert in
+every build that the item is declared and not yet wired, and `Activation::wired`, where the
+activation ends, asserts that no command, pane or layer is missing. A layer is in the rule because
+its listener is the one way its marks follow an edit (decoration layer spec, D4). An ast-grep rule
+bans `debug_assert!` under `feature/` and `shell/features/`. The handle
+holds handlers, entities and subscriptions, and no tasks: a feature's tasks live in its own
+entity, or in its layer listener, and end with it.
+`FeatureCx` holds a `&mut Window`, not an `Option`, since every activation and handler runs
+with a window.
 
-The registry is owned by the
-`AppShell`, one per shell: `⌘O` builds a fresh shell by `replace_root`
-(`shell/open_vault.rs:125`), and a feature holds vault-specific entities. Zed does
-the same: its features register per workspace through `observe_new::<Workspace>`.
-The wiring lives in `shell/features/mod.rs`; `shell.rs` is at 388 lines.
+The registry is owned by the shell's `VaultPanes`, one per shell with a vault: `⌘O` builds
+a fresh shell by `replace_root` (`shell/open_vault.rs`), and a feature holds vault-specific
+entities. The shell keeps the `Catalog`, so `⌘O` from the empty state builds the next shell's
+registry from it. `AppShell::new` builds `VaultPanes` first, then installs the layers and restores
+the layout from the registry it holds, so no second value says whether a registry exists. Zed's
+features register per workspace through `observe_new::<Workspace>`; see "What Zed does" for where
+we differ. The wiring lives in `shell/features/mod.rs`, and switching in
+`shell/features/switch.rs`. Known limit: the registry is per vault, but decoration layers are
+keyed by the `App` (decoration layer spec, deviation 18). With two live vault shells in one
+`App`, the listener assert in `decorations/listen.rs` panics when the second shell activates a
+feature whose layer the first shell's feature already listens to. `⌘O` does not reach it:
+`replace_root` drops the old shell first. Trigger: several windows (open-a-vault spec, D2).
 
-A feature gets two doors, one per phase. `Activation` (`shell/features/activation.rs`) is
+A feature gets two contexts, one per phase. `Activation` (`shell/features/activation.rs`) is
 what `activate` receives: commands, owned entities, subscriptions to host events and pane
 registration (D5), everything the handle tracks. `FeatureCx` (`shell/features/cx.rs`) is what
 a command handler, a pick or an event receives: host calls (D4), `update` and owned modals. It
 registers nothing, so a handler cannot grow the handle on each call; the compiler, not review,
-enforces the split. `Activation` derefs to `FeatureCx`, as gpui's `Context` derefs to `App`.
-Neither hides gpui: `Activation::new` and `FeatureCx::update` hand the feature its entity's
-`Context`, which derefs to `App`. Neither hands out the `AppShell` or the handle. The ast-grep rule below is the
-real guard. Dropping the `FeatureHandle` drops every subscription and entity, and
+enforces the split. `Activation` does not deref to `FeatureCx`: it repeats the reads and leaves
+out the calls that act (D4). Neither hides gpui: `Activation::new` and `FeatureCx::update` hand
+the feature its entity's `Context`, which derefs to `App`. Neither hands out the `AppShell` or the
+handle. The ast-grep rule below is the real guard. Dropping the `FeatureHandle` drops every subscription and entity, and
 with them the tasks those entities hold, since a dropped gpui `Task` is cancelled.
 
-An ast-grep rule in `.ast-grep/rules/`, scoped by path to the feature modules
-(`backlinks/`, `quick_open/`, `vault_search/`, `feature/`), bans the registrations that outlive
+An ast-grep rule in `.ast-grep/rules/` checks every module of `app` but those it lists as not
+features: `bootstrap`, `shot`, `settings` and `theme`. A new feature is checked by default. It also
+skips test files, by name (`tests.rs`, `*_tests.rs`, `test_support.rs`, `tests/`). The rule
+bans the registrations that outlive
 every entity: `cx.on_action(`, `set_global(`, `bind_keys(`, `observe_global(`,
 `observe_new(`, `observe_keystrokes(`. `App::on_action` returns no `Subscription`
 (gpui `app.rs:2750-2763`), so a feature that called it could never be switched off.
@@ -196,7 +224,7 @@ The rule is syntactic: it matches a receiver named `cx`, so a renamed context sl
 through, and the element builder `.on_action` on a `div` stays allowed. Review
 covers the gap. Subscriptions taken in the feature entity's own `Context` die with
 that entity and need no ban. A detached task must end when its entity is released,
-as quick open's excerpt reads do (`quick_open/list.rs:175`, the loop breaks when
+as quick open's excerpt reads do (`quick_open/list.rs:170`, the loop breaks when
 `picker.update` fails). `check.sh` already runs the rules.
 
 The registry lives in `crates/app/src/feature/`. It moves to a gpui-free crate when
@@ -214,7 +242,7 @@ them later:
 | Call | Returns or does | Replaces |
 |---|---|---|
 | `shown()` | the note shown: a note, an image, or nothing | the `set_file` push from `activation.rs:226` |
-| `NoteShown` event | the same value, on every change | |
+| `NoteShown` event | the new value of `shown()`, once per change, never a repeat | |
 | `recent()` | the recent-files order | `shell.recent` |
 | `open(file, Open)` | opens a file in the place `Open` says | `shell.open(...)`; backlink rows' `FileActivated` |
 
@@ -228,7 +256,7 @@ event alone, and a panel shown after the note opened stayed empty.
 |---|---|---|
 | `index()` | `Entity<IndexSync>` | quick open's `IndexDelegate` and `Runs`; backlinks' `backlinks`, `cached`, `reader`, `forget`, `stale` |
 | `vault()` | `Entity<Vault>` | display names |
-| `open_picker(delegate)` | a modal owned by the handle; closed on disable | `toggle_picker_with` |
+| `toggle_picker(delegate, on_pick)` | opens a modal owned by the feature (`Modal.owner`), or closes one of the same kind; closed on disable | `AppShell::toggle_picker(owner, …)` |
 
 Quick open and backlinks lean on the whole index machinery: `Runs` and its
 `Ledger` (the deferred re-run), excerpts streamed through `reader(cx)`
@@ -238,21 +266,29 @@ tuned path for a tier not yet designed. The WASM spec designs the index's value
 API against a real guest. Floor-2 features may also import the row helpers
 `row_text`, `LitText` and `ui::ListItem`.
 
-With no vault open, no feature activates and no adapter renders: today quick open
-already returns early without panes (`shell.rs:298`).
+With no vault open, no feature activates and no adapter renders: the shell holds no registry
+(see "As built" below).
 
 Revision 2 listed `follow(spot)`. It is dropped: `Spot` and `LinkActivated` come
 from the link-landing spec, which is not implemented. The call joins this table
 when that spec lands.
 
-Deviation (slice 1b): `index()` and `vault()` return an `Option`, `None` with no vault
-open, so a feature's `activate` returns early instead of the host checking first. Quick
-open's most-recent order is the shell's `recent`, read through `recent()`; the feature
-keeps no list of its own.
+As built (registry audit 2026-12-03): with no vault open, the shell holds no registry, so no
+feature exists, activates or switches on. `index()` and `vault()` return entities: `FeatureCx`
+exists only with a vault, and it holds clones of both. Quick open's most-recent order is the
+shell's `recent`, read through `recent()`; the feature keeps no list of its own.
 
 Deviation (slice 3): `open` takes the range to select, `open(file, at, Open)` with
 `at: Option<Range<ByteOffset>>`. A vault-search hit lands selected; quick open and
 backlinks pass `None`. The range is a plain value, so floor 1 can still mirror it.
+
+`Activation` gives three reads, `shown()`, `index()` and `vault()`, and the calls that add to the
+handle: `on_command`, `new`, `subscribe`, `on_note_shown`, `on_text_change` and `register_pane`
+(D5). The calls that act, `open` and `toggle_picker`, are on `FeatureCx` only. So a call to
+`activate` opens nothing, by type: a picker opens from a command's handler, once the activation is
+stored. A closure that `new`'s `Context` defers is outside the type's reach: it runs later with the
+`App`, which reaches every window and the shell, so after a defer "`activate` opens nothing" is a
+convention.
 
 `Activation` and `FeatureCx` are concrete structs with one implementation each. Tests drive it through a
 real `AppShell` on `MemFs`, as every app test does, so it needs no trait.
@@ -288,10 +324,14 @@ backlinks as a feature pane. That makes two implementers, plus a fake pane with 
 input field in tests. This follows Zed's `Panel` trait (`workspace/src/dock.rs:36`),
 reduced to what a note app's docks use.
 
+As built, `Activation::register_pane(&'static PaneDecl, entity)` takes the pane's declaration and
+asserts in every build that the manifest declares it. The shell inserts the entry once
+`activate` returns, then calls `hidden`, timed (D11), if the pane does not show.
+
 Focus is optional: backlinks has no `FocusHandle` today, and this spec does not
 give it one. `hidden` replaces Files' special case in `change_layout`
-(`shell/workspace.rs:54-69`): when a pane stops being visible, the shell lands
-focus if the pane held it, then calls `hidden`. Files cancels its name edit there.
+(`shell/workspace.rs:54-69`): when a pane stops being visible, the shell calls `hidden`,
+then lands focus if the pane held it. Files cancels its name edit there.
 The fake pane's test checks that its input loses keyboard focus when hidden. Pane
 navigation's special case for Files (`shell/split.rs:113`) moves behind `focus`.
 
@@ -302,9 +342,14 @@ to the Files header through its manifest, and core names no feature action.
 
 As built, `PaneHeader` is an enum: `Title { count }` for a titled header, or
 `Buttons(&'static [HeaderButton])` for a bar of buttons, as Files draws today. A
-feature adds header buttons to any pane through `Manifest.buttons` (`PaneButton`);
-the shell draws a pane's own buttons, then those of every enabled feature, in
-catalog order. Each runs a command of its own feature. Deviation: not
+feature adds a header button to any pane through the command it runs:
+`CommandDecl::with_buttons(&[PaneButton { pane, id, icon, tooltip }])`. The shell draws a
+pane's own buttons, then those of every enabled feature's commands, in catalog order. Every
+pane's header does so, core and feature alike, in `render_view_header`: a core header never names a
+feature action, so a feature's button reaches Files only this way. `Catalog::new` refuses a
+button whose pane is neither a core pane nor a pane of the catalog, since no header would draw
+it. A button runs its own command by construction. Owner verdict 2026-12-05: a feature
+declares a header button on its command, not on `Manifest`. Deviation: not
 `window.is_action_available`. A core header that names a feature action is a
 core-to-feature dependency, and the call reads the previous frame's dispatch tree,
 so the button would lag a switch by one frame and the first frame would hit the
@@ -312,10 +357,13 @@ dispatch tree's empty-root `debug_assert`. Prior art: VS Code's `view/title` men
 contributions. `Pane` also has `shown`, the pair of `hidden`, which the shell calls
 when a registered pane starts showing.
 
-`PaneDecl` also carries the pane's move action, which `open_dock_menu` builds by
-`match view` today (`shell/docks.rs:99-102`), and its debug selector
-(`dock-icon-<id>`, which tests already use). The move action activates nothing: it
-moves the pane, and the pane activates when shown.
+`PaneDecl` also carries the pane's move action, which `open_dock_menu` built by
+`match view` before this spec. The move action activates nothing: it
+moves the pane, and the pane activates when shown. A pane's debug selectors,
+`dock-icon-<id>` and `panel-header-<id>`, which tests use, are formed from its `id`
+inside their `debug_selector` closures, so no declaration can spell one apart from
+its `id`, and a release build, where `debug_selector` is a no-op, forms neither. The
+dock icon's element id is the `id` itself, a static name: a view sits in one tab.
 
 Panes are singletons: a `ViewId` names both the pane type and its one instance. A
 second instance of one pane is not on the roadmap.
@@ -333,12 +381,13 @@ index change while hidden (`backlinks/mod.rs:73-74`).
 
 Triggers:
 
-- `PaneShown`: the pane becomes visible. A pane visible at launch activates from a
-  `window.defer` queued by the shell's first render, so it runs after that frame is
-  drawn; for one frame the pane draws its empty state. Not `on_next_frame`: its
+- `PaneShown`: the pane becomes visible. A pane visible at launch activates from the task
+  `AppShell::new` spawns (`start_launch`), as an `AfterFirstFrame` feature does (deviation
+  below), so it runs after the first frame is drawn; for one frame the pane draws its empty
+  state. Not `on_next_frame`: its
   callbacks run only inside the platform frame callback (gpui `window.rs:2008-2023`),
   and `TestWindow` never calls it unless a test simulates a frame request, so every
-  `#[gpui::test]` would see an inert pane. The shot stage must run the defer before
+  `#[gpui::test]` would see an inert pane. The shot stage must drain that task before
   it captures, or the scenes with backlinks rows (`shot/scenes.rs:189,243-245,637`)
   change; slice 2 checks it.
 - `CommandRun`: the first run of one of its commands (D8).
@@ -360,12 +409,30 @@ question. Tests drain the task with `run_until_parked`; the shot stage drains it
 reload lands. `Timeline` marks `registry` when the task runs and `activated` per
 feature; the launch line prints once, so an activation after it is not in it.
 
+The task runs the launch in one foreground turn: every visible pane's wake, then every due
+activation, with no yield between them. `start_launch` runs that turn through `timeline::timed`,
+so it counts in the launch line's `longest turn`, as the index's and the scan's turns do.
+Known limit: a present cannot slip in between two activations, so the turn grows with the
+features due at launch. The 2026-11-13 run measured it under 0.1 ms, before highlighting landed
+(`docs/benchmarks.md`, "Feature registry and switches"). Of the 4 features today, 2 can be due
+at launch: backlinks, when its pane shows, and highlighting. Trigger: the feature count grows;
+then one due activation per foreground turn.
+
 A feature that owns a pane stops work when the pane is hidden. Backlinks marks
 itself stale on `NotesChanged` and on a build applying while hidden, and rebuilds once when shown.
 
 Activation states, as built: off, dormant, or active (`Slot`, `feature/registry.rs`).
-`activate` is infallible, so there is no failed state; a feature that cannot start
-(no vault open, D4) returns early and stays inert.
+`activate` is infallible, so there is no failed state. With no vault open no feature
+exists (D4), so none waits for one.
+
+In the running app, a panic in `activate` aborts the process, in every build. No build profile
+sets `panic`, so the panic unwinds, but every activation runs under one of gpui's `extern "C"`
+entry points: the dispatcher's task trampoline, or an AppKit key, mouse or draw handler. None of
+them catches the unwind, and an unwind out of an `extern "C"` function aborts with "panic in a
+function that cannot unwind". The shell stores the handle and the panes only once `activate`
+returns. The panic test pins this invariant, nothing is stored before `finish`: under its
+`catch_unwind`, what the activation wired drops as the panic unwinds. It pins no recovery, since
+the running app never reaches one.
 
 ### D7. The switch, per vault
 
@@ -395,6 +462,21 @@ restores views or arms triggers:
 
 A shell never builds a disabled feature, even for one frame.
 
+As built (audit 2026-12-03): `settings.rs` owns the file: the read, the rule, the
+write, the merge and the reload. `theme::store` no longer imports `settings`.
+
+An entry that no manifest of the catalog declares, a typo or a core item such as
+`files`, switches nothing and gets a notice:
+`.inkra/settings.json: "features.backlink" names no feature`. `settings` does not
+see the catalog, so the shell adds the notice to the read's notices
+(`Loaded::tell_undeclared`) before `SettingsStore::adopt`. It then follows the
+themes spec's rule for a setting's faults: told once, and told again after a fix
+and a new typo. Owner verdict 2026-12-05.
+
+As built 2026-12-06: a top-level key of `settings.json` that no setting declares gets a
+notice by the same rule, `.inkra/settings.json: "code_wrap" names no setting`, and changes
+nothing (themes spec, Errors). The verdict above covered `features` only: O7.
+
 ### D8. Commands and keys
 
 Keys: `key_bindings()` lists every built-in feature's bindings once, at launch, in
@@ -402,7 +484,8 @@ the context `AppShell && <feature id>`. The shell root's key context adds one
 identifier per enabled feature. Zed sets runtime identifiers the same way
 (`workspace/src/workspace.rs:8354-8376`, `debugger_running`). A disabled feature's
 keys stop matching in that shell, and the keymap is never rebuilt. Two windows on
-two vaults then need no second keymap. Revision 1's `clear_key_bindings` rebuild is
+two vaults then need no second keymap. Decoration layers do not follow: they are per
+App (decoration layer spec, deviation 18). Revision 1's `clear_key_bindings` rebuild is
 dropped. Binding before the settings load (`bootstrap.rs:265`) becomes harmless.
 
 Verified in gpui: an `And` predicate tests both identifiers on the same context
@@ -411,8 +494,8 @@ and `bindings_for_action` respects the context (`key_dispatch.rs:401-433`), so t
 palette's key hints follow the switch.
 
 Dispatch and the palette: the palette lists the listeners rendered on the dispatch
-path, not the bindings. `shell/features.rs` therefore renders one `on_action`
-adapter per command of each **enabled** feature. The first run activates the
+path, not the bindings. `AppShell::render` (`shell/render.rs`) therefore renders one
+`on_boxed_action` adapter per command of each **enabled** feature. The first run activates the
 feature; the adapter then calls the handle's handler (D3). A disabled feature renders no adapter, so it
 has no palette entry and no dispatch. Listeners are rebuilt every frame, so the
 switch takes effect on the next frame. A palette already open dispatches a stale
@@ -424,6 +507,33 @@ keeps its own action type: a single action parameterized by `ViewId` would fail
 gpui's `available_actions`, which builds actions by type with default data and
 skips the rest. Core keeps its hide array; a feature command carries `hidden`.
 
+As built, `CommandDecl` carries no `hidden`: it waits for a command that needs it. A
+command's action is a unit action (`UnitAction::of`, checked at compile time), since
+`on_boxed_action` hands its listener the registered default, never the dispatched value.
+`CommandDecl` keeps its fields private behind `const fn` getters, so the keys bind the action
+type the adapter listens to.
+
+Owner verdict 2026-12-05: a command's identity is its gpui action type, not its name. The pinned
+gpui fills its action registry at startup only, so a name adds no runtime extensibility ("What
+Zed does"). The question reopens with the WASM tier.
+
+A feature's actions are its own. A feature's namespace, `<feature id>::` (the first argument of
+gpui's `actions!`), holds exactly its manifest's actions: each command's action and each feature
+pane's move action lies in it, and no other action gpui registered does. `Registry::new` asserts
+both directions in every build, against gpui's list of registered actions, and names the action
+that breaks the rule. Owner verdict 2026-12-05 confirms this namespace rule.
+Without the first direction, quick open's command could be
+`sidebar::Rename`: the sidebar's listener runs first while the sidebar has focus, and the command
+dies there. Without the second, a feature named `sidebar` could take the same action. A core pane
+is not a feature, so its move action keeps its core namespace (`docks::MoveFilesToOtherDock`); no
+manifest can take it, since `docks::` also holds `SplitView`, which carries data. The rule renamed
+`docks::MoveBacklinksToOtherDock` to `backlinks::MoveBacklinksToOtherDock`. The palette drops
+the namespace, so its label stays "Move backlinks to other dock"; no session or settings file
+holds an action name. Core names no feature action: this is a convention, which
+`no_feature_action_is_a_core_action` pins on the editor's dispatch path with every feature off.
+One case passes the assert: a feature that declared every action of a core namespace would share
+that core's listeners.
+
 Tests: a cross-feature test that no two commands share a key in one context, with
 the list checked before deduplication. `simulate_keystrokes` for `⌘P` with quick
 open on, off, and on again. The existing `no_key_is_bound_both_shared_and_per_host`
@@ -431,8 +541,7 @@ open on, off, and on again. The existing `no_key_is_bound_both_shared_and_per_ho
 
 ### D9. The disable transaction
 
-Dropping the handle is the last step, not the whole of it. Three facts make that
-necessary:
+Dropping the handle is not the whole of it. Three facts make that necessary:
 
 - the modal holds a strong clone of the picker (`shell/modal.rs:62`);
 - the layout, inactive tabs' parked slots and the closed stack keep the pane's
@@ -470,10 +579,19 @@ As built, step 3 calls `detach` on each of the feature's tabs, and step 4 needs 
 - an inactive `Parked::View` slot is the pane's own tab, which `detach` removes;
 - `Tabs::take`, which `detach` calls, leaves the closed stack alone.
 
-`Parked` lives at `crates/app/src/shell/parked.rs:18`, not
+`Parked` lives at `crates/app/src/shell/parked.rs:14`, not
 `crates/tabs/src/parked.rs:18` as step 4 says. Switching a feature back on appends
 each pane last and inactive to its side's first dock group, or to one new dock
 group. The dock stays shown or hidden as it was.
+
+As built, step 2 closes only the modal the feature opened. `toggle_picker` takes the modal's
+owner and builds the `Modal` with it, its dismissal and its pick in one call, so no caller sets
+the owner afterwards. The palette and the theme picker have no owner.
+
+As built, step 5 comes first, and its place is free. The modal holds its own clone of the picker,
+and each pane entry holds its own clone of its pane, so steps 2 to 4 read nothing the handle held.
+gpui releases an entity and delivers an event only when the update's effects flush, after every
+step.
 
 Tests, each a `#[gpui::test]` on `MemFs`:
 
@@ -505,20 +623,103 @@ behaviour change.
 
 Native code cannot be preempted, so for built-ins the budget is measured, not
 enforced. Benches are "before/after comparison, not a gate" (CLAUDE.md), so the
-gates are deterministic count tests, in the style of `shape_count`:
+gates are deterministic count tests, in the style of `shape_count`.
 
-- launch with every feature on: no feature activates before the first frame;
-- hidden backlinks: zero rebuilds across `NotesChanged` and build applies; one rebuild when shown;
-- a feature adds no work to the keystroke path: no feature hears a keystroke
-  event in this spec.
+**The rule.** The door (`shell/features/`) times every call it makes into a
+feature, against one budget, and a call past it logs one line naming the feature
+and the call. Timing is for diagnosis: it stops nothing.
 
-Timing is for diagnosis: each activation and each feature event handler is timed,
-and one over 2 ms logs a line with the feature id. The `Timeline` marks of D6 show
-in `bench-compare.sh`.
+**What is timed.** Seven kinds of call, one variant each of the closed enum
+`Call` (`shell/features/mod.rs`):
 
-The keystroke budget for decorations (one shared foreground budget per keystroke)
-moves to the decorations spec. Auto-disable after repeated overruns, and preemption
-by epoch deadline, belong to the external tier.
+| `Call` | The feature code it runs |
+|---|---|
+| `activate` | the manifest's `activate`, through `Activation` |
+| `on_command` | a command's handler, wired by `Activation::on_command` |
+| `subscribe` | a callback wired by `Activation::subscribe` |
+| `on_note_shown` | a callback wired by `Activation::on_note_shown` |
+| `on_pick` | a picker's pick, wired by `FeatureCx::toggle_picker` |
+| `shown` | a feature pane's `Pane::shown` |
+| `hidden` | a feature pane's `Pane::hidden` |
+
+Each runs inside `AppShell::timed`, which measures the wall time from the call's
+start to its return.
+
+**What enforces it.** The door's two contexts are `FeatureCx` and `Activation`,
+which holds a `FeatureCx`. The first five callbacks take one of them. The fields
+of `FeatureCx` are private to `shell::features`, and `timed` is its one builder.
+So a callback that takes a context cannot run untimed. A pane hook is
+`PaneEntry::shown` or `PaneEntry::hidden`. It takes a `Door` instead: the token
+that proves a call came through the door. Only `call_pane` makes one. `call_pane`
+runs a feature's pane through `timed`; a core pane, Files, is no feature's call
+and runs untimed. The module boundary is the guard. Inside `shell::features`, a
+second `FeatureCx` literal or `Door(())` would compile. Nothing makes a new
+`PaneEntry` method take a `Door`: its author must add one.
+
+**The budget.** 2 ms, the one constant `BUDGET` (`feature/mod.rs`), checked by
+`over_budget`. The decoration layer times its listener and open functions against
+the same function. Both lines format `BUDGET` itself, and the budget tests build
+the text they expect from it, so the line cannot state another budget.
+
+**The line.** One `log::warn!` per call past the budget, formatted in `timed`
+only:
+
+```text
+feature {id} {call} took {took:.1?}, over its {BUDGET:?} budget
+```
+
+`{id}` is the manifest's `FeatureId`, and `{call}` is the `Call`'s name from the
+table. The app's logger writes it to stderr as, for example,
+`WARN inkra_app::shell::features: feature backlinks shown took 3.1ms, over its 2ms budget`.
+
+**What the budget does not cover, and why.**
+
+- A pane's `render` and `header`. gpui's frame calls them, and no bench measures
+  them: the layout bench shapes a note and renders no pane.
+- A pane's `focus`. It is a read, as `header` is, and two of its callers
+  (`active_group`, `pane_focus`) hold only `&self`, where no `FeatureCx` can be
+  built. Owner verdict 2026-12-05: it stays untimed, since timing it needs a timer
+  that builds no `FeatureCx`.
+- A feature's own subscriptions and tasks. The feature takes them in its entity's
+  `Context`, which the door does not see. Backlinks rebuilds from two of them
+  (`backlinks/mod.rs:127-128`), and highlighting lands its lexes from a task.
+  Owner verdict 2026-12-05 (O6): they stay outside the door. Construction cannot
+  enforce the routing, and it would rewire the tuned `Runs` path (D4).
+- A feature's `PickerDelegate` methods (`update_matches`, `apply_matches`,
+  `confirm`, `render_row`, …). The `Picker` calls them in its own entity's
+  `Context`, untimed, and the door makes none of those calls. Only the delegate's
+  build is timed: `toggle_picker` runs it inside the call that opens the picker.
+- A layer's listener and its open function. The decoration layer times them in
+  `decorations/listen.rs` (`listen::timed`), and its line names the layer and its
+  feature (decoration layer spec, D11).
+
+**The gates.**
+
+| Gate | Test |
+|---|---|
+| launch with every feature on: no feature activates before the first frame | `no_built_in_feature_activates_before_the_first_frame` on `BUILTIN`, `eager_feature_activates_after_the_first_draw` on a fake (`shell/tests/feature_launch.rs`) |
+| hidden backlinks: zero rebuilds across `NotesChanged` and build applies; one rebuild when shown | `hidden_backlinks_rebuild_zero_times_then_once_on_show` (`shell/tests/backlinks_feature.rs`) |
+| a feature without layers adds no work to the keystroke path (decoration layer spec, D4); a layer's listener hears each edit and is timed by the decoration layer | `a_feature_without_layers_tracks_no_buffer` (`shell/tests/decorations.rs`) pins the first half; the decoration layer spec's D11 gates the second |
+| a call past the budget logs one line naming its call | `an_activation_and_a_command_past_the_budget_each_log_a_line_naming_it`, `a_subscription_a_pick_and_a_note_shown_past_the_budget_each_log_a_line_naming_it`, `a_pane_hidden_then_shown_past_the_budget_logs_a_line_naming_each` (`shell/tests/feature_budget.rs`) |
+| a call under the budget logs nothing | `a_call_under_the_budget_logs_nothing` (same file) |
+| the launch turn counts in `longest turn` (D6) | `the_launch_turn_counts_in_the_longest_turn` (`shell/tests/feature_launch.rs`) |
+
+The budget tests read the line through a test logger. The logger keeps each line
+on the thread that logged it. The tests fail with a message when another logger
+was installed first. The `Timeline` marks of D6 show in `bench-compare.sh`.
+
+The launch turn is timed whole, around the calls it makes (D6). Its time goes only to
+`longest turn`, and each call inside it is still timed on its own against `BUDGET`, so no line
+counts a call twice.
+
+**Deviation from Zed.** Zed runs a WASM extension's call under wasmtime's epoch
+interruption, with a deadline every 100 ms
+(`vendor/zed-reference/crates/extension_host/src/wasm_host.rs:570-598`, `:685-687`).
+At each deadline the call yields to the executor and resumes with a new deadline.
+The deadline does not end the call, and Zed logs no slow call. We found no timer on its panels' calls
+(`vendor/zed-reference/crates/workspace/src/dock.rs` reads no clock). We time
+native built-ins because they cannot be preempted. Auto-disable after repeated
+overruns, and preemption by epoch deadline, belong to the external tier.
 
 ### D12. Known future hooks
 
@@ -535,13 +736,39 @@ From the engine demos. Listed so D3 and D4 leave room; none is built here.
 
 ### D13. Constraints that keep the WASM tier possible
 
-- Manifests are plain data with no gpui type. Contributed header buttons
-  (`PaneButton`) are data too.
+Owner verdict 2026-12-05: the WASM tier stays (B2).
+
+- A manifest's floor-1 fields (the list below) are plain data with no gpui type. A
+  contributed header button (`PaneButton`) is data too. A command, a pane's move
+  action and `activate` hold gpui types, so they are floor 2 ("As built" below).
 - Shell calls (D4) take and return values; events carry ids and values.
 - A feature never holds a host borrow across a call.
-- Floor-2 calls (`index()`, `vault()`, `open_picker`, `Pane`) are the ones the WIT
-  spec must replace: the index by a value API with revisions and cancellation, the
-  picker and panes by declarative equivalents.
+- The WIT spec must replace every floor-2 item: everything outside the floor-1 list
+  below. Among them are commands, pane move actions and `activate` ("As built" below),
+  `index()`, `vault()`, `toggle_picker` and `Pane`. It replaces the index by a value
+  API with revisions and cancellation, the picker and panes by declarative equivalents.
+
+As built (plugin audit 2026-12-03), commands, pane move actions and `activate` are native, at
+floor 2:
+
+- a command is its gpui action type: `CommandDecl` holds a `UnitAction` (a `TypeId` and a
+  function that boxes the action) and a function that builds its `KeyBinding`;
+- a pane's move action, `PaneDecl.move_action`, is a `UnitAction` too;
+- `activate` takes an `Activation`, whose `new`, `subscribe`, `on_text_change` and
+  `register_pane` take or hand out gpui entities and contexts.
+
+Floor 1 is this closed list:
+
+- the manifest's plain fields: `id`, `default_on`, `after_first_frame`, a command's keys, a
+  `PaneDecl`'s `id`, `title`, `icon` and `side`, a `PaneButton` (data
+  that runs a floor-2 command), a `LayerDecl`'s `id`;
+- the calls `shown()`, `recent()` and `open(file, at, Open)`;
+- the value `on_note_shown` delivers, an `Option<EntryId>`;
+- the value `on_text_change` delivers, a `TextChange` (`inkra_editor::TextChange`);
+- `LayerDecl.open`, a pure `fn(&ParsedText, Instant) -> Vec<Chunk>`.
+
+Everything else a feature reaches is floor 2: the other methods of `Activation` and
+`FeatureCx`, and the free functions it calls, such as `decorations::publish`.
 
 ### D14. Not built
 
@@ -553,8 +780,9 @@ stable API promise, a marketplace, multiple instances of one pane.
 - Zed reads one `index.json` at startup and registers contributions from it as data
   (`vendor/zed-reference/crates/extension_host/src/extension_host.rs:416-453`).
   Built-in manifests here are `const`, so there is no file at all.
-- Zed registers features per workspace (`observe_new::<Workspace>`). We follow it:
-  one registry per `AppShell`.
+- Zed registers features per workspace (`observe_new::<Workspace>`), and a workspace
+  exists with no worktree. We deviate: one registry per vault, held by the shell's
+  `VaultPanes`, so a shell with no vault holds none and no feature can need a vault it lacks.
 - Zed loads its panels from a task spawned while the workspace is set up
   (`vendor/zed-reference/crates/zed/src/zed.rs:778-818`). We follow it for
   `AfterFirstFrame` (D6), in place of a `window.defer` from the first render.
@@ -565,8 +793,33 @@ stable API promise, a marketplace, multiple instances of one pane.
 - Zed compiles every WASM extension at each launch, cache in RAM only
   (`wasm_host.rs:1003-1022`). The WASM spec will instantiate on first use from a
   disk cache.
-- Zed has no disabled state: disable means uninstall (`extension_host.rs:198-204`).
-  We have a switch and a disable transaction.
+- Zed's extensions have no disabled state: disable means uninstall
+  (`extension_host.rs:198-204`). Its built-ins do switch off: `disable_ai` hides their
+  namespaces from the palette (`CommandPaletteFilter::hide_namespace`, `agent_ui.rs:916-921`),
+  and a panel reports itself off through `Panel::enabled`, which its dock reads
+  (`workspace/src/dock.rs:134`); their action handlers stay registered. We deviate: our switch removes the feature's dispatch, its keys and
+  its handle, through the disable transaction (D9).
+- Zed's `ModalLayer::toggle_modal` (`workspace/src/modal_layer.rs:152`) knows no owner: it
+  closes a modal of the same type, and nothing closes a modal when a feature goes off. We
+  deviate: `toggle_picker` records the feature that opened the modal, so its switch-off closes
+  it (D9).
+- Zed panics, in debug builds only, when two panels share an activation priority
+  (`vendor/zed-reference/crates/workspace/src/dock.rs:788-794`). We deviate: `Catalog::new`
+  refuses a shared feature id, a shared pane id, or two layers of one feature with one name
+  when the crate compiles, and `Registry::new`
+  refuses a shared action type in every build (D3). Reason: the registry, the dock and gpui's
+  dispatch each take the first match, so a clash would compile and fail silently.
+- Zed's extension manifest lists each contribution as data, by a string name or a path, and an
+  extension adds no action, key binding or panel (`vendor/zed-reference/crates/extension/src/extension_manifest.rs:88-126`).
+  We deviate: a feature adds commands, keys and panes, and a command is its gpui action type
+  (D8). Reason: the palette lists the action listeners rendered on the dispatch path, and gpui
+  knows only the action types the binary links (`gpui/src/action.rs:282`). So a name would add
+  no runtime extensibility.
+- Zed reads settings in layers: its defaults, the user's file, then each worktree's
+  `.zed/settings.json` (`vendor/zed-reference/crates/settings/src/settings_store.rs:154-169`),
+  and a project's file can set `disable_ai` (`project/src/project.rs:1236-1252`). We deviate: a
+  switch lives only in the vault's `.inkra/settings.json`, over the manifest's `default_on`; no
+  app-wide file sets a default. Reason: the owner's verdict, switches are per vault (D7).
 - Zed's built-ins do not use the extension API; only the sinks are shared
   (`crates/extension/src/extension_host_proxy.rs:26-35`). We dogfood (B1).
 - Zed's extensions draw no UI. We plan a declarative UI (B5), in a later spec.
@@ -588,23 +841,25 @@ and count tests.
    `simulate_keystrokes`; its palette entry gone when off; vault A then vault B with
    opposite switches, B never builds a disabled feature; the cross-feature key test.
 1b. **Quick open on the registry.** Its state in its own entity, `QuickOpen` owned
-   by the feature, `recent`, `open`, `index()`, `open_picker`, the disable
+   by the feature, `recent`, `open`, `index()`, `toggle_picker`, the disable
    transaction's modal steps. Tests: `⌘P` on, off, on again; disable with the picker
    open and a query outstanding.
 2. **Pane contract and backlinks.** `Pane`, `PaneEntry`, `PaneHeader`, Files and
-   backlinks through them, header buttons as actions, the `PaneShown` trigger by
-   `window.defer`, `shown()` and `NoteShown` replacing `activation.rs:226`, `vault()`,
+   backlinks through them, header buttons as actions, the `PaneShown` trigger (as built, run by
+   the `start_launch` task for a pane visible at launch, then by `change_layout`: D6),
+   `shown()` and `NoteShown` replacing `activation.rs:226`, `vault()`,
    no work while hidden, the disable transaction's pane steps and the `inkra-tabs`
-   predicate API, a fake pane with an input field. Tests: D9's list; the hidden-dock
+   predicate API (as built, none: D9), a fake pane with an input field. Tests: D9's list; the hidden-dock
    case (hide the right dock, open a note, show the dock, the rows are right); zero
    rebuilds while hidden; the fake pane's input loses focus when hidden; the shots
-   unchanged. `inkra-tabs` changes, so `cargo mutants --in-diff` runs on it.
+   unchanged. As built, `inkra-tabs` does not change (D9).
 3. **Vault search on the registry.** Its manifest, `⌘⇧F` gated by its switch, the
-   picker owned by the feature through `open_picker`, a hit opened selected through
+   picker owned by the feature through `toggle_picker`, a hit opened selected through
    `open(file, at, Open)`; the core action and binding go. Tests: `⌘⇧F` on, off, on
    again; disable with the picker open and a query outstanding. The shots unchanged;
    `./scripts/test-names.sh` before and after shows only the added tests. Vault
-   search adds its Files header button through `Manifest.buttons`; tests: the
+   search adds its Files header button through `Manifest.buttons` (as built,
+   `CommandDecl::with_buttons`: D5); tests: the
    button follows the switch, every contributed button runs a command of its
    feature.
 
@@ -613,18 +868,24 @@ and count tests.
 - **O4.** User tier: Rust compiled to WASM, or an embedded script runtime (Luau)
   for save-and-reload? The neutral audit found no trustworthy numbers; a short
   spike of each would settle it. Next spec.
+- **O7.** Unknown top-level keys of `settings.json` notify, by the rule of D7's owner verdict
+  (audit decision 10): confirm or revert. Built 2026-12-06.
 
 O2 (highlighting as the second decoration producer) left with D9 of revision 1.
 O3 (switch scope) is settled: per vault.
 O1 (the core list) is settled in revision 4: as in D2, file tree included.
+O6 (a feature's own subscriptions and tasks through the door) is settled 2026-12-05
+by owner verdict: they stay outside it, untimed (D11).
+The launch turn (plugin audit 2026-12-03, PLG-FWD-01) is settled by the owner on 2026-12-05: it
+is timed now, and one due activation per turn waits for its trigger (D6).
 
 O5 (floor 2) is settled in revision 4. Floor 2 is not a contract. Built-in
 features live in `app`, `pub(crate)`, and use gpui through `FeatureCx` and their
 own entities' `Context`. It follows gpui's pinned rev, and gpui is pre-1.0, so it
 promises nothing (D14). A floor-2 call becomes public when a compiled-in feature
 outside `app` needs it. That change cuts a feature crate and passes the catalog
-from `main`. `Registry::new` already takes the catalog; outside tests, only
-`bootstrap.rs:297`, `keymap.rs:31` and `Registry`'s `Default` name `BUILTIN` today. The
+from `main`. `Registry::new` already takes the catalog; outside tests and shots, only
+`bootstrap.rs` and `keymap.rs` name `BUILTIN` today. The
 WIT mirrors floor 1 only (D13).
 
 ## Review
@@ -657,8 +918,8 @@ Where they diverged:
   Codex's (validation, revisions, out-of-order completion) are inputs to the
   decorations spec.
 - **Keys.** The red team and Codex accepted the rebuild; the advisor proposed key
-  context gating. Gating is adopted: no rebuild, per-shell switches, multi-window
-  ready.
+  context gating. Gating is adopted: no rebuild, per-shell switches; keys are
+  multi-window ready, decoration layers are not.
 - **Activation timing.** The red team: no work while hidden. The advisor and Codex:
   no main-thread time before the first frame, plus an after-first-frame trigger.
   Both are adopted (D6).

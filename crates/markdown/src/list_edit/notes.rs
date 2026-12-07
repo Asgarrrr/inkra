@@ -1,66 +1,107 @@
 //! Generated notes: lists of bullets, numbers up to three digits, tasks, quotes, tabs in the
-//! indent, held lines, lazy lines and code blocks in items, nesting up to four; with the block
-//! forms, texts that open a block of their own or change the block above, and multi-byte text; and
-//! with the varied forms, texts led by an escape and quote prefixes other than `> `.
+//! indent, held lines, lazy lines, code blocks and quotes in items, nesting up to four; with items
+//! whose text opens a quote; with the block forms, texts that open a block of their own or change
+//! the block above, and multi-byte text; and with the varied forms, texts led by an escape and
+//! quote prefixes other than `> `. Beside them, numbered notes: runs of ordered siblings and what
+//! splits them.
 
 use proptest::prelude::*;
 
 use super::oracle::oracle;
 use crate::spans::{line_end, line_start};
+use write::{Marker, Number, Row, Step, Written, note};
 
-/// A generated note's line, before its quote prefix.
-#[derive(Debug, Clone)]
-enum Row {
-    /// An item at a nesting level, its marker, its box and its text.
-    Item(usize, &'static str, &'static str, &'static str),
-    /// A line held at a nesting level, past its item's content column.
-    Held(usize, &'static str),
-    /// A lazy line: no indent, no quote prefix.
-    Lazy(&'static str),
-    Blank,
-    /// A fenced code block held at a nesting level.
-    Code(usize),
-    /// A table held at a nesting level, `0` for none.
-    Table(usize),
-    /// A line in the quotes alone, at no indent.
-    Top(&'static str),
-    /// The quotes the lines below are in, which ends the lists open: a list across a quote
-    /// boundary.
-    Quotes(usize),
+mod numbered;
+mod write;
+
+/// Every marker the old notes use, each number from its own start.
+const MARKERS: [Marker; 8] = [
+    Marker::Bullet("-"),
+    Marker::Bullet("*"),
+    fixed("1", '.'),
+    fixed("9", '.'),
+    fixed("10", '.'),
+    fixed("99", '.'),
+    fixed("1", ')'),
+    fixed("123", ')'),
+];
+
+const fn fixed(start: &'static str, delimiter: char) -> Marker {
+    Marker::Number(Number {
+        step: Step::Restart,
+        start,
+        delimiter: Some(delimiter),
+        tab: false,
+    })
 }
-
-/// Every marker the notes use.
-const MARKERS: [&str; 8] = ["-", "*", "1.", "9.", "10.", "99.", "1)", "123)"];
 
 /// An item text that opens a fenced code block, closed at the item's content column.
 const FENCE: &str = "```";
 
 /// The texts that open a block of their own, or under a text line change it (`===` and `---` are
-/// setext underlines there), written with no box; with `Row::Table`, the block forms.
-const BLOCKS: [&str; 9] = [
-    "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x",
+/// setext underlines there), and multi-byte text; with `Row::Table` and `BOXED_MARKER`, the block
+/// forms.
+const BLOCKS: [&str; 10] = [
+    "# h", "> q", FENCE, "***", "<div>", "[a]: /u", "===", "---", "<span>x", "ça é",
+];
+
+/// An item text, always after a box, that opens a list once the box is gone.
+const BOXED_MARKER: &str = "- b";
+
+/// The block forms a moved line can land in or end: an HTML block, a closed and an open fence, and
+/// indented code; with `Row::Table`, tables.
+const CODE_BLOCKS: [&str; 4] = ["<div>", FENCE, "~~~", "    x"];
+
+/// The lines of a quote held in an item: plain with its middle line empty, a tab or no blank past
+/// the `>`, nested, a line showing fewer `>`s or none, and items inside it.
+const QUOTED: [&[&str]; 7] = [
+    &["> q", ">", "> r"],
+    &[">\tq", ">", ">\tr"],
+    &[">q", ">r"],
+    &["> > q", "> >", "> > r"],
+    &["> > q", "> z"],
+    &["> q", "r"],
+    &["> - b", ">   c", "> - d"],
 ];
 
 /// Texts whose first byte is an escape's backslash, which pulldown-cmark's text event leaves out.
 const ESCAPED: [&str; 2] = ["\\*d", "\\[x]"];
 
-fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Value = Row> {
+/// What a note writes past plain items.
+#[derive(Clone, Copy)]
+struct Forms {
+    /// The texts item texts, held lines and lines at no indent add; when any, tables too.
+    blocks: &'static [&'static str],
+    /// Texts led by an escape and quote prefixes other than `> `.
+    varied: bool,
+    /// Items whose text opens a quote.
+    quoted_items: bool,
+    /// The child forms of numbered notes that only `numbered_case` writes.
+    children: bool,
+}
+
+fn row(markers: &[Marker], forms: Forms) -> impl Strategy<Value = Row> {
+    let Forms { blocks, varied, .. } = forms;
     let mut texts = vec!["a", "b c", ""];
     if varied {
         texts.extend(ESCAPED);
     }
     let mut lines = texts.clone();
-    if blocks {
-        texts.extend(BLOCKS.iter().chain(&["ça é"]));
-        lines.extend(BLOCKS.iter().chain(&["ça é"]));
+    texts.extend(blocks);
+    lines.extend(blocks);
+    if !blocks.is_empty() {
+        texts.push(BOXED_MARKER);
     }
     let text = prop::sample::select(texts);
     let marker = prop::sample::select(markers.to_vec());
     let task = prop::sample::select(vec!["", "", "[ ] ", "[x] "]);
-    let weight = u32::from(blocks);
+    let weight = u32::from(!blocks.is_empty());
+    let quote = prop::sample::select(QUOTED.to_vec());
     prop_oneof![
+        u32::from(forms.quoted_items) => (0..4usize, marker.clone(), quote.clone())
+            .prop_map(|(level, marker, lines)| Row::QuotedItem(level, marker, lines)),
         4 => (0..4usize, marker, task, text).prop_map(|(level, marker, task, text)| {
-            let task = if BLOCKS.contains(&text) { "" } else { task };
+            let task = if text == BOXED_MARKER && task.is_empty() { "[ ] " } else { task };
             Row::Item(level, marker, task, text)
         }),
         2 => (1..4usize, prop::sample::select(lines.clone()))
@@ -68,6 +109,7 @@ fn row(markers: &[&'static str], blocks: bool, varied: bool) -> impl Strategy<Va
         1 => prop::sample::select(vec!["z", "y x"]).prop_map(Row::Lazy),
         1 => Just(Row::Blank),
         1 => (1..4usize).prop_map(Row::Code),
+        1 => (1..4usize, quote).prop_map(|(level, lines)| Row::Quoted(level, lines)),
         weight => (0..4usize).prop_map(Row::Table),
         weight => prop::sample::select(lines).prop_map(Row::Top),
         1 => (0..3usize).prop_map(Row::Quotes),
@@ -89,92 +131,6 @@ fn lead(varied: bool) -> BoxedStrategy<String> {
         1 => (before, after).prop_map(|(before, after)| format!("{before}>{after}")),
     ]
     .boxed()
-}
-
-/// An item as a note writes it.
-struct Written {
-    /// Its line's index.
-    line: usize,
-    depth: usize,
-    /// Whether nothing follows its marker.
-    empty: bool,
-}
-
-/// The note `rows` write in `quotes` quotes until a `Row::Quotes`, each row's quote levels by its
-/// lead, a tab for each indent's first four columns when `tabs`, and each item as written; each
-/// item's level is cut to one past the levels open.
-fn note(rows: &[(Row, String)], mut quotes: usize, tabs: bool) -> (String, Vec<Written>) {
-    // Each open level's content column, past the quote prefix.
-    let mut columns: Vec<usize> = Vec::new();
-    let indent = |column: usize, quotes: usize| {
-        if tabs && quotes == 0 && column >= 4 {
-            format!("\t{:1$}", "", column - 4)
-        } else {
-            " ".repeat(column)
-        }
-    };
-    let (mut lines, mut depths) = (Vec::new(), Vec::new());
-    let mut after_empty = false;
-    for (row, lead) in rows {
-        let quote = lead.repeat(quotes);
-        let blank = quote.trim_end();
-        let indent = |column: usize| indent(column, quotes);
-        // An empty item ends at a blank line (`CommonMark` 5.2).
-        if after_empty && matches!(row, Row::Blank) {
-            columns.pop();
-        }
-        after_empty = matches!(row, Row::Item(.., ""));
-        match *row {
-            Row::Item(level, marker, task, text) => {
-                columns.truncate(level.min(columns.len()));
-                let at = columns.last().copied().unwrap_or(0);
-                depths.push(Written {
-                    line: lines.len(),
-                    depth: columns.len(),
-                    empty: task.is_empty() && text.is_empty(),
-                });
-                lines.push(format!("{quote}{}{marker} {task}{text}", indent(at)));
-                columns.push(at + marker.len() + 1);
-                if text == FENCE {
-                    let inner = indent(at + marker.len() + 1);
-                    lines.extend([format!("{quote}{inner}x"), format!("{quote}{inner}{FENCE}")]);
-                }
-            }
-            Row::Held(level, text) if !columns.is_empty() && !text.is_empty() => {
-                columns.truncate(level.min(columns.len()));
-                let at = indent(columns[columns.len() - 1]);
-                lines.push(format!("{quote}{at}{text}"));
-                if text == FENCE {
-                    lines.extend([format!("{quote}{at}x"), format!("{quote}{at}{FENCE}")]);
-                }
-            }
-            Row::Lazy(text) => lines.push(text.to_owned()),
-            Row::Table(level) => {
-                columns.truncate(level.min(columns.len()));
-                let at = indent(columns.last().copied().unwrap_or(0));
-                lines.extend([format!("{quote}{at}| a |"), format!("{quote}{at}| - |")]);
-            }
-            Row::Top(text) if !text.is_empty() => {
-                columns.clear();
-                lines.push(format!("{quote}{text}"));
-            }
-            Row::Quotes(depth) => {
-                columns.clear();
-                quotes = depth;
-            }
-            Row::Code(level) if !columns.is_empty() => {
-                columns.truncate(level.min(columns.len()));
-                let at = indent(columns[columns.len() - 1]);
-                lines.extend([
-                    format!("{quote}{at}```"),
-                    format!("{quote}{at}x"),
-                    format!("{quote}{at}```"),
-                ]);
-            }
-            _ => lines.push(blank.to_owned()),
-        }
-    }
-    (lines.join("\n"), depths)
 }
 
 /// Which generated notes a strategy keeps, by how their items read.
@@ -219,45 +175,125 @@ impl Reading {
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, false), Reading::AsWritten)
+    case_of(BOTH, PLAIN, Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS[..2], (false, false), Reading::AsWritten)
+    case_of((OLD, 0), PLAIN, Reading::AsWritten)
 }
 
-/// A note as `case` makes them, where an empty marker under a paragraph may read as no item: a
-/// fallback item (D8).
+/// A note as `case` makes them, with items whose text opens a quote, where an empty marker under a
+/// paragraph may read as no item: a fallback item (D8).
 pub(super) fn fallback_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, false), Reading::Fallbacks)
+    let forms = Forms {
+        quoted_items: true,
+        ..PLAIN
+    };
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
-/// A note as `fallback_case` makes them, with the varied forms.
+/// A note as `fallback_case` makes them, with HTML blocks, fences, indented code and tables.
+pub(super) fn fallback_case_with_code() -> impl Strategy<Value = (String, usize)> {
+    let forms = Forms {
+        blocks: &CODE_BLOCKS,
+        quoted_items: true,
+        ..PLAIN
+    };
+    case_of(BOTH, forms, Reading::Fallbacks)
+}
+
+/// A note as `case` makes them, with the varied forms, where an empty marker under a paragraph may
+/// read as no item.
 pub(super) fn varied_fallback_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (false, true), Reading::Fallbacks)
+    let forms = Forms {
+        varied: true,
+        ..PLAIN
+    };
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
 /// and tables; kept however it reads.
 pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (true, false), Reading::Any)
+    let forms = Forms {
+        blocks: &BLOCKS,
+        ..PLAIN
+    };
+    case_of(BOTH, forms, Reading::Any)
 }
 
 /// A note as `case_with_blocks` makes them, with the varied forms.
 pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, (true, true), Reading::Any)
+    let forms = Forms {
+        blocks: &BLOCKS,
+        varied: true,
+        ..PLAIN
+    };
+    case_of(BOTH, forms, Reading::Any)
 }
 
-/// Notes of `markers`, with the block forms when `blocks` and the varied forms when `varied`, kept
-/// as `reading` says.
+/// Numbered notes alone, with the block forms, kept however they read: in the six generators above
+/// one note in `OLD + NUMBERED` is numbered, too few to renumber a sibling in 100 of 2000 cases.
+/// In half the notes with a child item, the caret ends one's marker line: only a child outdents.
+/// Its child forms come here alone, so the six generators keep their rates.
+pub(super) fn numbered_case() -> impl Strategy<Value = (String, usize)> {
+    let forms = Forms {
+        blocks: &BLOCKS,
+        children: true,
+        ..PLAIN
+    };
+    let case = case_of((0, NUMBERED), forms, Reading::Any);
+    (case, any::<bool>(), any::<prop::sample::Index>()).prop_map(|((text, caret), on, child)| {
+        let children: Vec<usize> = oracle(&text)
+            .0
+            .iter()
+            .filter(|item| item.depth > 0)
+            .map(|item| line_end(&text, item.marker))
+            .collect();
+        let caret = match children.len() {
+            len if on && len > 0 => children[child.index(len)],
+            _ => caret,
+        };
+        (text, caret)
+    })
+}
+
+/// Plain items alone.
+const PLAIN: Forms = Forms {
+    blocks: &[],
+    varied: false,
+    quoted_items: false,
+    children: false,
+};
+
+/// The share of notes, in `OLD + NUMBERED`, written as before numbers came in: their rates of
+/// every form stay; the numbered notes beside them are larger.
+const OLD: u32 = 22;
+const NUMBERED: u32 = 1;
+
+/// Old notes and numbered notes at `OLD` to `NUMBERED`.
+const BOTH: (u32, u32) = (OLD, NUMBERED);
+
+/// Old notes and numbered notes at the weights `(old, numbered)`, with `forms`, kept as `reading`
+/// says; old notes write numbers where numbered notes come too, else bullets alone.
 fn case_of(
-    markers: &[&'static str],
-    (blocks, varied): (bool, bool),
+    (old, numbered): (u32, u32),
+    forms: Forms,
     reading: Reading,
 ) -> impl Strategy<Value = (String, usize)> {
+    let markers = if numbered > 0 {
+        &MARKERS[..]
+    } else {
+        &MARKERS[..2]
+    };
+    let olds = prop::collection::vec((row(markers, forms), lead(forms.varied)), 1..8);
+    let rows = prop_oneof![
+        old => olds,
+        numbered => numbered::rows(forms),
+    ];
     (
-        prop::collection::vec((row(markers, blocks, varied), lead(varied)), 1..8),
+        rows,
         0..3usize,
         any::<bool>(),
         any::<prop::sample::Index>(),
@@ -288,3 +324,8 @@ fn case_of(
             },
         )
 }
+
+#[cfg(test)]
+mod census;
+#[cfg(test)]
+mod tests;

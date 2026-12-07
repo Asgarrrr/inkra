@@ -148,9 +148,7 @@ async fn a_scan_that_swaps_in_between_a_save_and_its_re_key_keeps_the_note(
 }
 
 #[gpui::test]
-fn a_folder_renamed_during_a_held_walk_keeps_its_notes_until_the_next_scan(
-    cx: &mut TestAppContext,
-) {
+fn a_folder_renamed_during_a_held_walk_lists_its_notes_at_the_new_name(cx: &mut TestAppContext) {
     let fs = Arc::new(MemFs::new());
     fs.insert_file("/vault/f/n.md", "");
     let notes = scan_notes(cx, Arc::clone(&fs) as Arc<dyn Fs>);
@@ -161,13 +159,13 @@ fn a_folder_renamed_during_a_held_walk_keeps_its_notes_until_the_next_scan(
     cx.run_until_parked();
     let renamed = notes.update(cx, |notes, cx| notes.rename(f, "g", cx));
     cx.run_until_parked();
-    // The rename's own scan is held at the root, so the first scan's result shows alone.
+    // The rename's own scan is held at the root; the first scan's walk, based before the rename, is dropped.
     let second = fs.block_read_dir("/vault");
     first.release();
     cx.run_until_parked();
     assert_eq!(
         ids(&notes, cx),
-        [("f".to_owned(), f), ("f/n.md".to_owned(), n)]
+        [("g".to_owned(), f), ("g/n.md".to_owned(), n)]
     );
 
     second.release();

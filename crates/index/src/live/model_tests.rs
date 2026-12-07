@@ -146,12 +146,10 @@ impl Model {
         let Ok(vault) = block_on(Vault::scan(&self.h.fs, root)) else {
             panic!("a MemFs scan cannot fail");
         };
-        let mut live = LiveIndex::new(SLOTS);
-        live.await_cache();
         self.h = Harness {
             fs: std::mem::take(&mut self.h.fs),
             vault,
-            live,
+            live: LiveIndex::new(SLOTS, true),
             pending: Pending::default(),
         };
         self.loads.clear();
@@ -436,7 +434,7 @@ proptest! {
         let mut fresh = Harness {
             fs: std::mem::take(&mut model.h.fs),
             vault: model.h.vault.clone(),
-            live: LiveIndex::new(SLOTS),
+            live: LiveIndex::new(SLOTS, false),
             pending: Pending::default(),
         };
         let _ = fresh.built();

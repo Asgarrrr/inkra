@@ -4,7 +4,8 @@ use gpui::{Action, AppContext, Context, Pixels, Point, Window, actions};
 use inkra_layout::{Side, SplitDirection, Surface, ViewId};
 
 use super::AppShell;
-use crate::pane::{CORE_PANES, PaneDecl, boxed};
+use super::panes::VaultPanes;
+use crate::pane::{PaneDecl, UnitAction};
 use crate::ui::{ContextMenu, IconName, MenuEntry};
 
 actions!(
@@ -18,10 +19,8 @@ pub(crate) static FILES_PANE: PaneDecl = PaneDecl {
     id: FILES,
     title: "Files",
     icon: IconName::Files,
-    icon_id: "dock-icon-files",
-    header_id: "panel-header-files",
     side: Side::Left,
-    move_action: boxed::<MoveFilesToOtherDock>,
+    move_action: UnitAction::of::<MoveFilesToOtherDock>(),
 };
 
 /// `view` out of its dock group into a fresh one on its `direction` side (splits spec, S8).
@@ -51,9 +50,8 @@ impl AppShell {
         self.toggle_dock(Side::Right, window, cx);
     }
 
-    /// The core panes, then each enabled feature's.
     pub(super) fn pane_decls(&self) -> impl Iterator<Item = &'static PaneDecl> + '_ {
-        CORE_PANES.iter().copied().chain(self.features.panes())
+        self.panes.iter().flat_map(VaultPanes::decls)
     }
 
     pub(super) fn pane(&self, view: ViewId) -> Option<&'static PaneDecl> {
@@ -80,9 +78,6 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.panes.is_none() {
-            return;
-        }
         let (Some(side), Some(pane), Some((group, _))) =
             (self.side_of(view), self.pane(view), self.tab_of(view))
         else {
@@ -96,7 +91,7 @@ impl AppShell {
             Side::Left => Box::new(ToggleLeftDock),
             Side::Right => Box::new(ToggleRightDock),
         };
-        let mut entries = vec![MenuEntry::new(move_label, (pane.move_action)())];
+        let mut entries = vec![MenuEntry::new(move_label, pane.move_action.build())];
         if self.group(group).tabs.count() > 1 {
             for (label, direction) in [
                 ("Split Right", SplitDirection::Right),
@@ -129,16 +124,12 @@ impl AppShell {
         });
     }
 
-    /// It is its group's active view, and that group is in the centre or a drawn dock.
+    /// It is its group's active view, and that group is drawn.
     pub(super) fn is_visible(&self, view: ViewId) -> bool {
         let Some((group, _)) = self.tab_of(view) else {
             return false;
         };
-        let drawn = match self.layout.surface_of(group) {
-            Surface::Center => true,
-            Surface::Dock(side) => self.is_dock_drawn(side),
-        };
-        drawn && self.group(group).shown.view() == Some(view)
+        self.is_group_drawn(group) && self.group(group).shown.view() == Some(view)
     }
 
     /// Its dock's side; a view in the centre counts as on its pane's side.

@@ -121,6 +121,15 @@ impl RelPath {
     pub fn starts_with(&self, other: &Self) -> bool {
         self.0.starts_with(&other.0)
     }
+
+    /// This path once `from`, which it starts with, moved to `to`.
+    #[must_use]
+    pub(crate) fn moved(&self, from: &Self, to: &Self) -> Self {
+        debug_assert!(self.starts_with(from), "{self:?} is not under {from:?}");
+        let mut path = to.0.to_path_buf();
+        path.extend(self.0.components().skip(from.0.components().count()));
+        Self(Arc::from(path.as_path()))
+    }
 }
 
 #[cfg(test)]

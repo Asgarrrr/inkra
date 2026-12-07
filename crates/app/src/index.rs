@@ -12,7 +12,7 @@ use inkra_index::live::{Effects, Status, Turn};
 use inkra_index::{FileRead, LiveIndex, NoteContent, NoteIndex, TEXT_CACHE_BYTES, TextCache};
 use inkra_vault::{EntryId, Fs, Vault};
 
-use crate::timeline::{Step, Timeline};
+use crate::timeline::{Sizes, Step, Timeline};
 use crate::vault::{NoteSaved, NoteStore};
 
 mod cache_file;
@@ -89,7 +89,11 @@ impl IndexSync {
             fs,
             vault,
             notes: notes.downgrade(),
-            live: LiveIndex::new(cx.background_executor().num_cpus() * loading::LOADS_PER_CORE),
+            // With a cache file, no note queues until its outcome lands (P7).
+            live: LiveIndex::new(
+                cx.background_executor().num_cpus() * loading::LOADS_PER_CORE,
+                cache.is_some(),
+            ),
             texts: Arc::new(Mutex::new(TextCache::new(TEXT_CACHE_BYTES))),
             writer: None,
             #[cfg(test)]
@@ -104,8 +108,6 @@ impl IndexSync {
             _subscriptions: subscriptions,
         };
         if let Some(file) = cache {
-            // Before the first turn: no note queues until the outcome lands (P7).
-            sync.live.await_cache();
             let root = sync.vault.read(cx).root().to_path_buf();
             sync.writer = Some(CacheWriter::new(
                 Arc::clone(&sync.fs),
@@ -237,12 +239,12 @@ impl IndexSync {
     fn mark_indexed(&mut self, cx: &mut Context<Self>) {
         let index = self.live.index();
         let corpus = index.corpus();
-        let step = Step::Indexed {
+        let step = Step::Indexed(Sizes {
             notes: corpus.len(),
             corpus_bytes: corpus.heap_bytes(),
             words_bytes: index.words().heap_bytes(),
             names_bytes: index.names().heap_bytes(),
-        };
+        });
         Timeline::mark(step, cx);
     }
 

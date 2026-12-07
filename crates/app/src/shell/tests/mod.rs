@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, Point, Task, TestAppContext, VisualTestContext,
+    AppContext, Bounds, Entity, Modifiers, Pixels, Point, Task, TestAppContext, VisualTestContext,
     WindowBounds, WindowHandle, WindowOptions,
 };
 use inkra_text::ByteOffset;
@@ -17,21 +17,25 @@ use crate::feature::Registry;
 use crate::keymap::key_bindings;
 use crate::picker::PickerDelegate as _;
 use crate::quick_open::QuickOpenDelegate;
+use crate::settings::{Settings, Switches};
 use crate::test_support;
+pub(super) use crate::test_support::at;
 
 use super::{AppShell, EditorView, Left, NoteStore, Shown};
 use crate::file_kind::FileKind;
 use crate::open::{FileActivated, Open};
 use crate::sidebar::Sidebar;
 
-mod activation;
 mod backlinks;
 mod backlinks_feature;
 mod block_scrolls;
+mod born;
 mod code_block_wrap;
 mod column;
 mod command_palette;
 mod creating;
+mod decoration_installs;
+mod decoration_switches;
 mod decorations;
 mod dock_drag;
 mod dock_menu;
@@ -42,6 +46,13 @@ mod dragging;
 mod drop_marker;
 mod edge_drops;
 mod failed_trash;
+mod feature_budget;
+mod feature_defaults;
+mod feature_keys;
+mod feature_launch;
+mod feature_modals;
+mod feature_palette;
+mod feature_wiring;
 mod features;
 mod files_header;
 mod following;
@@ -56,6 +67,9 @@ mod images;
 mod list_seed;
 mod modal;
 mod nav;
+mod no_vault_paths;
+mod no_vault_splits;
+mod note_activation;
 mod notices;
 mod open;
 mod open_first;
@@ -64,6 +78,7 @@ mod pane_features;
 mod pane_keys;
 mod parked;
 mod quick_open;
+mod quick_open_feature;
 mod quitting;
 mod rebuild_index;
 mod reload;
@@ -73,6 +88,7 @@ mod restore_lands;
 mod restore_refused;
 mod separators;
 mod session_writes;
+mod settings;
 mod sidebar_assets;
 mod sidebar_selection;
 mod split_close;
@@ -84,6 +100,7 @@ mod tab_keys;
 mod tab_menu;
 mod tab_moves;
 mod tabs;
+mod theme_picker;
 mod themes;
 mod title_bar;
 mod trashing;
@@ -365,8 +382,14 @@ pub(super) fn open(window: &WindowHandle<AppShell>, cx: &mut TestAppContext, id:
     cx.run_until_parked();
 }
 
-pub(super) fn at(offset: usize) -> ByteOffset {
-    ByteOffset::new(offset)
+/// The feature switches `/vault`'s settings file on `fs` gives, as a launch reads them.
+pub(super) fn vault_switches(fs: &dyn Fs) -> Switches {
+    let loaded = futures::executor::block_on(crate::settings::load(
+        fs,
+        Path::new("/vault"),
+        &Settings::default(),
+    ));
+    loaded.settings.features
 }
 
 /// Each tab's file, and the active tab's index.
@@ -389,7 +412,9 @@ pub(super) fn view_of(
     window: &WindowHandle<AppShell>,
     cx: &mut TestAppContext,
 ) -> (Range<ByteOffset>, ByteOffset) {
-    editor(window, cx).update(cx, |editor, _| (editor.selected(), editor.offset_at_top()))
+    editor(window, cx).update(cx, |editor, cx| {
+        (editor.selected(), editor.offset_at_top(cx))
+    })
 }
 
 pub(super) fn select(
@@ -480,7 +505,7 @@ pub(super) fn scroll_to(
         editor.scroll_to_top(ByteOffset::new(offset), cx);
     });
     cx.run_until_parked();
-    editor(window, cx).update(cx, |editor, _| editor.offset_at_top())
+    editor(window, cx).update(cx, |editor, cx| editor.offset_at_top(cx))
 }
 
 pub(super) fn trash(window: &WindowHandle<AppShell>, cx: &mut TestAppContext, id: EntryId) {
@@ -565,6 +590,13 @@ pub(super) fn click_row(cx: &mut VisualTestContext, row: f32, modifiers: Modifie
     let at = row_point(cx, row);
     cx.simulate_click(at, modifiers);
     cx.run_until_parked();
+}
+
+/// A picker or a menu is open over the window.
+pub(super) fn has_modal(window: &WindowHandle<AppShell>, cx: &mut impl AppContext) -> bool {
+    window
+        .update(cx, |shell, _, _| shell.modal.is_some())
+        .expect("the shell is open")
 }
 
 pub(super) fn editor_focused(window: &WindowHandle<AppShell>, cx: &mut VisualTestContext) -> bool {

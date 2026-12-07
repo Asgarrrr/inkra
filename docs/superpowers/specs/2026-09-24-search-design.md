@@ -1,6 +1,6 @@
 # Search — design
 
-Date: 2026-09-24. Status: **reviewed**, before code.
+Date: 2026-09-24. Status: **built 2026-09-25 to 2026-09-28**, in slices; reviewed before code.
 
 > **Amended 2026-09-28** by
 > [`2026-09-28-search-word-start-design.md`](2026-09-28-search-word-start-design.md):

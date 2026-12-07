@@ -7,37 +7,38 @@ use inkra_text::ByteOffset;
 use pulldown_cmark::{Event, Parser, RefDefs, Tag, TagEnd};
 
 use crate::cmark::options;
-use crate::items::{column_after, marker_start};
+use crate::items::{marker_start, tab_phase};
 use crate::parse::without_line_ending;
 use crate::spans::{line_end, line_start, to_offsets};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Structure {
+pub(crate) struct Structure {
     /// Each list item, in document order.
-    pub items: Vec<Item>,
-    /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub quotes: Vec<ByteOffset>,
+    pub(crate) items: Vec<Item>,
+    /// Each block quote, from where pulldown-cmark starts its range to its end without its last
+    /// line ending, in document order.
+    pub(crate) quotes: Vec<Range<ByteOffset>>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
-    pub skipped: Vec<Range<ByteOffset>>,
+    pub(crate) skipped: Vec<Range<ByteOffset>>,
     /// Each leaf block, in document order, disjoint (list editing spec, D10).
-    pub leaves: Vec<Leaf>,
+    pub(crate) leaves: Vec<Leaf>,
     /// Each front matter's start, in document order: pulldown-cmark opens one at any block start
     /// when a closing line follows, however far below (D10).
-    pub front_matter: Vec<ByteOffset>,
+    pub(crate) front_matter: Vec<ByteOffset>,
 }
 
 /// A leaf block: the block that holds a line's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leaf {
+pub(crate) struct Leaf {
     /// From its first text byte to its last line's end, without its line ending.
-    pub range: Range<ByteOffset>,
-    pub kind: LeafKind,
+    pub(crate) range: Range<ByteOffset>,
+    pub(crate) kind: LeafKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LeafKind {
+pub(crate) enum LeafKind {
     Paragraph,
     Heading,
     Code,
@@ -50,12 +51,12 @@ pub enum LeafKind {
 
 /// A list item as the list commands read it (list editing spec, D1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Item {
+pub(crate) struct Item {
     /// Its marker, the bullet or the first digit.
-    pub marker: ByteOffset,
+    pub(crate) marker: ByteOffset,
     /// Its range's end without its last line ending: its block holds the lines that start before
     /// it.
-    pub end: ByteOffset,
+    pub(crate) end: ByteOffset,
     /// Its parent item's index in `Structure::items`, as `u32` to keep `Item` at 32 bytes.
     parent: Option<u32>,
     /// Its list's index, as `u32` for the same reason.
@@ -65,13 +66,13 @@ pub struct Item {
 impl Item {
     /// Its parent item's index in `Structure::items`; `None` for a top-level item.
     #[must_use]
-    pub fn parent(&self) -> Option<usize> {
+    pub(crate) fn parent(&self) -> Option<usize> {
         self.parent.map(|parent| parent as usize)
     }
 
     /// Its list: the index of its `Start(List)` among the note's lists, in document order.
     #[must_use]
-    pub fn list(&self) -> usize {
+    pub(crate) fn list(&self) -> usize {
         self.list as usize
     }
 }
@@ -111,14 +112,20 @@ impl Collector {
         }
     }
 
-    /// Called with every event, in order.
+    /// Called with every event, in order. Returns the index in `Structure::items` of the item the
+    /// event opens.
     #[inline]
-    pub(crate) fn event(&mut self, text: &str, event: &Event<'_>, range: &Range<usize>) {
+    pub(crate) fn event(
+        &mut self,
+        text: &str,
+        event: &Event<'_>,
+        range: &Range<usize>,
+    ) -> Option<usize> {
         match event {
             Event::Start(tag) if !is_inline(tag.to_end()) => {
                 self.tight = false;
                 self.in_leaf += usize::from(is_leaf(tag.to_end()));
-                self.start(text, tag, range);
+                return self.start(text, tag, range);
             }
             Event::End(tag) if !is_inline(*tag) => {
                 self.tight = false;
@@ -133,6 +140,7 @@ impl Collector {
             _ if self.in_leaf > 0 => {}
             _ => self.tight_paragraph(text, range),
         }
+        None
     }
 
     /// Inline content outside every leaf block is a tight item's paragraph, which pulldown-cmark
@@ -162,7 +170,7 @@ impl Collector {
         self.structure.leaves.push(Leaf { range, kind });
     }
 
-    fn start(&mut self, text: &str, tag: &Tag<'_>, range: &Range<usize>) {
+    fn start(&mut self, text: &str, tag: &Tag<'_>, range: &Range<usize>) -> Option<usize> {
         if let Some(kind) = leaf_kind(tag) {
             self.leaf(text, range, kind);
         }
@@ -180,12 +188,12 @@ impl Collector {
                 let marker = marker_start(text, range.start);
                 close(&mut self.items, marker);
                 close(&mut self.lists, marker);
+                let at = self.structure.items.len();
                 #[expect(
                     clippy::expect_used,
                     reason = "every item but the last takes two bytes: 2^32 items need 8 GiB"
                 )]
-                let index = u32::try_from(self.structure.items.len())
-                    .expect("a note holds fewer than 2^32 items");
+                let index = u32::try_from(at).expect("a note holds fewer than 2^32 items");
                 self.structure.items.push(Item {
                     marker: ByteOffset::new(marker),
                     end: ByteOffset::new(without_line_ending(text, range).end),
@@ -196,9 +204,12 @@ impl Collector {
                     index,
                     end: range.end,
                 });
+                return Some(at);
             }
             Tag::BlockQuote(_) => {
-                self.structure.quotes.push(ByteOffset::new(range.start));
+                self.structure
+                    .quotes
+                    .push(to_offsets(without_line_ending(text, range)));
             }
             Tag::MetadataBlock(_) => {
                 self.structure
@@ -215,6 +226,7 @@ impl Collector {
             }
             _ => {}
         }
+        None
     }
 
     /// Each item so far, in document order.
@@ -267,6 +279,8 @@ pub(crate) struct Fallback {
     pub(crate) piece: String,
     /// The innermost item's marker in `piece`.
     pub(crate) marker: usize,
+    /// The quotes the pass opens.
+    pub(crate) quotes: usize,
     from: usize,
     pad: usize,
 }
@@ -276,12 +290,13 @@ impl Fallback {
     pub(crate) fn read(text: &str, line: &Range<usize>, from: usize) -> Option<Self> {
         #[cfg(test)]
         FALLBACKS.set(FALLBACKS.get() + 1);
-        let pad = column_after(0, &text.as_bytes()[line.start..from]) % 4;
+        let pad = tab_phase(&text.as_bytes()[line.start..from]);
         let piece = format!("{:pad$}{}\n", "", &text[from..line.end]);
-        let marker = innermost_item(&piece)?;
+        let (marker, quotes) = innermost_item(&piece)?;
         Some(Self {
             piece,
             marker,
+            quotes,
             from,
             pad,
         })
@@ -293,20 +308,18 @@ impl Fallback {
     }
 }
 
-/// The marker of the innermost item one pass reads in `text`, a single line, as `parse` reads it:
-/// `text` ends with a newline.
-fn innermost_item(text: &str) -> Option<usize> {
+/// The marker of the innermost item one pass reads in `text`, a single line, as `parse` reads it,
+/// and the quotes it reads: `text` ends with a newline.
+fn innermost_item(text: &str) -> Option<(usize, usize)> {
     let mut collector = Collector::default();
     for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
         if let Event::Start(tag) = &event {
             collector.start(text, tag, &range);
         }
     }
-    collector
-        .structure
-        .items
-        .last()
-        .map(|item| item.marker.get())
+    let structure = collector.structure;
+    let marker = structure.items.last()?.marker.get();
+    Some((marker, structure.quotes.len()))
 }
 
 /// The kind of leaf block a tag opens; `None` for a container or an inline element.

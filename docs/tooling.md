@@ -36,8 +36,11 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   a literal too. A struct update from a token (`Hsla { a: 0.4, ..accent }`) passes. A text size
   through a `Pixels` constant or a `font_size:` field passes too: review catches those. `scripts/shot-diff.sh` renders every scene and diffs two renders byte for byte.
 - **The crate graph check.** The edges CLAUDE.md's Architecture allows are listed
-  in the script, any dependency kind, a crate's dependency on itself excepted
-  (the `test-support` pattern below). The `jq` filter keeps dependencies with a
+  in the script as (crate, dependency, kind), a crate's dependency on itself excepted
+  (the `test-support` pattern below). The kind is `normal`, `dev` or `build`, so an
+  allowed dev edge, such as `inkra-highlight → inkra-editor`, never licenses a normal
+  one. A crate that takes a dependency both ways, `MemFs` through a dev entry, lists
+  both. The `jq` filter keeps dependencies with a
   `path`, so registry and git crates never match. A new crate with no
   workspace dependency passes; its first edge fails until it is listed.
 - **The lint inheritance check.** Every member's manifest needs `[lints] workspace = true`; without it
@@ -49,8 +52,8 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   `*_tests.rs`, `test_support.rs`, `tests/`, `benches/` and `examples/`. The shared utility in
   `.ast-grep/utils/cfg-test-item.yml` skips items under `#[test]`, `#[cfg(test)]` or
   `#[cfg(any(test, ...))]`.
-  Macro arguments are unparsed tokens, so the fs rule also matches the innermost token tree's
-  text. ast-grep reads syntax, not names or types: what needs them is clippy's, below.
+  Macro arguments are unparsed tokens, so the fs and clock rules also match the innermost token
+  tree's text. ast-grep reads syntax, not names or types: what needs them is clippy's, below.
   `check.sh` fails any `ast-grep-ignore` comment: a rule that is wrong for a
   site gets a narrower `ignores`, which review sees.
 - **Clippy's `disallowed-methods`, for what needs a type.** Clippy resolves names, so an alias
@@ -60,15 +63,31 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
   clock check runs clippy a second time on library code below `app`, with
   `scripts/clippy/below-app/clippy.toml` as `CLIPPY_CONF_DIR`: `--lib --bins` leaves tests and
   benches out, so they may time themselves. A disk read through a crate neither config lists still passes.
+  In `app`, `no-wall-clock-for-input` fails `Instant::now`, `SystemTime::now` and `.elapsed()` outside
+  the files it lists, which bound or measure CPU work; input reads the executor clock. It is ast-grep's,
+  not clippy's: an `#[expect]` at a listed site would go unfulfilled in the main clippy pass, and
+  `app`'s tests read the wall clock. It sees macro arguments, but an alias of `Instant`, a new read in a
+  listed file, an uncalled `Instant::now` and `<Instant>::now()` still pass.
   `file-wide-expect` fails a `#![expect]`, or a `#[expect]` on a `mod`, `impl` or `trait`, of a
   denied lint: either covers every later line. `no-print-below-app` bans `print!`, `eprint!` and their `ln` forms and `process::exit`
   outside `app` and build scripts; `app` prints on purpose (`timeline`, `vault_search`) and exits at launch.
+  `no-eprint-in-app` bans `eprint!` and `eprintln!` in `app`: they panic on a closed stderr, so
+  `app` writes each stderr line through `logger::stderr`.
   `shortcut-comment` fails the markers `TODO`, `XXX`, `todo:` and `fixme`, not words such as
   "workaround": banning honest words only teaches rewording.
 - **The hook waits on cargo's lock.** When another cargo process holds it past the hook's
   30 s timeout, the edit gets no diagnostics; run `./scripts/check.sh`.
+- **Test files.** `scripts/test-files.sh` lists them, for the line ceilings and the duplication
+  ratchet alike. A test file is what the code compiles only under test: the file of a
+  `#[cfg(test)] mod name;`, every file below that module, and a crate's `tests/` directory. For
+  these two scripts a file name decides nothing: `feature/fakes.rs` is a test file, and a
+  `*_tests.rs` declared without `#[cfg(test)]` is source. The ast-grep rules still skip test
+  files by name, since `ignores` takes globs and cannot call the script. ast-grep finds the declarations, so a `#[cfg(test)]` in a
+  comment or a string does not count. A `#[cfg(any(test, ...))]` module is source, since a
+  feature builds it outside tests. A declaration the script cannot resolve to a file fails it.
+  So does any `#[path]` mod under a crate's `src/`, since the script resolves modules by the default layout only.
 - **The line ceilings.** `scripts/line-ceilings.tsv` lists every source file past 400
-  lines with its length as a ceiling. Test files (`tests.rs`, `*_tests.rs`, `tests/`) are
+  lines with its length as a ceiling. Test files are
   exempt: adding a test must not force a split first. The hook still warns on them past 400. A listed file fails when
   it grows past its ceiling; an unlisted file fails past 400. The ceilings only
   go down, so a split is never undone by later growth. A file that shrinks fails
@@ -79,7 +98,8 @@ off-screen shots spec, the `trash` crate in the create-rename-delete spec.
 - **The duplication ratchet.** `scripts/duplication.sh` fails when a run of 6 source lines
   holding 3 statements appears more often than at the branch base (the merge base with
   `origin/main`): copied logic is extracted, not pasted. Blank lines, comments, `use` lines and
-  lone braces do not count; test files and benches are exempt. A duplicate already at the base
+  lone braces do not count; test files and benches are exempt. The base's test files are read
+  from the base's own `mod` lines. A duplicate already at the base
   passes, so the rule only stops new copies. Replayed on the 205 commits of the repo past
   10 000 lines, it fails 6, each a real copy. `scripts/verify` runs it before `check.sh`; CI's
   shallow checkout has no base, so CI does not.

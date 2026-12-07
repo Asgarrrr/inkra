@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use crate::history::{HISTORY, History};
-use crate::{Place, Tab, TabId, Tabs};
+use crate::{Place, TabId, Tabs};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Closed<P, Q = P> {
@@ -56,8 +56,7 @@ impl<P, Q> Tabs<P, Q> {
 impl<P: Place + Clone, Q: Place<File = P::File>> Tabs<P, Q> {
     /// `closing` gets the closed tab's slot, `None` for the active tab (H8), and returns the plain
     /// place the closed stack keeps; it runs once, after the tab has left the list, so it must not
-    /// look the tab up. The last tab gives way to an empty one with a fresh id: a load keyed by the
-    /// old id lands nowhere.
+    /// look the tab up. The last tab gives way to an empty one, as `remove` says.
     ///
     /// # Panics
     /// On a broken H8, before `closing` runs: an inactive tab with no slot, or the active tab with
@@ -75,14 +74,6 @@ impl<P: Place + Clone, Q: Place<File = P::File>> Tabs<P, Q> {
             index,
             history: tab.history,
         });
-        if self.list.is_empty() {
-            let fresh = self.fresh_id();
-            self.list.push(Tab {
-                place: Some(Q::default()),
-                ..Tab::new(fresh)
-            });
-            self.mru.push(fresh);
-        }
         let shown = was_active.then(|| self.show_next());
         Some(Closed {
             place,

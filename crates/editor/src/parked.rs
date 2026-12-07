@@ -25,19 +25,29 @@ impl ParkedSelection {
     }
 
     /// # Panics
-    /// If `buffer` is not the one `park` anchored in.
+    /// If `buffer` is not the one `park` anchored in and an anchor's slot is not live there.
+    /// With another buffer whose slots are both live, it returns an unrelated selection and forgets two unrelated anchors.
     #[must_use]
     pub fn unpark(self, buffer: &mut Buffer) -> Selection {
         let selection = self.peek(buffer);
+        self.forget(buffer);
+        selection
+    }
+
+    /// As `unpark`, reading nothing.
+    ///
+    /// # Panics
+    /// As `unpark`.
+    pub fn forget(self, buffer: &mut Buffer) {
         buffer.forget(self.start);
         buffer.forget(self.end);
-        selection
     }
 
     /// As `unpark`, forgetting nothing: the selection stays parked.
     ///
     /// # Panics
-    /// If `buffer` is not the one `park` anchored in.
+    /// If `buffer` is not the one `park` anchored in and an anchor's slot is not live there.
+    /// With another buffer whose slots are both live, it returns an unrelated selection.
     #[must_use]
     pub fn peek(&self, buffer: &Buffer) -> Selection {
         let range = buffer.resolve(self.start)..buffer.resolve(self.end);

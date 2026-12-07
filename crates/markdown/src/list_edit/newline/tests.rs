@@ -4,6 +4,8 @@
 use inkra_text::ByteOffset;
 
 use super::continue_list;
+use super::properties::{commits, committed};
+use crate::list_edit::check::judging;
 use crate::parse;
 use crate::testing::edited;
 
@@ -97,6 +99,101 @@ fn the_new_item_takes_the_lines_below() {
     ]);
 }
 
+/// A marker line blank past its marker has its content one column past the marker, whatever its
+/// blanks (`CommonMark` 5.2): the line below at that column is held, not lazy.
+#[test]
+fn an_empty_marker_lines_content_starts_one_past_its_marker() {
+    check(&[
+        ("- a\n-   |\n  b", "- a\n- \n- |\n  b"),
+        ("> - a\n> -   |\n>   b", "> - a\n> - \n> - |\n>   b"),
+    ]);
+}
+
+/// A quote inside an item continues on the new line, its `>` past the item's content column; the
+/// line it opens on takes the plain key (D2, rules 2 and 10).
+#[test]
+fn a_quote_inside_an_item_continues_past_its_content_column() {
+    check(&[
+        ("- a\n\n  > q\n  >|", "- a\n\n  > q\n  >\n  > |"),
+        ("- a\n\n  > q\n  > r|", "- a\n\n  > q\n  > r\n  > |"),
+        ("- a\n\n  > q\n  > r|s", "- a\n\n  > q\n  > r\n  > |s"),
+        (
+            "> - a\n>\n>   > q\n>   > r|",
+            "> - a\n>\n>   > q\n>   > r\n>   > |",
+        ),
+        (
+            "- a\n\n  > > q\n  > > r|",
+            "- a\n\n  > > q\n  > > r\n  > > |",
+        ),
+    ]);
+    assert_eq!(enter("- a\n\n  > q|"), None);
+}
+
+/// A line that shows fewer of its inner quotes' `>`s than hold it is lazy: below a new blank line
+/// it takes them all, in place of the ones it shows (D2).
+#[test]
+fn a_partly_lazy_line_in_a_quote_inside_an_item_takes_every_inner_quote() {
+    check(&[
+        (
+            "- a\n\n  > > q\n  > > r|\n  > z",
+            "- a\n\n  > > q\n  > > r\n  > > |\n  > > z",
+        ),
+        (
+            "- a\n\n  > > q\n  > > r\n  > |z",
+            "- a\n\n  > > q\n  > > r\n  > >\n  > > |z",
+        ),
+        (
+            "- a\n\n  > q\n  > r|\n  z",
+            "- a\n\n  > q\n  > r\n  > |\n  > z",
+        ),
+        (
+            "- a\n\n  > > q\n  > > r|\n  >   z",
+            "- a\n\n  > > q\n  > > r\n  > > |\n  > > z",
+        ),
+    ]);
+}
+
+/// The new line's quote part is the source's bytes through its last `>`, each `>` with the columns
+/// it took there, a split tab's included; an open last `>` takes a space (D2).
+#[test]
+fn the_quote_part_is_written_as_the_source_wrote_it() {
+    check(&[
+        (">\n \t> > |q", ">\n \t> >\n \t> > |q"),
+        ("> > a\n\t> > b|", "> > a\n\t> > b\n\t> > |"),
+        ("> > a\n>\t\t> b|", "> > a\n>\t\t> b\n>\t\t>|"),
+        (">>a|", ">>a\n>> |"),
+    ]);
+}
+
+/// An inner quote's `>`s are the ones pulldown-cmark reads, written at the columns past the content
+/// they stood at, in spaces: a code line's blanks before its `>` count toward them (D2).
+#[test]
+fn the_inner_quote_part_is_read_and_written_by_columns() {
+    check(&[
+        (
+            "- a\n\n \t> q\n \t  > r|",
+            "- a\n\n \t> q\n \t  > r\n    > |",
+        ),
+        ("- a\n\n  > q\n      > r|", "- a\n\n  > q\n      > r\n  > |"),
+        ("- a\n\n \t> q\n \t> r|", "- a\n\n \t> q\n \t> r\n    > |"),
+        ("- > q\n   > |   ```", "- > q\n   >\n   > |   ```"),
+        ("- a\n\n  >> q\n  >> r|", "- a\n\n  >> q\n  >> r\n  >> |"),
+    ]);
+}
+
+/// A marker inside an inner quote is no fallback item: the line is a held line, so it splits in its
+/// holder and inner quote (D2 rule 2, D8).
+#[test]
+fn a_marker_inside_an_inner_quote_splits_as_a_held_line() {
+    check(&[("- a\n  > q\n  >   - |", "- a\n  > q\n  >   -\n  > |")]);
+}
+
+/// A quote that opens at the holder's text start is inside it, as one on a line below.
+#[test]
+fn a_quote_at_the_holders_text_start_continues_past_its_content_column() {
+    check(&[("- > q\n  > r|", "- > q\n  > r\n  > |")]);
+}
+
 /// A lazy line right below an empty new marker line would leave the list, so it takes the new
 /// item's container prefix.
 #[test]
@@ -126,7 +223,7 @@ fn past_blank_lines_the_new_item_keeps_the_lines_below_in_the_list() {
 }
 
 /// An empty marker right below the text reads as no item (D8). Under the new empty item it
-/// continues no paragraph, so it opens as the new item's child (owner decision of 2026-11-28).
+/// continues no paragraph, so it opens under the line's holder, the new item (D10, R2).
 #[test]
 fn a_fallback_child_below_the_text_opens_under_the_new_item() {
     check(&[
@@ -140,6 +237,24 @@ fn a_fallback_child_below_the_text_opens_under_the_new_item() {
     check(&[
         ("- a|\n\n  - ", "- a\n\n- |\n  - "),
         ("- a|\n  > - ", "- a\n- |\n  > - "),
+    ]);
+}
+
+/// A fallback line that a blank line or an empty item now leaves below no paragraph opens an item
+/// under the holder the line was meant to have; the items below join its list (D10, R1 and R2).
+#[test]
+fn a_fallback_line_below_no_paragraph_opens_under_its_holder() {
+    check(&[
+        ("- a\n  b|\n  - ", "- a\n  b\n  |\n  - "),
+        ("- a\n  * |\n  - ", "- a\n- |\n  - "),
+        ("- a|\n  - \n  - c", "- a\n- |\n  - \n  - c"),
+        ("- a|\n  - \n\n  - c", "- a\n- |\n  - \n\n  - c"),
+        ("1. a|\n   1. \n   1. ", "1. a\n2. |\n   1. \n   1. "),
+    ]);
+    // A held line the paragraph went on with stays a paragraph in its holder.
+    check(&[
+        ("- a\n  b|\n  - \n  c", "- a\n  b\n  |\n  - \n  c"),
+        ("- a\n  b|\n  * \n  c", "- a\n  b\n  |\n  * \n  c"),
     ]);
 }
 
@@ -158,6 +273,20 @@ fn a_wider_marker_shifts_the_lines_it_takes() {
             "9. a|\n   ```\n   x\n   ```",
             "9. a\n10. |\n    ```\n    x\n    ```",
         ),
+    ]);
+}
+
+/// Lines compare by their indents past their own quote parts: a marker line's wider quote part
+/// moves no line, and a written line's own quote part sets its sibling's content (D2, D7).
+#[test]
+fn indents_count_past_each_lines_own_quote_part() {
+    check(&[
+        ("   > - a\n>   b|", "   > - a\n>   b\n>   |"),
+        ("   > - a|\n>   b", "   > - a\n   > - |\n>   b"),
+        (">- a|\n>   b", ">- a\n> - |\n>   b"),
+        (">-\ta|\n>    b", ">-\ta\n> -\t|\n>   b"),
+        (">- - a|", ">- - a\n>   - |"),
+        (">   10. a|\n  > a", ">   10. a\n>   11. |\n  >       a"),
     ]);
 }
 
@@ -203,4 +332,69 @@ fn trailing_blanks_above_held_lines_go_with_the_cut() {
 #[test]
 fn a_blank_line_above_a_quoted_first_item_drops_the_blank_after_its_quote() {
     check(&[("> para\n> 1. |abc", "> para\n>\n> 1. |abc")]);
+}
+
+/// The known hole (Known limits): `↩` commits a break, as on the lane base, where a lazy `>`
+/// turns between text and marker and conditions 2 and 3 count by range. Pinned as it is today, for
+/// the lane that closes it (Open questions).
+#[test]
+fn known_hole_enter_turns_a_lazy_gt_between_text_and_marker() {
+    check(&[(
+        "2. > q\n   >    - > - x\n         - |> q",
+        "2. > q\n   >    - > - x\n         -\n   |> q",
+    )]);
+}
+
+/// The known hole in quoted code (Known limits): a `>` the parse reads as code text, in a quote no
+/// item holds, is taken for a quote marker, so `↩` takes the tail out of the code. Pinned as it is
+/// today, for the `↩` lane that closes it (Open questions).
+#[test]
+fn known_hole_enter_takes_a_tail_out_of_quoted_code() {
+    check(&[
+        (
+            "> 10. \n>\n>     > q\n>     >\n>     >| r",
+            "> 10. \n>\n>     > q\n>     >\n>     >\n> | r",
+        ),
+        (
+            "> 10. \n>\n>     > q\n>     >\n>     >| r\n>",
+            "> 10. \n>\n>     > q\n>     >\n>     >\n> | r\n>",
+        ),
+        (
+            "> 10. \nz\n>     > > q\n>     > >\n>     > >| r",
+            "> 10. \nz\n>     > > q\n>     > >\n>     > >\n> | r",
+        ),
+        (
+            "> 10. \nz\n>     > q\n>     >\n>     >| r",
+            "> 10. \nz\n>     > q\n>     >\n>     >\n> | r",
+        ),
+        (
+            "> 10. a\n>\nz\n>     > q\n>     >\n>     >| r",
+            "> 10. a\n>\nz\n>     > q\n>     >\n>     >\n> | r",
+        ),
+        (
+            "> 123) \n>\n>      > q\n>      >\n>      >| r",
+            "> 123) \n>\n>      > q\n>      >\n>      >\n> | r",
+        ),
+        (
+            ">\n> 10. \nz\n>     >q\n>     >|r",
+            ">\n> 10. \nz\n>     >q\n>     >\n> |r",
+        ),
+    ]);
+}
+
+/// `↩` on an empty item nested under `999999999.` would outdent it as `1000000000.`, which reads as
+/// text, so the judge refuses; P0a accepts the candidate, since `↩` on an empty item may remove it.
+/// No `↩` predicate names the refusal (L4 batch A, older hole 1).
+#[test]
+fn known_hole_enter_outdents_an_empty_item_past_nine_digits() {
+    let (text, caret) = ("999999999. a\n\n           - ", 27);
+    let markdown = parse(text);
+    let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
+    assert!(edit.is_none());
+    assert!(
+        judged
+            .iter()
+            .any(|edit| committed(text, &markdown, caret, edit).is_ok())
+    );
+    assert!(commits(text, caret).is_err());
 }

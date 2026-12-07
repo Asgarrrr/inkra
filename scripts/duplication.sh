@@ -10,21 +10,27 @@ if [ -z "$base" ] && ! base=$(git merge-base HEAD origin/main 2>/dev/null || git
   exit 1
 fi
 
-# Tests and benches are exempt: a fixture repeated per case reads better than a helper.
+# Test files (scripts/test-files.sh) and benches are exempt: a fixture repeated per case reads better than a helper.
+# usage: <paths> | source_files <test files>
 source_files() {
-  grep -E '^crates/.*\.rs$' | grep -vE '(^|/)(tests?|benches)(/|\.rs$)|(^|/)tests?_[^/]*\.rs$|_tests?\.rs$' || true
+  grep -E '^crates/.*\.rs$' | grep -vE '(^|/)benches/' | grep -vxF "$1" || true
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/duplication.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-base_files=$(git ls-tree -r --name-only "$base" -- crates | source_files)
-if [ -n "$base_files" ]; then
+# The whole base tree is extracted: which of its files are tests depends on their parents' `mod` lines.
+base_rust=$(git ls-tree -r --name-only "$base" -- crates | grep -E '\.rs$' || true)
+base_tests=
+if [ -n "$base_rust" ]; then
   # shellcheck disable=SC2086 # paths under crates/ hold no spaces
-  git archive "$base" -- $base_files | tar -x -C "$tmp"
+  git archive "$base" -- $base_rust | tar -x -C "$tmp"
+  base_tests=$(./scripts/test-files.sh "$tmp")
 fi
+base_files=$(source_files "$base_tests" <<< "$base_rust")
+current_tests=$(./scripts/test-files.sh)
 # sort -u: a path in a merge conflict is listed once per stage.
-current_files=$(git ls-files --cached --others --exclude-standard -- crates | sort -u | source_files |
+current_files=$(git ls-files --cached --others --exclude-standard -- crates | sort -u | source_files "$current_tests" |
   while IFS= read -r path; do [ ! -f "$path" ] || echo "$path"; done)
 
 # A window counts when it repeats, repeats more than at the base, and holds 3 statements:

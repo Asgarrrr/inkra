@@ -33,8 +33,9 @@ pub(super) enum Restore {
     Done,
 }
 
-/// The session file's writer, its throttle and its quit write; a shell without one writes nothing.
+/// The session file's restore, writer, throttle and quit write; a shell without one restores and writes nothing.
 pub(super) struct SessionFile {
+    restore: Restore,
     writer: SessionWriter,
     /// One write per `THROTTLE` at most: a change arms it only if it is not armed.
     throttle: Option<Task<()>>,
@@ -76,11 +77,10 @@ impl AppShell {
         notes: &Entity<NoteStore>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Option<SessionFile>, Restore) {
-        let Some(file) = file else {
-            return (None, Restore::Done);
-        };
-        let session = SessionFile {
+    ) -> Option<SessionFile> {
+        let file = file?;
+        Some(SessionFile {
+            restore: pending.map_or(Restore::Done, Restore::Waiting),
             writer: SessionWriter::new(notes.read(cx).fs(), file),
             throttle: None,
             window: saved_window(window, cx),
@@ -99,11 +99,7 @@ impl AppShell {
                 }
                 shell.save_session_later(cx);
             }),
-        };
-        (
-            Some(session),
-            pending.map_or(Restore::Done, Restore::Waiting),
-        )
+        })
     }
 
     /// Every change the session saves calls this: a switch, a tab op, a caret move. O(1).
@@ -130,10 +126,9 @@ impl AppShell {
 
     /// The one writer. Reads each view, sealing no undo group and forgetting no anchor.
     pub(super) fn write_session(&mut self, cx: &App) -> Option<Task<()>> {
-        if !matches!(self.restore, Restore::Done) {
+        if !matches!(self.session.as_ref()?.restore, Restore::Done) {
             return None;
         }
-        self.session.as_ref()?;
         let saved = self.saved_session(cx)?;
         self.session.as_mut()?.writer.write(&saved, cx)
     }
@@ -196,7 +191,7 @@ impl AppShell {
             // Not `shown.file()`: a tab whose trash is pending saves empty.
             let (file, view) = match (tab.place(), &group.shown) {
                 (None, Shown::Bound(bound)) => {
-                    (Some(bound.note), Some(bound.editor.read(cx).view_state()))
+                    (Some(bound.note), Some(bound.editor.read(cx).view_state(cx)))
                 }
                 (None, Shown::Image(image)) => (Some(*image), None),
                 (None, Shown::Empty | Shown::Trashing(_) | Shown::View(_)) => (None, None),
@@ -212,7 +207,9 @@ impl AppShell {
 
     /// Until `Done`, the empty state says nothing: the restore may still fill it.
     pub(super) fn restore_pending(&self) -> bool {
-        !matches!(self.restore, Restore::Done)
+        self.session
+            .as_ref()
+            .is_some_and(|session| !matches!(session.restore, Restore::Done))
     }
 
     /// Level-triggered, on every vault notify. Never `is_scanned`: a failed walk sets it too.
@@ -220,7 +217,11 @@ impl AppShell {
         let Some(vault) = self.notes.read(cx).vault().cloned() else {
             return;
         };
-        let Restore::Waiting(pending) = &self.restore else {
+        let Some(SessionFile {
+            restore: Restore::Waiting(pending),
+            ..
+        }) = &self.session
+        else {
             return;
         };
         if !vault.read(cx).has_read_whole() {
@@ -245,7 +246,7 @@ impl AppShell {
                 shell.land_restore(plan, landings, window, cx);
             });
         });
-        self.restore = Restore::Landing { _loads: loads };
+        self.set_restore(Restore::Landing { _loads: loads });
     }
 
     /// Nothing the restore would replace, in any centre group.
@@ -320,12 +321,19 @@ impl AppShell {
     /// Removes the centre groups left holding nothing, then arms the throttle: a change made while
     /// the restore was pending is saved too.
     fn finish_restore(&mut self, cx: &mut Context<Self>) {
-        self.restore = Restore::Done;
+        self.set_restore(Restore::Done);
         self.drop_empty_groups(cx);
         if cfg!(debug_assertions) {
             self.check_layout(cx);
         }
         self.save_session_later(cx);
+    }
+
+    /// Reached only from `Waiting`, which only a session file holds.
+    fn set_restore(&mut self, restore: Restore) {
+        if let Some(session) = &mut self.session {
+            session.restore = restore;
+        }
     }
 
     /// The last centre group stays, with its empty tab (L3).

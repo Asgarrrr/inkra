@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use gpui::{TestAppContext, prelude::*};
 use inkra_markdown::parse;
 use inkra_text::{Buffer, ByteOffset};
@@ -68,8 +66,8 @@ fn a_write_outside_the_gates_refreshes_the_spans(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_edit_is_styled_before_effects_flush(cx: &mut TestAppContext) {
     with_editor(cx, "*b", |view, window, cx| {
-        view.edit_buffer(window, cx, |_, buffer| {
-            buffer.transact_at(Instant::now(), |buffer| {
+        view.edit_buffer(window, cx, |_, buffer, now| {
+            buffer.transact_at(now, |buffer| {
                 buffer.insert(ByteOffset::new(2), "*");
             });
         });

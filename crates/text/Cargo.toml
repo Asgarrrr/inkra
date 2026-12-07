@@ -10,6 +10,10 @@ license.workspace = true
 # Else `cargo bench` forwards criterion flags like `--quick` to the lib and fails.
 bench = false
 
+[features]
+# Keeps `anchor_slots` out of release; `inkra-app`'s dev-dependency enables it for its slot tests.
+test-support = []
+
 [dependencies]
 similar = { version = "3", default-features = false, features = ["std"] }
 unicode-segmentation = { workspace = true }

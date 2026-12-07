@@ -4,10 +4,12 @@ use std::time::Instant;
 use inkra_text::{Bias, Buffer, ByteOffset, Diff, Utf16Offset};
 
 use crate::selection::{Goal, Selection};
+use snapped::Snapped;
 
 pub use clipboard::Copied;
 
 mod clipboard;
+mod snapped;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogicalMovement {
@@ -25,15 +27,9 @@ enum Direction {
     Forward,
 }
 
-/// The snap of a host whose caret may rest at every offset.
-#[must_use]
-pub fn no_snap(offset: ByteOffset, _: Bias) -> ByteOffset {
-    offset
-}
-
-#[derive(Debug, Clone)]
+/// With no snap set, a caret may rest at every offset.
 pub struct EditorState {
-    selection: Selection,
+    selection: Snapped,
     marked_range: Option<Range<ByteOffset>>,
 }
 
@@ -41,19 +37,36 @@ impl EditorState {
     #[must_use]
     pub fn new(selection: Selection) -> Self {
         Self {
-            selection,
+            selection: Snapped::new(selection),
             marked_range: None,
         }
     }
 
     #[must_use]
     pub fn selection(&self) -> &Selection {
-        &self.selection
+        self.selection.get()
     }
 
     #[must_use]
     pub fn cursor(&self) -> ByteOffset {
-        self.selection.head()
+        self.selection().head()
+    }
+
+    /// Where a caret may rest in `buffer` as it stands: `snap` moves an offset inside a run that
+    /// forbids it to the edge its bias picks. Every write of the selection obeys it until the text
+    /// changes, and the selection obeys it at once.
+    pub fn set_snap(
+        &mut self,
+        buffer: &Buffer,
+        snap: impl Fn(ByteOffset, Bias) -> ByteOffset + 'static,
+    ) {
+        self.selection.set_snap(buffer, Box::new(snap));
+    }
+
+    /// Another selection on the same text, as a restored view: the composition drops, the snap stays.
+    pub fn reset(&mut self, buffer: &Buffer, selection: Selection) {
+        self.marked_range = None;
+        self.selection.select(buffer, selection);
     }
 
     #[must_use]
@@ -61,7 +74,13 @@ impl EditorState {
         self.marked_range.clone()
     }
 
-    pub fn set_marked_range(&mut self, range: Option<Range<ByteOffset>>) {
+    /// Ends a composition, keeping its text: the one change that is not a text change.
+    pub fn unmark(&mut self) {
+        self.set_marked_range(None);
+    }
+
+    /// A composition starts only through `mark_and_replace_in_range`.
+    fn set_marked_range(&mut self, range: Option<Range<ByteOffset>>) {
         self.marked_range = range;
     }
 
@@ -75,29 +94,29 @@ impl EditorState {
     ) {
         let start = range.start;
         buffer.transact_at(now, |buffer| buffer.replace(range, text));
-        self.edited(start, text);
+        self.edited(buffer, start, text);
     }
 
     /// `edit` as one undo step that merges with the typing on neither side.
     fn edit_ungrouped(&mut self, buffer: &mut Buffer, range: Range<ByteOffset>, text: &str) {
         let start = range.start;
         buffer.transact(|buffer| buffer.replace(range, text));
-        self.edited(start, text);
+        self.edited(buffer, start, text);
     }
 
-    fn edited(&mut self, start: ByteOffset, text: &str) {
+    fn edited(&mut self, buffer: &Buffer, start: ByteOffset, text: &str) {
         // An edit moves the text under the caret, so a remembered column no longer describes it.
-        self.selection.collapse_to(start + text.len(), Goal::None);
+        self.selection
+            .select(buffer, Selection::at(start + text.len()));
         self.marked_range = None;
     }
 
     pub fn insert(&mut self, buffer: &mut Buffer, now: Instant, text: &str) {
-        let range = self.selection.range();
+        let range = self.selection().range();
         self.edit(buffer, now, range, text);
     }
 
-    #[must_use]
-    pub fn target_range(
+    fn target_range(
         &self,
         buffer: &Buffer,
         range_utf16: Option<&Range<Utf16Offset>>,
@@ -105,7 +124,7 @@ impl EditorState {
         range_utf16
             .map(|range| buffer.from_utf16_range(range))
             .or_else(|| self.marked_range())
-            .unwrap_or_else(|| self.selection.range())
+            .unwrap_or_else(|| self.selection().range())
     }
 
     pub fn replace_in_range(
@@ -119,7 +138,6 @@ impl EditorState {
         self.edit(buffer, now, range, text);
     }
 
-    /// `selected_utf16` is rebased in UTF-16 before converting once; converting first would double-count it.
     pub fn mark_and_replace_in_range(
         &mut self,
         buffer: &mut Buffer,
@@ -129,54 +147,37 @@ impl EditorState {
         selected_utf16: Option<Range<usize>>,
     ) {
         let range = self.target_range(buffer, range_utf16);
-        let start = range.start;
+        let inserted = range.start..range.start + text.len();
         self.edit(buffer, now, range, text);
-
-        self.set_marked_range((!text.is_empty()).then(|| start..start + text.len()));
-
         if let Some(selected) = selected_utf16 {
-            let inserted_at = buffer.to_utf16(start);
-            let cursor = buffer.from_utf16(inserted_at + selected.end);
-            // On the new text, which the host snaps once it parses it.
-            self.move_to(buffer, cursor, false, no_snap);
+            let selected = Selection::new(buffer.from_utf16_within(&inserted, &selected), false);
+            self.selection.select(buffer, selected);
         }
+        self.set_marked_range((!inserted.is_empty()).then_some(inserted));
     }
 
-    /// `snap` moves an offset where no caret may rest to the edge its bias picks, so a step over
-    /// such a run removes it whole.
-    pub fn backspace(
-        &mut self,
-        buffer: &mut Buffer,
-        now: Instant,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
-    ) {
-        self.remove(buffer, now, Direction::Backward, snap);
+    /// A step over a run where no caret may rest removes it whole.
+    pub fn backspace(&mut self, buffer: &mut Buffer, now: Instant) {
+        self.remove(buffer, now, Direction::Backward);
     }
 
-    pub fn delete(
-        &mut self,
-        buffer: &mut Buffer,
-        now: Instant,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
-    ) {
-        self.remove(buffer, now, Direction::Forward, snap);
+    pub fn delete(&mut self, buffer: &mut Buffer, now: Instant) {
+        self.remove(buffer, now, Direction::Forward);
     }
 
-    fn remove(
-        &mut self,
-        buffer: &mut Buffer,
-        now: Instant,
-        direction: Direction,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
-    ) {
-        let range = if self.selection.is_empty() {
-            let cursor = self.cursor();
+    fn remove(&mut self, buffer: &mut Buffer, now: Instant, direction: Direction) {
+        let range = if self.selection().is_empty() {
+            let (cursor, snapped) = (self.cursor(), &self.selection);
             match direction {
-                Direction::Backward => snap(buffer.previous_grapheme(cursor), Bias::Left)..cursor,
-                Direction::Forward => cursor..snap(buffer.next_grapheme(cursor), Bias::Right),
+                Direction::Backward => {
+                    snapped.snap(buffer, buffer.previous_grapheme(cursor), Bias::Left)..cursor
+                }
+                Direction::Forward => {
+                    cursor..snapped.snap(buffer, buffer.next_grapheme(cursor), Bias::Right)
+                }
             }
         } else {
-            self.selection.range()
+            self.selection().range()
         };
 
         if !range.is_empty() {
@@ -184,18 +185,12 @@ impl EditorState {
         }
     }
 
-    /// `snap` as `backspace` takes it: a step left lands at the run's start, any other at its end.
-    pub fn move_(
-        &mut self,
-        buffer: &Buffer,
-        movement: LogicalMovement,
-        extend: bool,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
-    ) {
-        let collapsing = !extend && !self.selection.is_empty();
+    /// Over a run where no caret may rest, a step left lands at the run's start, any other at its end.
+    pub fn move_(&mut self, buffer: &Buffer, movement: LogicalMovement, extend: bool) {
+        let collapsing = !extend && !self.selection().is_empty();
         let target = match movement {
-            LogicalMovement::Left if collapsing => self.selection.start(),
-            LogicalMovement::Right if collapsing => self.selection.end(),
+            LogicalMovement::Left if collapsing => self.selection().start(),
+            LogicalMovement::Right if collapsing => self.selection().end(),
             LogicalMovement::Left => buffer.previous_grapheme(self.cursor()),
             LogicalMovement::Right => buffer.next_grapheme(self.cursor()),
             // From the head, so Home after a shift-selection lands on the caret's line, not the anchor's.
@@ -208,7 +203,8 @@ impl EditorState {
             LogicalMovement::Left => Bias::Left,
             _ => Bias::Right,
         };
-        self.place(buffer, target, bias, extend, Goal::None, snap);
+        self.selection
+            .place(buffer, target, bias, extend, Goal::None);
     }
 
     fn line(&self, buffer: &Buffer) -> Range<ByteOffset> {
@@ -216,15 +212,10 @@ impl EditorState {
     }
 
     /// Clears the goal column; a vertical move that must keep one uses `move_vertically` instead.
-    /// Lands past a run `snap` forbids, as Home lands at a line's text.
-    pub fn move_to(
-        &mut self,
-        buffer: &Buffer,
-        offset: ByteOffset,
-        extend: bool,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
-    ) {
-        self.place(buffer, offset, Bias::Right, extend, Goal::None, snap);
+    /// Lands past a run where no caret may rest, as Home lands at a line's text.
+    pub fn move_to(&mut self, buffer: &Buffer, offset: ByteOffset, extend: bool) {
+        self.selection
+            .place(buffer, offset, Bias::Right, extend, Goal::None);
     }
 
     pub fn move_vertically(
@@ -233,45 +224,14 @@ impl EditorState {
         offset: ByteOffset,
         extend: bool,
         goal: Goal,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
     ) {
-        self.place(buffer, offset, Bias::Right, extend, goal, snap);
-    }
-
-    fn place(
-        &mut self,
-        buffer: &Buffer,
-        offset: ByteOffset,
-        bias: Bias,
-        extend: bool,
-        goal: Goal,
-        snap: impl Fn(ByteOffset, Bias) -> ByteOffset,
-    ) {
-        let offset = buffer.clip(snap(offset, bias));
-        if extend {
-            self.selection.set_head(offset, goal);
-        } else {
-            self.selection.collapse_to(offset, goal);
-        }
-    }
-
-    /// After the text changed: a caret lands at the end of a run `snap` forbids, a range widens
-    /// over it at both ends.
-    pub fn snap(&mut self, snap: impl Fn(ByteOffset, Bias) -> ByteOffset) {
-        let range = self.selection.range();
-        let snapped = if range.is_empty() {
-            let caret = snap(range.start, Bias::Right);
-            caret..caret
-        } else {
-            snap(range.start, Bias::Left)..snap(range.end, Bias::Right)
-        };
-        if snapped != range {
-            self.selection = Selection::new(snapped, self.selection.reversed());
-        }
+        self.selection
+            .place(buffer, offset, Bias::Right, extend, goal);
     }
 
     pub fn select_all(&mut self, buffer: &Buffer) {
-        self.selection = Selection::new(ByteOffset::new(0)..buffer.len(), false);
+        let all = Selection::new(ByteOffset::new(0)..buffer.len(), false);
+        self.selection.select(buffer, all);
     }
 
     /// Not a repaint gate: the app notifies unconditionally regardless; the bool only tells callers apart.
@@ -296,21 +256,21 @@ impl EditorState {
     pub fn apply_diff(&mut self, buffer: &mut Buffer, diff: &Diff) -> bool {
         let applied = buffer.apply_diff(diff);
         if applied {
-            self.map_through(diff);
+            self.map_through(buffer, diff);
         }
         applied
     }
 
-    /// Follows a change made outside the editor, with Zed's biases: a caret lands after a
-    /// replacement, and a range never takes in text inserted at its edges.
-    pub fn map_through(&mut self, diff: &Diff) {
-        if self.selection.is_empty() {
-            let caret = diff.map(self.selection.start(), Bias::Right);
-            self.selection.collapse_to(caret, Goal::None);
+    /// Follows a change made outside the editor into `buffer`, with Zed's biases: a caret lands
+    /// after a replacement, and a range never takes in text inserted at its edges.
+    pub fn map_through(&mut self, buffer: &Buffer, diff: &Diff) {
+        let selection = self.selection();
+        let mapped = if selection.is_empty() {
+            Selection::at(diff.map(selection.start(), Bias::Right))
         } else {
-            let range = map_inward(diff, &self.selection.range());
-            self.selection = Selection::settled(range, self.selection.reversed());
-        }
+            Selection::settled(map_inward(diff, &selection.range()), selection.reversed())
+        };
+        self.selection.select(buffer, mapped);
         self.marked_range = self
             .marked_range
             .as_ref()
@@ -320,7 +280,8 @@ impl EditorState {
 
     /// Places the cursor on text that moved under it, and drops a composing region that no longer applies.
     fn settle_on(&mut self, buffer: &Buffer, offset: ByteOffset) {
-        self.selection.collapse_to(buffer.clip(offset), Goal::None);
+        self.selection
+            .select(buffer, Selection::at(buffer.clip(offset)));
         self.marked_range = None;
     }
 }

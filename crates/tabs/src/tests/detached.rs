@@ -97,11 +97,31 @@ fn take_the_active_tab_shows_the_next() {
 }
 
 #[test]
-#[should_panic(expected = "the only tab")]
-fn take_panics_on_a_sole_tab() {
-    let mut harness = Harness::new();
+fn taking_the_only_tab_leaves_an_empty_one_with_a_fresh_id() {
+    let mut harness = walked();
     let id = harness.tabs.active();
-    harness.take(id);
+    let (stacks, left) = (harness.stacks()[&id].clone(), harness.left.len());
+
+    let ((detached, shown), given) =
+        harness.with_leaving(|tabs, leaving| tabs.take(id, leaving).expect("a tab"));
+
+    let [fresh] = harness.ids()[..] else {
+        panic!("one tab is left");
+    };
+    assert_ne!(fresh, id);
+    assert_eq!(shown, Some((fresh, Fake::default())), "the empty tab shows");
+    assert_eq!(harness.left[left..], [id], "the take leaves the tab once");
+    assert!(!harness.tabs.has_closed(), "a take closes nothing");
+    assert_eq!(harness.stacks()[&fresh], [vec![], vec![]], "no history");
+    harness.tabs.check();
+    let mut other = Harness::new();
+    let put = other.put(detached, 0);
+    assert_eq!(
+        other.stacks()[&put],
+        stacks,
+        "the history moves with the tab"
+    );
+    assert_eq!(Some(other.showing), given, "and so does the place left");
 }
 
 #[test]
@@ -156,7 +176,7 @@ fn into_detached_and_detached_round_trip() {
     let stacks = harness.stacks()[&harness.tabs.active()].clone();
     let Harness { tabs, showing, .. } = harness;
 
-    let detached = tabs.into_detached(|| showing.clone());
+    let detached = tabs.into_detached(showing.clone());
     let (tabs, place) = Tabs::detached(detached);
 
     assert_eq!(place, showing);
@@ -174,7 +194,7 @@ fn into_detached_and_detached_round_trip() {
 fn into_detached_panics_on_two_tabs() {
     let mut harness = Harness::new();
     harness.insert(1);
-    let _ = harness.tabs.into_detached(Fake::default);
+    let _ = harness.tabs.into_detached(Fake::default());
 }
 
 proptest! {

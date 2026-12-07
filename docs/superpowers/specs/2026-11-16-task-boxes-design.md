@@ -97,7 +97,7 @@ pub struct ItemPart {
     pub start: ByteOffset,
     /// Its blank slots: one per column of each gutter item holding the line whose marker stands
     /// on an earlier line (D11).
-    pub indent: usize,
+    pub slots: usize,
     /// Where `Markdown::width_keys` holds the width key of each number slot on the line, blank or
     /// marked, in slot order; empty under no ordered list (D1, D3).
     pub keys: Range<usize>,
@@ -139,7 +139,7 @@ pub enum ItemMarker {
   bullet, the last run before its checkbox, is dropped, because the box takes its slot (D10). An
   ordered task's number stays. On a line that is not a marker line, the item part holds only
   blanks, so it yields none. So `app` holds no bullet grammar.
-- **Slot order.** A line's slots are its `indent` blank slots, then one slot per mark in order, then
+- **Slot order.** A line's slots are its `slots` blank slots, then one slot per mark in order, then
   the box. The number slots take the keys that `keys` indexes in that order: the blank ones
   first, then one per `ItemMarker::Number`.
 - **`Task` loses `start` and `run`.** The item part's start and its marks now hold that data. The
@@ -153,7 +153,7 @@ pub enum ItemMarker {
     `gutters.rs`. Each ordered list's width key is in `Items::list_keys`.
   - At each gutter item's `Start(Item)` it records the item's range and its index in
     `structure.items`, which already holds the marker (D1, the structure). So no record repeats the
-    marker. When the marker resolves, it records the box.
+    marker. The collector returns that index from the same event, so `Items` counts no items. When the marker resolves, it records the box.
   - It keeps one record per open list. At `End(List)` that record holds the list's width key: the
     most digits of any of its markers, which `Items` counted at each `Start(Item)`, and its
     delimiter. So the parse learns a list's width key at `End(List)`, in its one pass.
@@ -188,6 +188,8 @@ pub enum ItemMarker {
     columns before it, entering a tab whole (`pulldown-cmark-0.13.6/src/parse.rs:1515-1518`).
     pulldown-cmark opens a quote only where that same scan finds it, so `gutter` makes one scan per
     `>`, continued or opening.
+  - `gutter` keeps where its scan stops, as `QuoteStop`: the columns taken plus one per `>`.
+    `list_edit` and a written line's `Written` read the same scan; no other `>` grammar exists.
   - Before T6c1, `gutter` counted only spaces. So on `> \t> - [ ] a` it found one `>` of the two
     that pulldown-cmark nests, and `> \t> a` showed one bar for two levels.
 - **One line.** pulldown-cmark reads a checkbox only on its item's marker line. It scans the task
@@ -202,30 +204,35 @@ pub enum ItemMarker {
   `gutter.item?.task` for the gutter that starts at the line's start. It finds that gutter by binary search over `gutters`.
   `cycle.rs`, `DocumentLayout::task_at` and the tests call it.
 - **(A) Change detection.** `Gutter::same` (`crates/markdown/src/changed.rs:169-198`) compares the
-  item part: its mapped start, its `indent`, the width keys its `keys` indexes in each parse, and
+  item part: its mapped start, its `slots`, the width keys its `keys` indexes in each parse, and
   its task's mapped checkbox and `checked`. Without it, a toggle, a nesting change or a list that gains a digit would leave a
   carried line stale. `changed` walks no new vector (D9).
 
-**The structure `⌘L` reads.** `Markdown` has `structure: Structure`, filled in the parse's one
-pulldown-cmark pass (`parse.rs:90-147`):
+**The structure `⌘L` reads.** `Markdown` has `pub(crate) structure: Structure`, filled in the
+parse's one pulldown-cmark pass (`parse.rs:90-147`):
 
 ```rust
-pub struct Structure {
-    /// Each list item's marker, the bullet or the first digit, in document order.
-    pub items: Vec<ByteOffset>,
-    /// Each block quote's start, where pulldown-cmark starts its range, in document order.
-    pub quotes: Vec<ByteOffset>,
+pub(crate) struct Structure {
+    /// Each list item, in document order (list editing spec, D1).
+    pub(crate) items: Vec<Item>,
+    /// Each block quote, from where pulldown-cmark starts its range to its end without its last
+    /// line ending, in document order.
+    pub(crate) quotes: Vec<Range<ByteOffset>>,
     /// Each code block, front matter, table, HTML block and ATX heading, from its first line's
     /// start to its last line's end, and each line holding a task with no box. Sorted; none holds
     /// another.
-    pub skipped: Vec<Range<ByteOffset>>,
+    pub(crate) skipped: Vec<Range<ByteOffset>>,
+    /// Each leaf block, in document order, disjoint (list editing spec, D10).
+    pub(crate) leaves: Vec<Leaf>,
+    /// Each front matter's start, in document order (list editing spec, D10).
+    pub(crate) front_matter: Vec<ByteOffset>,
 }
 ```
 
-- `crates/markdown/src/structure.rs` holds the type and the collector the parse loop calls once
-  per element it opens, in its `Event::Start` arm. `parse.rs` gains only the field and the call.
-- An item holds its marker only. `⌘L` reads the content start of the one item it needs per line,
-  from the line's start (D6), so the parse reads no blank after a marker.
+- `crates/markdown/src/structure.rs` holds the type and the collector the parse loop calls with
+  every event. It returns the index of the item an event opens, which `Items` records.
+- An item holds its marker, its end, its parent and its list, and no blank after its marker. `⌘L`
+  reads the content start of the one item it needs per line, from the line's start (D6).
 - `Items` decides the box, so it records each line holding a task with no box. The parse merges
   those lines into `skipped`, in order.
 - A range in `skipped` ends before its last `\n`, as a `CodeBlock`'s does, so no offset reaches
@@ -360,59 +367,69 @@ when it is set, and `snap` takes a part without it that holds a blank as an atom
 never disagree. The conceal first trimmed the part's text instead, but `Markdown` holds no text, and
 an `edit_buffer` closure holds the buffer mutably, so it could not lend the text to the snap.
 
-The seam. `inkra-editor` reads no markdown, so it takes the snap as a function. `EditorState`'s
-moves and deletions take `snap: impl Fn(ByteOffset, Bias) -> ByteOffset`.
-`InputHost::snap` (`crates/app/src/text_input.rs:194-195`) hands out an owned closure, and each
-action captures it in its `move_cursor` or `edit_buffer` closure. So the gates keep their shape,
-and an action that needs no snap (typing, cut, undo, `⌘A`) does not name one. `EditorView`'s
-clones its parse's `Rc` (`crates/app/src/editor/mod.rs:366-369`); `NameField`'s is
-`inkra_editor::no_snap`, the identity. No trait is added: a function has one shape, and
-`NameField` needs no type to say "no atoms".
+The seam. `inkra-editor` reads no markdown, so it takes the snap as a function:
+`EditorState::set_snap(buffer, snap)` stores `snap: impl Fn(ByteOffset, Bias) -> ByteOffset` with
+the buffer's version. `EditorView::refresh` sets it after every parse, from a clone of its parse's
+`Rc`. No action names a snap, so the gates keep their shape. `NameField` sets none: its caret rests
+at every offset. No trait is added: a function has one shape.
 
-The invariant, "no caret rests inside an atom". One function, `Markdown::snap`, enforces it at three
-moments. Each moment exists for a reason the others cannot cover:
+The invariant, "no caret rests inside an atom". One owner enforces it: `Snapped`
+(`crates/editor/src/state/snapped.rs`) holds the selection and the snap, and no write reaches the
+selection past the snap. A move that forgets the rule cannot compile. The first design passed the
+snap at each action and snapped again in `refresh` and `swap_view`; a move given the identity
+compiled green (design audit 2026-12-05, R-D-REVEAL V3). The writes:
 
-- **When the selection moves.** `EditorState::place` (`crates/editor/src/state.rs:241-256`), which
-  every move reaches, snaps the head with the action's bias, then clips it. The action chooses the
+- **When the selection moves.** `Snapped::place`, which every move reaches, snaps the head with the
+  action's bias, then clips it. The action chooses the
   bias, not the direction of the move: Home moves left but lands at the text start.
   - `Bias::Left`: Left, `⇧←`, and Backspace's range start.
   - `Bias::Right`: Right, `⇧→`, Delete's range end, Home, `⌃A`, Up, Down, `⇧↑`, `⇧↓`, a click, a
     drag, and `select_range`.
   - End, `⌃E`, `⌘↑` and `⌘↓` never land inside an atom, which ends at a line's text start. They
     snap anyway, so no action needs a proof.
-  - `EditorState::remove` (`state.rs:165-185`) builds its range from the snapped grapheme step. So
+  - `EditorState::remove` builds its range from the snapped grapheme step. So
     Backspace and Delete remove the atom whole.
   - `move_` picks `Bias::Left` for `Left` alone; `move_to` and `move_vertically` pick
     `Bias::Right`.
-- **When the text changes.** `EditorView::refresh` (`crates/app/src/editor/mod.rs:135-161`) is the
-  one place where the parse changes. After it takes a new parse, it snaps the selection through
-  `EditorView::snap_selection` (`crates/app/src/editor/swap.rs:38-46`), which calls
-  `EditorState::snap` (`state.rs:258-271`): a caret with `Bias::Right`, a range's start with
-  `Bias::Left` and its end with `Bias::Right`. An edit places its caret before the new text is
-  parsed, so `place` cannot see the new atoms. This covers typing, paste, undo, redo, a reload, a
-  write from outside, and a pinned selection's reset.
-- **When a saved selection comes back.** `EditorView::swap_view` (`swap.rs:12-36`) is the one
-  sequence that resets the selection: `restore` and `open_buffer` both go through it. A saved
-  selection is clipped, never snapped, and the text may have changed since it was saved: the other
-  tab on the same note typed `- ` before its blanks, or back and forward reach a `Place::File`
-  saved before an edit. So `swap_view` snaps right after the swap, before the pin re-parks the
-  selection. It snaps only against the parse of the bound buffer's version: `open_buffer` clears
-  `parsed_at` before the swap, and its `refresh` snaps after the new parse. `restore` never parses,
-  so a write that bypassed the notify waits for the `refresh` that reads it.
+- **Every other write.** `Snapped::select` takes a whole selection: a caret with `Bias::Right`, a
+  range's start with `Bias::Left` and its end with `Bias::Right`. An edit, undo, redo,
+  `apply_diff`, `map_through`, `⌘A`, the platform's marked text and `EditorState::reset` write
+  through it.
+- **When the text changes.** The snap fits the text at the version it was set for, and moves
+  nothing on any other: an edit places its caret before the new text is parsed, where the old atoms
+  would read the new offsets wrong (list editing spec, D9). `EditorView::refresh` is the one place
+  where the parse changes; it sets the new parse's snap, and setting it snaps the selection. This
+  covers typing, paste, undo, redo, a reload, a write from outside, a list command's caret, and a
+  pinned selection's reset.
+- **When a saved selection comes back.** A saved selection is clipped, never snapped, and the text
+  may have changed since it was saved: the other tab on the same note typed `- ` before its blanks,
+  or back and forward reach a `Place::File` saved before an edit. `restore` writes it through
+  `EditorState::reset`, which keeps the snap, before the pin re-parks the selection. `open_buffer`
+  replaces the state, snap included, since versions are per buffer; its `refresh` sets the new
+  note's. A write that bypassed the notify leaves the snap stale, so it waits for the `refresh`
+  that reads it.
 
 The cost per keystroke. The parse adds nothing: the atoms are read from `gutters`, which the parse
-already builds. A move adds one binary search over `gutters`, and an edit one more after its parse.
-Neither allocates.
+already builds. A move adds one version compare and one binary search over `gutters`, and an edit
+one more after its parse. A move allocates nothing; each parse boxes one snap, a closure over the
+note's `Rc<Markdown>`.
+
+The proof. `state/snap_tests.rs` drives every public write of `EditorState` against a held-line
+snap, with a host that sets a snap on a new version only, so a move must land snapped by itself.
+`editor/tests/atoms/steps.rs` drives every key bound in the editor, clicks, drags, search landings,
+compositions, saves and restores against the real parse; a key bound later fails its coverage test
+until it joins the steps.
 
 The actions it touches: `Left`, `Right`, `SelectLeft`, `SelectRight`, `Backspace`, `Delete`, `Home`,
 `End`, `LineStart`, `LineEnd` (`text_input/actions.rs`); `Up`, `Down`, `SelectUp`, `SelectDown`,
 `DocStart`, `DocEnd` (`editor/actions.rs`, `motion.rs:37-64`); the click, the box's click and the
 drag (`editor/mouse.rs:48-85`, `98-114`); and `select_range` (`motion.rs:20-35`). The platform's
 marked text selection (`EditorState::mark_and_replace_in_range`) lands on text not yet parsed, so
-it passes `no_snap` and `refresh` snaps it. `character_index_for_point` takes no snap: it answers
+the stale snap moves nothing and `refresh` snaps it. `character_index_for_point` takes no snap: it answers
 the platform, and the hit test already gives a point over hidden blanks the text start. Word
 moves (`⌥←`, `⌥→`, `⌥⌫`) do not exist yet (word-wise editing spec, proposed). When they land, they
-go through `place` and `remove` with their direction's bias, so they need no rule of their own.
+go through `Snapped::place` and `remove` with their direction's bias, so they need no rule of their
+own.
 
 Zed's precedent.
 
@@ -446,8 +463,6 @@ Risks.
   markless item part, code lines included.
 - The quoted case (Open question 11) changes what Backspace removes on a held quoted line: the
   `\n`, the quote part and the blanks.
-- A selection set past the gates (`state_mut` in tests) can sit inside an atom until the next move
-  or edit. No user path does this.
 - `refresh` also runs inside `render`, where a snap changes the selection outside `move_cursor`,
   so no `after_move` runs. The layout still sees the snapped selection. `reshape` calls `refresh`
   before it shapes, and the element's measure reshapes when the conceals the selection touches
@@ -467,7 +482,7 @@ from the line's `Gutter` and its own conceals. `GutterCarry::layout`
 
 - The quote part is measured on its own text and draws its bars. `GutterCarry` keys that geometry
   by the quote part's text, once per `shape_document`. A lazy line carries it (D).
-- The item part belongs to the line. Its slots are its `indent` blank slots, then one slot per mark
+- The item part belongs to the line. Its slots are its `slots` blank slots, then one slot per mark
   in order, then the box (D1).
 - A slot is `TASK_BOX_SIZE + LIST_SLOT_GAP` wide (D8), except a number's.
 - The box sits at its slot's left, centred on row 0.
@@ -662,10 +677,11 @@ The check icon is Lucide `check` in `crates/app/assets/icons/`, `IconName::Check
 
 The action `editor::ToggleTask` is bound to `cmd-l` in the editor context
 (`crates/app/src/keymap.rs:66`). The command palette lists it as "Toggle task" by its name; nothing
-else registers it. `toggle_task` (`crates/app/src/editor/actions.rs:173-183`) passes the cached
-parse and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs`). It applies the splices
-as one `Diff` through `EditorState::apply_diff`, the click's path. An empty batch takes no lease,
-since `as_mut` notifies and would schedule an autosave.
+else registers it. `toggle_task` (`crates/app/src/editor/actions.rs:172-184`) passes the cached
+parse and the selection to `cycle_tasks` (`crates/markdown/src/cycle.rs`), which returns a
+`ListEdit`. It seeds the edit's parse and applies the splices as one `Diff` through
+`EditorState::apply_diff`, the click's path, as the list commands do (list editing spec, D10, the
+seed). An empty batch takes no lease, since `as_mut` notifies and would schedule an autosave.
 
 **The lines.** The selection's first line, then every later line that starts before the
 selection's end. **(H)** So a selection that ends at column 0 of a later line drops that line, as
@@ -727,7 +743,7 @@ takes it, mapped back by the prefix's length (Open question 5, decided).
   well. So `a\n -\t  ` gives `a\n -\t  [ ] `, as on `main`. In the line the tab spans two
   columns, so the blanks span four. Without the pad the tab would span three, the blanks five, and
   the checkbox would go past the tab alone.
-- The candidates are built once, before the first round (`cycle.rs:44-51`). So the fallback costs
+- The candidates are built once, before the first round (`cycle.rs:43-49`). So the fallback costs
   one pass of O(line) per cycled line where no item opens, once per `⌘L`.
 - It reads the innermost item, as candidate 2 does. After a paragraph line, `2. 3. b` tries
   `2. 3. [ ] b`, which fails, since a lazy `2.` is text. The line then lands `- [ ] 2. 3. b`, as on
@@ -764,15 +780,16 @@ text, and parses the copy once.
   fails, and `- > a` edits nothing.
 - A line that lands keeps its splice. Any other line moves to its next candidate, or drops out
   after its last.
-- The first round in which every splice lands returns its batch. After three rounds the batch is
-  empty.
-- **A round of flips only parses nothing.** A flip rewrites one byte that pulldown-cmark reads
+- The first round in which every splice lands returns its batch, with that round's parse: the app
+  seeds it, so `refresh` parses nothing after `⌘L`. After three rounds the batch is empty.
+- **A flip always lands.** A flip rewrites one byte that pulldown-cmark reads
   inside the task marker in either state (`firstpass.rs:145-161`). `scan_task_list_marker` reads
   `[`, then `x`, `X` or a blank other than a line ending, then `]` and a whitespace byte
   (`pulldown-cmark-0.13.6/src/scanners.rs:378-413`, the blank at 387). A flip writes `x` or a
   space, both read there, and leaves the brackets and the byte after them. No block, opener or box moves,
-  and the line holds a task in the target state. So that round lands as it stands, and `⌘L` on
-  task lines alone runs no parse.
+  and the line holds a task in the target state. So a round of flips only is judged as any other
+  and lands in one round: `⌘L` on task lines alone parses once, the seed, where `refresh` parsed
+  before.
 
 The argument: a batch is returned only from a round whose own parse shows each of its lines a task
 in the target state, with every opener of the text still opening at its byte. Every splice lies
@@ -785,10 +802,10 @@ So D1 and D6 stay one predicate, and the batch is judged whole: `a\n    b` selec
 lines, `b` nesting under the new item, though `b` alone cannot be a task.
 
 **Its cost.** A `⌘L` costs the cached parse, one fallback pass per cycled line where no item opens,
-then at most three parses of a spliced copy, each one pulldown-cmark pass. A batch of flips only
-costs none. Before T6a it also ran one pass for its
-skipped lines and one more per round for the copy's openers: up to seven passes, three of them for
-a single flip.
+then at most three parses of a spliced copy, each one pulldown-cmark pass. The last parse is the
+seed, so `refresh` runs none after it; a batch of flips only costs that one. Before T6a it also
+ran one pass for its skipped lines and one more per round for the copy's openers: up to seven
+passes, three of them for a single flip.
 
 ## D7. The struck text
 
@@ -1116,7 +1133,8 @@ Only a marker line's item part has a conceal (D2), so a row whose line opens no 
   `main`. No current test holds any of these lines (`crates/markdown/src/cycle/tests.rs`,
   `batch_tests.rs`).
 - The content start (T6a): `> -\t  ` gives `> -\t  [ ] `, its blanks counted from the line's start.
-- The cycle's passes (T6a), counted under `cfg(test)`: a batch of flips only runs none; `⌘A ⌘L` on
+- The cycle's passes (T6a), counted under `cfg(test)`: a batch of flips only runs one parse of the
+  copy and no fallback pass; `⌘A ⌘L` on
   `a\nb` runs one parse of the copy and one fallback pass per line; on `- a\n- b` it runs one parse
   and no fallback pass.
 
@@ -1142,8 +1160,9 @@ Only a marker line's item part has a conceal (D2), so a row whose line opens no 
 `inkra-editor`: `apply_diff` is one undo step, merges with no neighbour, maps the selection, and
 edits nothing from a stale base. With a fake snap over `- a\n  b` (`state/snap_tests.rs`), a step
 left lands at the run's start and any other at its end, Backspace and Delete take the run whole, a
-vertical move keeps its goal, and `EditorState::snap` moves a caret, widens a range and keeps a
-goal outside the run.
+vertical move keeps its goal, setting a snap moves a caret, widens a range and keeps a goal outside
+the run, and a snap set before an edit moves nothing after it. A proptest drives every public write
+against a held-line snap.
 
 `app`, headless `#[gpui::test]` against `MemFs`. The body is 18 px, a glyph is 10.8 px, and a
 standard slot is 26 px. Each `x` is compared with another line's measured `x` or with the slot's
@@ -1623,6 +1642,12 @@ Newest last. Each entry says what changed and why.
   (T6d, the owner on the rendered scene). A number keeps the baseline. `Paint::Text` carries an
   `Align`, so the mark's kind, not its text, picks the rule. `LineLayout::text_metrics` adds the
   x-height, the largest of the line's fonts, as for the ascent.
+- **A round of flips only parses nothing** (T6a) became a round whose parse the app seeds (design
+  audit 2026-12-05, MD-LIST-5). `cycle_tasks` returned hunks and dropped its parse, so `refresh`
+  parsed the same text again: one more parse per `⌘L` off a flip, about 5 ms at 500 KB. Now
+  `cycle_tasks` returns a `ListEdit` and every `⌘L` parses its result once, flips included. With
+  the parse paid, a round of flips only lost its exemption from the check: one rule judges every
+  round, for about 0.04 ms on a flip at 500 KB (`cycle_tasks_flip`, against `markdown_parse`).
 
 **Superseded deviations.**
 

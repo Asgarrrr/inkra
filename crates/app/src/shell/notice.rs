@@ -1,4 +1,4 @@
-//! The one line reporting a failure: a save, a rename or an open that failed, or a conflict copy kept (quit-and-failures spec, Q9).
+//! The one line reporting a failure: a save, a rename, an open or a trash that failed, or a conflict copy kept (quit-and-failures spec, Q9).
 
 use std::path::Path;
 
@@ -8,10 +8,9 @@ use gpui::{
 use inkra_vault::{EntryId, VaultError};
 
 use super::AppShell;
-use crate::sidebar::title_of;
-use crate::theme;
-use crate::ui::{Color, IconButton, IconName};
-use crate::vault::{ConflictPreserved, NoteSaved, NoteStore, OpenFailed, RenameFailed, SaveFailed};
+use crate::bootstrap::title_of;
+use crate::ui::{IconButton, IconName, Severity, banner};
+use crate::vault::{Cause, ConflictPreserved, Failed, Failure, NoteSaved, NoteStore, Op};
 
 pub(super) struct Notice {
     pub(super) text: SharedString,
@@ -36,25 +35,9 @@ impl Notice {
 impl AppShell {
     /// All detached, as the shell's other subscriptions: the store reports, the shell words it.
     pub(super) fn watch_failures(notes: &Entity<NoteStore>, cx: &mut Context<Self>) {
-        cx.subscribe(notes, |shell, _notes, event: &SaveFailed, cx| {
-            let title = shell.title(event.id, cx);
-            let text = match &event.error {
-                Some(error) => format!("Couldn't save “{title}”: {}", reason(error)),
-                None => format!("Couldn't save “{title}”: its file is no longer in the vault."),
-            };
-            shell.show_notice(text, Some(event.id), cx);
-        })
-        .detach();
-        cx.subscribe(notes, |shell, _notes, event: &RenameFailed, cx| {
-            let title = shell.title(event.id, cx);
-            let text = format!("Couldn't rename “{title}”: {}", reason(&event.error));
-            shell.show_notice(text, None, cx);
-        })
-        .detach();
-        cx.subscribe(notes, |shell, _notes, event: &OpenFailed, cx| {
-            let title = shell.title(event.id, cx);
-            let text = format!("Couldn't open “{title}”: {}", reason(&event.error));
-            shell.show_notice(text, None, cx);
+        cx.subscribe(notes, |shell, _notes, event: &Failed, cx| {
+            let cleared_by_save = event.failure.ends_on_a_save().then_some(event.id);
+            shell.show_notice(failure_text(&event.failure), cleared_by_save, cx);
         })
         .detach();
         cx.subscribe(notes, |shell, _notes, event: &ConflictPreserved, cx| {
@@ -73,11 +56,19 @@ impl AppShell {
                 .as_ref()
                 .is_some_and(|notice| notice.cleared_by_save == Some(event.id))
             {
-                shell.notice = None;
-                cx.notify();
+                shell.clear_notice(cx);
             }
         })
         .detach();
+    }
+
+    /// Every clear goes through here, so a settings fault still waiting is never stranded.
+    pub(super) fn clear_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        if let Some(fault) = self.settings.next_fault() {
+            self.show_notice(fault, None, cx);
+        }
+        cx.notify();
     }
 
     pub(crate) fn show_notice(
@@ -93,19 +84,10 @@ impl AppShell {
         cx.notify();
     }
 
-    /// Tells the first failed write of the shell this one replaced, by file name: that note left with it.
-    pub(super) fn left_unsaved(&mut self, errors: &[VaultError], cx: &mut Context<Self>) {
-        for error in errors {
-            log::error!("save left behind: {error}");
-        }
-        if let Some(first) = errors.first() {
-            let stem = failed_path(first).file_stem().unwrap_or_default();
-            let text = format!(
-                "Couldn't save “{}”: {}",
-                stem.to_string_lossy(),
-                reason(first)
-            );
-            self.show_notice(text, None, cx);
+    /// Tells the first failed write of the shell this one replaced, titled by its store: that note left with it.
+    pub(super) fn left_unsaved(&mut self, failures: &[Failure], cx: &mut Context<Self>) {
+        if let Some(first) = failures.first() {
+            self.show_notice(failure_text(first), None, cx);
         }
     }
 
@@ -118,19 +100,12 @@ impl AppShell {
 
     pub(super) fn render_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let notice = self.notice.as_ref()?;
-        let colors = theme::current(cx).colors;
         Some(
-            div()
+            banner(Severity::Error, cx)
                 .debug_selector(|| "notice".into())
-                .flex_none()
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_4()
-                .bg(colors.error_background)
-                .text_size(theme::UI_TEXT_SIZE)
-                .line_height(theme::UI_LINE_HEIGHT)
-                .text_color(Color::Error.rgba(theme::current(cx)))
                 .child(
                     div()
                         .flex_1()
@@ -141,10 +116,7 @@ impl AppShell {
                 .child(
                     IconButton::new("notice-dismiss", IconName::X, "Dismiss")
                         .debug_selector(|| "notice-dismiss".into())
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.notice = None;
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(|shell, _, _, cx| shell.clear_notice(cx))),
                 ),
         )
     }
@@ -155,11 +127,19 @@ pub(crate) fn couldnt_open(root: &Path, error: &VaultError) -> String {
     format!("Couldn't open “{}”: {}", title_of(root), reason(error))
 }
 
-/// The note a failed write was for, under an `Unwritten`'s preserving save.
-fn failed_path(error: &VaultError) -> &Path {
-    match error {
-        VaultError::Io { path, .. } | VaultError::NotUtf8 { path } => path,
-        VaultError::Unwritten { source, .. } => failed_path(source),
+/// The one wording of a failed operation, named by the title its store gave it.
+fn failure_text(failure: &Failure) -> String {
+    let title = failure.title().unwrap_or("Untitled");
+    let what = match failure.op() {
+        Op::Save => format!("Couldn't save “{title}”"),
+        Op::Rename => format!("Couldn't rename “{title}”"),
+        Op::Open => format!("Couldn't open “{title}”"),
+        Op::Trash => format!("Couldn't move “{title}” to the Trash"),
+    };
+    match failure.cause() {
+        Cause::Fs(error) => format!("{what}: {}", reason(error)),
+        Cause::NoPath => format!("{what}: its file is no longer in the vault."),
+        Cause::Unsaved => format!("{what}: it has unsaved changes."),
     }
 }
 

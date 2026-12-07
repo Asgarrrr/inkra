@@ -13,9 +13,11 @@ use inkra_text::{Buffer, ByteOffset, EditMark};
 use crate::feature::FeatureId;
 use crate::theme::ColorToken;
 
+mod drawn;
 mod listen;
 mod open;
 
+pub(crate) use drawn::{Drawn, drawn};
 use listen::Listener;
 pub(crate) use listen::listen;
 pub(crate) use open::Chunk;
@@ -30,6 +32,14 @@ pub(crate) struct LayerId {
 impl LayerId {
     pub(crate) const fn new(feature: FeatureId, name: &'static str) -> Self {
         Self { feature, name }
+    }
+
+    pub(crate) const fn feature(self) -> FeatureId {
+        self.feature
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        self.name
     }
 }
 
@@ -80,8 +90,27 @@ impl Entry {
     }
 }
 
-/// Replaces the declared layers, dropping every published mark, unless they are unchanged.
-pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) {
+/// Declares `layers`, each on while its feature is in `features`. The one writer of both, so no
+/// caller sees a layer declared with its switch not yet written (deviation 18). Redraws every
+/// window once when it changed what they draw.
+pub(crate) fn install(
+    layers: impl IntoIterator<Item = &'static LayerDecl>,
+    features: impl IntoIterator<Item = FeatureId>,
+    cx: &mut App,
+) {
+    let dropped = declare(layers, cx);
+    let switched = enable(features, cx);
+    if dropped || switched {
+        cx.refresh_windows();
+    }
+}
+
+/// Declares `layers`: an id names a layer, and the newest decl wins. With the declared ids in the
+/// same order, each layer takes its decl and keeps its listener, switch and marks. Any other list
+/// declares each layer off and drops every published mark; a layer declared again keeps its
+/// listener, one left out loses it. Returns whether it dropped a buffer's entry.
+/// Relies on distinct ids: the first layer with an id takes its listener, and `rank` finds only it.
+fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: &mut App) -> bool {
     let layers: Vec<_> = layers.into_iter().collect();
     let decorations = cx.default_global::<Decorations>();
     if decorations
@@ -90,23 +119,31 @@ pub(crate) fn declare(layers: impl IntoIterator<Item = &'static LayerDecl>, cx: 
         .map(|declared| declared.decl.id)
         .eq(layers.iter().map(|decl| decl.id))
     {
-        return;
+        for (declared, decl) in decorations.declared.iter_mut().zip(layers) {
+            declared.decl = decl;
+        }
+        return false;
     }
-    let mut old = std::mem::take(&mut decorations.declared).into_iter();
+    let mut old = std::mem::take(&mut decorations.declared);
     decorations.declared = layers
         .into_iter()
         .map(|decl| Declared {
             decl,
-            listener: old.next().and_then(|old| old.listener),
+            listener: old
+                .iter()
+                .position(|old| old.decl.id == decl.id)
+                .and_then(|at| old.swap_remove(at).listener),
             enabled: false,
         })
         .collect();
-    decorations.entries.clear();
+    !std::mem::take(&mut decorations.entries).is_empty()
 }
 
-/// Switches each layer on when its feature is in `features`. A layer switched off drops its marks
-/// and redraws; one switched either way is heard as lost, so a listener publishes it all again.
-pub(crate) fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) {
+/// Switches each layer on when its feature is in `features`, and returns whether a switch moved.
+/// A layer switched off drops its marks; one switched either way is heard as lost, so a listener
+/// publishes it all again. With every layer off, no buffer stays tracked: each is heard as opened
+/// at its next sync.
+fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App) -> bool {
     let features: Vec<_> = features.into_iter().collect();
     let Decorations {
         declared,
@@ -127,17 +164,15 @@ pub(crate) fn enable(features: impl IntoIterator<Item = FeatureId>, cx: &mut App
             }
         }
     }
-    if switched {
-        cx.refresh_windows();
+    if !any_on(declared) {
+        entries.clear();
     }
+    switched
 }
 
-/// Whether `layer`'s feature is on.
-///
-/// # Panics
-/// If `layer` is not declared.
-pub(crate) fn enabled(layer: LayerId, cx: &App) -> bool {
-    cx.global::<Decorations>().declared[rank(layer, cx)].enabled
+/// Whether a layer is on: while none is, `Decorations` tracks no buffer (deviation 12).
+fn any_on(declared: &[Declared]) -> bool {
+    declared.iter().any(|declared| declared.enabled)
 }
 
 /// # Panics
@@ -238,11 +273,12 @@ pub(crate) fn chunks(
 /// Brings every layer of `buffer` to its edit mark. A non-empty layer behind it draws something
 /// else after, moved or lost, so the entry's revision moves: undo can bring back a shaped version.
 /// A lost layer logs `Whole`, an empty one too, which is rare; a shifted one logs `Shift`.
-/// Then each listener hears what it has not, once the global is released.
+/// Then each listener hears what it has not, once the global is released. With every layer off,
+/// it makes no entry: a buffer no feature colours stays untracked.
 pub(crate) fn sync(buffer: &Entity<Buffer>, cx: &mut App) {
     if cx
         .try_global::<Decorations>()
-        .is_none_or(|decorations| decorations.declared.is_empty())
+        .is_none_or(|decorations| !any_on(&decorations.declared))
     {
         return;
     }
@@ -284,90 +320,4 @@ pub(crate) fn sync(buffer: &Entity<Buffer>, cx: &mut App) {
 pub(crate) fn tracked(cx: &App) -> usize {
     cx.try_global::<Decorations>()
         .map_or(0, |decorations| decorations.entries.len())
-}
-
-/// The log of a buffer no feature published to.
-static NO_LOG: RevisionLog = RevisionLog::new();
-
-/// What a view draws of a buffer's layers.
-#[derive(Clone, Copy)]
-pub(crate) struct Drawn<'a> {
-    log: &'a RevisionLog,
-    layers: &'a [HeardLayer<MarkStyle>],
-    /// The buffer's edit mark: a layer at another one is stale and not drawn.
-    at: EditMark,
-}
-
-impl Default for Drawn<'_> {
-    fn default() -> Self {
-        Self {
-            log: &NO_LOG,
-            layers: &[],
-            at: EditMark::default(),
-        }
-    }
-}
-
-/// Allocates nothing: a buffer no feature published to draws `Drawn::default()`.
-pub(crate) fn drawn<'a>(buffer: &Entity<Buffer>, cx: &'a App) -> Drawn<'a> {
-    let Some(entry) = cx
-        .try_global::<Decorations>()
-        .and_then(|decorations| decorations.entries.get(&buffer.entity_id()))
-    else {
-        return Drawn::default();
-    };
-    Drawn {
-        log: &entry.log,
-        layers: &entry.layers,
-        at: buffer.read(cx).edit_mark(),
-    }
-}
-
-#[cfg(any(test, feature = "bench"))]
-impl<'a> Drawn<'a> {
-    pub(crate) fn for_tests(
-        layers: &'a [HeardLayer<MarkStyle>],
-        log: &'a RevisionLog,
-        at: EditMark,
-    ) -> Self {
-        Self { log, layers, at }
-    }
-}
-
-impl Drawn<'_> {
-    /// What a layout records, `None` while a layer with marks trails the buffer: it draws none
-    /// of them, and the `sync` that brings it back logs only a `Shift`.
-    pub(crate) fn revision(&self) -> Option<u64> {
-        let stale = self
-            .layers
-            .iter()
-            .map(HeardLayer::layer)
-            .any(|layer| layer.trails(self.at));
-        (!stale).then(|| self.log.revision())
-    }
-
-    /// The ranges of `buffer`'s text whose colours may differ from those drawn at `revision`, as
-    /// `RevisionLog::changed_since`; `None` too when either revision is `None`.
-    pub(crate) fn changed_since(
-        &self,
-        revision: Option<u64>,
-        buffer: &Buffer,
-    ) -> Option<Vec<Range<ByteOffset>>> {
-        self.revision()?;
-        self.log.changed_since(revision?, buffer)
-    }
-
-    /// The fresh layers' colours over `line`, clipped to it, by rank: a later one paints over.
-    pub(crate) fn colors_in(
-        &self,
-        line: Range<ByteOffset>,
-    ) -> Vec<(Range<ByteOffset>, ColorToken)> {
-        self.layers
-            .iter()
-            .map(HeardLayer::layer)
-            .filter(|layer| layer.at() == self.at)
-            .flat_map(|layer| layer.marks_in(line.clone()))
-            .filter_map(|(mark, style)| Some((mark, style.color?)))
-            .collect()
-    }
 }

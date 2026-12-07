@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::rc::Rc;
 
-use gpui::{App, BorrowAppContext, Entity, EntityId, Global, Subscription};
-use inkra_markdown::Markdown;
+use gpui::{App, AppContext as _, BorrowAppContext, Entity, EntityId, Global, Subscription};
+use inkra_markdown::{Markdown, ParsedText};
 use inkra_text::{Buffer, Version};
 
 #[derive(Default)]
@@ -60,16 +60,32 @@ pub(crate) fn parsed(buffer: &Entity<Buffer>, cx: &mut App) -> Rc<Markdown> {
     #[cfg(test)]
     PARSED.set(PARSED.get() + 1);
     let markdown = Rc::new(inkra_markdown::parse(buffer.read(cx).text()));
+    keep(buffer, version, Rc::clone(&markdown), cx);
+    markdown
+}
+
+/// The one place a note's buffer is built: born with its parse, its first version never misses.
+pub(crate) fn buffer(parsed: ParsedText, cx: &mut App) -> Entity<Buffer> {
+    let (text, markdown) = parsed.into_parts();
+    let buffer = cx.new(|_| Buffer::new(text));
+    let version = buffer.read(cx).version();
+    keep(&buffer, version, Rc::new(markdown), cx);
+    buffer
+}
+
+fn keep(buffer: &Entity<Buffer>, version: Version, markdown: Rc<Markdown>, cx: &mut App) {
+    let id = buffer.entity_id();
+    cx.default_global::<Parses>();
     cx.update_global(|parses: &mut Parses, cx| match parses.0.entry(id) {
         Occupied(mut known) => {
             let parse = known.get_mut();
             parse.version = version;
-            parse.markdown = Rc::clone(&markdown);
+            parse.markdown = markdown;
         }
         Vacant(new) => {
             new.insert(Parse {
                 version,
-                markdown: Rc::clone(&markdown),
+                markdown,
                 seed: None,
                 _released: cx.observe_release(buffer, move |_, cx| {
                     cx.global_mut::<Parses>().0.remove(&id);
@@ -77,7 +93,14 @@ pub(crate) fn parsed(buffer: &Entity<Buffer>, cx: &mut App) -> Rc<Markdown> {
             });
         }
     });
-    markdown
+}
+
+/// Keeps `parsed` as the parse of `buffer`'s current version, whose text it holds.
+pub(crate) fn set(buffer: &Entity<Buffer>, parsed: ParsedText, cx: &mut App) {
+    let (text, markdown) = parsed.into_parts();
+    debug_assert_eq!(text, buffer.read(cx).text(), "a parse of another text");
+    let version = buffer.read(cx).version();
+    keep(buffer, version, Rc::new(markdown), cx);
 }
 
 /// Hands `markdown`, the parse of the text a diff at `base` makes, to the next miss; nothing when

@@ -84,10 +84,23 @@ fn an_empty_marker_the_parse_reads_as_no_item_outdents_or_leaves() {
         ("9. a\n   - |\n   - c", "9. a\n10. |\n    - c"),
         ("para\n- |", "para\n|"),
         ("para\n-|", "para\n|"),
+        // The innermost of nested markers is the fallback item (decision D8-N).
+        ("para\n2. - |", "para\n|"),
         ("> para\n> - |", "> para\n> |"),
+        // The indent counts past the quote part.
+        (">   - p\n>     - |", ">   - p\n>   - |"),
     ]);
     assert_eq!(enter("- p\n  |- "), None, "before its text start");
     assert_eq!(enter("para\n2. b|"), None, "a lazy number holds text");
+}
+
+/// An empty nested item outdents as `⇧⇥` does, and its new siblings below count on (D3, D6).
+#[test]
+fn an_empty_nested_item_counts_its_new_siblings_on() {
+    check(&[
+        ("1. a\n   1. |\n2. c", "1. a\n2. |\n3. c"),
+        ("1. a\n   1. x\n   2. |\n2. c", "1. a\n   1. x\n2. |\n3. c"),
+    ]);
 }
 
 /// The box lies before the heading's text, so the leaf is the first that reaches the line's text

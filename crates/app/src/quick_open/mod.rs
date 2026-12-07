@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, IntoElement, Pixels, SharedString,
+    AnyElement, App, Context, Entity, EventEmitter, IntoElement, Pixels, Priority, SharedString,
     Subscription, actions, div,
 };
 use inkra_index::{IndexSnapshot, NoteMatch, NoteQuery};
-use inkra_vault::{EntryId, Jobs};
+use inkra_vault::EntryId;
 
+use crate::background::Background;
 use crate::feature::{CommandDecl, FeatureId, Manifest};
 use crate::index::{IndexSync, NotesChanged};
 use crate::open::{FileActivated, Open};
@@ -32,27 +33,24 @@ actions!(quick_open, [QuickOpen]);
 /// Zed's file finder lists 100 too.
 const LIMIT: usize = 100;
 
-const QUICK_OPEN: FeatureId = FeatureId::new("quick_open");
+const FEATURE: FeatureId = FeatureId::new("quick_open");
 
 pub(crate) static MANIFEST: Manifest = Manifest {
-    id: QUICK_OPEN,
+    id: FEATURE,
     default_on: true,
     after_first_frame: false,
     commands: &[CommandDecl::new::<QuickOpen>(&["cmd-p"])],
     panes: &[],
-    buttons: &[],
     layers: &[],
     activate,
 };
 
 /// No state of its own: the MRU is the shell's, read at each open.
 fn activate(fcx: &mut Activation) {
-    fcx.on_command::<QuickOpen>(|_, fcx| {
-        let Some(links) = fcx.index() else {
-            return;
-        };
+    fcx.on_command::<QuickOpen>(|fcx| {
+        let links = fcx.index();
         let (shown, recent) = (fcx.shown(), fcx.recent());
-        fcx.open_picker(
+        fcx.toggle_picker(
             |cx| QuickOpenDelegate::new(&links, shown, recent, cx),
             |event: &FileActivated, fcx| fcx.open(event.file, None, event.open),
         );
@@ -133,7 +131,7 @@ impl QuickOpenDelegate {
 impl IndexDelegate for QuickOpenDelegate {
     type Found = Vec<NoteMatch>;
     type Key = EntryId;
-    type Reads = ();
+    type Reads = Background;
 
     fn runs(&mut self) -> &mut Runs {
         &mut self.runs
@@ -150,16 +148,20 @@ impl IndexDelegate for QuickOpenDelegate {
         Some(NoteQuery::new(text, self.showing, &self.recent))
     }
 
-    fn reads(&self, _: &App) {}
+    fn reads(&self, cx: &App) -> Background {
+        Background {
+            executor: cx.background_executor().clone(),
+            priority: Priority::default(),
+        }
+    }
 
     async fn search(
-        (): (),
+        jobs: Background,
         snapshot: &IndexSnapshot,
         query: &NoteQuery,
-        jobs: &dyn Jobs,
         cancel: &AtomicBool,
     ) -> Option<Vec<NoteMatch>> {
-        snapshot.find_notes(query, LIMIT, jobs, cancel).await
+        snapshot.find_notes(query, LIMIT, &jobs, cancel).await
     }
 
     fn show(&mut self, landed: Landed<Vec<NoteMatch>>, _: &mut Context<Picker<Self>>) {
@@ -259,7 +261,7 @@ impl PickerDelegate for QuickOpenDelegate {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, cx: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement {
         let theme = theme::current(cx);
         self.list.rows.get(ix).map_or_else(
             || div().into_any_element(),

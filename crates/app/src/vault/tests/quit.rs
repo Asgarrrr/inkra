@@ -1,16 +1,18 @@
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::TestAppContext;
 use inkra_text::ByteOffset;
+use inkra_vault::Fs;
 use inkra_vault::mem_fs::MemFs;
-use inkra_vault::{Fs, VaultError};
 
 use crate::test_support::{edit, entry_id, opened, scan_notes, two_notes};
-use crate::vault::NoteStore;
 use crate::vault::store::AUTOSAVE_DELAY;
+use crate::vault::{NoteStore, Op};
 
+use super::failures::report;
 use super::open_shell;
 
 #[gpui::test]
@@ -26,7 +28,7 @@ async fn a_quit_flush_does_not_write_a_note_on_its_way_to_the_trash(cx: &mut Tes
     cx.run_until_parked();
     let trashed = store.update(cx, |store, cx| store.trash(a, cx));
 
-    let flush = store.update(cx, NoteStore::flush_all);
+    let flush = store.update(cx, NoteStore::close);
     // This second gate forces the losing order: without it, the flush's
     // write may never contend with the trash at all.
     let after = fs.block_save("/vault/a.md");
@@ -60,7 +62,7 @@ async fn a_quit_flush_overtakes_the_write_it_overlaps(cx: &mut TestAppContext) {
 
     visual.simulate_input("Y");
     // Held, never dropped: a dropped `Task` cancels the flush's write.
-    let flush = notes.update(cx, NoteStore::flush_all);
+    let flush = notes.update(cx, NoteStore::close);
 
     gate.release();
     flush.await;
@@ -143,15 +145,44 @@ async fn the_quit_flush_reports_each_failed_write(cx: &mut TestAppContext) {
     }
     fs.make_unwritable("/vault/a.md");
 
-    let errors = store.update(cx, NoteStore::flush_all).await;
+    let failures = store.update(cx, NoteStore::close).await;
 
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        matches!(&errors[0], VaultError::Io { path, .. } if path == Path::new("/vault/a.md")),
-        "{errors:?}"
+    assert_eq!(
+        failures.iter().map(report).collect::<Vec<_>>(),
+        [(
+            Op::Save,
+            Some("a".to_owned()),
+            Some(ErrorKind::PermissionDenied)
+        )]
     );
     assert_eq!(
         fs.read_to_string(Path::new("/vault/b.md")).as_deref(),
         Some("Xbeta")
+    );
+}
+
+/// The live notes sit in a `HashMap`: sorted by title, so no order hides a dropped failure.
+#[gpui::test]
+async fn the_quit_flush_reports_every_note_whose_write_failed(cx: &mut TestAppContext) {
+    let fs = Arc::new(MemFs::new());
+    let (store, a, b) = two_notes(cx, &fs);
+    for id in [a, b] {
+        let buffer = opened(&store, cx, id).await;
+        edit(&buffer, cx, "X");
+    }
+    fs.make_unwritable("/vault/a.md");
+    fs.make_unwritable("/vault/b.md");
+
+    let failures = store.update(cx, NoteStore::close).await;
+
+    let mut reports: Vec<_> = failures.iter().map(report).collect();
+    reports.sort_by(|left, right| left.1.cmp(&right.1));
+    let denied = Some(ErrorKind::PermissionDenied);
+    assert_eq!(
+        reports,
+        [
+            (Op::Save, Some("a".to_owned()), denied),
+            (Op::Save, Some("b".to_owned()), denied),
+        ]
     );
 }

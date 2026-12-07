@@ -18,7 +18,8 @@ pub(crate) use blocks::label_shape_count;
 pub(crate) use line::line_shape_count;
 #[cfg(test)]
 pub(crate) use paint::{
-    painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_tops,
+    painted, painted_blocks, painted_boxes, painted_clips, painted_marks, painted_rows,
+    painted_tops,
 };
 pub(crate) use scrolls::BlockScrolls;
 pub(crate) use shape::shape_document;
@@ -31,7 +32,7 @@ use std::sync::Arc;
 
 use blocks::BlockLayout;
 use gpui::{Bounds, Pixels, Point, TextStyle, point, px, size};
-use inkra_markdown::{DisplayOffset, Markdown, touched};
+use inkra_markdown::{DisplayOffset, Markdown};
 use inkra_text::{Bias, Buffer, ByteOffset, EditMark, Version};
 use line::{LineLayout, Placed};
 use prefix::Prefix;
@@ -120,8 +121,11 @@ impl DocumentLayout {
             && (self.margin == inputs.margin
                 || !reads_margin(inputs.buffer, inputs.markdown, inputs.selection))
             && self.marked.as_ref() == inputs.marked
-            && touched(&inputs.markdown.conceals, &self.selection)
-                .eq(touched(&inputs.markdown.conceals, inputs.selection))
+            && inputs
+                .markdown
+                .conceals
+                .touched(&self.selection)
+                .eq(inputs.markdown.conceals.touched(inputs.selection))
     }
 
     fn same_settings(&self, inputs: &LayoutInputs<'_>) -> bool {
@@ -146,14 +150,16 @@ impl DocumentLayout {
     /// The text line `line` was shaped from.
     #[cfg(test)]
     pub(crate) fn shown(&self, line: usize) -> &str {
-        &self.lines[line].line.shape.wrapped.text
+        &self.lines[line].line.shape.text
     }
 
-    /// Each run of line `line`: its length in shown bytes and its colour.
+    /// Each paint run of line `line`: its length in shown bytes and its colour.
     #[cfg(test)]
     pub(crate) fn run_colors(&self, line: usize) -> Vec<(usize, gpui::Hsla)> {
-        let runs = &self.lines[line].line.shape.runs;
-        runs.iter().map(|run| (run.len, run.color)).collect()
+        let runs = &self.lines[line].line.paint_runs;
+        runs.iter()
+            .map(|run| (run.len as usize, run.color))
+            .collect()
     }
 
     /// Each line's index in `code_blocks`.
@@ -238,7 +244,7 @@ impl DocumentLayout {
     }
 
     /// Clamped: a click below a short document, a drag past the view and a visible span's ends all pass a `y` outside the rows.
-    fn row_for_y(&self, y: Pixels) -> usize {
+    pub(crate) fn row_for_y(&self, y: Pixels) -> usize {
         if y <= px(0.) {
             return 0;
         }

@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use inkra_text::GROUP_INTERVAL;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs};
 
 use super::splits::{close, split};
 use super::{keys, open, select, start_trash, text_of, trash};
+use crate::editor::TopLine;
 use crate::feature::Registry;
 use crate::images::png;
 use crate::keymap::key_bindings;
@@ -88,14 +90,15 @@ pub(super) fn saved_tabs(fs: &MemFs) -> Option<Vec<SavedFileTab>> {
     Some(tabs.collect())
 }
 
+/// An unscrolled tab.
 pub(super) fn tab(file: &str, tail: usize, head: usize) -> SavedFileTab {
     SavedFileTab {
         file: Some(file.to_owned()),
         view: Some(SavedView {
             tail,
             head,
-            top: 0,
-            below: 0.,
+            top: TopLine::START.offset().get(),
+            below: TopLine::START.below().into(),
         }),
     }
 }
@@ -259,10 +262,13 @@ fn quitting_writes_the_session_the_throttle_has_not(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_write_does_not_split_the_undo_group(cx: &mut TestAppContext) {
     let (fs, window, mut cx, a, _b) = saving(cx);
+    let gap = GROUP_INTERVAL / 2;
     open(&window, &mut cx, a);
     select(&window, &mut cx, 5..5);
+    wait(&mut cx, THROTTLE.saturating_sub(gap));
+    assert_eq!(saved(&fs), None, "no write before the first key");
     cx.simulate_input("x");
-    wait(&mut cx, THROTTLE);
+    wait(&mut cx, gap);
     assert!(saved(&fs).is_some(), "the write happened between the keys");
     cx.simulate_input("y");
 

@@ -1,7 +1,7 @@
 # Code highlighting: our own lexers on the decoration layer
 
-Status: **proposed** 2026-11-14; D10 rewritten and deviations 10 to 12 added
-for S2 on 2026-11-15. Replaces the engine choice of
+Status: **built 2026-11-16**, S1a to S4. Proposed 2026-11-14; D10 rewritten and deviations 10 to 12 added
+for S2 on 2026-11-15; D15, the TypeScript freeze, written 2026-12-04. Replaces the engine choice of
 `2026-11-11-code-highlighting-design.md` (tree-sitter), which stays as the
 measured evidence for the fallback (D14). Builds on the decoration layer
 (`2026-11-13-decoration-layer-design.md`) and the feature registry
@@ -112,10 +112,15 @@ list, a template or a JSX element can span lines. It holds:
   third pending heredoc is not queued, and its body colours as commands;
 - the class of the previous significant token, for D4's look-behind;
 - a nesting stack of at most 16 entries, one byte each: a bracket, a generic
-  list, a template's `${`, a JSX element, an embedded language (HTML).
+  list, a template's `${`, a JSX element, an embedded language (HTML), a Bash
+  conditional and its regex.
 
-A nesting deeper than 16 stops pushing, and its closers stop popping. Past
-that depth the colours degrade; the lexer never panics. CodeMirror 5 keeps
+A nesting deeper than 16 stores no entry: an opener there only counts, and a
+closer only counts back, matching nothing. Past
+that depth the colours degrade; the lexer never panics. An unclosed entry
+keeps its context to the block's end: after a Bash `[[` with no `]]`, or a
+regex paren with no `)`, the block's last lines stay operands. The next block
+starts from an empty state. CodeMirror 5 keeps
 one copyable state per line for the same reason
 (`codemirror.net/5/doc/manual.html`, `copyState`).
 
@@ -191,7 +196,11 @@ per language would only redo tree-sitter.
 
 **Malformed code.** A lexer is local: an error mis-colours its own token only.
 An unclosed string or block comment colours the rest of the block, as it does
-in tree-sitter and in every editor.
+in tree-sitter and in every editor. A Rust `)`, `]` or `}` recovers: it pops
+down to and through the innermost entry it matches, and pops nothing without
+one. So in `#[derive(Debug]` the `]` closes the attribute, and the next line
+colours as usual (`2026-12-05-highlight-segments-design.md`, D7, built as G1).
+The other lexers keep their closers.
 
 ### D5. Eleven classes, eleven theme tokens
 
@@ -324,14 +333,21 @@ whose splices span the note.
 
 ### D8. A note lands with its colours
 
-The layer's open function, `fn(&str, Instant) -> Vec<Chunk>`, runs in the open's
-background task (decoration layer D8). It runs `inkra_markdown::parse` on the
-text, then lexes the blocks in document order until the deadline. The parse
-cannot stop at the deadline, so a text over `OPEN_PARSE_LIMIT` bytes skips it:
-the open function returns no chunk, and D7 colours the note from
-the main thread and the background task. The parse at the limit takes at most
-4 ms, half the landing deadline. `cargo bench -p inkra-markdown --bench parse`
-measured these medians on 2026-11-15:
+The layer's open function, `fn(&ParsedText, Instant) -> Vec<Chunk>`, runs in
+the open's background task (decoration layer D8). The core parsed the text
+before it, and the deadline starts after that parse. The function lexes the
+blocks in document order until the deadline. A text's size gates nothing: the
+core's parse runs for every note, and the first frame needs it anyway. On a
+note over 500 000 bytes, which an earlier size limit kept from the open
+function, the first frame comes with the blocks lexed before the deadline
+coloured. The note lands later than before by at most the landing budget
+(8 ms), plus one block's lex per open function past the deadline (0.42 ms
+seen), plus the landing's seed on the main thread, which the deadline does not
+bound. On 4 MB of 60 KB rust blocks, a release build saw the seed take 2.65 ms
+and the note land with its parse 13.16 ms after its load, against 2.28 ms
+before. The core's parse, by
+`cargo bench -p inkra-markdown --bench
+parse` medians on 2026-11-15:
 
 | Bytes     | `parse` median |
 | --------- | -------------- |
@@ -340,8 +356,7 @@ measured these medians on 2026-11-15:
 | 2 000 000 | 14.29 ms       |
 | 4 000 000 | 28.78 ms       |
 
-So `OPEN_PARSE_LIMIT` is 500 000 bytes, the largest measured size within
-4 ms. A lexable block over
+A lexable block over
 `MAIN_THREAD_BUDGET` gets no chunk there, so one large block cannot spend the
 whole deadline; the first hearing finds it inexact and sends it to the
 background task (D10). Every other block it reaches gets its block chunk,
@@ -417,7 +432,8 @@ deferred.
   block chunk at once. It costs no lex, so it counts against no budget;
 - of the others, each block the dirty range meets, in document order, is
   lexed on the main thread if it fits in what is left of `MAIN_THREAD_BUDGET`;
-- every other block is pending: `Batch.pending` holds its index.
+- every other block is pending: `Batch.pending` holds its index and its
+  language, so a pending block always has one.
 
 A block over the budget is always pending. A dirty block that does not fit
 does not stop the ones after it, as at open (D8).
@@ -454,15 +470,14 @@ an edit changes it again.
    still saw the entry would spawn nothing, and a borrow held across it would
    panic. Zed clears its task before it reparses again (`buffer.rs:2013-2015`).
 3. Upgrade the buffer's `WeakEntity`. If it is gone, the note closed: stop.
-4. If `edits_since(at)` holds, publish the chunks at `at`. The core maps the
-   late publish, and decoration layer deviation 15 keeps every chunk published
-   since. If the log dropped the splices since `at`, drop the chunks and
-   publish an empty batch at the current edit mark instead. Publishing the
-   chunks at `at` would clear the whole layer (`layer.rs`, `publish`), newer
-   chunks included, though the layer itself still follows the log. Either
-   publish catches the layer up, as D9's read requires. If the layer itself
-   is behind the log, its catch-up clears it either way, and its listener
-   hears `Lost` at the next sync, as any lost layer does.
+4. Publish the chunks at `at`. The core maps the late publish, and decoration
+   layer deviation 15 keeps every chunk published since. A chunk a splice
+   since reached lands nothing (S2b deviation 1); if the log dropped the
+   splices since `at`, the whole batch lands nothing (decoration layer D6).
+   The publish catches the layer up either way, as D9's read requires. If the
+   layer itself is behind the log, its catch-up clears it, and its listener
+   hears `Lost` at the next sync, as any lost layer does. Step 5 relexes
+   whatever did not land.
 5. Run `batch` on the current text with no dirty range, publish its clears and
    empty chunks, and spawn the next task if blocks are still pending.
 
@@ -502,7 +517,12 @@ measured size within 4 ms, and this paragraph records it. A block that a
 splice since reached lands nothing (S2b deviation 1), so the bound is measured
 with no splice reaching the block: 200 splices in a prose paragraph above it,
 or none (S2b deviation 10). One block landed in 3.31 ms at 256 KiB and in
-6.35 ms at 512 KiB, so `BLOCK_LIMIT` dropped to 256 KiB.
+6.35 ms at 512 KiB, so `BLOCK_LIMIT` dropped to 256 KiB. After the publish
+fast path (design audit 2026-12-05, HL-PIPE-2) it lands in 2.59–2.61 ms at
+256 KiB and 5.78–5.90 ms at 512 KiB, medians of five runs above and none, so
+512 KiB still fails and the limit stays. The rule reads the landing alone: the
+keystroke's shift of the block's marks and the backlog's copy, also on the
+main thread, are outside it (Cost table).
 
 **`BLOCK_LIMIT`.** A block over 262,144 bytes (256 KiB) is not lexed; it gets
 an empty block chunk (D6). The 2026-11-11 spec's bound, 512 KiB, which Zed's
@@ -566,6 +586,36 @@ capture names match D5's classes through the 2026-11-11 spec's capture table.
 Nothing in `app` or in the theme changes for such a switch.
 
 No engine trait is built ahead of that day: there is one engine.
+
+### D15. The TypeScript lexer is frozen
+
+The owner froze the TypeScript lexer after S4 deviation 20 (#72, `d5f304e0`,
+2026-11-16). Its behaviour stays as that commit left it until the owner lifts
+the freeze.
+
+The frozen lexer is JavaScript's lexer under the `types` dialect:
+`javascript.rs`, `javascript/` and `typescript.rs` in `inkra-highlight`. Its
+type rules are in S4 deviations 4, 5 and 18 to 20: the type positions, the
+`Nest` entries `Alias`, `TypeGeneric`, `FnGeneric`, `Params`, `ReturnType`
+and `TypeBody`, and the `Prev` states they leave.
+
+What follows for a contributor:
+
+- No new TypeScript case, and no `Nest` entry or `Prev` state for TypeScript.
+- A type region's end is not patched arm by arm. Today each region ends in
+  the arms of every byte that can end it: `ReturnType` at a `{`, a `;`, a
+  `,`, a closer and the line end. The 2026-12-03 audit (HL-01) proposed one
+  end rule per region in their place. Such a rule also reads the `Prev`: a
+  `{` right after an annotation's `:` opens an object type and ends no
+  return type. It edits the frozen code, so it waits for the freeze to lift.
+- A change to code TypeScript shares keeps TypeScript's output. HL-B2 did so
+  in the generic-list walk, now `scan/generics.rs`: TypeScript's walk is as
+  before it (S4 deviation 16).
+- D14 stays open: TypeScript alone can switch to a tree-sitter grammar.
+
+Only the owner lifts the freeze. Two changes wait for it: the one literal
+dispatch the lexer and its walk would share (`docs/roadmap.md`,
+Highlighting), and the end rule per type region above.
 
 ## Languages
 
@@ -635,6 +685,7 @@ light. The look is tuned after it ships, as for code blocks.
 | Keystroke outside a block | D7's merge; no lex | `app` planted-marks test |
 | One listener call | at most `MAIN_THREAD_BUDGET` bytes lexed and published, at most 0.5 ms by D10's definition; S1b: 64 KiB in 313.7 us (one block) and 366.8 us (many blocks) | `cargo bench -p inkra-highlight --bench listener`, D10 |
 | One landing's publish | at most 0.5 ms at `TASK_BYTES` with 200 splices since; at most 4 ms for one block at `BLOCK_LIMIT` | `cargo bench -p inkra-highlight --bench landing`, D10 |
+| A pending block of real Rust, typed into | baseline of the design audit, 2026-12-05, medians of three runs, low–high: at 100 KiB, the backlog's copy 41.4–44.6 us, the lex 502–509 us, the landing 209–215 us; at 250 KiB, 119–123 us, 1.27–1.29 ms and 465–496 us. The keystroke's shift of the block's marks, `Layer::catch_up` over one splice as `decorations::sync` runs it, measured in a later session: 187 us, 185–187, at 100 KiB and 452 us, 449–453, at 250 KiB. The shift, the copy and the landing run on the main thread. After the publish fast path (HL-PIPE-2), medians of five runs beside the code before it, low–high: the landing 163 us, 159–164, at 100 KiB and 353 us, 344–368, at 250 KiB, against 200 us and 445 us before; a stale landing, after a second keystroke during the flight, 0.17 us and 0.16 us, against 52 us and 125 us before | `cargo bench -p inkra-highlight --bench landing -- --quick pending_block` |
 | Opening a note | the lex shares decoration layer D8's 8 ms deadline | the open-time test; the launch figure |
 | Memory | marks only, no trees: about 3.4 times the block text (D10) | — |
 
@@ -657,16 +708,16 @@ light. The look is tuned after it ships, as for code blocks.
   marks `block_marks` gives on the same blocks.
 - `inkra-highlight`, `#[test]` on `open_chunks` (D8): every block before the
   deadline; past it, only the empty chunks of unknown-language blocks and of
-  blocks over `BLOCK_LIMIT` (deviation 11, S2b deviation 11); none over `OPEN_PARSE_LIMIT`, all at the limit;
+  blocks over `BLOCK_LIMIT` (deviation 11, S2b deviation 11); a 4 MB text coloured before the deadline;
   none for a block over `MAIN_THREAD_BUDGET`, which spends no deadline check, and one at the budget.
 - `inkra-highlight`, Bash: `cat <<''` ended by an empty line; `cat <<A <<B`
   with both bodies; `<<-` with tab-indented tags.
 - `inkra-editor`: `Layer::chunks` returns the mapped chunk ranges, sorted,
   each with its tag, after random edits and publishes
   (`proptest`, beside the layer's own).
-- `inkra-editor`: `follow` maps a chunk as the fold of `map_chunk` over every
-  splice since (deviation 12), and a publish equals its changes placed one by
-  one with reached late chunks skipped (S2b deviation 1), after random edits
+- `inkra-editor`: a publish equals its changes placed one by one, each mapped
+  as the fold of `map_chunk` over every splice since (deviation 12), with
+  reached late chunks skipped (S2b deviation 1), after random edits
   (`proptest`).
 - `app`, headless `#[gpui::test]` against `MemFs`:
   - a block's runs carry the token colours; a revealed fence stays
@@ -760,7 +811,7 @@ Each slice is vertical and ends green on `./scripts/check.sh`.
 |---|---|
 | TOML, YAML, Markdown, Go, SQL and more | Asked for, or a fence word the set lacks becomes common in a vault |
 | Languages described as data in the vault, for the user to add | The extensions tier asks for user-addable content |
-| A partial relex from the edited line, using the line state | S1b's bench sets `MAIN_THREAD_BUDGET` under 16 KiB, so common blocks colour from the background |
+| A partial relex from the edited line, using the line state | S1b's bench sets `MAIN_THREAD_BUDGET` under 16 KiB, so common blocks colour from the background; or spike S-B passes, as segments with a stored end state (roadmap, design audit 2026-12-05). S-B passed on 2026-12-05: 97.9 % of Rust and 96.1 % of JavaScript keystrokes relex within one segment with recovering closers; a typed opener still relexes to the block end. Specced and not built, by a decision the owner can reverse: `2026-12-05-highlight-segments-design.md`, which gives the trigger that reopens it |
 | A `Definition` class, distinct from `Function` and `Type` | Asked for; the lexer already knows a definition from its keyword |
 | tree-sitter for one language (D14) | A lexer proves too weak for that language |
 | Highlighting inline code and front matter | Asked for |
@@ -768,6 +819,11 @@ Each slice is vertical and ends green on `./scripts/check.sh`.
 | Persisting marks across launches | Opening a note with much code measures over one frame later than today |
 | Pending blocks in view first, in place of document order | A large note's visible block colours measurably later than a block above it |
 | Rust generic lists across lines (`impl<`, a split `where` list) | A rustfmt-formatted block shows an unlit split list (S4 deviation 18) |
+| Bash `[[` after an assignment prefix, worse than the lexer before conditionals: in `x=1 [[ a \| b`, bash reads `[[` as a command name and exits 127, command not found; the lexer opens a conditional, so `b` and the lines below are `String` up to a word `]]`, where they were commands | A block with an assignment before `[[` shows unlit commands |
+| A `#` word inside a `$( )` or `<( )` that stands in a regex paren, on the substitution's line: bash 3.2 accepts `[[ a =~ ($(b #c)) ]]`, which fails at run time with a bad substitution, and `[[ a =~ (<(#c) ) ]]`, whose substitution holds only a comment. The lexer reads a comment to the line end, as it reads a `#` in every `$( )`, so the lines below are commands, as before conditionals. It is worse only after a later stray `)`: past it, the lines are regex text up to a `)` and a `]]`, where they were commands | A block with such a regex shows its next lines unlit |
+| `=~` as a conditional's first operand, worse than the lexer before conditionals by one token: in `[[ =~ == a ]]`, `==` is regex text, where it was an `Operator`; the `]]` still closes | Asked for |
+| Bash extglob in `[[`, worse than the lexer before conditionals: bash 4.1 and later accept it, bash 3.2 rejects it, and no later bash ran it here. `@(a\|b)` lexes right as a group, but in `[[ $x == @(a\| #b) ]]`, `#b) ]]` is a comment and the lines below are `String` up to a `)` and a `]]`, where they were commands | A block with extglob in a conditional shows unlit commands |
+| `[[` after `time`, as before conditionals: in `time [[ a =~ (#\|b) ]]`, `[[` is an argument word, as after any command name, `(` opens a subshell and `#\|b) ]]` is a comment; the next line lexes right | Asked for |
 | A rope snapshot in place of the backlog's copy (`docs/buffer-model.md`, Rope) | The rope lands for its own trigger; the copy is bounded by `TASK_BYTES` and never triggers it alone |
 
 ## Open questions
@@ -930,7 +986,7 @@ number.
     gets its empty chunk from `batch` at once, whatever the dirty range and
     the budget, and from `open_chunks` too, past its deadline included.
     `BLOCK_LIMIT` is now lower than `OPEN_PARSE_LIMIT`, so `open_chunks`
-    checks both, through the same `unlexed` as `batch` (S2b deviation 11).
+    checks both, through the same `lexes_in` as `batch` (S2b deviation 11).
     Left pending, a block over
     `BLOCK_LIMIT` would never become exact, and each landing would spawn a
     task for it, forever.
@@ -957,12 +1013,13 @@ Code cites these as "S2b deviation N".
    none did, it still has the range or the tag that made the block pending.
    Either way the next replan lexes the block again, unless a held chunk has
    it exactly, and an exact chunk holds marks lexed from the same bytes
-   (deviation 10). A chunk that no splice reached still maps through
-   `follow`. With no
+   (deviation 10). A chunk that no splice reached only moves its start
+   (deviation 12). With no
    splice since `at`, everything lands as before. The returned span covers
-   only the changes that landed, so a dropped chunk moves no mark. Removals
-   still map through `follow`: dropping one would leave a chunk the publisher
-   meant to clear. The rule is the core's, so it holds for every layer, not
+   only the changes that landed, so a dropped chunk moves no mark. A removal
+   still maps its range through every splice: dropping one would leave a chunk
+   the publisher meant to clear. A publish's change is a `Change`, `Clear` or
+   `Fill`, so each of these two rules sits at its variant. The rule is the core's, so it holds for every layer, not
    only `syntax`: the test feature's late whole-text chunk now lands nothing
    once an edit reached it (`a_late_publish_across_an_off_on_switch_skips_the_chunk_an_edit_reached`).
    Phase 1 of S2b mapped every reached chunk through the rest of the splices,
@@ -975,18 +1032,24 @@ Code cites these as "S2b deviation N".
    batch may overlap and come in any order, since a later change wins, so the
    point may move back; in document order, as the listener and a landing
    publish, each chunk moves a bounded number of times. `follow_all` maps one
-   change: it moves only the chunk's start until the first splice that reaches
-   it, then folds `follow` from there, or drops a fill chunk there (deviation
-   1). It is not one walk merged over the changes and the splices: that walk
-   needs sorted, disjoint changes, and `publish` accepts overlapping ones, so
-   it would be a second path. Per change the cost is one comparison per
+   change: a fill moves only its start until the first splice that reaches it,
+   and is dropped there (deviation 1); a clear maps its range through every
+   splice. A fill holds the published range, tag and marks until it lands:
+   only then are its marks checked and built into a chunk, so a dropped fill
+   reads none of them, and a fill no newer chunk cuts moves into the list
+   whole, with no copy (design audit 2026-12-05, HL-PIPE-2). It is not one
+   walk merged over the changes and the splices: that walk needs sorted,
+   disjoint changes, and `publish` accepts overlapping ones, so it would be a
+   second path. Per change the cost is one comparison per
    splice, with no allocation and no mark rebuilt for a splice that does not
    reach it. A reference `proptest` (`layer/cursor/tests.rs`) checks a publish
    against the list-wide `replace` with `map_chunk` folded over every splice:
    a dropped chunk keeps the old mapped marks, the others equal the fold.
-3. **The deviation-12 `proptest` sits in the unit tests of `layer/map.rs`**
-   (`layer/map/tests.rs`), not beside `tests/layer_proptest.rs`. Its
-   reference is the private `map_chunk`.
+3. **Deviation 12 is checked by deviation 2's reference `proptest`**
+   (`layer/cursor/tests.rs`), not beside `tests/layer_proptest.rs`: the
+   reference maps every change by the private `map_chunk` over every splice.
+   A `proptest` of its own on `follow`, a chunk-wide fold, went with `follow`
+   once a reached fill stopped mapping at all.
 4. **The drain is bounded per landing, not by the pending count at its
    start.** D12 asked for at most one landing per block pending when the drain
    starts. The model test requires instead that each landing copied at the
@@ -1025,7 +1088,7 @@ Code cites these as "S2b deviation N".
 11. **`open_chunks` gives a block over `BLOCK_LIMIT` its empty chunk.** At
     512 KiB the bound was over `OPEN_PARSE_LIMIT`, so the open function
     never met such a block (deviation 11). At 256 KiB it can, and it lexed
-    it. `unlexed` in `batch.rs` now decides for both: no known language, or
+    it. `lexes_in` in `batch.rs` now decides for both: no known language, or
     over `BLOCK_LIMIT`. Such a block spends no deadline check.
 12. **An empty publish returns before it touches the chunk list.** The
     syntax listener publishes an empty batch on every keystroke in prose,
@@ -1133,13 +1196,12 @@ Code cites these as "S2c deviation N".
 6. **`lex_pending` serves the benches only.** The app no longer calls it,
    and the layout bench's keystroke leaves a pending block to the task, as
    the listener does.
-7. **D8's skip spends no deadline check,** as an `unlexed` block does not.
+7. **D8's skip spends no deadline check,** as a block `lexes_in` refuses does not.
    So one block over the budget cannot stop the blocks after it.
-8. **A landing on a layer switched off stops after step 2.** The publish
-   would land nothing, and step 5 would then find the same blocks pending,
-   forever. Step 1 alone does not cover it: a layer can be off while its
-   listener, and so its map, still lives. `decorations::enabled` reads the
-   switch; with the entry removed, a later switch-on spawns again.
+8. **Step 1 is the switch-off check.** A layer's listener, and so its map,
+   lives only while the layer is on (decoration layer deviation 18). When the
+   feature goes off, its handle drops the map and each `Task` with it, so no
+   landing runs on an off layer. The landing reads no switch.
 
 No figure changed: S2c moves work between threads and adds no lex. The
 landing bench and the listener bench measure the same pure parts as in S2b.
@@ -1187,8 +1249,33 @@ mapped to D5's classes by the 2026-11-11 spec's capture table.
    lines. `for NAME` takes `do` with no `in`, on its line or the next. `$(`
    and a backtick open a command, `$((` and `((` arithmetic, whose names are
    plain. The look-behind holds the parse position: `Prev` gains Bash's
-   states, and the nesting stack gains `Arith`, `Backtick` and `Array`, and a
-   `Paren` for each `$(`, so an array closes on its own `)`.
+   states, and the nesting stack gains `Arith`, `ArithParen` for a `(` inside
+   arithmetic, `Backtick` and `Array`, and a `Paren` for each `$(`, so an array
+   closes on its own `)`. The innermost entry gives the mode: arithmetic under
+   `Arith` or `ArithParen`, commands otherwise. `$((`, `$(` and a backtick open
+   in both modes, so a command inside arithmetic lexes as a command. The mode
+   is right only if each `)` pops the entry its own `(` pushed. So every `(`
+   that a later `)` closes pushes an entry. A subshell pushes a `Paren`, and a
+   `(` inside `[` pushes a `TestParen`. A `(` right after `<` or `>` opens a
+   process substitution, whose content is commands: in `[` and `[[` it pushes
+   a `TestParen`, and inside a regex a `Paren`. No word inside `[[` is a
+   command, up to its `]]`: each is an operand, except the test operators
+   above and a lone `]`, which is `Punctuation` as in `[`. The word after
+   `=~` is regex text, which only a blank, `;`, `&`, `)` or line end outside
+   its parens ends; bash rejects a `<` or `>` there, except as `<(` or `>(`.
+   `Cond` marks `[[` and each group's `(` in it, since a conditional crosses
+   line ends and substitutions, which reset the look-behind. `Regex` holds the
+   regex's word, which goes on after a substitution inside it. `RegexParen`
+   holds each paren of the regex, whose text runs to its own `)`, as
+   `ArithParen` does for `Arith`. A word `]]` right after `=~` closes the
+   conditional, as bash reads it. Regex text is `String`, as Zed's
+   `string.regex`; a parameter's `$` and a substitution's commands keep their
+   classes. The entry gives the look-behind after its `)`. Two `(` push
+   nothing: `f()` closes on
+   the spot, and a case pattern's `(` has no `)` of its own, because the `)`
+   after a pattern ends the pattern with or without it. Past the stack's 16
+   entries, a line lexes as commands. There a `)` pops the unknown top, as in
+   JavaScript and CSS, so the stack unwinds back into a known mode.
 6. **Bash strings light simple parameters only.** In a double-quoted string
    and an unquoted heredoc body, `$name`, `${…}`, `$1` and the special
    parameters are lit; `$(…)`, `$((…))` and backticks stay `String`. A
@@ -1341,6 +1428,60 @@ Zed's `highlights.scm` for its language, as in S3.
     one (Cost). Its cost per byte is still about 15 times prose's: every `<`
     walks the operator table. A first cut, 2026-11-16, stopped at 64 bytes,
     so a longer list was not lit.
+    - In Rust, a group opened inside a list hides its bytes from the list
+      (audit HL-B2, 2026-12-03). A group is what a `(` or `[` opens after
+      the `<`, or a `{` inside one. In a group, a `;`, `{`, `}` or `>`
+      reaches the list only once the group closes, as the lexer's nesting
+      stack reads them. So the `;` of `cast::<[u8; 4]>(x)` ends no list, and
+      `cast` is a `Function`. The walk before it counted `<` and `>` only.
+    - In Rust, a literal hides its bytes from every list. The walk skips a
+      string, a char literal, a lifetime or a comment whole, to the end the
+      lexer gives it: the lexer and the walk call one dispatch,
+      `rust::literals::start`, so they agree on every literal by
+      construction. So `f::<'('>()` and `f::<';'>()` light their lists. A
+      line comment, or a literal left open at the line end, closes no list
+      on its line, and answers without the line's pairing: `f::<A // >()`
+      stays unlit. A letter `r`, `b` or `c` costs the walk a call only at a
+      word start with a `"`, `'` or `#` after its prefix (`scan::prefix_end`,
+      the dispatch's first step).
+    - A bracket is a group only where literals are opaque: a walk that
+      cannot see a literal cannot tell the `(` of `Exclude<K, "(">` from a
+      group's. `Generics::with_literals` takes the lexer's literal function
+      and sees both; `Generics::new` sees neither, and its stack reduces to
+      the flat count of `<` and `>` from before HL-B2.
+    - TypeScript's walk is as before HL-B2 and still reads inside literals
+      and groups: the audited class stays open there. In
+      `let x: Exclude<K, ";">;` the quoted `;` ends the list, so `<` is an
+      `Operator`. Three rounds of review fuzzed a TypeScript walk that skips
+      literals, and each found lines worse than before HL-B2: a regex needs
+      the lexer's look-behind (D4), a template nested in `${…}` needs its
+      nesting, and a pairing started inside `${…}` needs the template state.
+      The frozen lexer (D15) holds that state; `docs/roadmap.md` records the
+      fix.
+    - The line's pairing starts at the first `<` whose look-ahead is
+      undecided. Lexers ask in the line's order, from code, so a `"` that
+      closes a string carried from the line above opens nothing. The
+      pairing keeps its start; a list asked before it pairs the line again
+      from that list, since the table cannot answer it.
+    - Deviation: the walk does not tell group kinds apart. In the
+      mismatched `f::<(}>()`, the `}` closes the `(`, so `f` lights as a call.
+    - At the list's own level the walk follows the lexer's stack: a `{`
+      ends the list, so `f::<{ N }>()` stays unlit, as an object type does,
+      and so does a `)` or `]`, which drops the lists above its group before
+      popping it. So `(f::<A) > (c)` compares, where the walk before let the
+      `)` pass and lit `f`. That pass served only the frozen TypeScript pin
+      `(X<B) > (c)`; TypeScript's walk has no groups, so it keeps the pin.
+      Measured over 300,000 fuzzed Rust lines, each `<` against the lexer's
+      reading: 8,264 lists better than `cfd546c1`, none worse, and none
+      worse than before HL-B2.
+    - The look-ahead's stack is a `u64`, one bit per entry; the pairing's
+      stack holds the groups beside the lists.
+    - Measured for the group rule beside the parent commit on 2026-12-03,
+      the two bench binaries alternated six times at load average 5 to 24,
+      the minimum of each: `lex_rust_long_line` −6% to −9%, `lex` +2% to
+      +5%, `lex_typescript` +5% to +9%, and the TypeScript line groups +7%
+      to +13%; TypeScript now walks as before HL-B2. The literal rule is not
+      measured yet.
 17. **JSX tag edges.** A self-closing `/ >` with spaces is one `Punctuation`,
     and a `/` not followed by `>` ends no tag. A child tag past the nesting
     room stays text: the stack could not store it, so its attributes would

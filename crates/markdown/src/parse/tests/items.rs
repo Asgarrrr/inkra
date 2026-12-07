@@ -6,6 +6,7 @@ use inkra_text::ByteOffset;
 use super::super::parse;
 use super::concealed;
 use crate::gutters::gutter_conceals;
+use crate::items::gutter::gutter_at;
 use crate::{Gutter, ItemMarker, ItemPart, WidthKey, is_active};
 
 /// A line's item part: its text, its blank slots, its marks as they paint, and whether it ends in
@@ -22,7 +23,7 @@ fn part(text: &str, gutter: &Gutter) -> Option<Part> {
             ItemMarker::Number(range) => text[range.start.get()..range.end.get()].to_owned(),
         })
         .collect();
-    Some((source.to_owned(), item.indent, marks, item.task.is_some()))
+    Some((source.to_owned(), item.slots, marks, item.task.is_some()))
 }
 
 /// The item part of line `line` of `text`.
@@ -35,9 +36,9 @@ fn line_part(text: &str, line: usize) -> Option<Part> {
     part(text, &gutter)
 }
 
-fn expect(source: &str, indent: usize, marks: &[&str], boxed: bool) -> Part {
+fn expect(source: &str, slots: usize, marks: &[&str], boxed: bool) -> Part {
     let marks = marks.iter().map(|&mark| mark.to_owned()).collect();
-    (source.to_owned(), indent, marks, boxed)
+    (source.to_owned(), slots, marks, boxed)
 }
 
 #[test]
@@ -133,7 +134,7 @@ fn the_item_conceal_runs_through_the_last_mark() {
     let caret = |at| ByteOffset::new(at)..ByteOffset::new(at);
     for (text, mark_end, text_start) in [("- a", 1, 2), ("- [ ] a", 5, 6), ("1. a", 2, 3)] {
         let markdown = parse(text);
-        let [conceal] = markdown.conceals.as_slice() else {
+        let [conceal] = &markdown.conceals[..] else {
             panic!("{text:?}: {:?}", markdown.conceals);
         };
         assert!(!is_active(conceal, &caret(0)), "{text:?} at 0");
@@ -154,18 +155,14 @@ fn an_item_part_with_no_mark_has_no_mark_and_an_empty_one_no_conceal() {
     let start = ByteOffset::new(4);
     let item = ItemPart {
         start,
-        indent: 1,
+        slots: 1,
         keys: 0..0,
         task: None,
         marked: false,
     };
     assert_eq!(item.marks("  ").count(), 0);
-    let gutter = Gutter {
-        range: ByteOffset::new(4)..start,
-        quotes: Vec::new(),
-        depth: 0,
-        item: Some(item),
-    };
+    let mut gutter = gutter_at(4, 0);
+    gutter.item = Some(item);
     assert_eq!(gutter_conceals("- a\nb", &[gutter]).count(), 0);
 }
 

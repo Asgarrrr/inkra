@@ -4,26 +4,25 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, DisplayId, Entity, Focusable, Global, Pixels, Size,
-    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px,
-    size,
+    App, AppContext as _, Bounds, Context, DisplayId, Entity, Focusable, Global, Pixels,
+    SharedString, Size, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, point, px, size,
 };
-use inkra_text::Buffer;
+use inkra_markdown::ParsedText;
 use inkra_vault::{Fs, RealFs, Stamp, Vault, VaultError};
 
 use crate::Quit;
 use crate::app_files::{cache_file, session_file};
-use crate::editor::EditorView;
+use crate::editor::{EditorView, parses};
 use crate::feature::{BUILTIN, Registry};
 use crate::keymap::key_bindings;
 use crate::last_vault;
 use crate::restore::{
     self, Opened, SavedFileTab, SavedGroup, SavedMember, SavedTab, SavedWindow, Session,
 };
-use crate::settings::Switches;
+use crate::settings::{self, Loaded, Settings, Switches};
 use crate::shell::{AppShell, Left, couldnt_open};
-use crate::sidebar::title_of;
-use crate::theme::{self, store::Resolved};
+use crate::theme;
 use crate::timeline::{Step, Timeline};
 use crate::ui::Assets;
 use crate::vault::NoteStore;
@@ -124,7 +123,7 @@ pub(crate) fn build_shell(
             notice,
         ),
         Launch::Note(path, text, stamp) => {
-            let buffer = cx.new(|_| Buffer::new(text));
+            let buffer = parses::buffer(ParsedText::new(text), cx);
             let editor = cx.new(|cx| EditorView::new(buffer.clone(), cx));
             let notes = cx.new(|cx| NoteStore::detached(fs, buffer, path, stamp, cx));
             (Some(editor), notes, None, None)
@@ -157,6 +156,15 @@ pub(crate) fn vault_root(path: &Path) -> Result<PathBuf, VaultError> {
         })
 }
 
+/// The root's folder name; the whole path for a root that has none, such as `/`.
+pub(crate) fn title_of(root: &Path) -> SharedString {
+    root.file_name()
+        .unwrap_or(root.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+        .into()
+}
+
 /// Refuses a root holding the app's folders when `HOME` is known; with no `HOME`, a vault without session or cache.
 pub(crate) fn vault_launch(root: &Path, home: Option<&Path>) -> Result<Launch, String> {
     let Some(home) = home else {
@@ -171,6 +179,24 @@ pub(crate) fn vault_launch(root: &Path, home: Option<&Path>) -> Result<Launch, S
             title_of(root)
         )),
     }
+}
+
+/// Installed before the first window so its first frame is right: a vault's settings, the defaults
+/// with no vault. Returns the vault's read, `None` with no vault.
+pub(crate) fn install_settings(fs: &dyn Fs, launched: &Launch, cx: &mut App) -> Option<Loaded> {
+    let loaded = match launched {
+        Launch::Vault(vault, ..) => Some(futures::executor::block_on(settings::load(
+            fs,
+            vault.root(),
+            &Settings::default(),
+        ))),
+        Launch::Nothing { .. } | Launch::Note(..) => None,
+    };
+    let defaults = Settings::default();
+    let installed = loaded.as_ref().map_or(&defaults, |loaded| &loaded.settings);
+    let theme = settings::hand_out(installed, cx);
+    theme::install(theme, cx);
+    loaded
 }
 
 /// Deliberately blocking: a failed argument should exit rather than flash an empty window.
@@ -285,17 +311,12 @@ pub fn run() {
             cx.set_global(Timeline::new(started));
         }
 
-        let resolved = match &launched {
-            Launch::Vault(vault, ..) => {
-                futures::executor::block_on(theme::store::load(&RealFs, vault.root()))
-            }
-            Launch::Nothing { .. } | Launch::Note(..) => Resolved::default(),
-        };
-        theme::install(resolved.theme.clone(), cx);
-        theme::set_code_block_wrap(resolved.code_block_wrap, cx);
+        let loaded = install_settings(&RealFs, &launched, cx);
         let features = Registry::new(
-            BUILTIN,
-            resolved.features.as_ref().unwrap_or(&Switches::default()),
+            &BUILTIN,
+            loaded
+                .as_ref()
+                .map_or(&Switches::default(), |loaded| &loaded.settings.features),
         );
         let fs: Arc<dyn Fs> = Arc::new(RealFs);
         let opened = read_session(&fs, &launched, cx);
@@ -328,7 +349,9 @@ pub fn run() {
                     cx.activate(true);
                     // Marks the first draw's start, ~4.5 ms before its present: any later hook waits on AppKit.
                     window.on_next_frame(|_, cx| Timeline::mark(Step::FirstFrame, cx));
-                    view.adopt_theme(resolved, cx);
+                    if let Some(loaded) = loaded {
+                        view.adopt_settings(loaded, window, cx);
+                    }
                     view.remember_vault(cx);
                 });
                 if let Err(err) = focused {

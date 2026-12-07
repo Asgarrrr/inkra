@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::path::Path;
 
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -8,8 +7,9 @@ use gpui::{
 };
 use inkra_vault::{EntryId, Kind, Vault};
 
+use crate::bootstrap::title_of;
 use crate::open::FileActivated;
-use crate::pane::{HeaderButton, Pane, PaneHeader, boxed};
+use crate::pane::{HeaderButton, Pane, PaneHeader, UnitAction};
 use crate::theme;
 use crate::ui::{Color, IconName, UiText};
 use crate::vault::NoteStore;
@@ -93,15 +93,6 @@ impl Sidebar {
     }
 }
 
-/// The root's folder name; the whole path for a root that has none, such as `/`.
-pub(crate) fn title_of(root: &Path) -> SharedString {
-    root.file_name()
-        .unwrap_or(root.as_os_str())
-        .to_string_lossy()
-        .into_owned()
-        .into()
-}
-
 impl Focusable for Sidebar {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -113,13 +104,13 @@ static FILES_BUTTONS: [HeaderButton; 2] = [
         id: "sidebar-new-note",
         icon: IconName::PenLine,
         tooltip: "New note",
-        action: boxed::<NewNote>,
+        action: UnitAction::of::<NewNote>(),
     },
     HeaderButton {
         id: "sidebar-new-folder",
         icon: IconName::FolderPlus,
         tooltip: "New folder",
-        action: boxed::<NewFolder>,
+        action: UnitAction::of::<NewFolder>(),
     },
 ];
 
@@ -170,7 +161,7 @@ impl Render for Sidebar {
             .children(
                 self.rows
                     .edit()
-                    .and_then(|edit| edit.rejected)
+                    .and_then(EditState::rejected)
                     .map(|rejected| {
                         div()
                             .w_full()

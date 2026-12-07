@@ -1,21 +1,24 @@
 //! The list commands' shared reading of the parse: the caret's line, a line's holder, and the
 //! container prefix every inserted `\n` takes (list editing spec, D1, D2, D9).
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 use inkra_text::{ByteOffset, Hunk};
 
-use crate::items::{Marker, column_after, marker_end};
+use crate::items::columns::{Indent, Written};
+use crate::items::kind::Kind;
+use crate::items::{Marker, marker_end};
 use crate::spans::{last_before, line_end, line_ranges, line_start, to_offsets, touches};
 use crate::structure::Fallback;
 use crate::{Gutter, Markdown};
+use inner::Inner;
 
+pub use backspace::remove_markup;
 pub use indent::{indent_items, outdent_items};
 pub use newline::continue_list;
 
-use kind::Kind;
-
-/// A list command's edit.
+/// A list command's edit, or `⌘L`'s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListEdit {
     /// In order and disjoint, as `Diff::new` asserts.
@@ -23,9 +26,23 @@ pub struct ListEdit {
     /// Where the caret lands, as an offset in the text before the edit: the hunks move it as an
     /// anchor biased right, `Diff::map(caret, Bias::Right)`.
     pub caret: ByteOffset,
-    /// The parse of the text the hunks make, which the judge read (D10); empty when there are no
-    /// hunks, since the text then keeps the parse the caller holds.
+    /// The parse of the text the hunks make, which the judge or `⌘L` read (D10); empty when there
+    /// are no hunks, since the text then keeps the parse the caller holds.
     pub parsed: Markdown,
+}
+
+/// What `⇥` or `⇧⇥` does on a selection that touches an item (D4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one value per key, moved to the caller and never stored in bulk: the size of \
+              `continue_list`'s `Option<ListEdit>`, which clippy does not flag"
+)]
+pub enum ItemEdit {
+    /// The batch, which the judge holds.
+    Edit(ListEdit),
+    /// No item can move, or the judge refuses the batch: nothing is written.
+    Nothing,
 }
 
 fn hunk(range: Range<usize>, text: String) -> Hunk {
@@ -50,11 +67,11 @@ impl<'a> Doc<'a> {
     }
 
     fn line(self, range: Range<usize>) -> Line<'a> {
-        Line {
-            doc: self,
-            gutter: self.markdown.gutter_on(ByteOffset::new(range.start)),
-            range,
-        }
+        Line::new(
+            self,
+            range.clone(),
+            self.markdown.gutter_on(ByteOffset::new(range.start)),
+        )
     }
 
     /// Whether item `at` is a gutter item: its marker lies in its marker line's gutter, so in its
@@ -67,24 +84,10 @@ impl<'a> Doc<'a> {
             .is_some_and(|gutter| marker < gutter.range.end)
     }
 
-    /// The column where item `at`'s content starts on its marker line (`CommonMark` 5.2).
-    fn content_column(self, at: usize) -> usize {
-        self.marker(at).content_column
-    }
-
     /// Item `at`'s marker as `CommonMark` reads it.
     fn marker(self, at: usize) -> Marker {
         let marker = self.markdown.structure.items[at].marker.get();
         Marker::at(self.text, line_start(self.text, marker), marker)
-    }
-
-    /// The column of item `at`'s marker, counted from its line's start.
-    fn marker_column(self, at: usize) -> usize {
-        let marker = self.markdown.structure.items[at].marker.get();
-        column_after(
-            0,
-            &self.text.as_bytes()[line_start(self.text, marker)..marker],
-        )
     }
 
     /// The nearest item above `at` in its list, found by walking from the item before it up
@@ -135,14 +138,27 @@ struct Empty {
     text_start: usize,
 }
 
-/// A line as the parse reads it: its range without its `\n`, and its gutter.
+/// A line as the parse reads it: its range without its `\n`, and its gutter; its holder and its
+/// inner walk are read once.
 struct Line<'a> {
     doc: Doc<'a>,
     range: Range<usize>,
     gutter: Option<&'a Gutter>,
+    holder: OnceCell<Option<usize>>,
+    inner: OnceCell<Inner>,
 }
 
 impl<'a> Line<'a> {
+    fn new(doc: Doc<'a>, range: Range<usize>, gutter: Option<&'a Gutter>) -> Self {
+        Self {
+            doc,
+            range,
+            gutter,
+            holder: OnceCell::new(),
+            inner: OnceCell::new(),
+        }
+    }
+
     /// The lines below it.
     fn below(&self) -> impl Iterator<Item = Line<'a>> + use<'a> {
         let doc = self.doc;
@@ -179,8 +195,9 @@ impl<'a> Line<'a> {
         )
     }
 
-    /// The empty marker the fallback reads past its quote part and leading blanks, when no item
-    /// opens on it and no code lies on it (D8).
+    /// The empty marker the fallback reads in its item part, past its quote part and leading
+    /// blanks, when no item opens on it and no code lies on it. An item part holds markers and
+    /// blanks only, so a pass that reads a quote there reads none (D8).
     fn empty_fallback(&self) -> Option<Empty> {
         // Front matter and HTML hold no markdown marker.
         let lines = self.range.start..=self.range.end;
@@ -189,7 +206,8 @@ impl<'a> Line<'a> {
         }) {
             return None;
         }
-        let fallback = Fallback::read(self.doc.text, &self.range, self.lead_end())?;
+        let fallback = Fallback::read(self.doc.text, &self.range, self.lead_end())
+            .filter(|fallback| fallback.quotes == 0)?;
         let piece = &fallback.piece;
         let end = marker_end(piece, fallback.marker);
         let rest = &piece[end..piece.len() - 1];
@@ -202,10 +220,12 @@ impl<'a> Line<'a> {
     /// The innermost gutter item holding it: the last item whose marker lies before it, walked up
     /// through its parents until a gutter item ends past it (D1).
     fn holder(&self) -> Option<usize> {
-        let items = &self.doc.markdown.structure.items;
-        self.holder_from(last_before(items, self.range.start, |item| {
-            item.marker.get()
-        }))
+        *self.holder.get_or_init(|| {
+            let items = &self.doc.markdown.structure.items;
+            self.holder_from(last_before(items, self.range.start, |item| {
+                item.marker.get()
+            }))
+        })
     }
 
     /// `holder`, walked up from `last`, the last item whose marker lies before it.
@@ -221,12 +241,11 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// What follows a `\n` that starts a line in its quotes: their `>`s, then spaces to `column`
-    /// (D2).
-    fn container_prefix(&self, column: usize) -> String {
+    /// What follows a `\n` that starts a line in its quotes: their `>`s, then spaces to `indent`, its
+    /// holder's, then the `>`s of the quotes inside its holder that hold it (D2).
+    fn container_prefix(&self, indent: Option<Indent>) -> Written {
         let Doc { text, markdown } = self.doc;
         let line = self.range.start;
-        let mut prefix = String::new();
         let depth = self.gutter.map_or(0, |gutter| gutter.depth);
         let at = markdown
             .gutters
@@ -236,17 +255,11 @@ impl<'a> Line<'a> {
             .iter()
             .rev()
             .find(|gutter| gutter.quotes.len() >= depth);
-        if let Some(source) = source {
-            let mut from = source.range.start.get();
-            for quote in &source.quotes[..depth] {
-                prefix.push_str(&text[from..quote.get()]);
-                prefix.push_str("> ");
-                from = quote.get() + 1;
-                from += usize::from(text.as_bytes().get(from).is_some_and(|&b| is_blank(b)));
-            }
+        let mut prefix = Written::quotes(source, text, depth);
+        if let Some(indent) = indent {
+            prefix.pad_to(indent);
         }
-        let written = column_after(0, prefix.as_bytes());
-        prefix.extend(std::iter::repeat_n(' ', column.saturating_sub(written)));
+        self.push_inner(&mut prefix);
         prefix
     }
 
@@ -276,11 +289,6 @@ impl<'a> Line<'a> {
         from + blanks(&self.doc.text[from..self.range.end])
     }
 
-    /// The column of `at`, a byte on the line, counted from its start.
-    fn column(&self, at: usize) -> usize {
-        column_after(0, &self.doc.text.as_bytes()[self.range.start..at])
-    }
-
     /// Whether it has only blanks past its quote part.
     fn is_blank(&self) -> bool {
         self.is_blank_past(self.quote_end())
@@ -291,10 +299,17 @@ impl<'a> Line<'a> {
         blanks(&self.doc.text[at..self.range.end]) == self.range.end - at
     }
 
-    /// The end of its text before `caret`, without the blanks before `caret`; its text start when
+    /// The first byte of its text past its quoted start and the blanks after it; its end when it
+    /// has none.
+    fn typed_start(&self) -> usize {
+        let start = self.quoted_start();
+        start + blanks(&self.doc.text[start..self.range.end])
+    }
+
+    /// The end of its text before `caret`, without the blanks before `caret`; its quoted start when
     /// it has none.
     fn typed_end(&self, caret: usize) -> usize {
-        let start = self.text_start();
+        let start = self.quoted_start();
         start
             + self.doc.text[start..caret]
                 .trim_end_matches([' ', '\t'])
@@ -302,7 +317,8 @@ impl<'a> Line<'a> {
     }
 
     /// Whether it continues the paragraph above only by laziness: no item opens on it, and it
-    /// shows fewer `>` than it is in, or starts left of its holder's content column.
+    /// shows fewer `>` than it is in, past its quote part or its item part, or is indented less than
+    /// its holder's content.
     fn is_lazy(&self) -> bool {
         let gutter = self.gutter;
         let marked = gutter
@@ -311,17 +327,20 @@ impl<'a> Line<'a> {
         !marked
             && !self.is_blank()
             && (gutter.is_some_and(|gutter| gutter.quotes.len() < gutter.depth)
+                || self.shows_fewer_inner()
                 || self
                     .holder()
-                    .is_some_and(|at| self.column(self.lead_end()) < self.doc.content_column(at)))
+                    .is_some_and(|at| self.indent(self.lead_end()) < self.doc.content_indent(at)))
     }
 
-    /// Its container prefix to `column` in place of its leading blanks, when it is lazy, which a
-    /// blank line above would end (D2, rules 2, 6 and 8).
-    fn lazy_prefix(&self, column: usize) -> Option<Hunk> {
+    /// Its container prefix to `indent` in place of its leading blanks and the inner `>`s it shows,
+    /// when it is lazy, which a blank line above would end (D2, rules 2, 6 and 8).
+    fn lazy_prefix(&self, indent: Option<Indent>) -> Option<Hunk> {
         self.is_lazy().then(|| {
-            let prefix = self.container_prefix(column);
-            hunk(self.range.start..self.lead_end(), prefix)
+            let prefix = self.container_prefix(indent).into_string();
+            let from = self.quoted_start().max(self.lead_end());
+            let end = from + blanks(&self.doc.text[from..self.range.end]);
+            hunk(self.range.start..end, prefix)
         })
     }
 }
@@ -335,11 +354,14 @@ fn blanks(text: &str) -> usize {
     text.bytes().take_while(|&byte| is_blank(byte)).count()
 }
 
+mod backspace;
 mod check;
+mod columns;
 mod indent;
-mod kind;
+mod inner;
 mod newline;
 mod plans;
+mod renumber;
 mod shift;
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ use crate::scan::{Sink, drive, skip_spaces};
 use crate::state::{LineState, Nest, Open, Prev};
 
 mod arith;
+mod cond;
 mod expand;
 mod heredoc;
 
@@ -122,10 +123,20 @@ impl Tokens<'_> {
         }
     }
 
-    /// Lexes what starts at `at`, with nothing open there: its end.
+    /// Lexes what starts at `at`, with nothing open there, by the innermost nesting: its end.
     fn step(&mut self, at: usize) -> usize {
+        if let Some(end) = self.expansion(at) {
+            return end;
+        }
         if self.in_arith() {
             return self.arith(at);
+        }
+        if let Some(end) = self.regex(at) {
+            return end;
+        }
+        // A conditional's words are operands, whatever a line end or a `$( … )` left behind.
+        if self.state.top() == Some(Nest::Cond) {
+            self.state.prev = Prev::Test;
         }
         let bytes = self.line.as_bytes();
         let rest = &bytes[at..];
@@ -137,24 +148,6 @@ impl Tokens<'_> {
                 bytes.len()
             }
             b'\\' if rest.len() == 1 => at + 1,
-            b'`' => {
-                self.sink.push(at..at + 1, Punctuation);
-                if self.state.top() == Some(Nest::Backtick) {
-                    self.state.pop();
-                    self.state.prev = Prev::Command;
-                } else {
-                    self.state.push(Nest::Backtick);
-                    self.state.prev = Prev::Other;
-                }
-                at + 1
-            }
-            b'$' if rest.starts_with(b"$((") => self.open_arith(at, 3),
-            b'$' if rest.starts_with(b"$(") => {
-                self.sink.push(at..at + 2, Punctuation);
-                self.state.push(Nest::Paren);
-                self.state.prev = Prev::Other;
-                at + 2
-            }
             b'(' if rest.starts_with(b"((")
                 && matches!(self.state.prev, Prev::Other | Prev::For) =>
             {
@@ -163,6 +156,27 @@ impl Tokens<'_> {
             b'(' | b')' | b';' | b'|' | b'&' | b'<' | b'>' => self.symbol(at),
             _ => self.word(at),
         }
+    }
+
+    /// The expansion at `at`, in either mode: `$((` opens arithmetic, `$(` or a backtick a
+    /// command, and a backtick closes its own. Its end, or `None` when none starts there.
+    fn expansion(&mut self, at: usize) -> Option<usize> {
+        let (len, nest) = match &self.line.as_bytes()[at..] {
+            [b'$', b'(', b'(', ..] => return Some(self.open_arith(at, 3)),
+            [b'$', b'(', ..] => (2, Nest::Paren),
+            [b'`', ..] if self.state.top() == Some(Nest::Backtick) => {
+                self.sink.push(at..at + 1, Punctuation);
+                self.state.pop();
+                self.state.prev = Prev::Command;
+                return Some(at + 1);
+            }
+            [b'`', ..] => (1, Nest::Backtick),
+            _ => return None,
+        };
+        self.sink.push(at..at + len, Punctuation);
+        self.state.push(nest);
+        self.state.prev = Prev::Other;
+        Some(at + len)
     }
 
     /// An operator or punctuation at `at`, a byte that `is_separator` and is no whitespace.
@@ -182,38 +196,38 @@ impl Tokens<'_> {
             [b'&' | b'<' | b'>', b'>', ..] | [b'<' | b'>', b'&' | b'|', ..] => (2, Operator, prev),
             [b'&', ..] => (1, Operator, Prev::Other),
             [b'<' | b'>', ..] => (1, Operator, prev),
+            // A pattern's `(` opens nothing: the `)` after the pattern ends it either way.
+            [b'(', ..] if prev == Prev::Pattern => (1, Punctuation, Prev::Pattern),
             [b'(', ..] => {
                 let close = skip_spaces(bytes, at + 1);
-                if bytes.get(close) == Some(&b')') && !matches!(prev, Prev::Pattern | Prev::Test) {
+                if bytes.get(close) == Some(&b')') && prev != Prev::Test {
                     self.sink.push(at..at + 1, Punctuation);
                     self.sink.push(close..close + 1, Punctuation);
                     self.state.prev = Prev::Other;
                     return close + 1;
                 }
-                (
-                    1,
-                    Punctuation,
-                    if matches!(prev, Prev::Pattern | Prev::Test) {
-                        prev
-                    } else {
-                        Prev::Other
-                    },
-                )
+                let (entry, next) = match prev {
+                    Prev::Test if cond::opens_substitution(bytes, at) => {
+                        (Nest::TestParen, Prev::Other)
+                    }
+                    Prev::Test if self.state.top() == Some(Nest::Cond) => (Nest::Cond, Prev::Test),
+                    Prev::Test => (Nest::TestParen, Prev::Test),
+                    _ => (Nest::Paren, Prev::Other),
+                };
+                self.state.push(entry);
+                (1, Punctuation, next)
             }
+            _ if prev == Prev::Pattern => (1, Punctuation, Prev::Other),
+            // Only a backtick closes a backtick.
+            _ if self.state.top() == Some(Nest::Backtick) => (1, Punctuation, Prev::Command),
             _ => {
-                let next = match (prev, self.state.top()) {
-                    (Prev::Pattern, _) => Prev::Other,
-                    (_, Some(Nest::Array { declare })) => {
-                        self.state.pop();
-                        if declare { Prev::Declare } else { Prev::Other }
-                    }
-                    (_, Some(Nest::Paren)) => {
-                        self.state.pop();
-                        Prev::Command
-                    }
-                    (Prev::Test, _) => Prev::Test,
+                let next = match self.state.top() {
+                    Some(Nest::Array { declare: true }) => Prev::Declare,
+                    Some(Nest::Array { declare: false }) => Prev::Other,
+                    Some(Nest::TestParen) => Prev::Test,
                     _ => Prev::Command,
                 };
+                self.state.pop();
                 (1, Punctuation, next)
             }
         };
@@ -237,7 +251,19 @@ impl Tokens<'_> {
         if let Some((class, next)) = whole(prev, word) {
             self.sink.push(at..end, class);
             self.state.prev = next;
-            return end;
+            let in_cond = self.state.top() == Some(Nest::Cond);
+            return match word {
+                "[[" => {
+                    self.state.push(Nest::Cond);
+                    end
+                }
+                "]]" if in_cond => {
+                    self.state.pop();
+                    end
+                }
+                "=~" if in_cond => self.open_regex(end),
+                _ => end,
+            };
         }
         if matches!(prev, Prev::Other | Prev::Declare)
             && let Some((name, op, value)) = assignment(word)
@@ -355,6 +381,10 @@ pub(crate) fn lex(
         (tokens.state.open == Open::Nothing).then(|| tokens.step(at))
     });
     if tokens.state.open == Open::Nothing && (tokens.comment || !continues(line)) {
+        // A line end ends a regex's word as a blank does; inside its parens it is text.
+        if tokens.state.top() == Some(Nest::Regex) {
+            tokens.state.pop();
+        }
         tokens.state.prev = match tokens.state.prev {
             Prev::Command | Prev::Declare | Prev::Fn | Prev::Test => Prev::Other,
             prev => prev,

@@ -23,16 +23,12 @@ impl AppShell {
             .focused(cx)
             .unwrap_or_else(|| self.focus_handle.clone());
         let commands = command_palette::commands(window, cx, &target, &self.recent_commands);
-        let Some(picker) =
-            self.toggle_picker(window, cx, |_| CommandPaletteDelegate::new(commands))
-        else {
-            return;
-        };
-        // With a window, unlike `toggle_picker_with`: focusing, dismissing and dispatching all need one.
-        let chosen = cx.subscribe_in(
-            &picker,
+        self.toggle_picker(
             window,
-            move |shell, _, event: &CommandChosen, window, cx| {
+            cx,
+            None,
+            |_| CommandPaletteDelegate::new(commands),
+            move |shell, event: &CommandChosen, window, cx| {
                 remember(&mut shell.recent_commands, event.0.name());
                 // As Zed: focus first, so `dismiss_modal` finds the picker unfocused and leaves focus alone.
                 let focus = if shell.draws(&target, window) {
@@ -45,8 +41,5 @@ impl AppShell {
                 window.dispatch_action(event.0.boxed_clone(), cx);
             },
         );
-        if let Some(modal) = &mut self.modal {
-            modal.hold(chosen);
-        }
     }
 }

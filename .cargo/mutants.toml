@@ -100,6 +100,8 @@ test_package = ["inkra-text", "inkra-editor", "inkra-markdown", "inkra-index", "
 # through `depth == 0`; with `-=` it is the negation of the `+=` depth after every byte, so it
 # reaches 0 at the same byte.
 #
+# Equivalent. `stack << 1` has a clear low bit, so `| 1` and `^ 1` set it alike.
+#
 # The vault runs with `cargo mutants -p inkra-vault --test-package inkra-vault -f 'crates/vault/src/**/*.rs'`.
 # `-f` is needed because `examine_globs` leaves the vault out. Its suite (~3 s) uses a
 # real disk and a watcher, too slow to run against every other crate's mutants.
@@ -187,6 +189,7 @@ exclude_re = [
     "^crates/index/src/persist/notes\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in link_flags$",
     "^crates/highlight/src/scan\\.rs:[0-9]+:22: replace > with >= in drive$",
     "^crates/highlight/src/bash\\.rs:[0-9]+:19: replace \\+= with -= in assignment$",
+    "^crates/highlight/src/scan/generics\\.rs:[0-9]+:[0-9]+: replace \\| with \\^ in <impl Stack for Bits>::push_list$",
     "^crates/vault/src/real_fs\\.rs:[0-9]+:[0-9]+: replace match guard error\\.kind\\(\\) == io::ErrorKind::AlreadyExists with false in <impl Fs for RealFs>::rename$",
     "^crates/vault/src/real_fs\\.rs:[0-9]+:[0-9]+: replace trash_method with \\(\\)$",
     "^crates/vault/src/mem_fs\\.rs:[0-9]+:[0-9]+: replace \\+ with (-|\\*) in MemFs::tick$",

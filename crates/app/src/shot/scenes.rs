@@ -188,12 +188,12 @@ const CATALOGUE: &[Scene] = &[
     },
     Scene {
         name: "sidebar-hover",
-        shows: "the pointer on `index`, an unselected row: a 27 px rounded row lit #383737, the same as the selected `projects`, whose name is brighter",
+        shows: "the pointer on `index`, an unselected row: a 27 px rounded row lit by the chrome hover, the same fill as the selected `projects`, whose name is brighter",
         open: hover::sidebar,
     },
     Scene {
         name: "sidebar-hover-selected",
-        shows: "the pointer on the selected `index`: the 27 px rounded row keeps its #383737, no hover colour over it",
+        shows: "the pointer on the selected `index`: the 27 px rounded row keeps its selected fill, no hover colour over it",
         open: hover::sidebar_selected,
     },
     Scene {

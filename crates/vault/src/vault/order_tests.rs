@@ -1,10 +1,39 @@
-//! `order::position`: the row at a path, of a kind.
+//! `order::compare`, a total order over any rows; `order::position`: the row at a path, of a kind.
+
+use std::cmp::Ordering;
+
+use proptest::prelude::*;
 
 use super::Vault;
-use super::order::position;
+use super::order::{Key, compare, position};
 use super::test_helpers::{id_of, rel, scan};
+use crate::RelPath;
 use crate::fs::Kind;
 use crate::mem_fs::MemFs;
+
+/// A row from a small alphabet, of any kind: a file with children and one path of two kinds are
+/// common, as in a walk that finds a file where the vault held a folder.
+fn row() -> impl Strategy<Value = (RelPath, Kind)> {
+    let path = prop::collection::vec(prop::sample::select(vec!["a", "b"]), 1..4)
+        .prop_map(|parts| rel(&parts.join("/")));
+    let kind = prop::sample::select(vec![Kind::Dir, Kind::Note, Kind::Asset]);
+    (path, kind)
+}
+
+proptest! {
+    /// `sort_by` panics on a comparator that is not a total order, and a binary search misses rows.
+    #[test]
+    fn compare_is_a_total_order(a in row(), b in row(), c in row()) {
+        let [a, b, c] = [&a, &b, &c].map(|(path, kind)| Key::new(path, *kind));
+        prop_assert_eq!(compare(&a, &b), compare(&b, &a).reverse());
+        if compare(&a, &b) != Ordering::Greater && compare(&b, &c) != Ordering::Greater {
+            prop_assert_ne!(compare(&a, &c), Ordering::Greater);
+        }
+        if compare(&a, &b) == Ordering::Equal {
+            prop_assert_eq!(compare(&a, &c), compare(&b, &c));
+        }
+    }
+}
 
 fn tree() -> Vault {
     let fs = MemFs::new();

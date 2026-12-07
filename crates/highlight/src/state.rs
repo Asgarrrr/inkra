@@ -35,6 +35,18 @@ impl LineState {
         }
     }
 
+    /// Pops down to and through the innermost stored entry `closes` accepts: that entry, or `None`
+    /// with nothing popped, as at every depth past 16.
+    pub(crate) fn pop_to(&mut self, closes: impl Fn(Nest) -> bool) -> Option<Nest> {
+        let stored = self.stack.get(..usize::from(self.depth))?;
+        let at = stored.iter().rposition(|&nest| closes(nest))?;
+        let nest = stored[at];
+        while usize::from(self.depth) > at {
+            self.pop();
+        }
+        Some(nest)
+    }
+
     /// The innermost entry, known only at a depth of 1 to 16.
     pub(crate) fn top(&self) -> Option<Nest> {
         let at = usize::from(self.depth).checked_sub(1)?;
@@ -96,6 +108,18 @@ pub(crate) enum Nest {
     Attribute,
     /// Bash's `((` or `$((`.
     Arith,
+    /// Bash's `(` inside arithmetic: arithmetic too.
+    ArithParen,
+    /// Bash's `(` inside `[`, or a process substitution's in `[` or `[[`: its `)` goes back to the
+    /// test.
+    TestParen,
+    /// Bash's `[[`, or a group's `(` inside it: words are operands up to its `]]` or `)`.
+    Cond,
+    /// The word after a Bash `=~`: a regex, which a blank, `;`, `&`, `<`, `>`, `)` or line end
+    /// outside its parens ends.
+    Regex,
+    /// A `(` inside a Bash regex: text, `#`, `]]` and line ends included, up to its own `)`.
+    RegexParen,
     /// Bash's opening `` ` ``.
     Backtick,
     /// Bash's `(` right after an assignment's `=`; `declare` when the look-behind was `Declare`.
@@ -132,9 +156,12 @@ pub(crate) enum Prev {
     /// A lone `.`, not `..` or `...`.
     Dot,
     Fn,
-    /// `struct`, `enum`, `trait`, `type` or `impl`.
+    /// A keyword whose next name is a type: Rust's `struct`, `enum`, `trait`, `type` or `impl`;
+    /// JavaScript's `class`, `enum`, `extends`, `implements`, `interface`, `namespace`, `new` or
+    /// `type`; Python's `class`.
     TypeKeyword,
-    /// An identifier just classed `Type`.
+    /// An identifier just classed `Type`, or a TypeScript generic call's name (S4 deviation 20):
+    /// a `<` after it may open a generic list.
     Type,
     /// An identifier just classed `Type` in a type position, or a `TypeGeneric`'s `>`: in
     /// TypeScript, a `<` opens a generic list that may close on a later line (S4 deviation 18).

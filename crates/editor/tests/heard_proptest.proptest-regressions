@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a047d237457a5963aec0e0a486c2182ba4cbe7b8b1f62d096acb95fe2b4a4b92 # shrinks to steps = [Overflow, Land, Publish(608541658840562988)]

@@ -1,6 +1,5 @@
 use gpui::{ClipboardItem, Context, Div, InteractiveElement, Window, actions};
-use inkra_editor::{Copied, EditorState, LogicalMovement};
-use inkra_text::Diff;
+use inkra_editor::{Copied, LogicalMovement};
 
 use super::motion::Vertical;
 use super::parses;
@@ -91,7 +90,7 @@ impl EditorView {
     }
 
     pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        let copied = self.edit_buffer(window, cx, EditorState::cut);
+        let copied = self.edit_buffer(window, cx, |state, buffer, _| state.cut(buffer));
         cx.write_to_clipboard(to_clipboard(copied));
     }
 
@@ -99,7 +98,7 @@ impl EditorView {
         let Some(copied) = cx.read_from_clipboard().as_ref().and_then(from_clipboard) else {
             return;
         };
-        self.edit_buffer(window, cx, |state, buffer| {
+        self.edit_buffer(window, cx, |state, buffer, _| {
             state.paste(buffer, &copied);
         });
     }
@@ -126,16 +125,14 @@ impl EditorView {
     }
 
     pub(super) fn doc_start(&mut self, _: &DocStart, window: &mut Window, cx: &mut Context<Self>) {
-        let snap = self.snap();
         self.move_cursor(window, cx, |state, buffer| {
-            state.move_(buffer, LogicalMovement::DocStart, false, snap);
+            state.move_(buffer, LogicalMovement::DocStart, false);
         });
     }
 
     pub(super) fn doc_end(&mut self, _: &DocEnd, window: &mut Window, cx: &mut Context<Self>) {
-        let snap = self.snap();
         self.move_cursor(window, cx, |state, buffer| {
-            state.move_(buffer, LogicalMovement::DocEnd, false, snap);
+            state.move_(buffer, LogicalMovement::DocEnd, false);
         });
     }
 
@@ -174,18 +171,21 @@ impl EditorView {
         let selected = self.input.state().selection().range();
         let markdown = parses::parsed(self.input.buffer(), cx);
         let buffer = self.input.buffer().read(cx);
-        let hunks = inkra_markdown::cycle_tasks(buffer.text(), &markdown, selected);
-        if !hunks.is_empty() {
-            let cycle = Diff::new(buffer.version(), hunks);
-            self.edit_buffer(window, cx, |state, buffer| state.apply_diff(buffer, &cycle));
+        let version = buffer.version();
+        let edit = inkra_markdown::cycle_tasks(buffer.text(), &markdown, selected);
+        if !edit.hunks.is_empty() {
+            let cycle = self.seeded(version, edit, cx);
+            self.edit_buffer(window, cx, |state, buffer, _| {
+                state.apply_diff(buffer, &cycle)
+            });
         }
     }
 
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_buffer(window, cx, inkra_editor::EditorState::undo);
+        self.edit_buffer(window, cx, |state, buffer, _| state.undo(buffer));
     }
 
     pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_buffer(window, cx, inkra_editor::EditorState::redo);
+        self.edit_buffer(window, cx, |state, buffer, _| state.redo(buffer));
     }
 }

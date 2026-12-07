@@ -1,6 +1,6 @@
 # Code blocks: a horizontal scroll per block
 
-Status: **draft 2026-11-07, revised after red and blue teams**, for review. Builds on
+Status: **built 2026-11-07** (`98b4acfd`), after red and blue teams. Builds on
 `2026-11-07-code-blocks-design.md` (C1–C3, #162) and replaces its decision 5
 ("Lines wrap at the column").
 
@@ -255,20 +255,18 @@ gpui.
 
 ## D7. The setting
 
-`settings.json` is parsed in one place, `settings()` in `theme/store.rs`.
-`load` returns `Resolved { choice, theme, code_block_wrap, notices }`; a
-missing or non-boolean value is `false`. The existing reload path
-(`concerns`, the watcher) re-reads it on an edit. `write_choice` already
-preserves the other keys (`store.rs:244`).
+`settings.json` is parsed in one place, `settings.rs`: absent is `false`; a
+non-boolean keeps the adopted value, with a notice. The watcher re-reads it on
+an edit. `write_theme` preserves the other keys.
 
 The value reaches the layout through a sibling global, `CodeBlockWrap(bool)`
-in `theme.rs`, set where `adopt_theme` (`shell/themes.rs:15`) installs the
-theme. `GlobalTheme::set` returns early on an unchanged theme, so a change
-of `CodeBlockWrap` calls `refresh_windows` itself. It is set outside the
-branch that skips `install` while the theme picker is open
-(`shell/themes.rs:20-23`). `bootstrap.rs:126-128` installs it from the loaded
-`Resolved` beside the theme, so the first window shapes with the right wrap.
-`Resolved::default()` carries `false`. The layout reads it with
+in `settings.rs`, set by `settings::hand_out`. Both `adopt_settings` and
+`bootstrap::install_settings` call it, so the first window shapes with the
+right wrap. `GlobalTheme::set` returns early on an unchanged theme, so a change of
+`CodeBlockWrap` calls `refresh_windows` itself. It is set outside the branch
+that skips `install` while the theme picker is open: `hand_out` returns the
+theme for its caller to place.
+`Settings::default()` carries `false`. The layout reads it with
 `try_global`, so tests and the shot harness need not set it. There is no palette command yet
 (Deferred).
 

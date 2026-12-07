@@ -7,12 +7,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Entity, Hsla, TestAppContext, WindowHandle, prelude::*};
+use inkra_markdown::ParsedText;
 use inkra_text::Buffer;
 
 use super::{at, dispatching, window_on};
 use crate::decorations::{self, LayerDecl, LayerId, MarkStyle};
 use crate::editor::EditorView;
-use crate::editor::layout::shape_count;
+use crate::editor::layout::{line_shape_count, shape_count};
 use crate::feature::FeatureId;
 use crate::feature::fakes::{self, TODO_DECL, TODO_FAKE, TODO_LAYER};
 use crate::theme::{self, ColorToken};
@@ -84,7 +85,7 @@ fn warning_runs(window: WindowHandle<EditorView>, cx: &mut TestAppContext) -> Ve
 fn a_publish_colours_its_range(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     cx.run_until_parked();
     let before = shape_count();
 
@@ -94,12 +95,27 @@ fn a_publish_colours_its_range(cx: &mut TestAppContext) {
     assert_eq!(shape_count() - before, 1);
 }
 
+/// A recolour moves no glyph, so its line keeps its shape (incremental layout spec, D13).
+#[gpui::test]
+fn a_publish_hands_no_line_to_shape_text(cx: &mut TestAppContext) {
+    let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
+    let window = window_on(cx, buffer.clone());
+    cx.update(fakes::install_todo);
+    cx.run_until_parked();
+    let before = line_shape_count();
+
+    publish_warning(&buffer, 0..4, cx);
+
+    assert_eq!(warning_runs(window, cx), [(4, true), (5, false)]);
+    assert_eq!(line_shape_count() - before, 0);
+}
+
 /// The revision moves once per batch, as the redraw does: one per change would redraw each time.
 #[gpui::test]
 fn a_batch_lands_every_change_and_moves_the_revision_once(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO a TODO b\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 5..6, cx);
     let revision =
         |cx: &mut TestAppContext| cx.update(|cx| decorations::drawn(&buffer, cx).revision());
@@ -139,7 +155,7 @@ fn a_batch_lands_every_change_and_moves_the_revision_once(cx: &mut TestAppContex
 fn a_frame_without_an_edit_reuses_the_coloured_layout(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 0..4, cx);
     let before = shape_count();
 
@@ -156,7 +172,7 @@ fn an_edit_shifts_the_marks_and_an_overflow_hides_them_until_published_again(
 ) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 0..4, cx);
 
     buffer.update(cx, |buffer, cx| {
@@ -196,7 +212,7 @@ fn a_delete_undone_out_of_sight_draws_no_stale_colour(cx: &mut TestAppContext) {
     for redo_pairs in [0, 129] {
         let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
         let window = window_on(cx, buffer.clone());
-        cx.update(fakes::declare_todo);
+        cx.update(fakes::install_todo);
         publish_warning(&buffer, 0..4, cx);
 
         buffer.update(cx, |buffer, cx| {
@@ -220,7 +236,7 @@ fn a_keystroke_shifts_the_colours_and_leaves_typed_text_plain(cx: &mut TestAppCo
     let buffer = window
         .update(&mut visual, |view, _, _| view.input.buffer().clone())
         .unwrap();
-    visual.update(|_, cx| fakes::declare_todo(cx));
+    visual.update(|_, cx| fakes::install_todo(cx));
     publish_warning(&buffer, 2..6, &mut visual);
 
     visual.simulate_keystrokes("cmd-up right right");
@@ -238,6 +254,35 @@ fn a_keystroke_shifts_the_colours_and_leaves_typed_text_plain(cx: &mut TestAppCo
     );
 }
 
+/// The dropped step keeps its splices in the log the layer follows, and undo reaches the step below.
+#[gpui::test]
+fn a_run_that_cancels_keeps_the_colours_and_the_undo_below_it(cx: &mut TestAppContext) {
+    let (window, mut visual) = dispatching(cx, "a TODO b\n");
+    let buffer = window
+        .update(&mut visual, |view, _, _| view.input.buffer().clone())
+        .unwrap();
+    visual.update(|_, cx| fakes::install_todo(cx));
+    buffer.update(&mut visual, |buffer, cx| {
+        buffer.transact(|buffer| buffer.insert(at(0), "!"));
+        cx.notify();
+    });
+    publish_warning(&buffer, 3..7, &mut visual);
+
+    visual.simulate_keystrokes("cmd-up right right right");
+    visual.simulate_input("x");
+    visual.simulate_keystrokes("backspace");
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(3, false), (4, true), (2, false)]
+    );
+
+    visual.simulate_keystrokes("cmd-z");
+    assert_eq!(
+        warning_runs(window, &mut visual),
+        [(2, false), (4, true), (2, false)]
+    );
+}
+
 #[gpui::test]
 fn the_later_layer_in_the_catalog_wins_whatever_the_publish_order(cx: &mut TestAppContext) {
     static LATER: LayerDecl = LayerDecl {
@@ -247,8 +292,7 @@ fn the_later_layer_in_the_catalog_wins_whatever_the_publish_order(cx: &mut TestA
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
     cx.update(|cx| {
-        decorations::declare([&TODO_DECL, &LATER], cx);
-        decorations::enable([TODO_FAKE.id], cx);
+        decorations::install([&TODO_DECL, &LATER], [TODO_FAKE.id], cx);
     });
 
     publish_color(LATER.id, ColorToken::Warning, &buffer, 0..4, cx);
@@ -262,13 +306,13 @@ fn switching_off_a_layer_without_marks_keeps_the_layout(cx: &mut TestAppContext)
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
     cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         decorations::sync(&buffer, cx);
     });
     cx.run_until_parked();
     let before = shape_count();
 
-    cx.update(|cx| decorations::enable([], cx));
+    cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
     window.update(cx, |_, _, cx| cx.notify()).unwrap();
     cx.run_until_parked();
 
@@ -280,7 +324,7 @@ fn switching_off_a_layer_without_marks_keeps_the_layout(cx: &mut TestAppContext)
 fn switching_off_reshapes_a_buffer_another_published_after(cx: &mut TestAppContext) {
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO here\n")));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     publish_warning(&buffer, 0..4, cx);
     let other = cx.update(|cx| cx.new(|_| Buffer::new("TODO")));
     publish_warning(&other, 0..4, cx);
@@ -288,7 +332,7 @@ fn switching_off_reshapes_a_buffer_another_published_after(cx: &mut TestAppConte
     let tracked = cx.update(|cx| cx.new(|_| Buffer::new("")));
     cx.update(|cx| decorations::sync(&tracked, cx));
 
-    cx.update(|cx| decorations::enable([], cx));
+    cx.update(|cx| decorations::install([&TODO_DECL], [], cx));
     cx.run_until_parked();
 
     assert_eq!(warning_runs(window, cx), [(9, false)]);
@@ -296,7 +340,7 @@ fn switching_off_reshapes_a_buffer_another_published_after(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_released_buffer_is_untracked_once_another_is_tracked(cx: &mut TestAppContext) {
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     let released = cx.update(|cx| cx.new(|_| Buffer::new("TODO")));
     publish_warning(&released, 0..4, cx);
     drop(released);
@@ -332,7 +376,10 @@ fn an_open_past_its_deadline_returns_early_and_the_rest_publishes_after_landing(
 ) {
     let text = "TODO a TODO\n";
     let past = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
-    let opened = decorations::run_openers(text, &[(TODO_LAYER, fakes::open_todo)], past);
+    let opened = vec![(
+        TODO_LAYER,
+        fakes::open_todo(&ParsedText::new(text.into()), past),
+    )];
     let (_, early) = &opened[0];
     assert!(early.iter().all(|(_, _, marks)| marks.is_empty()));
     let stops: Vec<_> = early.iter().map(|(chunk, _, _)| chunk.end).collect();
@@ -341,7 +388,7 @@ fn an_open_past_its_deadline_returns_early_and_the_rest_publishes_after_landing(
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
     let _listening = cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         decorations::seed(&buffer, opened, cx);
         decorations::listen(TODO_LAYER, Rc::new(fakes::todo_listener), cx)
     });
@@ -355,32 +402,38 @@ thread_local! {
     static DEADLINES: RefCell<Vec<Instant>> = const { RefCell::new(Vec::new()) };
 }
 
-fn record_deadline(_: &str, deadline: Instant) -> Vec<decorations::Chunk> {
+fn record_deadline(_: &ParsedText, deadline: Instant) -> Vec<decorations::Chunk> {
     DEADLINES.with_borrow_mut(|deadlines| deadlines.push(deadline));
     Vec::new()
 }
 
 #[test]
-fn every_open_function_of_a_note_shares_one_deadline_8_ms_after_the_text() {
-    let ready = Instant::now();
+fn every_open_function_of_a_note_shares_one_deadline_8_ms_after_its_parse() {
     let openers = [(TODO_LAYER, record_deadline as decorations::OpenFn); 2];
-    decorations::run_openers("", &openers, ready);
+    let parsed = ParsedText::new(String::new());
+    let parsed_at = Instant::now();
+    decorations::run_openers(&parsed, &openers);
+    let returned = Instant::now();
 
-    let deadline = ready + Duration::from_millis(8);
-    assert_eq!(DEADLINES.take(), [deadline, deadline]);
+    let deadlines = DEADLINES.take();
+    let landing = Duration::from_millis(8);
+    assert_eq!(deadlines, [deadlines[0]; 2]);
+    assert!(
+        (parsed_at + landing..=returned + landing).contains(&deadlines[0]),
+        "the deadline is 8 ms after the call"
+    );
 }
 
 #[gpui::test]
 fn a_seed_waits_for_the_listener(cx: &mut TestAppContext) {
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     for (edited, heard) in [(false, "opened+fresh"), (true, "opened")] {
         let buffer = cx.update(|cx| cx.new(|_| Buffer::new("TODO\n")));
         let _window = window_on(cx, buffer.clone());
         cx.update(|cx| {
             let opened = decorations::run_openers(
-                "TODO\n",
+                &ParsedText::new("TODO\n".into()),
                 &[(TODO_LAYER, fakes::open_todo)],
-                Instant::now(),
             );
             decorations::seed(&buffer, opened, cx);
         });
@@ -407,12 +460,15 @@ fn a_seed_after_a_frame_colours_the_next_one(cx: &mut TestAppContext) {
     let text = "TODO a\n";
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
-    cx.update(fakes::declare_todo);
+    cx.update(fakes::install_todo);
     cx.run_until_parked();
 
+    fakes::set_unbounded(true);
     cx.update(|cx| {
-        let ready = Instant::now() + Duration::from_secs(3600);
-        let opened = decorations::run_openers(text, &[(TODO_LAYER, fakes::open_todo)], ready);
+        let opened = decorations::run_openers(
+            &ParsedText::new(text.into()),
+            &[(TODO_LAYER, fakes::open_todo)],
+        );
         decorations::seed(&buffer, opened, cx);
     });
     window.update(cx, |_, _, cx| cx.notify()).unwrap();
@@ -427,11 +483,12 @@ fn a_seed_for_a_layer_switched_off_since_its_open_draws_nothing(cx: &mut TestApp
     let text = "TODO a\n";
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new(text)));
     let window = window_on(cx, buffer.clone());
+    fakes::set_unbounded(true);
     cx.update(|cx| {
-        fakes::declare_todo(cx);
-        let ready = Instant::now() + Duration::from_secs(3600);
-        let opened = decorations::run_openers(text, &decorations::openers(cx), ready);
-        decorations::enable([], cx);
+        fakes::install_todo(cx);
+        let opened =
+            decorations::run_openers(&ParsedText::new(text.into()), &decorations::openers(cx));
+        decorations::install([&TODO_DECL], [], cx);
         decorations::seed(&buffer, opened, cx);
     });
     window.update(cx, |_, _, cx| cx.notify()).unwrap();

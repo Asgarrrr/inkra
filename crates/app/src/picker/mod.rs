@@ -95,7 +95,7 @@ pub(crate) trait PickerDelegate: Sized + 'static {
     /// `open` is where the pick shows: `⌘↵` and a `⌘`-click ask for a new tab.
     fn confirm(&mut self, ix: usize, open: Open, cx: &mut Context<Picker<Self>>);
     /// Exactly `row_height` tall: `uniform_list` measures every row from row 0.
-    fn render_row(&self, ix: usize, selected: bool, cx: &mut Context<Picker<Self>>) -> AnyElement;
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement;
     /// The row's plain text, its accessible label.
     fn row_label(&self, ix: usize) -> SharedString;
     fn render_footer(&self, _cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {

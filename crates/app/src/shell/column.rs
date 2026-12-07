@@ -13,7 +13,7 @@ use super::tab_bar::DraggedTab;
 use super::{AppShell, OpenVault, Shown};
 use crate::command_palette::keys_label;
 use crate::theme;
-use crate::ui::{Button, Color, lower_header, strip_slot};
+use crate::ui::{Button, Color, Severity, UiText, banner, lower_header, strip_slot};
 
 /// What an empty group's slot says.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,8 +49,7 @@ impl AppShell {
             .justify_center()
             // Without this the window default shows through.
             .bg(theme.colors.editor_background)
-            .text_size(theme::UI_TEXT_SIZE)
-            .line_height(theme::UI_LINE_HEIGHT)
+            .ui_text()
             .text_color(placeholder);
         match self.empty() {
             Empty::NoVault => {
@@ -75,16 +74,9 @@ impl AppShell {
     /// Over the note `group` shows while it is gone from disk (watcher spec, F9).
     fn render_gone_banner(&self, k: usize, group: GroupId, cx: &App) -> Option<impl IntoElement> {
         let showing = self.group(group).shown.bound()?.note;
-        let colors = theme::current(cx).colors;
         self.notes.read(cx).is_gone(showing).then(|| {
-            div()
+            banner(Severity::Warning, cx)
                 .debug_selector(move || selector("gone-banner", k))
-                .flex_none()
-                .px_4()
-                .bg(colors.warning_background)
-                .text_size(theme::UI_TEXT_SIZE)
-                .line_height(theme::UI_LINE_HEIGHT)
-                .text_color(Color::Warning.rgba(theme::current(cx)))
                 .child("Deleted from disk. Typing restores it.")
         })
     }
@@ -117,7 +109,7 @@ impl AppShell {
                 let body = div()
                     .flex_1()
                     .min_h_0()
-                    .children(self.render_view_body(view))
+                    .child(self.render_view_body(view))
                     .into_any_element();
                 self.render_view_header(view, cx)
                     .into_iter()

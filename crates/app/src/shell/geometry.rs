@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use gpui::{Bounds, Pixels, Size, Window, point, px, size};
 use inkra_layout::{Axis, GroupId, Side, Surface};
 
+use super::AppShell;
 use super::dock_chrome::width;
 use super::nav::nav_width;
-use super::{AppShell, LEFT_DOCK_WIDTH, RIGHT_DOCK_WIDTH};
 use crate::theme;
 
 const HORIZONTAL_MIN: f32 = 80.;
@@ -50,31 +50,28 @@ pub(super) fn lights_width(window: &Window) -> Pixels {
 impl AppShell {
     /// The main row's ends taken by the drawn docks.
     pub(super) fn dock_ends(&self) -> (Pixels, Pixels) {
-        let drawn = |side, width| {
-            if self.is_dock_drawn(side) {
-                width
+        let drawn = |side| {
+            if self.layout.is_drawn(side) {
+                width(side)
             } else {
                 px(0.)
             }
         };
-        (
-            drawn(Side::Left, LEFT_DOCK_WIDTH),
-            drawn(Side::Right, RIGHT_DOCK_WIDTH),
-        )
+        (drawn(Side::Left), drawn(Side::Right))
     }
 
     /// The end chrome of top group `ix` of `count` on `surface`: each window end goes to its dock when drawn, else to the centre.
     pub(super) fn title_ends(&self, surface: Surface, ix: usize, count: usize) -> Ends {
         let (first, last) = (ix == 0, ix + 1 == count);
-        let toggle = |side| self.has_dock_toggle(side).then_some(EndPiece::Toggle(side));
+        // Rule 3: an empty dock has no toggle.
+        let toggle = |side| self.layout.dock(side).map(|_| EndPiece::Toggle(side));
         let window_start = [Some(EndPiece::Lights), toggle(Side::Left)];
         let window_end = [toggle(Side::Right), Some(EndPiece::Inset)];
         let (lead, trail) = match surface {
             Surface::Center => (
-                (first && !self.is_dock_drawn(Side::Left)).then_some(window_start),
-                (last && !self.is_dock_drawn(Side::Right)).then_some(window_end),
+                (first && !self.layout.is_drawn(Side::Left)).then_some(window_start),
+                (last && !self.layout.is_drawn(Side::Right)).then_some(window_end),
             ),
-            Surface::Dock(side) if !self.is_dock_drawn(side) => (None, None),
             Surface::Dock(Side::Left) => (first.then_some(window_start), None),
             Surface::Dock(Side::Right) => (
                 first.then_some([Some(EndPiece::Inset), None]),

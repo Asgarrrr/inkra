@@ -3,12 +3,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
+use inkra_index::NoteQuery;
 use inkra_vault::mem_fs::MemFs;
 use inkra_vault::{EntryId, Fs, New};
 
 use super::QuickOpenDelegate;
 use crate::keymap::key_bindings;
-use crate::picker::runs::{NOTES_CHANGED_REFRESH, SEARCH_DEBOUNCE};
+use crate::picker::runs::{IndexDelegate as _, NOTES_CHANGED_REFRESH, SEARCH_DEBOUNCE};
 use crate::picker::{Picker, PickerDelegate as _};
 use crate::test_support::{entry_id, index_sync, scan_notes, unscanned_notes, vault};
 use crate::vault::NoteStore;
@@ -221,6 +222,35 @@ fn dropping_the_picker_cancels_its_scan(cx: &mut TestAppContext) {
     opened.visual.cx.update(|_| {});
 
     assert!(cancel.load(Ordering::Relaxed));
+}
+
+/// A superseded run stops: its search reads the flag the next run sets, and finds nothing.
+#[gpui::test]
+fn a_search_whose_run_is_superseded_finds_nothing(cx: &mut TestAppContext) {
+    let fs = vault(&["plan.md"]);
+    let opened = open(cx, &fs, None, &[]);
+    let found = |superseded: bool| {
+        let (reads, snapshot) = opened.picker.read_with(&opened.visual, |picker, cx| {
+            let delegate = &picker.delegate;
+            (
+                delegate.reads(cx),
+                delegate.links.read(cx).index().snapshot(),
+            )
+        });
+        let (query, cancel) = (
+            NoteQuery::new("plan", None, &[]),
+            AtomicBool::new(superseded),
+        );
+        let search = QuickOpenDelegate::search(reads, &snapshot, &query, &cancel);
+        opened
+            .visual
+            .foreground_executor()
+            .block_test(search)
+            .map(|found| found.len())
+    };
+
+    assert_eq!(found(false), Some(1));
+    assert_eq!(found(true), None);
 }
 
 #[gpui::test]

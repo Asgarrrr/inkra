@@ -115,7 +115,7 @@ impl PickerDelegate for CommandPaletteDelegate {
         }
     }
 
-    fn render_row(&self, ix: usize, _: bool, cx: &mut Context<Picker<Self>>) -> AnyElement {
+    fn render_row(&self, ix: usize, cx: &mut Context<Picker<Self>>) -> AnyElement {
         let Some(Row { command, name }) = self.rows.get(ix) else {
             return div().into_any_element();
         };

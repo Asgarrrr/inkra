@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use gpui::TestAppContext;
+use gpui::{TestAppContext, VisualTestContext};
+use inkra_vault::mem_fs::{Gate, MemFs};
 
 use super::restore_lands::{empty, files, id, launch, notes_group, row, save, save_tree, vault};
 use super::session_writes::{SESSION, saved_tabs, tab, wait};
@@ -77,6 +78,25 @@ fn a_new_tab_before_the_walk_wins(cx: &mut TestAppContext) {
     save(&fs, 0, vec![tab("a.md", 0, 0)]);
     let gate = fs.block_read_dir("/vault/f");
     let (window, mut cx) = launch(cx, &fs);
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("cmd-t");
+    gate.release();
+    cx.run_until_parked();
+
+    assert_eq!(files(&window, &mut cx), (vec![None, None], 1));
+}
+
+/// The tab opens after the check before the loads: only the check at landing refuses (R6, step 5).
+#[gpui::test]
+fn a_new_tab_while_the_restore_lands_wins(cx: &mut TestAppContext) {
+    let fs = vault();
+    save(&fs, 0, vec![tab("a.md", 0, 0)]);
+    let walk = fs.block_read_dir("/vault/f");
+    let (window, mut cx) = launch(cx, &fs);
+    cx.run_until_parked();
+    walk.release();
+    let gate = gate_restore_load(&fs, &cx, "/vault/a.md");
     cx.run_until_parked();
 
     cx.simulate_keystrokes("cmd-t");
@@ -194,21 +214,23 @@ fn a_quit_while_the_restore_lands_writes_nothing(cx: &mut TestAppContext) {
     let (_window, cx) = launch(cx, &fs);
     cx.run_until_parked();
     walk.release();
-    let a = Path::new("/vault/a.md");
-    // The index loads a.md first; gate the second load, the restore's.
-    let mut gate = None;
-    while gate.is_none() {
-        if fs.loads(a) >= 1 {
-            gate = Some(fs.block_load(a));
-        } else {
-            assert!(cx.executor().tick());
-        }
-    }
+    let _gate = gate_restore_load(&fs, &cx, "/vault/a.md");
     cx.run_until_parked();
 
     cx.quit();
 
     assert_eq!(fs.read_to_string(Path::new(SESSION)), Some(text));
+}
+
+/// The index loads `path` first; this gates the second load, the restore's.
+fn gate_restore_load(fs: &MemFs, cx: &VisualTestContext, path: &str) -> Gate {
+    let path = Path::new(path);
+    loop {
+        if fs.loads(path) >= 1 {
+            return fs.block_load(path);
+        }
+        assert!(cx.executor().tick());
+    }
 }
 
 /// Done from the start; the walk's notify arms the throttle.

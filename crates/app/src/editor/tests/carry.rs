@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
 
 use gpui::{App, Entity, TestAppContext, Window, prelude::*, px};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, ByteOffset};
 
 use super::shapes::{layout_of, reshape, shape};
@@ -120,7 +120,7 @@ fn two_coloured_blocks(cx: &mut TestAppContext) -> (Entity<Buffer>, Vec<Range<By
         .map(|block| block.range.clone())
         .collect();
     cx.update(|cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         for block in &blocks {
             recolour(TODO_LAYER, &buffer, block, ColorToken::Accent, cx);
         }
@@ -168,7 +168,7 @@ fn a_keystroke_with_colours_rebuilds_only_its_line(cx: &mut TestAppContext) {
         .update(&mut cx, |view, _, _| view.input.buffer().clone())
         .unwrap();
     let _listening = cx.update(|_, cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         decorations::listen(TODO_LAYER, Rc::new(fakes::todo_listener), cx)
     });
     cx.simulate_keystrokes("cmd-up down down right right");
@@ -221,7 +221,7 @@ fn a_publish_rebuilds_only_the_lines_it_recolours(cx: &mut TestAppContext) {
     };
     let window = cx.add_empty_window();
     window.update(|window, cx| {
-        fakes::declare_todo(cx);
+        fakes::install_todo(cx);
         paint(&[], cx);
         let previous = coloured(&buffer, None, window, cx);
 
@@ -251,8 +251,7 @@ fn a_layout_drawn_while_a_layer_trails_is_never_reused(cx: &mut TestAppContext) 
     let buffer = cx.update(|cx| cx.new(|_| Buffer::new("aaaa\nbbbb\n")));
     let window = cx.add_empty_window();
     window.update(|window, cx| {
-        decorations::declare([&TODO_DECL, &LATER], cx);
-        decorations::enable([TODO_FAKE.id], cx);
+        decorations::install([&TODO_DECL, &LATER], [TODO_FAKE.id], cx);
         recolour(
             TODO_LAYER,
             &buffer,
@@ -293,9 +292,8 @@ fn landing_a_seed_rebuilds_the_whole_note(cx: &mut TestAppContext) {
     window.update(|window, cx| {
         let previous = coloured(&buffer, None, window, cx);
         let opened = decorations::run_openers(
-            TWO_BLOCKS,
+            &ParsedText::new(TWO_BLOCKS.into()),
             &[(TODO_LAYER, fakes::open_todo)],
-            Instant::now(),
         );
         decorations::seed(&buffer, opened, cx);
         let (_, built) = builds(|| coloured(&buffer, Some(&previous), window, cx));
@@ -309,7 +307,7 @@ fn switching_a_layer_rebuilds_the_whole_note(cx: &mut TestAppContext) {
     let window = cx.add_empty_window();
     window.update(|window, cx| {
         let previous = coloured(&buffer, None, window, cx);
-        decorations::enable([], cx);
+        decorations::install([&TODO_DECL], [], cx);
         let (_, built) = builds(|| coloured(&buffer, Some(&previous), window, cx));
         assert_eq!(built, TWO_BLOCKS.split('\n').count());
     });

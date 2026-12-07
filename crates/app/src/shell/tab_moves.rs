@@ -135,17 +135,12 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Detached<Place, Parked> {
-        if self.group(from).tabs.count() == 1 {
-            if self.layout.removable(from) {
-                let place = Parked::park(&self.group(from).shown, cx);
-                return self
-                    .remove_group(from, window, cx)
-                    .tabs
-                    .into_detached(|| place);
-            }
-            let Group { tabs, shown, .. } = self.group_mut(from);
-            tabs.insert(1, || Parked::park(shown, cx));
-            self.display(from, Place::Empty, window, cx);
+        if self.group(from).tabs.count() == 1 && self.layout.removable(from) {
+            let place = Parked::park(&self.group(from).shown, cx);
+            return self
+                .remove_group(from, window, cx)
+                .tabs
+                .into_detached(place);
         }
         let Group { tabs, shown, .. } = self.group_mut(from);
         let Some((detached, next)) = tabs.take(id, || Parked::park(shown, cx)) else {

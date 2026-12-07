@@ -1,0 +1,33 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f27c53137d408bc4c51131f1388a4c8f08fe5ccab167277a16daeae72e69f708 # shrinks to (text, at) = ("- a\n  - a\n  a\n  a\n  9. a\n- a", 4)
+cc e898f433637112bfd775bda9a00c61f68b74d10acf3bcfd249f190d9feec05e5 # shrinks to (text, at) = ("* a\n* \n  - a", 4)
+cc b5c060d0a89abf6074a05e3d17e2597b18b0293a57d70c31c0d5f9ec6a895c8a # shrinks to (text, at) = ("- a\n  - a\n\n  - a\n\n- a", 10)
+cc 4825f70f16cb388e10250f2349a9b0f6f1c56532d5ffc7aa43831798f9b8ccc8 # shrinks to (text, at) = ("1. \n\n1. a", 5)
+cc 02a2afc4c4cd86dfbf59e9f34124ebc9e2641161a344d954c21f5256a924152e # shrinks to (text, at) = ("- \n\n- a\n  ```\n  x\n  ```", 4)
+cc ce654841bca1a2e5b6506ca4f10ccc8e436cf4c362d9d465720a44bd7966d5a7 # shrinks to (text, at) = ("- a\n- a\n- a\n  - a\n  * ", 12)
+cc 158188df8e9c99ce9c0577895b153b44247f15d4d4e25dbf613a6f202a360d12 # shrinks to (text, at) = ("\n- \n  - a\n    1) a\n  1) a", 4)
+cc 62f5aca323f8829918a721cf357fb5e5c7e218e603b03c5f97a94b2a85c4503c # shrinks to (text, at) = ("- a\n- \n  - a\n\n  - a\n- a", 13)
+cc bc833b1c7ea6bfcdcd13760854907cd93fa76c3c698d4e99080862f22ef4edfb # shrinks to (text, at) = ("- a\n  - [ ] a\n    1) [ ] \n  a\n  1) a", 4)
+cc 16811d01a9566f35812c6421651d0f2d09bf50ddde13b99b8df659c1ffac0e42 # shrinks to (text, at) = ("- a\n  - a\n    - a\n  * a", 4)
+cc eb6eb9ed6a2a2f04238612b4972f39ed0f680a581605e601ef8e8e0ee2b71996 # shrinks to (text, at) = ("- a\n  - a\n    * a\n  1. a\n  * a", 4)
+cc 147bde3f112377f9d6e5328ba65c77dc502cad67b7f1a4a6de4af9d2908deae0 # shrinks to (text, at) = (">1. a\n> 1. a\n>    a", 6)
+cc 02264cce1ef1c7f695a75a0fac0dfe092eacb19d4e8b03d6f05b3582970a747f # shrinks to (text, at) = (">\n> 1. a\n\t>1. a\n>    1) a\n> - a", 9)
+cc 65b136514c541cd3a35f192dad90c70f39fc7132c03bfed7c3100ccaf01e4013 # shrinks to (text, at) = ("- a\n  - [ ] \n    1. a\n  9. a", 4)
+cc ca80fce0d8e7dc4186e3e025dfe1ddf74352ab0c8c6fdb38b9e2f1db2c5ad0ca # shrinks to (text, at) = ("1. a\n   > - b\n   >   c\n   > - d\n1. a", 32)
+cc eb5c52818095fed812a9b75cb0efd134785e43f9d130025f41ab58c3f5672a78 # shrinks to (text, at) = ("1. a\n1. \n   - a", 5)
+cc ee6d52787f12618cf10828bc6e46856812566cc761f90250d600014eea7aaac2 # shrinks to (text, at) = ("- a\n- a\n- \n  - a", 8)
+cc 8681cef1e55f1eb11c58991b2c6d8e28223056a914603807841ce164e04d0ed9 # shrinks to (text, at) = ("- a\n  - a\n  a\n  1) ", 4)
+cc 64da97ba4610a30470680ec2ce5b9547c87ddc7bd07918c8b995e2bd661f6216 # shrinks to (text, at) = ("* a\n* \n  > q\n  >\n  > r\n- a", 7)
+cc 4ce3ca4ce49d91a1c766e897c13da41aa1cf7544f01860eaac68c8524ef03358 # shrinks to (text, at) = ("1. [a]: /u\n9. ", 11)
+cc 3942498b7aa7c8be4487003ac9a16df58d44ed415192a196d7319b8b9ce4ed86 # shrinks to (text, at) = ("- a\n  - [a]: /u\n  | a |\n  | - |\n  9. ", 4)
+cc b80352841030db0e0bedc3bddc98d9b1b41bdd07ebb8a002b9e39dfc76005707 # shrinks to (text, at) = ("- a\n  ```\n  x\n  ```\n  - a\n    * \n  a", 26)
+cc 62973b5300543aae3713ab58dea17817f409010292096e1b55f824400c63b5b9 # shrinks to (text, at) = ("> - a\n>   * \nz", 6)
+cc b4fe300cf3da4790ab03dc8f088c1b7e165b5c7de0e54eb0e7285803395ffbf9 # shrinks to (text, at) = ("- > q\n  >\n  > r\n- > q\n  >\n  > r\n- > q\n  >\n  > r", 16)
+cc f56fe3d5387ecd8c04d36bf02386d334cdee2051d42b6d3facb393ce16f35822 # shrinks to (text, at) = ("1. a\n1. \n       x", 5)
+cc 149380d80b86f6857535c0f8837993718c4d8a7776fa3314d67b3e5491fe423c # shrinks to (text, at) = ("- ```\n  x\n  ```\n- > q\n  >\n  > r\n  - [ ] \n\n  - a", 32)
+cc 2ace0cea801436549af7497e656b82181e7361f29a5d171005ede5cbcdc3e407 # shrinks to (text, at) = ("1. [ ] a\n| a |\n| - |\n1. \n   9. ", 21)

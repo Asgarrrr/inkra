@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 use std::rc::Rc;
 
-use inkra_markdown::{Conceal, changed, is_active};
+use inkra_markdown::{Conceals, changed};
 use inkra_text::{Bias, ByteOffset, Splice};
 
 use super::line::{LineLayout, Placed};
@@ -145,8 +145,8 @@ impl<'p> Carry<'p> {
     /// still span the edit, so each side reads its own parse.
     fn flipped(
         &self,
-        (old, before): (&[Conceal], &Range<ByteOffset>),
-        (new, after): (&[Conceal], &Range<ByteOffset>),
+        (old, before): (&Conceals, &Range<ByteOffset>),
+        (new, after): (&Conceals, &Range<ByteOffset>),
     ) -> Vec<ByteOffset> {
         let mut was = self
             .revealed(old, before, |marker| self.edit.map(marker, Bias::Left))
@@ -176,13 +176,12 @@ impl<'p> Carry<'p> {
     /// `selection` reveals. A selection touches few elements, so few reach the dirty lookup.
     fn revealed<'c>(
         &'c self,
-        conceals: &'c [Conceal],
+        conceals: &'c Conceals,
         selection: &'c Range<ByteOffset>,
         place: impl Fn(ByteOffset) -> ByteOffset + 'c,
     ) -> impl Iterator<Item = ByteOffset> + 'c {
         conceals
-            .iter()
-            .filter(|conceal| !is_active(conceal, selection))
+            .touched(selection)
             .map(move |conceal| place(conceal.marker.start))
             .filter(|&marker| {
                 let next = self.dirty.partition_point(|dirty| dirty.end < marker);

@@ -11,14 +11,16 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui::{App, Entity, Subscription};
+use inkra_markdown::ParsedText;
 use inkra_text::{Buffer, Diff, Version};
-use inkra_vault::{Claims, EntryId, Mtime, Stamp};
+use inkra_vault::{Claims, EntryId, Stamp};
 
 pub(super) use lifecycle::{Lifecycle, Location, PendingSave, Swap};
 use queue::Queue;
 pub(super) use writer::{Folder, Writer, write_through};
 
 use crate::buffer_events::Reloaded;
+use crate::editor::parses;
 
 pub(super) struct OpenNote {
     buffer: Entity<Buffer>,
@@ -85,10 +87,12 @@ impl OpenNote {
         (Arc::from(buffer.text()), buffer.version())
     }
 
-    /// `None` when the buffer moved since the snapshot: it is dirty and keeps its edits.
+    /// `None` when the buffer moved since the snapshot: it is dirty and keeps its edits. `parsed`
+    /// is the text the diff makes, kept for the version it lands at.
     pub(super) fn did_reload(
         &mut self,
         diff: &Arc<Diff>,
+        parsed: Option<ParsedText>,
         stamp: Stamp,
         cx: &mut App,
     ) -> Option<Adopt> {
@@ -104,6 +108,9 @@ impl OpenNote {
             return None;
         }
         self.saved_version = self.buffer.read(cx).version();
+        if let Some(parsed) = parsed {
+            parses::set(&self.buffer, parsed, cx);
+        }
         self.failures = 0;
         Some(Adopt(self.writer(), stamp))
     }
@@ -129,6 +136,7 @@ impl Adopt {
     }
 }
 
+/// Per entry: a folder's rename and an asset's read queue here too; only a note binds a buffer.
 #[derive(Default)]
 pub(super) struct NoteSession {
     queue: Queue,
@@ -236,18 +244,18 @@ impl Sessions {
         self.live.iter().map(|id| (*id, &self.all[id]))
     }
 
-    /// Each bound note against a swap: the live entry's and the replaced state's mtimes, and the
+    /// Each bound note against a swap: the live entry's and the replaced state's stamps, and the
     /// replaced state's path. Only the notes it changed.
     pub(super) fn swapped(
         &mut self,
-        mtimes: impl Fn(EntryId) -> (Option<Mtime>, Option<Mtime>),
+        stamps: impl Fn(EntryId) -> (Option<Stamp>, Option<Stamp>),
         last: impl Fn(EntryId) -> Option<PathBuf>,
     ) -> Vec<(EntryId, Swap)> {
         let Self { all, live } = self;
         live.iter()
             .filter_map(|&id| {
                 let life = &mut all.get_mut(&id)?.life;
-                let (now, before) = mtimes(id);
+                let (now, before) = stamps(id);
                 let swap = life.swapped(now, before, || last(id));
                 (swap != Swap::NONE).then_some((id, swap))
             })

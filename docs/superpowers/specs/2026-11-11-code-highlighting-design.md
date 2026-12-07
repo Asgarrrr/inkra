@@ -186,7 +186,7 @@ Command, on `spike/highlight-tree-sitter` (`04244054`), with
 `CARGO_TARGET_DIR=… cargo test --release -p inkra-markdown --test spike_incremental <test> -- --nocapture --test-threads=1`.
 The texts are the ones above.
 
-The path per edit: fold the splices into one hull, widen it to whole lines,
+The path per edit: fold the splices into one composed splice, widen it to whole lines,
 `Tree::edit`, reparse with the old tree, then paint a window. The window is
 the edited lines joined with `changed_ranges`. Captures run only over the
 window, with `QueryCursor::set_byte_range`. The new tokens replace the old
@@ -197,7 +197,7 @@ one splice per step and three splices every tenth step. Each step compares the
 path's tokens with a full pass. A cell counts mismatching steps at 20 and at
 500 lines.
 
-| Language | Hull, one step | Hull, chained | Zed-style exact edits | Hull vs exact | Mismatch on an error-free tree |
+| Language | Composed splice, one step | Composed splice, chained | Zed-style exact edits | Composed splice vs exact | Mismatch on an error-free tree |
 |---|---|---|---|---|---|
 | rust | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 | python | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
@@ -205,7 +205,7 @@ path's tokens with a full pass. A cell counts mismatching steps at 20 and at
 | bash | 0, 37 | 0, 37 | 0, 41 | 0, 4 | 0, 0 |
 
 Every Bash mismatch has an error in the full pass's tree. Zed's exact
-per-splice edits diverge there too, so the hull does not cause it.
+per-splice edits diverge there too, so the composed splice does not cause it.
 tree-sitter-bash's incremental reparse of broken text can differ from a fresh
 parse. Repairs, below, show that the path converges again.
 
@@ -243,7 +243,7 @@ equalled a full pass, and both row methods gave the same `InputEdit`.
 
 Two variants of the path ran:
 
-- **scan** is round 2's path. It counts newlines before and after the hull for
+- **scan** is round 2's path. It counts newlines before and after the composed splice for
   the rows, rebuilds the token vector, and recounts the block's newlines.
 - **tree** is D4's path. It reads the rows from the old tree's top-level
   nodes, splices the token vector in place, and reads the counts from the
@@ -474,7 +474,7 @@ The grammars compile in parallel, so the slowest grammar bounds their share.
    into `inkra-index` and its benches, against "one role per crate". `inkra-app`
    would put a `Window`-free algorithm where its tests need gpui, against "a
    test that needs no `Window` stays out of `app`". The build adds the crate
-   to `CLAUDE.md` (Architecture), to `allowed_edges` (`scripts/check.sh:21`),
+   to `CLAUDE.md` (Architecture), to `allowed_edges` in `scripts/check.sh`,
    and to `examine_globs` and `test_package` in `.cargo/mutants.toml`.
 
 2. **The output type is a sorted vector of `(Range<ByteOffset>, TokenClass)`
@@ -535,8 +535,8 @@ The grammars compile in parallel, so the slowest grammar bounds their share.
    typed, deleted or moved, or a changed info word, gives the block a first
    pass. Every splice inside the content updates the entry incrementally.
 
-   The incremental path folds the block's splices into one hull. It widens
-   the hull to whole lines and reads the rows from the old tree's top-level
+   The incremental path folds the block's splices into one composed splice. It widens
+   the composed splice to whole lines and reads the rows from the old tree's top-level
    nodes, not from newline counts. It calls `Tree::edit`, reparses with the
    old tree, and paints only the edited lines plus `changed_ranges`. The new
    tokens replace the old ones in place; the tail shifts by the edit's
@@ -590,8 +590,8 @@ The grammars compile in parallel, so the slowest grammar bounds their share.
    Undo and redo reach `splice` like any edit, so the log records them as
    forward splices. The mark is not a `Version`: `Version` has no order, and
    undo returns an older one. A multi-range edit logs one splice per range;
-   the path folds them into one hull per block. The spike measured the
-   folded hull equal to a full pass (The incremental path). `inkra-editor`
+   the path folds them into one composed splice per block. The spike measured the
+   composed splice equal to a full pass (The incremental path). `inkra-editor`
    gains nothing. The ring costs 6 KiB per buffer.
 
    Comparing the old and new text by common prefix and suffix needs no new
@@ -927,10 +927,10 @@ Each slice is vertical: crate, type, cache, theme, test, scene.
 - **Eleven classes, not a theme of free capture names.** Zed's syntax theme
   keys colours by any capture name. A note app needs a short, fixed token
   list that a vault theme can set in full.
-- **One hull edit per block, not one `InputEdit` per buffer edit.** Zed's
+- **One composed splice per block, not one `InputEdit` per buffer edit.** Zed's
   `SyntaxSnapshot::interpolate` takes exact edits from
   `anchored_edits_since`, with bytes and points (`syntax_map.rs:422-424`).
-  Inkra folds a block's splices into one hull, widened to whole lines, with
+  Inkra folds a block's splices into one composed splice, widened to whole lines, with
   rows from the old tree's nodes. The spike measured it equal to Zed-style
   exact edits on every error-free tree.
 - **Rows from the tree, not from newline counts.** Counting newlines reads

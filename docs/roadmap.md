@@ -17,11 +17,12 @@ uncertainty, for reasons given below.
 | ~~Horizontal scroll and reveal~~ | **Closed 2026-09-23, by removal.** Soft wrap leaves no right edge to lose the caret past. | — | — |
 | ~~Soft wrap~~ | **Shipped 2026-09-23.** Its trigger was the one above: a pasted URL. | — | — |
 | ~~One shape per keystroke~~ | **Shipped 2026-09-28.** A frame reuses the layout its inputs already produced, a reload included; see Measurements below. | — | — |
-| Virtualization | After incremental layout ships, a profile on a real note shows a full rebuild above 16 ms on a common gesture: open, theme switch, resize below the column cap, typing a fence. A keystroke and a caret move rebuild only their dirty lines (`superpowers/specs/2026-11-15-incremental-draw-runs-design.md`, "Alternative considered"). The synthetic 500 KB open already measures 28–157 ms, so the trigger turns on real notes and real gestures. | 2–3 d | — |
-| Incremental parse | After incremental layout, `parse` is the keystroke's floor: 1.4–2 ms at 500 KB, the whole note on every edit. A profile on a real note shows it costing a frame (`superpowers/specs/2026-11-15-incremental-draw-runs-design.md`, open question 4). | unsized | — |
+| Virtualization | After incremental layout ships, a profile on a real note shows a full rebuild above 16 ms on a common gesture: open, tab switch, theme switch, resize below the column cap, a structure edit. A keystroke and a caret move rebuild only their dirty lines (`superpowers/specs/2026-11-15-incremental-draw-runs-design.md`, D11 and "Alternative considered"). **Met 2026-12-05 on real notes**: a bind, which an open and a tab switch make, shapes every line cold, 1.9–4.2 ms per KB on the repo's specs, 126 ms at 50 KB. The 28–157 ms quoted here before were gpui line-cache hits. Spike S-A, rows from per-char width tables with a width pass inside the opening frame, was killed. Spike S-A2, a first frame that shapes one screen with exact rows after, decides the shape (design audit 2026-12-05). | 6–9 d | spike S-A2 |
+| gpui's pin moves past `0c0ff0988182` (upstream, 2026-12-02), which reuses one `CTFont` per font and size in the macOS layer | The owner decides, once a trial bump on its own branch shows what moved on screen. What the fix removes: `superpowers/specs/2026-11-15-incremental-draw-runs-design.md`, "Alternative considered", the bind | unsized | — |
+| Incremental parse | After incremental layout, `parse` is the keystroke's floor: 1.4–5.1 ms at 500 KB by markup density, the whole note on every edit. A profile on a real note shows it costing a frame (`superpowers/specs/2026-11-15-incremental-draw-runs-design.md`, open question 4, 1.4–2 ms on its notes; `superpowers/specs/2026-11-19-list-editing-design.md`, History, `markdown_parse/500000` 5.13 ms). | unsized | — |
 | Multi-cursor | No trigger identified yet. | 4–6 d | — |
 | ~~Reveal in prepaint~~ | **Shipped 2026-09-29 (tabs S0)**: a waiting scroll resolves in `TextElement::prepaint`, the element shifts its own paint by the offset it wrote; the flash and the deferred notify are gone (`superpowers/specs/2026-09-29-tabs-design.md`, As built (S0)). | — | — |
-| `TextElement` owns its vertical scroll: an anchor (`TopLine`, as Zed's `ScrollAnchor` in its `ScrollManager`) becomes the source of truth instead of the `div`'s pixel offset, which removes `text_top`, the prepaint shift and the only-child invariant (`superpowers/specs/2026-09-29-tabs-design.md`, As built (S0)) | A resize shifting the text under the viewport is reported, or virtualization needs the visible rows before layout | 1–2 d | — |
+| ~~`TextElement` owns its vertical scroll~~ | **Shipped 2026-12-06 (first-frame F1)**: the live top, one buffer anchor as Zed's `ScrollAnchor`, is the scroll's truth; the element is viewport-tall and resolves wheel deltas and requests in prepaint. `text_top`, the prepaint shift, the measure closure and the only-child invariant are gone (`superpowers/specs/2026-12-05-first-frame-design.md`, As built (F1)). | — | — |
 | Clipboard and undo in `NameField` (`cmd-c`, `cmd-x`, `cmd-v`, `cmd-z`, `cmd-shift-z`). Since `TextInput` (`superpowers/specs/2026-09-29-text-input-design.md`), a move of their bindings from `EditorView` to `TextInput` and of their handlers to `text_input/actions.rs` | Someone reaches for them in a name field | 0.5 d | — |
 
 ### Soft wrap and horizontal scroll
@@ -121,6 +122,15 @@ eviction, and reporting a failed open — is recorded
 with a trigger each in the Deferred table of
 `superpowers/specs/2026-09-20-inkra-vault-design.md`.
 
+One item stays out of that table, because its trigger is another spec. A save
+inside a folder whose `Fs::rename` runs fails with `NotFound` and keeps its
+text (`superpowers/specs/2026-11-02-quit-and-failures-design.md`, Q7, edge
+cases left). Closing it takes a rename exclusive with every own `Fs` call on a
+vault path, with those calls shared among themselves: a read-write lock whose
+read side every save takes. **Trigger:** building the tree organizer
+(`superpowers/specs/2026-11-11-tree-organizer-design.md`), whose folder moves
+make the window routine.
+
 The unnamed launch buffer has left that table. It is closed, by removal rather
 than by saving: a launch with no note builds no editor at all, and `AppShell`
 renders an empty state, so there is no untracked buffer left to lose. See
@@ -159,12 +169,17 @@ Deferred table of its own.
 | Item | Trigger | Estimate |
 |---|---|---|
 | ~~Measure slice~~ | **Done 2026-09-24.** Figures under Editor, Measurements. | — |
-| Checkboxes, a bar for quotes, code-block background with hidden fences | **Asked 2026-09-30.** Specced in `superpowers/specs/2026-09-30-markdown-blocks-design.md`: a gutter, not only a quad per row. S1 (quote gutters and bars) merged (#56). Code blocks respecced and built 2026-11-07 in `superpowers/specs/2026-11-07-code-blocks-design.md` (C1–C3); S3 tasks remains. | 4–5 d |
+| ~~Checkboxes, a bar for quotes, code-block background with hidden fences~~ | **Shipped 2026-11-21.** Specced in `superpowers/specs/2026-09-30-markdown-blocks-design.md`: a gutter, not only a quad per row. S1 (quote gutters and bars) merged (#56). Code blocks respecced and built 2026-11-07 in `superpowers/specs/2026-11-07-code-blocks-design.md` (C1–C3). Its S3, tasks, was respecced as task boxes and built 2026-11-16 to 2026-11-21 (T1–T6d, `5bf792f1` to `49d1f49d`) in `superpowers/specs/2026-11-16-task-boxes-design.md`. | — |
 | ~~Clickable links~~ | **Shipped 2026-09-24**, with `inkra-index` and the backlinks panel. ⌘-click and ⌘↵ follow a link. See `superpowers/specs/2026-09-24-links-and-backlinks-design.md`, whose Deferred table holds what links left out. | — |
 | Inline images | Images need an element beside text. | — |
-| Code blocks: horizontal scroll per block, a wrap setting | The stated target after C1–C3. Its own spec. | — |
-| Code blocks: highlighting | The next step asked for; tree-sitter or syntect is that spec's choice. | — |
+| ~~Code blocks: horizontal scroll per block, a wrap setting~~ | **Shipped 2026-11-07** (`98b4acfd`): a long code line scrolls sideways, and the `code_block_wrap` setting wraps it instead. See `superpowers/specs/2026-11-07-code-block-scroll-design.md`. | — |
+| ~~Code blocks: highlighting~~ | **Shipped 2026-11-16**, S1a to S4: our own lexers in `inkra-highlight`, neither tree-sitter nor syntect. See `superpowers/specs/2026-11-14-code-highlighting-design.md`, whose Deferred table holds what highlighting left out. | — |
+| Highlighting: one literal dispatch shared by the TypeScript lexer and its generic-list walk | The owner lifts the TypeScript lexer's freeze (code highlighting spec, D15). It closes the three forms a walk without the lexer's state gets wrong: a regex (look-behind), a template nested in `${…}`, a pairing started inside `${…}`. Rust has it since HL-B2; code highlighting spec, S4 deviation 16. | — |
+| Highlighting: segments of about 4 KiB inside a block, each with a stored end state; closers that recover; one state per language. The code highlighting spec's Deferred row "A partial relex from the edited line" is this item | Spike S-B passes: at least 95 % of replayed typed keystrokes on Rust and JavaScript converge within one segment, with recovering closers if needed, and an insertion at a segment's first byte reaches a chunk (design audit 2026-12-05, R-HL). **Met 2026-12-05**: 97.9 % on Rust and 96.1 % on JavaScript with recovering closers; a typed opener still relexes to the block end. **Specced, not built** (decision of 2026-12-05, the owner's to reverse): no felt keystroke gets faster. **G1 built 2026-12-05**: Rust closers recover (spec D7); the JavaScript row waits on D15's freeze. Reopens when a block over 64 KiB in a used vault shows a typed byte's uncoloured frame, or blocks over 256 KiB are wanted in colour. See `superpowers/specs/2026-12-05-highlight-segments-design.md` | 6–8 d, then 2 d for the per-language states |
+| ~~Highlighting: colour apart from glyph shape~~ | **Shipped 2026-12-05** (design audit, lane S-C): a line shapes in one colour, and its colours are painted over the carried shape (`superpowers/specs/2026-11-15-incremental-draw-runs-design.md`, D13). It was the decoration layer spec's Deferred row "repaint without reshape". | — |
 | Code blocks: copy button on hover, editing comforts (Tab, closing fence, Enter keeps indent) | Asked 2026-11-07; the button needs a per-block hover state. | — |
+| List editing: a split inside indented code keeps the code's indent on the new line | The owner asks for it, or the J2 judge of `⇥` lands. Today the written prefix's width decides the tail's kind (`superpowers/specs/2026-11-19-list-editing-design.md`, Known limits). | — |
+| List editing: the parse tells fenced code from indented code, so the judge sees a fence a split opens before indented code | The owner asks for it, or the J2 judge of `⇥` lands. Same spec, Known limits. | — |
 
 Known limits, accepted:
 
@@ -218,6 +233,11 @@ here, so the two cannot drift.
   the rows past them show their name only. Fix with a virtual list that reads
   the sources of the rows it draws. **Trigger:** a note with more than 1,000
   backlinks.
+- The launch runs every due feature activation in one foreground turn, so a
+  present cannot slip in between two
+  (`superpowers/specs/2026-11-12-feature-registry-design.md`, D6). The turn
+  counts in the launch line's `longest turn`. Fix: one due activation per
+  foreground turn. **Trigger:** the feature count grows.
 
 ### File kinds
 
@@ -329,10 +349,42 @@ shipped on 2026-11-07.
 | Cold-cache figures | Each spec gate that names a warm page cache. `launch-figure.sh --cold` needs root for `purge`, so the user takes them. After a reboot the first `⌘⇧F` reads from a cold page cache; measure it there before calling the gate met | The user runs `--cold`, 5 runs at 50,000 notes, and adds the lines to `benchmarks.md` |
 | Stream `⌘⇧F` answers | The slice-0 gate fails: `⌘⇧F` over its reads more than 50 ms past the resident figure. Slice 2d measured 14.31 ms against 57.72 ms, warm | Land hits as reads finish; needs both picker specs amended |
 
+## Dropped by the design audit of 2026-12-05
+
+Each item gives the reason that killed it. Do not propose one again unchanged.
+
+- An own block parser that takes its inlines from `pulldown-cmark`: the
+  library has no inline-only entry, so a leaf parsed alone is block-parsed
+  again, and `## 1. Intro` opens a list.
+- An editing dialect (no lazy lines, no setext, no indented code) with a line
+  parser and no judge: the app's own paste writes lazy lines, and
+  `1. a\nwrapped\n2. b` collapses the list.
+- Lezer-style block reuse by the list judge's window rule: the window compares
+  the judge's fields between two full parses, and a definition changes uses
+  above the edit.
+- Reparsing a block range and splicing it in; a background parse behind a
+  stale display: `pulldown-cmark` cannot resume inside a container, and `↩`,
+  `⇥` and `⇧⇥` drop the key on a stale parse.
+- A refusal-count snapshot in place of P0b's predicates: equal counts accept
+  one refusal traded for another. One beside them is still a candidate.
+- Prefix geometry that ignores the selection: a revealed marker wider than its
+  slot is clipped at the pane edge, and a raw `- [ ] ` in a quote paints over
+  the bar.
+- Inline reveal as paint only: no gesture reaches a link target, and a search
+  hit inside a hidden target collapses to a caret.
+- Tokens first, then a second stage per line, in the lexers: Bash and
+  JavaScript cannot tokenise without the second stage's mode.
+- A byte-budget layout cache across tab switches: it never fits a 4 MB note,
+  and visible-only shaping makes it redundant.
+- A gpui-free display crate now: the model depends on the wrap width and the
+  view, so it stays a module until a canvas view needs it.
+
 ## Ordering
 
-No constraint is left. Soft wrap before virtualization was the last one, and
-soft wrap shipped.
+Two constraints hold, from the design audit of 2026-12-05. Spike S-A2 gates
+virtualization (Editor). Spike S-B gates highlighting segments, and segments
+come before per-language states (Markdown). Soft wrap before virtualization
+was an earlier one, and soft wrap shipped.
 
 Everything else is free. Spending three weeks on this list before the vault,
 links and search exist is a choice about what the application is, not a

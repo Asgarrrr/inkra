@@ -151,25 +151,42 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn injected_save_failure(&mut self, path: &Path) -> Result<()> {
-        injected(&mut self.failing_saves, path)
+    /// Before the conflict check, so it never preserves; reported at `temp`, as a failed temp write.
+    pub(super) fn injected_save_failure(&mut self, path: &Path, temp: &Path) -> Result<()> {
+        injected(&mut self.failing_saves, path, temp)
+    }
+
+    /// A save's temp, as `RealFs::replace` fails to create it in a read-only folder.
+    pub(super) fn refused_write(&self, path: &Path, temp: &Path) -> Result<()> {
+        if self.unwritable.contains(path) {
+            return Err(io(temp, ErrorKind::PermissionDenied));
+        }
+        Ok(())
     }
 
     pub(super) fn injected_replace_failure(&mut self, path: &Path) -> Result<()> {
-        injected(&mut self.failing_replaces, path)
+        injected(&mut self.failing_replaces, path, path)
     }
 
     pub(super) fn injected_remove_failure(&mut self, path: &Path) -> Result<()> {
-        injected(&mut self.failing_removes, path)
+        injected(&mut self.failing_removes, path, path)
     }
 
-    pub(super) fn injected_failure_after_preserve(&mut self, path: &Path) -> Result<()> {
-        injected(&mut self.failing_after_preserve, path)
+    pub(super) fn injected_failure_after_preserve(
+        &mut self,
+        path: &Path,
+        temp: &Path,
+    ) -> Result<()> {
+        injected(&mut self.failing_after_preserve, path, temp)
     }
 }
 
-/// Spends one of `path`'s failures; the last one removes its entry.
-fn injected(failing: &mut BTreeMap<PathBuf, (u32, ErrorKind)>, path: &Path) -> Result<()> {
+/// Spends one of `path`'s failures, reported at `at`; the last one removes its entry.
+fn injected(
+    failing: &mut BTreeMap<PathBuf, (u32, ErrorKind)>,
+    path: &Path,
+    at: &Path,
+) -> Result<()> {
     let Some((left @ 1.., kind)) = failing.get_mut(path) else {
         return Ok(());
     };
@@ -178,7 +195,7 @@ fn injected(failing: &mut BTreeMap<PathBuf, (u32, ErrorKind)>, path: &Path) -> R
     if *left == 0 {
         failing.remove(path);
     }
-    Err(io(path, kind))
+    Err(io(at, kind))
 }
 
 /// Holds one parked `MemFs` operation. Releasing or dropping it lets that

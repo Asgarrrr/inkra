@@ -2,27 +2,38 @@
 
 use std::time::Duration;
 
-use gpui::{Action, KeyBinding};
+use gpui::KeyBinding;
 
 use crate::decorations::LayerDecl;
-use crate::pane::{PaneButton, PaneDecl};
+use crate::pane::PaneDecl;
 use crate::shell::Activation;
 use crate::{backlinks, highlighting, quick_open, vault_search};
 
+mod catalog;
+mod command;
 #[cfg(test)]
 pub(crate) mod fakes;
 mod registry;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use registry::{FeatureHandle, Registry, Slot};
+pub(crate) use catalog::Catalog;
+pub(crate) use command::CommandDecl;
+pub(crate) use registry::{Begun, FeatureHandle, FeatureIx, Registry, Switched};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FeatureId(&'static str);
 
 impl FeatureId {
-    /// `name` matches `[a-z_]+`: it is also the feature's key context.
+    /// `name` is also the feature's key context, so a `const` outside `[a-z_]+` fails the build.
     pub(crate) const fn new(name: &'static str) -> Self {
+        let mut bytes = name.as_bytes();
+        let mut form = !bytes.is_empty();
+        while let [byte, rest @ ..] = bytes {
+            form &= byte.is_ascii_lowercase() || *byte == b'_';
+            bytes = rest;
+        }
+        assert!(form, "a feature id matches [a-z_]+");
         Self(name)
     }
 
@@ -39,56 +50,32 @@ pub(crate) struct Manifest {
     pub(crate) commands: &'static [CommandDecl],
     /// Docked like the core panes; the feature registers each one's view when it activates.
     pub(crate) panes: &'static [&'static PaneDecl],
-    /// Buttons added to other panes' headers; each runs one of this manifest's commands.
-    pub(crate) buttons: &'static [PaneButton],
     /// Drawn over every note in this order, after every earlier feature's (decoration layer spec, D10).
     pub(crate) layers: &'static [LayerDecl],
     pub(crate) activate: fn(&mut Activation),
 }
 
-/// A feature's activation, call or listener past this logs a line (registry spec, D11).
+/// A feature's activation, call or listener past this logs a line that states it (registry spec, D11).
+pub(crate) const BUDGET: Duration = Duration::from_millis(2);
+
 pub(crate) fn over_budget(took: Duration) -> bool {
-    took > Duration::from_millis(2)
+    took > BUDGET
 }
 
-pub(crate) struct CommandDecl {
-    keys: &'static [&'static str],
-    pub(crate) action: fn() -> Box<dyn Action>,
-    bind: fn(&'static str, Option<&str>) -> KeyBinding,
-}
-
-impl CommandDecl {
-    /// `A` is a unit action: `on_boxed_action` hands the listener the registered clone, not the dispatched one.
-    pub(crate) const fn new<A: Action + Default>(keys: &'static [&'static str]) -> Self {
-        Self {
-            keys,
-            action: crate::pane::boxed::<A>,
-            bind: bind::<A>,
-        }
-    }
-}
-
-// The pinned gpui's `KeyBinding::new` takes `&'static str` keystrokes.
-fn bind<A: Action + Default>(keys: &'static str, context: Option<&str>) -> KeyBinding {
-    KeyBinding::new(keys, A::default(), context)
-}
-
-pub(crate) static BUILTIN: &[&Manifest] = &[
+pub(crate) static BUILTIN: Catalog = Catalog::new(&[
     &quick_open::MANIFEST,
     &vault_search::MANIFEST,
     &backlinks::MANIFEST,
     &highlighting::MANIFEST,
-];
+]);
 
 /// Each feature's keys, live only while the shell's key context names the feature.
-pub(crate) fn bindings(catalog: &[&Manifest]) -> Vec<KeyBinding> {
+pub(crate) fn bindings(manifests: &[&Manifest]) -> Vec<KeyBinding> {
     let mut bindings = Vec::new();
-    for manifest in catalog {
+    for manifest in manifests {
         let context = format!("AppShell && {}", manifest.id.name());
         for decl in manifest.commands {
-            for &keys in decl.keys {
-                bindings.push((decl.bind)(keys, Some(&context)));
-            }
+            bindings.extend(decl.bindings(&context));
         }
     }
     bindings

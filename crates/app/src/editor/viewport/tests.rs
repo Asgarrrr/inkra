@@ -3,10 +3,10 @@ use proptest::prelude::*;
 use super::*;
 
 const LINE: f32 = 28.;
-const VIEWPORT: Range<f32> = 0. ..280.;
+const VIEWPORT: f32 = 280.;
 
-fn viewport() -> Range<Pixels> {
-    px(VIEWPORT.start)..px(VIEWPORT.end)
+fn height() -> Pixels {
+    px(VIEWPORT)
 }
 
 fn line(n: f32) -> Range<Pixels> {
@@ -24,66 +24,115 @@ fn top(offset: usize) -> ScrollTo {
     ScrollTo::Top(top_line(offset))
 }
 
-#[test]
-fn a_reveal_before_the_first_paint_waits_for_it() {
-    let mut viewport = Viewport::default();
-
-    assert!(!viewport.reveal(None, ByteOffset::new(0), Reveal::Center));
-
-    assert_eq!(
-        viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Center))
-    );
-    assert_eq!(viewport.handle().offset().y, px(0.));
+fn scroll(by: f32, reveal: Option<Reveal>) -> Pending {
+    Pending::Scroll { by: px(by), reveal }
 }
 
 #[test]
 fn a_reveal_replaces_a_waiting_top_line() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
 
     viewport.request(top(5));
     viewport.request(ScrollTo::Cursor(Reveal::Minimal));
 
     assert_eq!(
         viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Minimal))
+        Some(scroll(0., Some(Reveal::Minimal)))
     );
 }
 
 #[test]
 fn a_top_line_never_replaces_a_waiting_reveal() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
 
     viewport.request(ScrollTo::Cursor(Reveal::Center));
     viewport.request(top(5));
 
     assert_eq!(
         viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Center))
+        Some(scroll(0., Some(Reveal::Center)))
     );
 }
 
 #[test]
+fn a_wheel_behind_a_waiting_top_line_is_dropped() {
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
+
+    viewport.request(top(5));
+    viewport.request(ScrollTo::By(px(280.)));
+
+    assert_eq!(viewport.take_pending(), Some(Pending::Top(top_line(5))));
+}
+
+#[test]
+fn two_wheels_before_a_frame_add_up() {
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
+
+    viewport.request(ScrollTo::By(px(30.)));
+    viewport.request(ScrollTo::By(px(-12.)));
+
+    assert_eq!(viewport.take_pending(), Some(scroll(18., None)));
+}
+
+#[test]
+fn a_top_line_replaces_a_waiting_wheel() {
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
+
+    viewport.request(ScrollTo::By(px(30.)));
+    viewport.request(top(5));
+
+    assert_eq!(viewport.take_pending(), Some(Pending::Top(top_line(5))));
+}
+
+#[test]
+fn a_wheel_and_a_reveal_compose_in_either_order() {
+    for wheel_first in [true, false] {
+        let mut buffer = Buffer::new("line\n".repeat(20));
+        let mut viewport = Viewport::new(&mut buffer);
+        let (wheel, reveal) = (ScrollTo::By(px(30.)), ScrollTo::Cursor(Reveal::Minimal));
+        let (first, second) = if wheel_first {
+            (wheel, reveal)
+        } else {
+            (reveal, wheel)
+        };
+
+        viewport.request(first);
+        viewport.request(second);
+
+        assert_eq!(
+            viewport.take_pending(),
+            Some(scroll(30., Some(Reveal::Minimal))),
+            "wheel first: {wheel_first}"
+        );
+    }
+}
+
+#[test]
 fn a_capture_reads_a_waiting_top_line() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(top(50));
 
-    assert_eq!(viewport.capture(None, ByteOffset::new(7)), top_line(50));
+    assert_eq!(
+        viewport.capture(&buffer, ByteOffset::new(7), None),
+        top_line(50)
+    );
 }
 
 #[test]
 fn a_capture_behind_a_waiting_reveal_puts_the_caret_on_top() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(ScrollTo::Cursor(Reveal::Center));
 
-    assert_eq!(viewport.capture(None, ByteOffset::new(7)), top_line(7));
-}
-
-#[test]
-fn an_unscrolled_capture_is_the_note_top() {
     assert_eq!(
-        Viewport::default().capture(None, ByteOffset::new(7)),
-        TopLine::default()
+        viewport.capture(&buffer, ByteOffset::new(7), None),
+        top_line(7)
     );
 }
 
@@ -99,45 +148,27 @@ fn ten_bytes_at_the_start() -> Diff {
 
 #[test]
 fn a_reload_maps_a_waiting_top_line_through_the_diff() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(top(50));
 
-    viewport.reloaded(&ten_bytes_at_the_start(), None);
+    viewport.reloaded(&ten_bytes_at_the_start());
 
-    assert_eq!(viewport.take_pending(), Some(top(60)));
+    assert_eq!(viewport.take_pending(), Some(Pending::Top(top_line(60))));
 }
 
 #[test]
 fn a_reload_keeps_a_waiting_reveal() {
-    let mut viewport = Viewport::default();
+    let mut buffer = Buffer::new("line\n".repeat(20));
+    let mut viewport = Viewport::new(&mut buffer);
     viewport.request(ScrollTo::Cursor(Reveal::Center));
 
-    viewport.reloaded(&ten_bytes_at_the_start(), None);
+    viewport.reloaded(&ten_bytes_at_the_start());
 
     assert_eq!(
         viewport.take_pending(),
-        Some(ScrollTo::Cursor(Reveal::Center))
+        Some(scroll(0., Some(Reveal::Center)))
     );
-}
-
-/// Its fresh top line was read from a layout of the text before the first reload.
-#[test]
-fn a_second_reload_drops_its_top_line_for_the_waiting_one() {
-    let mut viewport = Viewport::default();
-    viewport.request(top(50));
-
-    viewport.follow(&ten_bytes_at_the_start(), Some(top_line(20)));
-
-    assert_eq!(viewport.take_pending(), Some(top(60)));
-}
-
-#[test]
-fn a_first_reload_maps_its_own_top_line() {
-    let mut viewport = Viewport::default();
-
-    viewport.follow(&ten_bytes_at_the_start(), Some(top_line(50)));
-
-    assert_eq!(viewport.take_pending(), Some(top(60)));
 }
 
 /// A top line on "one", nine pixels into its row, parked before `old` becomes `new`.
@@ -183,74 +214,61 @@ fn a_parked_top_line_forgets_its_anchor() {
 
 #[test]
 fn a_visible_line_does_not_scroll() {
-    assert_eq!(minimal(line(5.), viewport(), px(0.), px(LINE)), None);
+    assert_eq!(minimal(line(5.), px(0.), height(), px(LINE)), px(0.));
 }
 
 #[test]
 fn a_line_above_the_viewport_comes_down_to_the_margin() {
-    let offset = px(-20. * LINE);
-    let revealed = minimal(line(10.), viewport(), offset, px(LINE)).unwrap();
-    assert_eq!(revealed, px(-(10. - 3.) * LINE));
+    let revealed = minimal(line(10.), px(20. * LINE), height(), px(LINE));
+    assert_eq!(revealed, px((10. - 3.) * LINE));
 }
 
 #[test]
 fn a_line_below_the_viewport_comes_up_to_the_margin() {
-    let revealed = minimal(line(20.), viewport(), px(0.), px(LINE)).unwrap();
-    assert_eq!(revealed, px(VIEWPORT.end - 3. * LINE - 21. * LINE));
+    let revealed = minimal(line(20.), px(0.), height(), px(LINE));
+    assert_eq!(revealed, px(21. * LINE + 3. * LINE - VIEWPORT));
 }
 
 #[test]
 fn a_short_viewport_clamps_the_margin_instead_of_honouring_it() {
-    let short = px(0.)..px(4. * LINE);
-    let revealed = minimal(line(20.), short.clone(), px(0.), px(LINE)).unwrap();
+    let short = px(4. * LINE);
+    let revealed = minimal(line(20.), px(0.), short, px(LINE));
 
     // (4 - 1) / 2 = 1.5 lines of margin, not the 3 asked for.
-    assert_eq!(revealed, px(4. * LINE - 1.5 * LINE - 21. * LINE));
-    let top = px(20. * LINE) + revealed;
-    assert!(top >= short.start && top + px(LINE) <= short.end);
+    assert_eq!(revealed, px(21. * LINE + 1.5 * LINE - 4. * LINE));
+    let row = px(20. * LINE) - revealed;
+    assert!(row >= px(0.) && row + px(LINE) <= short);
 }
 
 #[test]
 fn a_viewport_shorter_than_a_line_settles_instead_of_oscillating() {
-    let cramped = px(0.)..px(10.);
-    let first = minimal(line(20.), cramped.clone(), px(0.), px(LINE)).unwrap();
-    assert_eq!(minimal(line(20.), cramped, first, px(LINE)), None);
+    let cramped = px(10.);
+    let first = minimal(line(20.), px(0.), cramped, px(LINE));
+    assert_eq!(minimal(line(20.), first, cramped, px(LINE)), first);
 }
 
 #[test]
-fn a_viewport_exactly_one_line_tall_has_one_valid_offset() {
-    let exact = px(0.)..px(LINE);
-    let revealed = minimal(line(20.), exact.clone(), px(0.), px(LINE)).unwrap();
-    assert_eq!(revealed, px(-20. * LINE));
-    assert_eq!(minimal(line(20.), exact, revealed, px(LINE)), None);
+fn a_viewport_exactly_one_line_tall_has_one_valid_top() {
+    let exact = px(LINE);
+    let revealed = minimal(line(20.), px(0.), exact, px(LINE));
+    assert_eq!(revealed, px(20. * LINE));
+    assert_eq!(minimal(line(20.), revealed, exact, px(LINE)), revealed);
 }
 
-#[test]
-fn revealing_near_the_start_stops_at_the_top() {
-    let revealed = minimal(line(1.), viewport(), px(-10. * LINE), px(LINE)).unwrap();
-    assert_eq!(revealed, px(0.));
-}
-
-/// The two cases proptest shrank to before the strategy changed; the second lands an ulp apart.
+/// The two cases proptest shrank to before the strategy changed; the second landed an ulp apart.
 #[test]
 fn revealing_settles_on_the_two_recorded_cases() {
-    for (line_top, line_height, viewport_top, viewport_height) in [
-        (6806.963, 101.4898, 0., 0.),
-        (6479.671, 72.42129, 809.26965, 417.5722),
-    ] {
+    for (line_top, line_height, viewport_height) in
+        [(6806.963, 101.4898, 0.), (6479.671, 72.42129, 417.5722)]
+    {
         let line = px(line_top)..px(line_top + line_height);
-        let viewport = px(viewport_top)..px(viewport_top + viewport_height);
-        let margin = px(line_height);
+        let (height, margin) = (px(viewport_height), px(line_height));
 
-        let revealed = minimal(line.clone(), viewport.clone(), px(0.), margin).unwrap();
+        let revealed = minimal(line.clone(), px(0.), height, margin);
 
-        assert!(
-            revealed <= px(0.),
-            "scrolled above the document start: {revealed:?}"
-        );
         assert_eq!(
-            minimal(line, viewport, revealed, margin),
-            None,
+            minimal(line, revealed, height, margin),
+            revealed,
             "did not settle"
         );
     }
@@ -258,23 +276,17 @@ fn revealing_settles_on_the_two_recorded_cases() {
 
 proptest! {
     #[test]
-    fn revealing_settles_and_never_scrolls_past_the_start(
+    fn revealing_settles(
         line_top in 0f32..10_000.,
         row_height in 1f32..200.,
         margin_line_height in 1f32..200.,
-        viewport_top in 0f32..2_000.,
         viewport_height in 0f32..2_000.,
-        offset in -10_000f32..=0.,
+        y in -16f32..10_000.,
     ) {
         let line = px(line_top)..px(line_top + row_height);
-        let viewport = px(viewport_top)..px(viewport_top + viewport_height);
+        let (height, margin) = (px(viewport_height), px(margin_line_height));
 
-        let margin = px(margin_line_height);
-        let revealed = minimal(line.clone(), viewport.clone(), px(offset), margin);
-        let Some(revealed) = revealed else {
-            return Ok(());
-        };
-        prop_assert!(revealed <= px(0.), "scrolled above the document start: {revealed:?}");
-        prop_assert_eq!(minimal(line, viewport, revealed, margin), None, "did not settle");
+        let revealed = minimal(line.clone(), px(y), height, margin);
+        prop_assert_eq!(minimal(line, revealed, height, margin), revealed, "did not settle");
     }
 }

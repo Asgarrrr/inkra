@@ -36,7 +36,9 @@ paths:
   left button held: a release outside the window reaches no listener. Never put
   a drag handler on the row: a tab's press would bubble to it.
 - With no vault, no dock is drawn; the note column starts at x 0.
-- `AppShell.layout` changes only through `change_layout`: it lands focus when Files stops being visible and cancels an open name field.
+- `AppShell.layout` has two writers: `change_layout` and the restore landing (splits S6). `change_layout` lands focus when Files stops being visible and cancels an open name field.
+  The landing removes centre groups that hold nothing and switches the active centre group.
+  It skips `change_layout` on purpose, because its visibility diff is always empty. The plan drops every centre view tab, a removed group holds nothing, and switching centre groups hides no view.
 - A drop on a dock icon moves the view to that icon's index; a drop on a dock column or a drop strip appends (`AppShell::append`). Both land in `move_tab_to`, which goes through `change_layout` across groups and `move_tab` within one.
 - `Tabs` holds no place for the active tab (H8): `showing()` is the file it
   draws (`Bound`'s note or an `Image`, `None` while `Trashing`; `bound_note()`

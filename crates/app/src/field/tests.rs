@@ -58,6 +58,15 @@ fn backspace_deletes_in_the_field(cx: &mut TestAppContext) {
     assert_eq!(text(&view, cx), "pla");
 }
 
+/// A name is no note: `⌫` at a marker's text start deletes one byte (list editing spec, D5).
+#[gpui::test]
+fn backspace_after_a_list_marker_deletes_one_byte_in_the_field(cx: &mut TestAppContext) {
+    let (view, mut visual) = field(cx, "- a");
+    visual.simulate_keystrokes("right left backspace");
+
+    assert_eq!(text(&view, cx), "-a");
+}
+
 #[gpui::test]
 fn the_arrows_move_the_caret_rather_than_leaving_the_field(cx: &mut TestAppContext) {
     let (view, mut visual) = field(cx, "ab");
@@ -215,6 +224,21 @@ fn a_key_that_changes_nothing_emits_no_edited(cx: &mut TestAppContext) {
 
     visual.simulate_keystrokes("backspace delete left right");
 
+    assert_eq!(edits.get(), 0);
+}
+
+#[gpui::test]
+fn a_replacement_by_the_same_text_emits_no_edited(cx: &mut TestAppContext) {
+    let (view, mut visual) = field(cx, "plan");
+    let (edits, _guard) = watch_edits(&view, cx);
+
+    visual.update(|window, cx| {
+        view.update(cx, |field, cx| {
+            field.replace_text_in_range(Some(0..4), "plan", window, cx);
+        });
+    });
+
+    assert_eq!(text(&view, cx), "plan");
     assert_eq!(edits.get(), 0);
 }
 

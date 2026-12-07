@@ -57,7 +57,7 @@ async fn an_ordinary_write_does_not_rescan(cx: &mut TestAppContext) {
 /// The only coverage of the write path calling `reidentify`; deleting it
 /// would let that call rot without a failing test.
 #[gpui::test]
-fn a_save_keeps_the_note_reachable_across_a_rescan(cx: &mut TestAppContext) {
+async fn a_save_keeps_the_note_reachable_across_a_rescan(cx: &mut TestAppContext) {
     let fs = Arc::new(MemFs::new());
     let (store, a, _b) = two_notes(cx, &fs);
 
@@ -89,7 +89,7 @@ fn a_save_keeps_the_note_reachable_across_a_rescan(cx: &mut TestAppContext) {
     });
     let reopened = store.update(cx, |store, cx| store.open_note(a, cx));
     assert_eq!(
-        futures::executor::block_on(reopened).map(|buffer| buffer.entity_id()),
+        reopened.await.map(|buffer| buffer.entity_id()),
         opened,
         "the row still opens the buffer that holds the edit"
     );

@@ -287,15 +287,15 @@ fn a_toggle_away_from_the_old_caret_does_not_scroll(cx: &mut TestAppContext) {
         .unwrap();
     let centre = only_box(&mut cx).center();
     let scrolled = window
-        .update(&mut cx, |view, _, _| view.scroll_y())
+        .update(&mut cx, |view, _, cx| view.top_y(cx))
         .unwrap();
-    assert!(scrolled < px(0.), "scrolled away from the caret at 0");
+    assert!(scrolled > px(0.), "scrolled away from the caret at 0");
 
     click(&mut cx, centre);
     cx.run_until_parked();
     assert!(text(&window, &mut cx).contains("- [x] a"));
     let after = window
-        .update(&mut cx, |view, _, _| view.scroll_y())
+        .update(&mut cx, |view, _, cx| view.top_y(cx))
         .unwrap();
     assert_eq!(after, scrolled);
 }

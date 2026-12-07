@@ -25,7 +25,7 @@ fn swiped(cx: &mut TestAppContext, x: f32) -> (WindowHandle<EditorView>, VisualT
 fn insert_above(window: WindowHandle<EditorView>, cx: &mut VisualTestContext, text: &str) {
     window
         .update(cx, |view, window, cx| {
-            view.edit_buffer(window, cx, |_, buffer| {
+            view.edit_buffer(window, cx, |_, buffer, _| {
                 buffer.transact(|buffer| buffer.insert(at(0), text));
             });
             view.refresh(cx);
@@ -51,6 +51,25 @@ fn buffer_of(window: WindowHandle<EditorView>, cx: &mut VisualTestContext) -> En
     window
         .update(cx, |view, _, _| view.buffer().clone())
         .unwrap()
+}
+
+/// The live top's anchor resolves only in the note shown: a swap forgets it there.
+#[gpui::test]
+fn a_swap_forgets_the_live_top_s_anchor(cx: &mut TestAppContext) {
+    let (window, mut cx) = dispatching(cx, "one\ntwo\n");
+    cx.run_until_parked();
+    let first = buffer_of(window, &mut cx);
+    let anchor = window
+        .update(&mut cx, |view, _, _| view.viewport.anchor())
+        .unwrap();
+    assert!(is_live(&first, anchor, &mut cx));
+
+    let other = gpui::AppContext::new(&mut cx, |_| Buffer::new("other"));
+    window
+        .update(&mut cx, |view, _, cx| view.open_buffer(other, None, cx))
+        .unwrap();
+
+    assert!(!is_live(&first, anchor, &mut cx));
 }
 
 #[gpui::test]
@@ -96,9 +115,9 @@ fn zero_and_back_reuses_the_anchor(cx: &mut TestAppContext) {
     swipe_block(window, &mut cx, 0, 100.);
     assert_eq!(anchors(window, &mut cx), first);
     window
-        .update(&mut cx, |view, _, _| {
+        .update(&mut cx, |view, _, cx| {
             assert_x(view.block_x(0), 0.);
-            assert!(view.view_state().scrolls.is_empty());
+            assert!(view.view_state(cx).scrolls.is_empty());
         })
         .unwrap();
 
@@ -157,7 +176,7 @@ fn restore_reanchors(cx: &mut TestAppContext) {
     let old = anchors(window, &mut cx)[0];
     let view = ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(at(0), px(60.))],
     };
 
@@ -180,7 +199,7 @@ fn restore_reanchors(cx: &mut TestAppContext) {
 fn scrolled_at(start: ByteOffset) -> ViewState {
     ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(start, px(60.))],
     }
 }
@@ -256,7 +275,7 @@ fn a_parked_view_keeps_its_offsets_across_an_edit(cx: &mut TestAppContext) {
 fn a_saved_view_drops_scrolls() {
     let view = ViewState {
         selection: Selection::at(at(0)),
-        top: TopLine::default(),
+        top: TopLine::START,
         scrolls: vec![(at(0), px(60.))],
     };
 

@@ -1,10 +1,11 @@
-//! What the oracle compares: every line's placement, rows, display, prefix, marks and label, and
-//! the document's rows, bars and code blocks (incremental layout spec, D10).
+//! What the oracle compares: every line's placement, rows, display, prefix, marks, label and paint
+//! runs, and the document's rows, bars and code blocks (incremental layout spec, D10).
 
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 
 use super::super::line::{LineLayout, Placed};
+use super::super::runs::same_paint;
 use super::super::{DocumentLayout, prefix};
 
 fn assert_line(carried: &Placed, fresh: &Placed) -> Result<(), TestCaseError> {
@@ -58,6 +59,13 @@ fn assert_line(carried: &Placed, fresh: &Placed) -> Result<(), TestCaseError> {
     let label = |line: &LineLayout| line.label.as_ref().map(|label| label.text.to_string());
     prop_assert_eq!(label(carried), label(fresh), "label at {}", at);
     prop_assert!(carried.shape.same_args(&fresh.shape), "shape at {}", at);
+    let (old, new) = (&carried.paint_runs, &fresh.paint_runs);
+    let alike = old.len() == new.len()
+        && old
+            .iter()
+            .zip(new.iter())
+            .all(|(a, b)| a.len == b.len && same_paint(a, b));
+    prop_assert!(alike, "paint at {}: {:?} vs {:?}", at, old, new);
     Ok(())
 }
 

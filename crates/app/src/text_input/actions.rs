@@ -1,11 +1,10 @@
 //! The editing actions every host shares, bound once in `TextInput` (keymap.rs).
 
-use std::time::Instant;
-
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 use inkra_editor::{EditorState, LogicalMovement};
+use inkra_text::{Bias, Buffer, ByteOffset, Diff};
 
-use super::InputHost;
+use super::{InputHost, Markup};
 
 actions!(
     text_input,
@@ -27,16 +26,12 @@ actions!(
 /// Every shared handler, on the host's root div. A host adds its own after.
 pub(crate) fn on_actions<V: InputHost>(div: Div, cx: &mut Context<V>) -> Div {
     div.on_action(cx.listener(|view: &mut V, _: &Backspace, window, cx| {
-        let now = Instant::now();
-        let snap = view.snap();
-        view.edit_buffer(window, cx, |state, buffer| {
-            state.backspace(buffer, now, snap);
-        });
+        backspace(view, window, cx);
     }))
     .on_action(cx.listener(|view: &mut V, _: &Delete, window, cx| {
-        let now = Instant::now();
-        let snap = view.snap();
-        view.edit_buffer(window, cx, |state, buffer| state.delete(buffer, now, snap));
+        view.edit_buffer(window, cx, |state, buffer, now| {
+            state.delete(buffer, now);
+        });
     }))
     .on_action(cx.listener(|view: &mut V, _: &Left, window, cx| {
         move_by(view, LogicalMovement::Left, false, window, cx);
@@ -67,6 +62,27 @@ pub(crate) fn on_actions<V: InputHost>(div: Div, cx: &mut Context<V>) -> Div {
     }))
 }
 
+/// The host's list edit when it has one, else a grapheme (list editing spec, D5). A stale parse
+/// takes no lease, as `newline` does (D9).
+pub(crate) fn backspace<V: InputHost>(view: &mut V, window: &mut Window, cx: &mut Context<V>) {
+    match view.backspace_markup(cx) {
+        Markup::Plain => view.edit_buffer(window, cx, |state, buffer, now| {
+            state.backspace(buffer, now);
+        }),
+        Markup::Stale => {}
+        Markup::Edit { diff, caret } => view.edit_buffer(window, cx, |state, buffer, _| {
+            land(state, buffer, &diff, caret);
+        }),
+    }
+}
+
+/// A list edit's `diff` as one step, then its `caret`, an offset before the diff (D9).
+pub(crate) fn land(state: &mut EditorState, buffer: &mut Buffer, diff: &Diff, caret: ByteOffset) {
+    if state.apply_diff(buffer, diff) {
+        state.move_to(buffer, diff.map(caret, Bias::Right), false);
+    }
+}
+
 fn move_by<V: InputHost>(
     view: &mut V,
     movement: LogicalMovement,
@@ -74,9 +90,8 @@ fn move_by<V: InputHost>(
     window: &mut Window,
     cx: &mut Context<V>,
 ) {
-    let snap = view.snap();
     view.move_cursor(window, cx, |state, buffer| {
-        state.move_(buffer, movement, extend, snap);
+        state.move_(buffer, movement, extend);
     });
 }
 
@@ -102,8 +117,7 @@ fn to_row_edge<V: InputHost>(
         RowEdge::Start => *row.start(),
         RowEdge::End => *row.end(),
     };
-    let snap = view.snap();
     view.move_cursor(window, cx, |state, buffer| {
-        state.move_to(buffer, target, false, snap);
+        state.move_to(buffer, target, false);
     });
 }

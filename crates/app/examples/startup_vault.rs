@@ -1,8 +1,10 @@
 //! Writes the 50,000-note startup vault, 100 folders or `-- flat` in the root, and prints its path.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+mod vault_gen;
+
 use std::path::Path;
+
+use vault_gen::Lcg;
 
 const NOTES: usize = 50_000;
 const FOLDERS: usize = 100;
@@ -17,21 +19,6 @@ const WORDS: &[&str] = &[
 ];
 /// One note in 1,000 holds it once.
 const RARE: &str = "zanzibar";
-/// Written last, so a vault cut short is written again; hidden, so the scan skips it.
-const WRITTEN: &str = ".written";
-
-/// A fixed LCG, so every run writes the same vault.
-struct Lcg(u64);
-
-impl Lcg {
-    fn next(&mut self, below: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        usize::try_from(self.0 >> 33).unwrap_or(0) % below
-    }
-}
 
 /// 1 to 5 KB of prose: lines of 8 to 20 words, `.` or `,` between some.
 fn note_text(lcg: &mut Lcg, note: usize) -> String {
@@ -52,19 +39,17 @@ fn note_text(lcg: &mut Lcg, note: usize) -> String {
     text
 }
 
-#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 enum Layout {
     Nested,
     Flat,
 }
 
 fn parameters(layout: Layout) -> String {
-    let mut hasher = DefaultHasher::new();
-    (FORMAT, NOTES, FOLDERS, SEED, WORDS, RARE, layout).hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    format!("{:?}", (FORMAT, NOTES, FOLDERS, SEED, WORDS, RARE, layout))
 }
 
-fn write_vault(dir: &Path, layout: Layout, parameters: &str) -> std::io::Result<()> {
+fn write_vault(dir: &Path, layout: Layout) -> std::io::Result<()> {
     let mut lcg = Lcg(SEED);
     for note in 0..NOTES {
         let folder = match layout {
@@ -77,7 +62,7 @@ fn write_vault(dir: &Path, layout: Layout, parameters: &str) -> std::io::Result<
             note_text(&mut lcg, note),
         )?;
     }
-    std::fs::write(dir.join(WRITTEN), parameters)
+    Ok(())
 }
 
 fn main() -> std::io::Result<()> {
@@ -92,16 +77,5 @@ fn main() -> std::io::Result<()> {
         }
     };
     let dir = std::env::temp_dir().join(name);
-    let parameters = parameters(layout);
-    let written = std::fs::read_to_string(dir.join(WRITTEN)).unwrap_or_default();
-    if written != parameters {
-        // An older layout would leave its notes beside the new ones.
-        match std::fs::remove_dir_all(&dir) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-        write_vault(&dir, layout, &parameters)?;
-    }
-    println!("{}", dir.display());
-    Ok(())
+    vault_gen::ensure(&dir, &parameters(layout), |dir| write_vault(dir, layout))
 }

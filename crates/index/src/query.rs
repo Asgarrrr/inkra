@@ -46,11 +46,11 @@ impl IndexSnapshot {
         let lookup = self.lookup(query, cancel)?;
         let names = self.names();
         let mut candidates = Vec::new();
-        for block in (0..names.len()).step_by(CANCEL_EVERY) {
+        for block in (0..names.len()).step_by(CANCEL_EVERY_NOTES) {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            for order in block..(block + CANCEL_EVERY).min(names.len()) {
+            for order in block..(block + CANCEL_EVERY_NOTES).min(names.len()) {
                 let id = names.id(order);
                 let holds = lookup.ordinal(id).is_some_and(|ordinal| {
                     (0..lookup.term_count()).all(|term| lookup.hit(term, ordinal).is_some())
@@ -69,7 +69,7 @@ impl IndexSnapshot {
 }
 
 /// `candidates` checks its flag once per this many notes.
-const CANCEL_EVERY: usize = 256;
+const CANCEL_EVERY_NOTES: usize = 256;
 
 /// `scan` over each of `jobs.parallelism()` ranges, merged in range order; `None` once `cancel` is set.
 async fn fan_out<T: Send, M>(
