@@ -1,7 +1,7 @@
 //! The plans the list commands give the judge: the parse each means its result to have (list
 //! editing spec, D10).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use inkra_text::{ByteOffset, Hunk};
@@ -94,8 +94,8 @@ pub(super) struct Batch {
     renumbered: Vec<(usize, Place)>,
     transient: BTreeSet<usize>,
     fallbacks: Vec<Fallback>,
-    /// The walks below its edits, which run once every edit is in.
-    walks: Vec<Start>,
+    /// The walk of each list below its edits, by the list's index; each runs once every edit is in.
+    walks: BTreeMap<usize, Start>,
 }
 
 /// An item a batch moves to `place`, taking `takes`'s lines below its marker; the hunks give its
@@ -162,10 +162,15 @@ impl Batch {
         Who::New(self.fallbacks.len() - 1)
     }
 
-    /// The walk from `start`, run once every edit is in, so that it stops at each item the batch
-    /// moves (D6).
-    pub(super) fn count_on(&mut self, start: Start) {
-        self.walks.push(start);
+    /// The walk from `start` down list `list`, run once every edit is in, so that it stops at each
+    /// item the batch moves (D6). A later run's walk of a list replaces an earlier run's: it counts
+    /// the earlier run's items too, so no two walks meet.
+    pub(super) fn queue_walk(&mut self, list: usize, start: Start) {
+        let replaced = self.walks.insert(list, start);
+        debug_assert!(
+            replaced.is_none_or(|replaced| replaced.first == start.first),
+            "two runs walk one list from two siblings"
+        );
     }
 
     /// Whether the batch moves item `item` or renumbers it.
@@ -181,11 +186,10 @@ impl Batch {
         placed.place.parent
     }
 
-    /// Its hunks and their plan. Its walks run from the last edit up: of two that reach one
-    /// sibling, the later edit's counts the earlier's items too.
+    /// Its hunks and their plan, its walks run first.
     pub(super) fn written(mut self, doc: Doc<'_>) -> (Vec<Hunk>, Plan) {
         let end = doc.markdown.structure.items.len();
-        for start in mem::take(&mut self.walks).into_iter().rev() {
+        for start in mem::take(&mut self.walks).into_values() {
             walk(doc, start, end, None, &mut self);
         }
         debug_assert!(

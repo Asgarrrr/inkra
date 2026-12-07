@@ -104,7 +104,7 @@ pub(super) fn count_on(
         after,
         pad: Pad::Own,
     };
-    batch.count_on(start);
+    batch.queue_walk(items[first].list(), start);
 }
 
 /// Item `at`'s marker.
