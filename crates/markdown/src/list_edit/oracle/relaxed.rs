@@ -7,7 +7,7 @@ use inkra_text::Hunk;
 use super::leaves::kept_lines;
 use super::{
     Container, Read, blocks, containers, containers_in, is_fallback_line, line_end, line_start,
-    oracle, placed, previous_sibling, text_starts,
+    line_starts, oracle, placed, previous_sibling, text_starts,
 };
 use crate::ListEdit;
 use crate::testing::landing;
@@ -20,8 +20,7 @@ pub(in crate::list_edit) fn lead_end(text: &str, line: usize) -> usize {
 /// The marker of each fallback line of `text`, but the one starting at `except`.
 fn fallback_markers(text: &str, items: &[Read], except: Option<usize>) -> Vec<usize> {
     let (blocks, texts) = (blocks(text), text_starts(text));
-    let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1));
-    starts
+    line_starts(text)
         .filter(|&line| {
             Some(line) != except && is_fallback_line(text, items, (&blocks, &texts), line)
         })

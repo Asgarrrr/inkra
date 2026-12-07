@@ -152,7 +152,7 @@ fn round(text: &str, end: usize) -> Result<Option<(String, usize, usize)>, TestC
 /// P1: at a marker line's end past text, where `↩` commits rule 6, `⌫` on the new item commits,
 /// the text comes back up to each line's lead, the caret is exact, and a second round trip gives
 /// the text back byte for byte.
-fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
+pub(super) fn round_trip(text: &str, at: usize) -> Result<(), TestCaseError> {
     let end = line_end(text, at);
     let markdown = parse(text);
     let line = Doc {

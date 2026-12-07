@@ -4,6 +4,8 @@
 use inkra_text::ByteOffset;
 
 use super::continue_list;
+use super::properties::{commits, committed};
+use crate::list_edit::check::judging;
 use crate::parse;
 use crate::testing::edited;
 
@@ -378,4 +380,21 @@ fn known_hole_enter_takes_a_tail_out_of_quoted_code() {
             ">\n> 10. \nz\n>     >q\n>     >\n> |r",
         ),
     ]);
+}
+
+/// `↩` on an empty item nested under `999999999.` would outdent it as `1000000000.`, which reads as
+/// text, so the judge refuses; P0a accepts the candidate, since `↩` on an empty item may remove it.
+/// No `↩` predicate names the refusal (L4 batch A, older hole 1).
+#[test]
+fn known_hole_enter_outdents_an_empty_item_past_nine_digits() {
+    let (text, caret) = ("999999999. a\n\n           - ", 27);
+    let markdown = parse(text);
+    let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
+    assert!(edit.is_none());
+    assert!(
+        judged
+            .iter()
+            .any(|edit| committed(text, &markdown, caret, edit).is_ok())
+    );
+    assert!(commits(text, caret).is_err());
 }

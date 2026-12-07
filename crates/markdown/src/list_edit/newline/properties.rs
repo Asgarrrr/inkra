@@ -160,7 +160,7 @@ fn continued(
 
 /// P0a: a committed edit gives the structure `↩` means, every kept line keeps its leaf kind and
 /// its containers, and `edit.parsed` is the parse of the result; then P5.
-fn committed(
+pub(super) fn committed(
     text: &str,
     markdown: &Markdown,
     caret: usize,
@@ -221,7 +221,7 @@ fn committed(
 /// P0b and P1's continue half: `↩` refuses only where P0a rejects every candidate or a Known
 /// limit's predicate names the refusal, and at a marker line's end past text it commits rule 6,
 /// whose new item P4 checks.
-fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
+pub(super) fn commits(text: &str, caret: usize) -> Result<(), TestCaseError> {
     let markdown = parse(text);
     let (edit, judged) = judging(|| continue_list(text, &markdown, ByteOffset::new(caret)));
     let past_text = past_text_at_end(text, &markdown, caret);

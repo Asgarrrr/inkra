@@ -2,18 +2,38 @@
 //! indent, held lines, lazy lines, code blocks and quotes in items, nesting up to four; with items
 //! whose text opens a quote; with the block forms, texts that open a block of their own or change
 //! the block above, and multi-byte text; and with the varied forms, texts led by an escape and
-//! quote prefixes other than `> `.
+//! quote prefixes other than `> `. Beside them, numbered notes: runs of ordered siblings and what
+//! splits them.
 
 use proptest::prelude::*;
 
 use super::oracle::oracle;
 use crate::spans::{line_end, line_start};
-use write::{Row, Written, note};
+use write::{Marker, Number, Row, Step, Written, note};
 
+mod numbered;
 mod write;
 
-/// Every marker the notes use.
-const MARKERS: [&str; 8] = ["-", "*", "1.", "9.", "10.", "99.", "1)", "123)"];
+/// Every marker the old notes use, each number from its own start.
+const MARKERS: [Marker; 8] = [
+    Marker::Bullet("-"),
+    Marker::Bullet("*"),
+    fixed("1", '.'),
+    fixed("9", '.'),
+    fixed("10", '.'),
+    fixed("99", '.'),
+    fixed("1", ')'),
+    fixed("123", ')'),
+];
+
+const fn fixed(start: &'static str, delimiter: char) -> Marker {
+    Marker::Number(Number {
+        step: Step::Restart,
+        start,
+        delimiter: Some(delimiter),
+        tab: false,
+    })
+}
 
 /// An item text that opens a fenced code block, closed at the item's content column.
 const FENCE: &str = "```";
@@ -58,7 +78,7 @@ struct Forms {
     quoted_items: bool,
 }
 
-fn row(markers: &[&'static str], forms: Forms) -> impl Strategy<Value = Row> {
+fn row(markers: &[Marker], forms: Forms) -> impl Strategy<Value = Row> {
     let Forms { blocks, varied, .. } = forms;
     let mut texts = vec!["a", "b c", ""];
     if varied {
@@ -153,12 +173,12 @@ impl Reading {
 /// chosen byte. A marker that cannot interrupt a paragraph, or a sibling indented under an empty
 /// item, reads as other than written; such a note is rejected.
 pub(super) fn case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS, PLAIN, Reading::AsWritten)
+    case_of(BOTH, PLAIN, Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with bullet lists alone.
 pub(super) fn bullet_case() -> impl Strategy<Value = (String, usize)> {
-    case_of(&MARKERS[..2], PLAIN, Reading::AsWritten)
+    case_of((OLD, 0), PLAIN, Reading::AsWritten)
 }
 
 /// A note as `case` makes them, with items whose text opens a quote, where an empty marker under a
@@ -168,7 +188,7 @@ pub(super) fn fallback_case() -> impl Strategy<Value = (String, usize)> {
         quoted_items: true,
         ..PLAIN
     };
-    case_of(&MARKERS, forms, Reading::Fallbacks)
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `fallback_case` makes them, with HTML blocks, fences, indented code and tables.
@@ -178,7 +198,7 @@ pub(super) fn fallback_case_with_code() -> impl Strategy<Value = (String, usize)
         quoted_items: true,
         ..PLAIN
     };
-    case_of(&MARKERS, forms, Reading::Fallbacks)
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the varied forms, where an empty marker under a paragraph may
@@ -188,7 +208,7 @@ pub(super) fn varied_fallback_case() -> impl Strategy<Value = (String, usize)> {
         varied: true,
         ..PLAIN
     };
-    case_of(&MARKERS, forms, Reading::Fallbacks)
+    case_of(BOTH, forms, Reading::Fallbacks)
 }
 
 /// A note as `case` makes them, with the block forms: in item texts, held lines, lines at no indent
@@ -198,7 +218,7 @@ pub(super) fn case_with_blocks() -> impl Strategy<Value = (String, usize)> {
         blocks: &BLOCKS,
         ..PLAIN
     };
-    case_of(&MARKERS, forms, Reading::Any)
+    case_of(BOTH, forms, Reading::Any)
 }
 
 /// A note as `case_with_blocks` makes them, with the varied forms.
@@ -208,7 +228,17 @@ pub(super) fn varied_case_with_blocks() -> impl Strategy<Value = (String, usize)
         varied: true,
         ..PLAIN
     };
-    case_of(&MARKERS, forms, Reading::Any)
+    case_of(BOTH, forms, Reading::Any)
+}
+
+/// Numbered notes alone, with the block forms, kept however they read: in the six generators above
+/// one note in `OLD + NUMBERED` is numbered, too few to renumber a sibling in 100 of 2000 cases.
+pub(super) fn numbered_case() -> impl Strategy<Value = (String, usize)> {
+    let forms = Forms {
+        blocks: &BLOCKS,
+        ..PLAIN
+    };
+    case_of((0, NUMBERED), forms, Reading::Any)
 }
 
 /// Plain items alone.
@@ -218,14 +248,33 @@ const PLAIN: Forms = Forms {
     quoted_items: false,
 };
 
-/// Notes of `markers` with `forms`, kept as `reading` says.
+/// The share of notes, in `OLD + NUMBERED`, written as before numbers came in: their rates of
+/// every form stay; the numbered notes beside them are larger.
+const OLD: u32 = 22;
+const NUMBERED: u32 = 1;
+
+/// Old notes and numbered notes at `OLD` to `NUMBERED`.
+const BOTH: (u32, u32) = (OLD, NUMBERED);
+
+/// Old notes and numbered notes at the weights `(old, numbered)`, with `forms`, kept as `reading`
+/// says; old notes write numbers where numbered notes come too, else bullets alone.
 fn case_of(
-    markers: &[&'static str],
+    (old, numbered): (u32, u32),
     forms: Forms,
     reading: Reading,
 ) -> impl Strategy<Value = (String, usize)> {
+    let markers = if numbered > 0 {
+        &MARKERS[..]
+    } else {
+        &MARKERS[..2]
+    };
+    let olds = prop::collection::vec((row(markers, forms), lead(forms.varied)), 1..8);
+    let rows = prop_oneof![
+        old => olds,
+        numbered => numbered::rows(forms),
+    ];
     (
-        prop::collection::vec((row(markers, forms), lead(forms.varied)), 1..8),
+        rows,
         0..3usize,
         any::<bool>(),
         any::<prop::sample::Index>(),
@@ -257,5 +306,7 @@ fn case_of(
         )
 }
 
+#[cfg(test)]
+mod census;
 #[cfg(test)]
 mod tests;

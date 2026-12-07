@@ -1,6 +1,6 @@
 //! The generated notes as written from their rows.
 
-use super::write::{Row, note};
+use super::write::{Marker, Row, note};
 
 fn written(rows: &[Row], quotes: usize) -> String {
     let rows: Vec<(Row, String)> = rows
@@ -13,7 +13,8 @@ fn written(rows: &[Row], quotes: usize) -> String {
 /// A quote boundary at the depth the lines are in already is no boundary: the lists stay open.
 #[test]
 fn quotes_at_the_current_depth_end_no_list() {
-    let (a, b) = (Row::Item(0, "-", "", "a"), Row::Item(1, "-", "", "b"));
+    let dash = Marker::Bullet("-");
+    let (a, b) = (Row::Item(0, dash, "", "a"), Row::Item(1, dash, "", "b"));
     assert_eq!(
         written(&[a.clone(), Row::Quotes(0), b.clone()], 0),
         "- a\n  - b"

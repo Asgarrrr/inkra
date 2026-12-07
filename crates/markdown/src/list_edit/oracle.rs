@@ -11,12 +11,14 @@ use crate::testing::landing;
 
 mod leaves;
 mod limits;
+mod numbers;
 mod relaxed;
 
 pub(super) use leaves::{
     blocks, caret_text, is_fallback_line, kinds_kept, text_kind_kept, text_starts,
 };
 pub(super) use limits::{Key, Limit, Removes, known_limit, removed};
+use numbers::{Number, number_at};
 pub(super) use relaxed::{holders_kept, meant_held, opens_fallback, read_in, relaxed, required};
 
 /// The start of the line holding `at`.
@@ -27,6 +29,16 @@ fn line_start(text: &str, at: usize) -> usize {
 /// The end of the line holding `at`, before its `\n`.
 fn line_end(text: &str, at: usize) -> usize {
     text[at..].find('\n').map_or(text.len(), |len| at + len)
+}
+
+/// The start of each line of `text`.
+fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1))
+}
+
+/// Whether `line` holds nothing past its blanks and `>`s.
+fn is_blank_line(line: &str) -> bool {
+    line.trim_matches([' ', '\t', '>']).is_empty()
 }
 
 /// An item as the oracle reads it.
@@ -42,6 +54,8 @@ pub(super) struct Read {
     pub(super) gutter: bool,
     /// The innermost quote it is in, leading or not, by its start.
     pub(super) quote: Option<usize>,
+    /// Its number, when ordered.
+    pub(super) number: Option<Number>,
 }
 
 /// Each item, and each quote's range, leading or not, by a pulldown-cmark pass of its own.
@@ -65,13 +79,15 @@ pub(super) fn oracle(text: &str) -> (Vec<Read>, Vec<Range<usize>>) {
                 };
                 let quote = parent.and_then(|p| p.4);
                 if matches!(tag, Tag::Item) {
+                    let marker = marker_at(&text, range.start);
                     items.push(Read {
-                        marker: marker_at(&text, range.start),
+                        marker,
                         end: range.end,
                         depth: open.iter().filter(|element| element.0 == 1).count(),
                         list,
                         gutter,
                         quote,
+                        number: number_at(&text, marker),
                     });
                 }
                 if matches!(tag, Tag::BlockQuote(_)) {
@@ -323,8 +339,7 @@ pub(super) fn empty_above_blank(text: &str, items: &[Read], at: usize) -> bool {
     let below = text
         .get(end + 1..)
         .map(|below| &below[..line_end(below, 0)]);
-    is_empty_item(text, items, at)
-        && below.is_some_and(|line| line.trim_matches([' ', '\t', '>']).is_empty())
+    is_empty_item(text, items, at) && below.is_some_and(is_blank_line)
 }
 
 /// Whether every quote of `text` the edit does not delete still opens in `new`, as deep.

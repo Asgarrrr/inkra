@@ -2,13 +2,12 @@
 //! the D8 transient reading: the lines it leaves out, the blocks it reads as paragraphs (list
 //! editing spec, D10, P0a).
 
-use std::iter;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
 use super::relaxed::lead_end;
-use super::{Read, is_empty_marker, line_end, line_start, oracle};
+use super::{Read, is_empty_marker, line_end, line_start, line_starts, oracle};
 use crate::ListEdit;
 use crate::cmark::options;
 use crate::testing::landing;
@@ -183,8 +182,7 @@ pub(in crate::list_edit) fn kept_lines(
     text: &str,
     edit: &ListEdit,
 ) -> impl Iterator<Item = Range<usize>> {
-    let starts = iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1));
-    starts
+    line_starts(text)
         .filter(move |&line| line < text.len())
         .map(|line| line..line_end(text, line))
         .filter(move |line| {
