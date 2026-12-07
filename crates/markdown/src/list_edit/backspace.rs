@@ -28,7 +28,7 @@ pub fn remove_markup(text: &str, markdown: &Markdown, caret: ByteOffset) -> Opti
             return None;
         }
         let mut batch = Batch::default();
-        // Only an empty item right below can become the text above's underline (D8).
+        // The item right below may turn into an underline or text, or stay an item (D8).
         if let Some(below) = line.below().next().and_then(|below| below.item()) {
             mark_empty(doc, below..below + 1, &mut batch);
         }

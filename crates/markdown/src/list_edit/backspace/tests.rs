@@ -327,3 +327,15 @@ fn known_hole_backspace_with_no_sibling_heir_takes_a_line_out_of_an_item_in_a_ne
         ),
     ]);
 }
+
+/// The known hole (Known limits; Open question 27): a transient item is read by its marker line,
+/// so an item with a blank marker line that holds text below goes, and its text joins the text
+/// above or leaves the item. Pinned as it is today.
+#[test]
+fn known_hole_backspace_lets_an_item_holding_text_below_a_blank_marker_line_go() {
+    check(&[
+        ("z\n- |\n* \n  a", "z|\n* \n  a"),
+        ("- a\n- |\n  * \n    b", "- a|\n  * \n    b"),
+        ("z\n- |\n- \n      x", "z|\n- \n      x"),
+    ]);
+}

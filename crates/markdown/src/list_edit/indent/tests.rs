@@ -546,3 +546,15 @@ fn tab_joins_no_list_inside_a_quote_in_the_new_parent() {
 fn known_hole_shift_tab_turns_a_lazy_gt_into_a_quote_marker() {
     shift_tab(&[("> - a\n>   - > |q\n    > r", "> - a\n> - > |q\n  > r")]);
 }
+
+/// The known hole (Known limits; Open question 27): a transient item is read by its marker line,
+/// so `⇥` moves an item with a blank marker line that holds text below under a paragraph, where it
+/// reads as an underline or as text. Pinned as it is on the lane's base.
+#[test]
+fn known_hole_tab_lets_an_item_holding_text_below_a_blank_marker_line_go() {
+    tab(&[
+        ("- a\n- |\n  c", "- a\n  - |\n    c"),
+        ("+ a\n+ |\n  c", "+ a\n  + |\n    c"),
+        ("1. a\n2. |\n   c", "1. a\n   1. |\n      c"),
+    ]);
+}

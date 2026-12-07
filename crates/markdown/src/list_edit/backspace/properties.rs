@@ -265,10 +265,12 @@ fn unnamed_refusal_backspace_joins_indented_code_around_an_empty_item() {
     }
 }
 
-/// With the empty `- ` gone, the empty `* ` of another list lands right under `a`'s paragraph.
+/// With the empty `- ` gone, another list's empty item below reads as text: the `a` past it joins
+/// the text above, or a `- ` past it turns into that text's underline.
 #[test]
 fn unnamed_refusal_backspace_leaves_another_lists_empty_item_under_text() {
     unnamed_refusal("- a\n  - \n  * \n  a", 8);
+    unnamed_refusal("z\n- \n1. \n- ", 4);
 }
 
 /// P0a judges the caret's text, which `⌫` keeps: `b c` may not turn into a lazy line of `1.`, and
